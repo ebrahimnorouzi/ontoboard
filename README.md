@@ -49,9 +49,16 @@ pages as in [`docs/`](docs/): [the guide](docs/guide.md), [getting started](docs
 
 ## Status
 
-Actively developed: about 6,000 unit tests, every release smoke-tested in both Protégé versions
-and on Windows in CI, and a receipt per release in
+Actively developed: about 6,500 unit tests, and a receipt per release in
 [`protege-plugin/tools/smoke-receipt/`](protege-plugin/tools/smoke-receipt/).
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Unit tests | every push | every push | pull requests to `main` and tags |
+| Smoke in Protégé 5.6.9 and 5.5.0 | every push | every push | 5.6.9: pull requests to `main` and tags |
+| By hand | yes | yes | no |
+
+[What is tested where](docs/limitations.md#what-is-tested-where) says more.
 
 ---
 

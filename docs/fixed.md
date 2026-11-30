@@ -3,6 +3,61 @@
 The defects fixed in each release, newest first. Each release's notes on
 [the releases page](https://github.com/ebrahimnorouzi/ontoboard/releases) say more.
 
+## 1.156.0
+
+- In *Run self-test*, the tab's row said that opening or closing it threw a `NoClassDefFoundError`, and nothing a participant could act on.
+- Boxes seemed to disappear under the board's hover tooltip, a pale box that, for an imported term, was one line about 690 pixels wide.
+- A participant copied BFO 2020's address by hand, though *Find terms in another ontology* offered it first, behind a small arrow, in a box that completed nothing.
+- *Remove entry* on a list's last item in the project configuration also deleted the line after the list.
+- A release whose version IRI has no file part gave every import module it refreshed that same version IRI.
+- A release that stopped left whatever its run had rewritten, and said nothing of it.
+- When published terms were gone, the release's refusal named the first "among them" and left the rest as lines of the log.
+- *Refresh the imports first* was ticked on every release.
+- *Generate IRIs* put a whole identifier that ends in no number in front of every identifier made from a timestamp, a UUID or a label.
+- *Import terms from a list* let an ODK filter or minimal module be declared without base IRIs, and it came out empty.
+- *Check imports* said "All 7 imports resolved" with an empty module among them, and *Update project files* showed Protégé's "Could not load imported ontology".
+- *History* said 277 logical axioms for pizza 1.1.0 and its `RELEASE.md` 273.
+- *Import terms from a list* gave no warning when a module made classes equal, as UO's BOT module of gram makes 35 pairs; only *Release* said so.
+- Each module extracted from an ontology open in Protégé left Protégé holding an anonymous copy of that ontology.
+- NFDIcore's process pattern gave eight BFO classes a second definition in the release, and no check said so.
+- A release's `RELEASE.md` counted 12 quality warnings where *Quality report*, a minute before, listed 9.
+- After *Rename IRIs*, a sheet that named the old identifier brought the old term back the next time it was built.
+- Sentences that count read wrong for one or for many, such as "1 sheets" in the sheet editor, *Check sheets* and *Build from sheets*.
+- On Protégé 5.6 the first *New subclass* under IAO's document kept Protégé from answering.
+- The board's first arrangement after a change asked a website for an imported pattern's own imports, on the Swing thread.
+- A new term made during the background reading of the releases read them all again on the Swing thread.
+- *New subclass*, *ID ranges* and *Rename IRIs* explained readable names with "'boiled egg' becomes BoiledEgg" in every project, the pizza too.
+- *Build from sheets* opened a dialog titled "Template", the item's old name.
+- ROBOT called every sheet row it complained about "row 3", beside OntoBoard's "row 7".
+- A wider font or a narrower board cut the empty board's sentences, and its card was squeezed shorter than it needed.
+- *Choose target* and *Create relation* listed two terms with one label as one line.
+- *Relate to another term* opened with its first class chosen, so OK without a choice related the term to whatever came first in the alphabet.
+- *Set parent or type* had its first item picked before anybody chose.
+- *Relate to another term* on a board with one class refused with "Add another class to the canvas first".
+- *Create relation* chose the first property in the alphabet, so OK without a look related the two terms by it.
+- *History* and *Compare releases* reasoned the working copy with ELK whatever the project said, so a parent only HermiT infers showed as a move.
+- *History* and *Compare releases* kept silent when the working copy could not be reasoned.
+- A project's board settings were gone for everybody at the next commit after a teammate on OntoBoard 1.154.0 wrote the board's file.
+- *Quality report* in a release file's window used ROBOT's built-in profile and `fail_on`, and judged BFO's and PROV's terms beside the project's own.
+- In a base release file's window, *Quality report* named what an import brings by IRI, not by label.
+- Twelve library patterns showed competency questions where their description belongs, and ten showed them again under "Answers:".
+- The ODK form of *Import terms from a list* accepted `use_base`, `use_gzipped` and `make_base` together, an import ODK v1.6.1 cannot build.
+- In a small window the open Overview could partly cover a term the board brought into view, such as one end of a new relation.
+- *History* opened the browser on any click in a version's cell, and twice on a double-click.
+- For a release whose files GitHub keeps, *History* opened the tag's tree, which holds none of them.
+- Choosing how new terms are named rewrote a configuration with mixed line endings all CRLF, changing every line for git.
+- In the sheet editor, undoing an edit to a template string kept the column's editor the edit had bound, such as a list of names.
+- Undoing *Add column* emptied the heading's cell but kept the sheet a column wider.
+- *Rename IRIs* counted every IRI only the header uses as renamed: renaming one term of the pizza ontology said "Would rename 17 terms".
+- A run stopped after 19 seconds said "Did not finish (0 ms)".
+- *Export image* at 50 % zoom gave a picture with half the board missing.
+- Under *Show only this*, an exported image kept the frames whose terms were hidden.
+- The column "Used by you" in *Imported terms* did not say what it counted, and a 0 read as a term nobody needs.
+- Opening a project whose ID ranges name only other editors, Protégé asked which range was yours, offering ranges the board does not number from.
+- The sheet editor counted 49 findings on the pizza-bfo graph for its undeclared prefix `kg:`, and said to declare it by hand in Protégé.
+- *SPARQL* answered from what is asserted only, so asking the pizza-bfo graph for every object found nothing.
+- A label corrected in a sheet gave the term a second label when built again, and nothing told which the sheet had built.
+
 ## 1.155.0
 
 - An inconsistent ontology was released: ODK checks with ELK, which does not read inverse properties.

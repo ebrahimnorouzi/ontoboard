@@ -47,9 +47,13 @@ What OntoBoard does not do today, and the constraints of what it does.
   ([details](measurements.md#what-ontoboards-own-engine-runs-of-odks-79-sample-configurations)).
   [Who runs ODK's targets](odk-workflow.md#who-runs-odks-targets) has the order.
 - **What still needs ODK's container** (or ODK's own tools, on Linux and macOS): ODK's SSSOM
-  targets, the `db` export, `update_patterns` and `public_release`. A project's own `release.sh`
-  runs by OntoBoard itself when every line of it can; a line it cannot run is named before
-  anything runs.
+  targets, the `db` export, and `public_release` for a project on `github_curl` or `github_python`.
+  A project's own `release.sh` runs by OntoBoard itself when every line of it can; a line it cannot
+  run is named before anything runs.
+- **`update_patterns` and `public_release` run by OntoBoard itself where a project's own script or
+  rule calls them**; *Build* offers the checks, not these. `update_patterns` fetches with
+  OntoBoard's own `wget`. `public_release` runs the GitHub CLI you have signed in - OntoBoard holds
+  no GitHub token - and asks before it creates the release.
 - **Build passes ODK's four switches and no other variable:** `IMP`, `MIR`, `PAT` and `COMP`.
 - **ODK's `test` fetches the imports again on every run.** Use *Check quickly (keeps the imports
   as they are) - make test_fast*, or untick *Build the import modules again*.
@@ -98,11 +102,12 @@ What OntoBoard does not do today, and the constraints of what it does.
 
 - **Protégé 5.6 asks for your ID range until you have one.** Its own "No Id Range Found For
   Current User" comes up when the project's ranges name nobody of your name. A project made by
-  *New ODK project...* has the first range in your name; *Open existing ODK project...* asks
-  which is yours where the ranges are ODK's placeholders; *File → Open...* of such a project
-  still meets Protégé's question first. Where they name other editors (nfdicore, MWO), the range
-  chosen in Protégé's question is not one the board numbers from: *Project → ID ranges...*
-  allocates yours, and then Protégé stops asking.
+  *New ODK project...* has the first range in your name. *Open existing ODK project...* asks
+  which is yours where the ranges are ODK's placeholders, and offers you a block of your own
+  where they name other editors (nfdicore, MWO, a teammate's project), before the project opens.
+  *File → Open...* and *Recent* do not pass through *Open existing ODK project...*: there,
+  Protégé's question still comes first, and the range chosen in it is not one the board numbers
+  from. *Project → ID ranges...* allocates yours, and then Protégé stops asking.
 - **With readable names, Protégé's own *Add subclass...* still numbers a term from your range**:
   Protégé reads the ranges file of every project that has one, and the switch that stops it is
   one for all of Protégé. Make terms on the board; *Rename IRIs... → Readable names from labels*
@@ -121,18 +126,24 @@ What OntoBoard does not do today, and the constraints of what it does.
 
 **Spreadsheets and the knowledge graph**
 
-- **No round trip.** *Knowledge graph → Build from sheets...* adds what a sheet produces and never removes or
-  updates it; rebuild into a fresh copy instead - [how](knowledge-graph.md#4-build-the-graph).
-- **The identifiers' prefix must be declared in the graph file**
-  (*Active ontology → Ontology Prefixes*), exactly, final slash included.
+- **A graph built before 1.156.0 has no record of what its sheets added.** Its first build asks
+  whether what the sheets produce, which the graph already has, is theirs; a label corrected in a
+  sheet before that build stays beside the new one, to be removed by hand once -
+  [how a build replaces](knowledge-graph.md#4-build-the-graph).
+- **An axiom asserted by hand that equals one a sheet added goes with it** when the sheet stops
+  saying it. The preview lists it first, and *Edit → Undo* brings it back.
+- **A sheet moved to another folder is a new sheet to the record**, which knows a sheet by its path
+  from the graph's folder; what its earlier builds added stays.
+- **The identifiers' prefix must be declared in the graph file**, exactly, final slash included.
+  *Edit sheets* offers to declare the one its sheets use.
 - ***Build from sheets...* types a value only when the cell says so**
   (`2026-11-01T18:00:00^^xsd:dateTime`).
 - **The sheet editor looks for templates in four places**; others are opened with *Open folder...*.
 
 **Other**
 
-- ***SPARQL...* queries what is asserted, not what the reasoner concludes.** Use Protégé's
-  *DL Query* tab for that.
+- ***SPARQL...*'s checks ask what is asserted**, as ODK runs them; a query can ask over what the
+  reasoner concludes too (*Ask about*).
 - ***Check requirements...* does not check** git, the GitHub CLI, Widoco, Konclude or
   DOSDP-Tools.
 - **Documentation has no changelog until the previous release is published.**
@@ -153,19 +164,27 @@ What OntoBoard does not do today, and the constraints of what it does.
 - **The board:** layout is kept in a sidecar file, so it is not interoperable with CoModIDE; a
   crash while writing it can lose layout, never the ontology; a punned IRI resolves either way for
   selection; a board shows up to 1,500 terms, and on one with more than 150 relations they are
-  drawn straight; literals and annotations are not drawn; a board's settings for the project, kept
-  in its board file, are dropped when OntoBoard 1.154.0 saves that board. See
+  drawn straight; literals and annotations are not drawn; a board's settings for the project are
+  kept in a file of their own beside the board's file too (`<edit file>.ontoboard-look.json`), as
+  OntoBoard 1.154.0 drops them from the board's file when it saves it. See
   [what the board draws](canvas.md).
 - **The bundle is about 64 MB**, because ROBOT runs inside it.
 
-### Not covered by tests
+### What is tested where
 
-- Podman, and ODK's own tools on Linux or macOS, were not tried. OntoBoard's own engine was run
-  live on Windows only; the unit tests run on Windows and on CI's Linux.
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| **Unit tests** | every push (CI), and before every release | every push (CI, under xvfb) | pull requests to `main` and tags (CI) |
+| **Smoke in Protégé** - the jar resolves at its version, the self-check and the self-test pass | 5.6.9 and 5.5.0: every push (CI), and a receipt per release | 5.6.9 and 5.5.0: every push (CI, under xvfb), and by hand in WSL | 5.6.9: pull requests to `main` and tags (CI) |
+| **By hand**, on a probe that drives Protégé | yes | yes, in WSL | no |
+
+- The smoke is `tools/smoke.ps1 -SelfTest` on Windows and `tools/smoke.sh --self-test` elsewhere: a
+  startup self-check, nine menu items, ODK's test run by OntoBoard itself, and both tabs.
+- Podman, and ODK's own tools on Linux or macOS, were not tried.
 - The comparisons with ROBOT and ODK in ODK's image are skipped where Docker is absent; the
   comparisons with their recorded runs are not.
-- Most of the Swing UI is checked by hand. Inside Protégé, a startup self-check and
-  `tools/smoke.ps1 -SelfTest` run nine menu items, ODK's test and both tabs on every release.
+- Most of the Swing UI is checked by hand, on Windows and Linux. Nothing is checked by hand on a
+  Mac.
 
 ## Web application
 

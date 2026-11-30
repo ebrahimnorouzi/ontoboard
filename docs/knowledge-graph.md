@@ -35,8 +35,10 @@ per thing.
 
 - `TYPE` names the row's class by its label; `I <property>` relates it to another row, by label or
   ID - sheets of one folder may name each other's rows.
-- **Declare the IDs' prefix in the graph file** (*Active ontology → Ontology Prefixes*), or every
-  row fails with *could not interpret*.
+- **The IDs' prefix must be declared in the graph file**, or every row fails with *could not
+  interpret*. When the sheets use one the graph lacks, *Knowledge graph → Edit sheets* shows
+  **Declare kg: as ...** beside its findings: it asks, declares the prefix and checks the sheets
+  again; *File → Save* keeps it. *Active ontology → Ontology Prefixes* does the same.
 - `AL rdfs:label@en` names the row (`A rdfs:label@en` does not).
 - **Type dates and numbers in the cell** - `2026-11-01T18:00:00^^xsd:dateTime` - or in the column,
   `AT dcterms:date^^xsd:date`, not both.
@@ -62,15 +64,25 @@ sheet and *Add every sheet in its folder*: the sheets are read together, and *Ed
 the lot. A row that cannot be read is listed with its sheet, row and column; run *Check it, change
 nothing* first. *File → Save* keeps the result.
 
-*Build from sheets...* only ever adds: run it again after changing a label and the graph has both. To
-rebuild, undo the earlier run, or build into a fresh copy of the graph file - its header,
-prefixes and imports, no individuals.
+**Building a sheet again replaces what it built before.** A label corrected in the sheet replaces
+the old one; a row deleted takes its axioms with it; a row whose ID changed is taken out and added
+again. What would be taken away is shown first, each with the row it is about, and nothing changes
+before you agree; *Edit → Undo* takes the whole build back. What another sheet still says, what
+was changed by hand, and what a row with a problem had built stay as they are.
+
+For this, each build keeps a record beside the graph of what each sheet added,
+`<graph file>.ontoboard-built.json`: commit it with the project. A graph built before OntoBoard
+1.156.0 has none, and its first build asks whether what the sheets produce, which the graph
+already has, is theirs.
 
 ## 5. Ask it
 
 - *Reasoner → HermiT → Start reasoner*: whether the graph is consistent, and what each thing turns
   out to be - a pizza with a hot topping is a *spicy pizza* where the ontology defines one.
 - *Check and test → SPARQL...*: questions, such as which pizzas each pizzeria baked on a day.
+  With *Ask about: What is asserted and what the reasoner concludes* it answers from the reasoner's
+  conclusions as well: asked for every object, it finds the ovens and the pizzas, which are objects
+  through their classes.
 
 ## 6. Version it
 
