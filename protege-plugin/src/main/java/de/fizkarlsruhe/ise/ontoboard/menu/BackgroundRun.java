@@ -148,8 +148,11 @@ public final class BackgroundRun {
         }
     }
 
-    /** The open-question count of the run on this thread; null when no run is on it. */
-    static java.util.concurrent.atomic.AtomicInteger asking() {
+    /**
+     * The open-question count of the run on this thread; null when no run is on it. Public for
+     * the engine's question before a release on GitHub (E7, 1.156.0).
+     */
+    public static java.util.concurrent.atomic.AtomicInteger asking() {
         return ASKING.get();
     }
 
@@ -321,14 +324,17 @@ public final class BackgroundRun {
         }
     }
 
-    private static OperationResult cancelled(String what, long started) {
+    static OperationResult cancelled(String what, long started) {
+        long ran = System.currentTimeMillis() - started;
+        // A12 (1.156.0): with the time the run ran, not the builder's own, made at the stop:
+        // "Did not finish (0 ms)" after 19 s.
         return OperationResult.of(what)
-                .failed("Stopped after " + ((System.currentTimeMillis() - started) / 1000) + "s.")
+                .failed("Stopped after " + (ran / 1000) + "s.")
                 .note("An external command - a build, a script, a git command - was killed. An "
                         + "in-process ROBOT operation cannot be interrupted and may still be "
                         + "finishing in the background, but nothing it produces will be applied "
                         + "or shown.")
-                .build();
+                .build().tookAtLeast(ran);
     }
 
     /** The dialog's abandon button, so the caller can wire it after the worker exists. */

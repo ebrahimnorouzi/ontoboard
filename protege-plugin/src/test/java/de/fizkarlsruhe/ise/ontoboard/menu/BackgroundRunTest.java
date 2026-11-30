@@ -266,4 +266,17 @@ class BackgroundRunTest {
             assertTrue(finished.await(10, TimeUnit.SECONDS));
         }
     }
+
+    /**
+     * A12 (1.156.0): a run stopped after 19 s said "Did not finish (0 ms)": its result was made
+     * at the stop, and measured from there. It says how long the run ran.
+     */
+    @Test
+    void aStoppedRunSaysHowLongItRan() {
+        OperationResult stopped = BackgroundRun.cancelled("Rename IRIs",
+                System.currentTimeMillis() - 19_000);
+
+        assertTrue(stopped.getMillis() >= 19_000, stopped.getMillis() + " ms");
+        assertTrue(stopped.getSummary().contains("19s"), stopped.getSummary());
+    }
 }
