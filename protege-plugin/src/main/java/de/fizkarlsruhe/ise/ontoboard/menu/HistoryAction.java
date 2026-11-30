@@ -63,8 +63,18 @@ public class HistoryAction extends ProtegeOWLAction {
     private JButton onGitHub;
     /** The project's repository on GitHub, {@code owner/name}; null where its origin is not. */
     private String repository;
+    /** The ontology's id, which names its release files on GitHub. */
+    private String historyId;
+    /**
+     * The tags whose releases GitHub keeps files for (A6, 1.156.0): asked once per window, at
+     * the first opening on GitHub; null until then.
+     */
+    private java.util.Set<String> tagsWithFiles;
+    private boolean askingGitHub;
     private JLabel status;
     private OWLOntology workingCopy;
+    /** The working copy's file, whose project says which reasoner Release would use (A1). */
+    private File workingCopyFile;
 
     @Override
     public void initialise() {
@@ -105,23 +115,15 @@ public class HistoryAction extends ProtegeOWLAction {
         table.getColumnModel().getColumn(1).setCellRenderer(new TermsBar());
         // A release's version leads to it on GitHub (1.155.0, asked by the user).
         table.getColumnModel().getColumn(0).setCellRenderer(new VersionLink());
-        table.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent click) {
-                if (click.getButton() == java.awt.event.MouseEvent.BUTTON1
-                        && table.columnAtPoint(click.getPoint()) == 0) {
-                    String link = linkOf(table.rowAtPoint(click.getPoint()));
-                    if (link != null) {
-                        browse(link);
-                    }
-                }
-            }
-        });
+        historyId = id;
+        tagsWithFiles = null;
+        table.addMouseListener(new VersionClicks(table, this::linkOf, this::openOnGitHub));
         table.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override
             public void mouseMoved(java.awt.event.MouseEvent moved) {
+                int row = table.rowAtPoint(moved.getPoint());
                 boolean onALink = table.columnAtPoint(moved.getPoint()) == 0
-                        && linkOf(table.rowAtPoint(moved.getPoint())) != null;
+                        && onTheText(table, row, moved.getPoint()) && linkOf(row) != null;
                 table.setCursor(java.awt.Cursor.getPredefinedCursor(onALink
                         ? java.awt.Cursor.HAND_CURSOR : java.awt.Cursor.DEFAULT_CURSOR));
             }
@@ -171,7 +173,7 @@ public class HistoryAction extends ProtegeOWLAction {
         onGitHub.addActionListener(e -> {
             String link = linkOf(table.getSelectedRow());
             if (link != null) {
-                browse(link);
+                openOnGitHub(link);
             }
         });
         JButton close = new JButton("Close");
@@ -225,6 +227,7 @@ public class HistoryAction extends ProtegeOWLAction {
     /** Reads the releases and the working copy, and shows them. */
     private void read(final String id, final List<ReleaseHistory.Entry> kept,
             final File editFile) {
+        workingCopyFile = editFile;
         status.setText("Reading " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
                 + "...");
         new SwingWorker<List<ReleaseHistory.Version>, String>() {
@@ -257,14 +260,17 @@ public class HistoryAction extends ProtegeOWLAction {
                     against.addItem(version.getName());
                 }
                 int releases = versions.size() - 1;
+                // A1 (1.156.0): how the working copy was reasoned - as Release would - said.
+                String reasoning = versions.isEmpty() ? null : versions.get(0).getReasoning();
                 status.setText(releases <= 0
                         ? "No releases yet. A release is a git tag such as v1.0.0 that holds "
                                 + id + ".owl, or a copy under releases/. "
                                 + "Build and release > Release... makes one, and it will be "
                                 + "listed here."
                         : releases + " release" + (releases == 1 ? "" : "s") + ", newest first, "
-                                + "and the working copy above them. Choose one to see what "
-                                + "changed in it.");
+                                + "and the working copy above them"
+                                + (reasoning == null ? "" : " - " + reasoning)
+                                + ". Choose one to see what changed in it.");
                 if (!versions.isEmpty()) {
                     table.setRowSelectionInterval(0, 0);
                 }
@@ -347,6 +353,8 @@ public class HistoryAction extends ProtegeOWLAction {
                     fetch.setEnabled(true);
                     return;
                 }
+                // A6 (1.156.0): the same answer says which releases keep their files there.
+                tagsWithFiles = tagsOf(listed);
                 java.util.Set<String> have = new java.util.HashSet<String>();
                 for (ReleaseHistory.Version version : versions) {
                     have.add(version.getName());
@@ -542,7 +550,7 @@ public class HistoryAction extends ProtegeOWLAction {
         new SwingWorker<ReleaseHistory.Version, Void>() {
             @Override
             protected ReleaseHistory.Version doInBackground() throws Exception {
-                return ReleaseHistory.compare(earlier, later, workingCopy);
+                return ReleaseHistory.compare(earlier, later, workingCopy, workingCopyFile);
             }
 
             @Override
@@ -553,7 +561,8 @@ public class HistoryAction extends ProtegeOWLAction {
                             compared.getPropertiesAdded(), compared.getPropertiesRemoved(),
                             compared.getIndividualsAdded(), compared.getIndividualsRemoved());
                     status.setText("Compared " + earlier.getName() + " with "
-                            + later.getName() + ".");
+                            + later.getName() + (compared.getReasoning() == null ? "."
+                                    : ": " + compared.getReasoning() + "."));
                 } catch (Exception failed) {
                     status.setText("Could not compare them: " + failed.getMessage());
                 }
@@ -569,10 +578,7 @@ public class HistoryAction extends ProtegeOWLAction {
         text.append("<p><b>").append(escape(after.getName())).append("</b>")
                 .append(after.getVersionInfo().isEmpty() || after.isWorkingCopy() ? ""
                         : " &middot; version label " + escape(after.getVersionInfo()))
-                .append(" &middot; ").append(counts.getClasses()).append(" classes, ")
-                .append(counts.getProperties()).append(" properties, ")
-                .append(counts.getIndividuals()).append(" individuals, ")
-                .append(counts.getLogicalAxioms()).append(" logical axioms")
+                .append(" &middot; ").append(countsLine(counts))
                 .append(counts.getObsolete() == 0 ? "" : ", " + counts.getObsolete() + " obsolete")
                 .append("</p>");
         List<String[]> rows = new ArrayList<String[]>();
@@ -593,9 +599,7 @@ public class HistoryAction extends ProtegeOWLAction {
             text.append(signed(propertiesAdded.size(), propertiesRemoved.size(), "properties"))
                     .append(signed(individualsAdded.size(), individualsRemoved.size(),
                             "individuals"));
-            text.append("Logical axioms ")
-                    .append(before.getCounts().getLogicalAxioms()).append(" &rarr; ")
-                    .append(counts.getLogicalAxioms()).append(".</p>");
+            text.append(axiomsLine(before.getCounts(), counts)).append("</p>");
             if (diff.count(ReleaseDiff.Change.REMOVED) > 0) {
                 text.append("<p style='color:#B06C00'><b>")
                         .append(diff.count(ReleaseDiff.Change.REMOVED))
@@ -617,6 +621,31 @@ public class HistoryAction extends ProtegeOWLAction {
         details.setText(html(text.toString()));
         details.setCaretPosition(0);
         changes.show(rows);
+    }
+
+    /**
+     * What a version holds, in words: "69 classes, 29 properties, 55 individuals, 273 logical
+     * axioms, imports included" - counted as its record and Compare count it, the SWRL rules said
+     * apart when there are any (D9, 1.156.0).
+     */
+    static String countsLine(ReleaseHistory.Counts counts) {
+        return counted(counts.getClasses(), "class", "classes") + ", "
+                + counted(counts.getProperties(), "property", "properties") + ", "
+                + counted(counts.getIndividuals(), "individual", "individuals") + ", "
+                + counted(counts.getLogicalAxioms(), "logical axiom", "logical axioms")
+                + ", imports included"
+                + (counts.getRules() == 0 ? "" : ", and " + counted(counts.getRules(),
+                        "SWRL rule", "SWRL rules"));
+    }
+
+    /** "Logical axioms, imports included: 172 &rarr; 273." (D9, 1.156.0). */
+    static String axiomsLine(ReleaseHistory.Counts before, ReleaseHistory.Counts after) {
+        return "Logical axioms, imports included: " + before.getLogicalAxioms() + " &rarr; "
+                + after.getLogicalAxioms() + ".";
+    }
+
+    private static String counted(int count, String one, String many) {
+        return count + " " + (count == 1 ? one : many);
     }
 
     private static String signed(int added, int removed, String what) {
@@ -692,9 +721,70 @@ public class HistoryAction extends ProtegeOWLAction {
         if (repository == null || (tag == null && folderName == null)) {
             return null;
         }
-        String base = "https://github.com/" + repository + "/tree/";
-        return tag != null ? base + pathSegment(tag)
-                : base + "HEAD/releases/" + pathSegment(folderName);
+        return tag != null ? linkFor(repository, tag, false)
+                : "https://github.com/" + repository + "/tree/HEAD/releases/"
+                        + pathSegment(folderName);
+    }
+
+    /**
+     * Where a tagged release is on GitHub (A6, 1.156.0): its release page where GitHub keeps its
+     * files, else the files as its tag holds them; null without a repository or a tag.
+     */
+    static String linkFor(String repository, String tag, boolean releaseHasAssets) {
+        if (repository == null || tag == null) {
+            return null;
+        }
+        return "https://github.com/" + repository
+                + (releaseHasAssets ? "/releases/tag/" : "/tree/") + pathSegment(tag);
+    }
+
+    /**
+     * Whether a point is on the text the version column draws in this row (A6, 1.156.0): the
+     * rest of the cell is a click on the row, which selects it.
+     */
+    static boolean onTheText(JTable table, int row, java.awt.Point at) {
+        if (row < 0 || row >= table.getRowCount()) {
+            return false;
+        }
+        Component drawn = table.prepareRenderer(table.getCellRenderer(row, 0), row, 0);
+        java.awt.Rectangle cell = table.getCellRect(row, 0, false);
+        java.awt.Insets insets = drawn instanceof javax.swing.JComponent
+                ? ((javax.swing.JComponent) drawn).getInsets() : new java.awt.Insets(0, 0, 0, 0);
+        int text = Math.max(0, drawn.getPreferredSize().width - insets.left - insets.right);
+        return new java.awt.Rectangle(cell.x + insets.left, cell.y,
+                Math.min(text, Math.max(0, cell.width - insets.left)), cell.height).contains(at);
+    }
+
+    /**
+     * A click on a version's text opens it on GitHub, once (A6, 1.156.0): Swing tells a
+     * double-click as a click and then a click of count two, and the browser opened twice.
+     */
+    static final class VersionClicks extends java.awt.event.MouseAdapter {
+        private final JTable table;
+        private final java.util.function.IntFunction<String> linkOf;
+        private final java.util.function.Consumer<String> browse;
+
+        VersionClicks(JTable table, java.util.function.IntFunction<String> linkOf,
+                java.util.function.Consumer<String> browse) {
+            this.table = table;
+            this.linkOf = linkOf;
+            this.browse = browse;
+        }
+
+        @Override
+        public void mouseClicked(java.awt.event.MouseEvent click) {
+            java.awt.Point at = click.getPoint();
+            int row = table.rowAtPoint(at);
+            if (click.getButton() != java.awt.event.MouseEvent.BUTTON1
+                    || click.getClickCount() != 1 || table.columnAtPoint(at) != 0
+                    || !onTheText(table, row, at)) {
+                return;
+            }
+            String link = linkOf.apply(row);
+            if (link != null) {
+                browse.accept(link);
+            }
+        }
     }
 
     /** A tag or a folder's name as one segment of a link's path. */
@@ -718,8 +808,76 @@ public class HistoryAction extends ProtegeOWLAction {
             return null;
         }
         ReleaseHistory.Entry release = versions.get(row).getRelease();
-        return release == null ? null : gitHubLink(repository, release.tag(),
+        if (release == null) {
+            return null;
+        }
+        if (release.tag() != null) {
+            return linkFor(repository, release.tag(),
+                    tagsWithFiles != null && tagsWithFiles.contains(release.tag()));
+        }
+        return gitHubLink(repository, null,
                 release.folder() == null ? null : release.folder().getName());
+    }
+
+    /**
+     * Opens a release on GitHub (A6, 1.156.0). At the first opening in a window, asks
+     * api.github.com once which releases keep their files there - ODK v1.6.1 keeps release files
+     * out of git, so the tag's tree has none of them - in the background, on the person's click
+     * as every other question to GitHub here is. Offline, or on any error, the tag's tree.
+     */
+    private void openOnGitHub(final String link) {
+        if (tagsWithFiles != null || repository == null || historyId == null) {
+            browse(withFiles(link));
+            return;
+        }
+        if (askingGitHub) {
+            return;
+        }
+        askingGitHub = true;
+        final String asked = repository;
+        final String id = historyId;
+        status.setText("Asking github.com which releases of " + asked + " keep their files...");
+        new SwingWorker<java.util.Set<String>, Void>() {
+            @Override
+            protected java.util.Set<String> doInBackground() throws Exception {
+                return tagsOf(de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.list(asked, id,
+                        de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener.real()));
+            }
+
+            @Override
+            protected void done() {
+                askingGitHub = false;
+                try {
+                    tagsWithFiles = get();
+                } catch (Exception offline) {
+                    tagsWithFiles = java.util.Collections.<String>emptySet();
+                }
+                browse(withFiles(link));
+                table.repaint();
+            }
+        }.execute();
+    }
+
+    /** The tags of these releases' files on GitHub. */
+    private static java.util.Set<String> tagsOf(
+            List<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset> listed) {
+        java.util.Set<String> tags = new java.util.HashSet<String>();
+        for (de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset asset : listed) {
+            tags.add(asset.tag());
+        }
+        return tags;
+    }
+
+    /** The link at its release's page, where GitHub is known to keep the release's files. */
+    private String withFiles(String link) {
+        if (tagsWithFiles != null) {
+            for (String tag : tagsWithFiles) {
+                if (link.equals(linkFor(repository, tag, false))) {
+                    return linkFor(repository, tag, true);
+                }
+            }
+        }
+        return link;
     }
 
     private void browse(String link) {
@@ -770,7 +928,8 @@ public class HistoryAction extends ProtegeOWLAction {
     private final class VersionsModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
         private final String[] columns = {"Version", "Terms", "Classes", "Properties",
-            "Individuals", "Logical axioms", "Obsolete", "What changed since the one before"};
+            "Individuals", "Logical axioms, imports included", "Obsolete",
+            "What changed since the one before"};
 
         @Override
         public int getRowCount() {

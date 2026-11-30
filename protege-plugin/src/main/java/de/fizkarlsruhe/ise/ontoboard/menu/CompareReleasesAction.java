@@ -156,9 +156,45 @@ public class CompareReleasesAction extends OntoBoardAction {
      * ({@link ReleaseHistory#asReleased}). Compared as it is, nfdicore's edit file, 20 axioms that
      * import its terms from two components, lost 356 terms against 3.0.5 (Phase 7, 2026-11-20).
      */
-    static OWLOntology workingCopy(OWLOntology open)
+    static ReleaseHistory.AsReleased workingCopy(OWLOntology open, File editFile)
             throws org.semanticweb.owlapi.model.OWLOntologyCreationException {
-        return ReleaseHistory.asReleased(open);
+        return ReleaseHistory.asReleasedFor(open, editFile);
+    }
+
+    /**
+     * The individuals one version has and the other does not, as History lists them: "Individual
+     * added" and "Individual removed", each with its short form (D9, 1.156.0).
+     */
+    static List<String[]> individualRows(OWLOntology earlier, OWLOntology later) {
+        java.util.Set<String> before = ReleaseHistory.individualsOf(earlier);
+        java.util.Set<String> after = ReleaseHistory.individualsOf(later);
+        List<String[]> rows = new java.util.ArrayList<String[]>();
+        for (String iri : after) {
+            if (!before.contains(iri)) {
+                rows.add(new String[] {"Individual added", ReleaseHistory.shortForm(iri), "", ""});
+            }
+        }
+        for (String iri : before) {
+            if (!after.contains(iri)) {
+                rows.add(new String[] {"Individual removed", ReleaseHistory.shortForm(iri), "",
+                    ""});
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * What Compare looks at, and the count History and a release's record show (D9, 1.156.0):
+     * "Compared: classes, properties and individuals, imports included. Logical axioms, imports
+     * included: 172 -> 273."
+     */
+    static String comparedNote(OWLOntology earlier, OWLOntology later) {
+        return "Compared: classes, properties and individuals, imports included. "
+                + "Logical axioms, imports included: "
+                + de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements
+                        .logicalAxiomsIncludingImports(earlier) + " -> "
+                + de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements
+                        .logicalAxiomsIncludingImports(later) + ".";
     }
 
     @Override
@@ -193,13 +229,21 @@ public class CompareReleasesAction extends OntoBoardAction {
         OWLOntology earlier;
         OWLOntology later;
         ReleaseHistory.Entry laterRelease;
+        // A1 (1.156.0): how the working copy was reasoned, said with the notes; null otherwise.
+        String reasoning = null;
         try {
             List<ReleaseHistory.Entry> releases = ReleaseHistory.releasesOf(projectRoot, id);
             earlier = publishedUrl.isEmpty()
                     ? load(find(releases, from, id))
                     : loadPublished(publishedUrl, result);
             laterRelease = WORKING_COPY.equals(to) ? null : find(releases, to, id);
-            later = laterRelease == null ? workingCopy(ontology) : load(laterRelease);
+            if (laterRelease == null) {
+                ReleaseHistory.AsReleased working = workingCopy(ontology, editFile);
+                later = working.ontology();
+                reasoning = working.said();
+            } else {
+                later = load(laterRelease);
+            }
         } catch (RobotException cannotLoad) {
             return result.failed(cannotLoad.getMessage()).build();
         } catch (org.semanticweb.owlapi.model.OWLOntologyCreationException cannotCopy) {
@@ -208,6 +252,9 @@ public class CompareReleasesAction extends OntoBoardAction {
         }
         result.note("From: " + from);
         result.note("To: " + to);
+        if (reasoning != null) {
+            result.note("Compared: " + reasoning + ".");
+        }
         // How each was checked, as its release recorded it: a comparison of two releases one
         // reasoner passed and another never asked is read differently (1.155.0).
         for (String checked : checkedNotes(editFile,
@@ -216,11 +263,16 @@ public class CompareReleasesAction extends OntoBoardAction {
         }
 
         ReleaseDiff diff = ReleaseDiff.between(earlier, later);
+        result.note(comparedNote(earlier, later));
         result.columns("Change", "Term", "Was", "Now");
         for (ReleaseDiff.TermChange change : diff.getChanges()) {
             result.row(change.getChange().getLabel(),
                     ReleaseDiff.shortForm(change.getIri()),
                     change.getBefore(), change.getAfter());
+        }
+        // D9 (1.156.0): the individuals too, as History lists them.
+        for (String[] row : individualRows(earlier, later)) {
+            result.row(row);
         }
 
         // Said as a warning, not a row, because it is the one outcome nobody downstream can undo.

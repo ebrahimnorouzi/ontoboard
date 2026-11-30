@@ -25,6 +25,55 @@ class CompareReleasesActionTest {
      * <p>As text, 0.10.0 sorts before 0.9.0, and "From must be an earlier release than To" refused
      * to compare a semantic project's ninth minor release with its tenth.
      */
+    private static org.semanticweb.owlapi.model.OWLOntology withIndividuals(String version,
+            String... names) throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        org.semanticweb.owlapi.model.OWLDataFactory df = manager.getOWLDataFactory();
+        org.semanticweb.owlapi.model.OWLOntology ontology = manager.createOntology(
+                org.semanticweb.owlapi.model.IRI.create("https://example.org/demo/" + version));
+        manager.addAxiom(ontology, df.getOWLSubClassOfAxiom(
+                df.getOWLClass(org.semanticweb.owlapi.model.IRI.create("https://example.org/demo/A")),
+                df.getOWLClass(org.semanticweb.owlapi.model.IRI.create("https://example.org/demo/B"))));
+        for (String name : names) {
+            manager.addAxiom(ontology, df.getOWLDeclarationAxiom(df.getOWLNamedIndividual(
+                    org.semanticweb.owlapi.model.IRI.create("https://example.org/demo/" + name))));
+        }
+        return ontology;
+    }
+
+    /** D9 (1.156.0): Compare lists the individuals added and removed, as History does. */
+    @Test
+    void compareListsIndividualsAsHistoryDoes() throws Exception {
+        List<String[]> rows = CompareReleasesAction.individualRows(
+                withIndividuals("1.0.0", "friday"), withIndividuals("1.1.0", "saturday"));
+
+        List<String> said = new ArrayList<String>();
+        for (String[] row : rows) {
+            said.add(String.join("|", row));
+        }
+        assertEquals(Arrays.asList("Individual added|saturday||", "Individual removed|friday||"),
+                said);
+    }
+
+    /** D9: each says what it counts - logical axioms with the imports, and what Compare looks at. */
+    @Test
+    void eachSaysWhatItCounts() throws Exception {
+        org.semanticweb.owlapi.model.OWLOntology earlier = withIndividuals("1.0.0", "friday");
+        org.semanticweb.owlapi.model.OWLOntology later =
+                withIndividuals("1.1.0", "friday", "saturday");
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory.Counts counts =
+                de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory.countsOf(later);
+
+        assertTrue(HistoryAction.countsLine(counts).endsWith("1 logical axiom, imports included"),
+                HistoryAction.countsLine(counts));
+        assertEquals("Logical axioms, imports included: 1 &rarr; 1.", HistoryAction.axiomsLine(
+                de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory.countsOf(earlier), counts));
+        String note = CompareReleasesAction.comparedNote(earlier, later);
+        assertTrue(note.contains("classes, properties and individuals"), note);
+        assertTrue(note.contains("Logical axioms, imports included: 1 -> 1"), note);
+    }
+
     @Test
     void versionsCompareAsVersions() {
         assertTrue(CompareReleasesAction.isEarlier("0.9.0", "0.10.0"));
@@ -124,10 +173,15 @@ class CompareReleasesActionTest {
                         component.getOntologyID().getOntologyIRI().get())));
         assertEquals(2, open.getImportsClosure().size(), "the component is imported");
 
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory.AsReleased working =
+                CompareReleasesAction.workingCopy(open, edit);
         ReleaseDiff diff = ReleaseDiff.between(CompareReleasesAction.release(edit, "1.0.0"),
-                CompareReleasesAction.workingCopy(open));
+                working.ontology());
 
         assertEquals(java.util.Collections.emptyList(), diff.getChanges(), diff.summary());
+        // A1 (1.156.0): with the reasoner Release would use - HermiT, as the project names none -
+        // and Compare says so.
+        assertEquals("the working copy reasoned with HermiT, as Release would", working.said());
     }
 
     private static String demo(String... classes) {

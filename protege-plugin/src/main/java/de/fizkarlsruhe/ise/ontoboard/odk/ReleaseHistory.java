@@ -62,15 +62,28 @@ public final class ReleaseHistory {
         private final int individuals;
         private final int logicalAxioms;
         private final int obsolete;
+        private final int rules;
 
         Counts(int classes, int objectProperties, int dataProperties, int individuals,
                 int logicalAxioms, int obsolete) {
+            this(classes, objectProperties, dataProperties, individuals, logicalAxioms, obsolete,
+                    0);
+        }
+
+        Counts(int classes, int objectProperties, int dataProperties, int individuals,
+                int logicalAxioms, int obsolete, int rules) {
             this.classes = classes;
             this.objectProperties = objectProperties;
             this.dataProperties = dataProperties;
             this.individuals = individuals;
             this.logicalAxioms = logicalAxioms;
             this.obsolete = obsolete;
+            this.rules = rules;
+        }
+
+        /** The SWRL rules, imports included, which are not counted as logical axioms (D9). */
+        public int getRules() {
+            return rules;
         }
 
         public int getClasses() {
@@ -99,7 +112,10 @@ public final class ReleaseHistory {
             return classes + getProperties() + individuals;
         }
 
-        /** Axioms that say something about the domain - not declarations or annotations. */
+        /**
+         * Axioms that say something about the domain - not declarations or annotations - with the
+         * imports', as ROBOT counts them: SWRL rules apart ({@link #getRules}).
+         */
         public int getLogicalAxioms() {
             return logicalAxioms;
         }
@@ -412,6 +428,8 @@ public final class ReleaseHistory {
         private final List<String> individualsRemoved;
         /** Why it could not be read, or null when it was. */
         private String whyUnreadable;
+        /** For the working copy: how it was reasoned, as the views say it; null for a release. */
+        private String reasoning;
 
         /** A release that could not be read: shown, with why, and compared with nothing. */
         static Version unreadable(String name, File file, Entry release, String why) {
@@ -420,6 +438,14 @@ public final class ReleaseHistory {
                     null, none, none, none, none);
             version.whyUnreadable = why;
             return version;
+        }
+
+        /**
+         * For the working copy, how it was reasoned (A1, 1.156.0): "the working copy reasoned with
+         * HermiT, as Release would", or why it was compared without reasoning; null for a release.
+         */
+        public String getReasoning() {
+            return reasoning;
         }
 
         /** Whether it could be read; when not, {@link #describeChange} says why. */
@@ -598,8 +624,11 @@ public final class ReleaseHistory {
             if (progress != null) {
                 progress.reading(WORKING_COPY, total, total);
             }
-            versions.add(versionOf(WORKING_COPY, workingCopyFile, null, asReleased(workingCopy),
-                    previous));
+            AsReleased working = asReleasedFor(workingCopy, workingCopyFile);
+            Version version = versionOf(WORKING_COPY, workingCopyFile, null, working.ontology(),
+                    previous);
+            version.reasoning = working.said();
+            versions.add(version);
         }
         Collections.reverse(versions);
         return versions;
@@ -623,14 +652,30 @@ public final class ReleaseHistory {
      */
     public static Version compare(Version earlier, Version later, OWLOntology workingCopy)
             throws OWLOntologyCreationException {
-        return versionOf(later.getName(), later.getFile(), later.getRelease(),
-                read(later, workingCopy), read(earlier, workingCopy));
+        return compare(earlier, later, workingCopy, null);
     }
 
-    private static OWLOntology read(Version version, OWLOntology workingCopy)
-            throws OWLOntologyCreationException {
+    /**
+     * The same, the working copy reasoned as Release would for {@code editFile}'s project, and
+     * how, in {@link Version#getReasoning} (A1, 1.156.0).
+     */
+    public static Version compare(Version earlier, Version later, OWLOntology workingCopy,
+            File editFile) throws OWLOntologyCreationException {
+        String[] reasoning = new String[1];
+        OWLOntology laterOntology = read(later, workingCopy, editFile, reasoning);
+        OWLOntology earlierOntology = read(earlier, workingCopy, editFile, reasoning);
+        Version compared = versionOf(later.getName(), later.getFile(), later.getRelease(),
+                laterOntology, earlierOntology);
+        compared.reasoning = reasoning[0];
+        return compared;
+    }
+
+    private static OWLOntology read(Version version, OWLOntology workingCopy, File editFile,
+            String[] reasoning) throws OWLOntologyCreationException {
         if (version.isWorkingCopy()) {
-            return asReleased(workingCopy);
+            AsReleased working = asReleasedFor(workingCopy, editFile);
+            reasoning[0] = working.said();
+            return working.ontology();
         }
         if (version.getRelease() != null) {
             return version.getRelease().load();
@@ -686,14 +731,19 @@ public final class ReleaseHistory {
                 obsolete++;
             }
         }
+        // D9 (1.156.0): counted as a release's record and Compare count it, ROBOT's way.
         return new Counts(classes, objectProperties, dataProperties,
                 ontology.getIndividualsInSignature(Imports.INCLUDED).size(),
-                ontology.getLogicalAxiomCount(Imports.INCLUDED), obsolete);
+                de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements
+                        .logicalAxiomsIncludingImports(ontology), obsolete,
+                de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements
+                        .rulesIncludingImports(ontology));
     }
 
     /**
      * The working copy as a release would hold it: its imports folded in, then reasoned with
-     * ELK, relaxed and reduced - what ODK's full release, the one {@code <id>.owl} is, does.
+     * {@code reasoner}, relaxed and reduced - what ODK's full release, the one {@code <id>.owl}
+     * is, does.
      *
      * <p>Because a release is all of these and the edit file is none. Compared as they are, every
      * term an import brings in was reported as removed since the last release, and every parent
@@ -703,10 +753,74 @@ public final class ReleaseHistory {
      * were at 3.0.5 came back "27 moved" against 3.0.5 (Phase 7, 2026-11-20); reasoned, relaxed
      * and reduced, they match it. As far as it got, if the reasoner cannot finish - which is still
      * right about everything but inferred parents.
+     *
+     * <p>With the reasoner Release would use since 1.156.0 (A1): History and Compare reasoned with
+     * ELK whatever the project said, so a parent only HermiT infers showed as a move.
      */
-    public static OWLOntology asReleased(OWLOntology workingCopy)
+    public static OWLOntology asReleased(OWLOntology workingCopy,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner)
             throws OWLOntologyCreationException {
-        OWLOntology copy = merged(workingCopy);
+        return reasoned(workingCopy, reasoner).ontology;
+    }
+
+    /**
+     * The working copy as a release holds it, and how it was reasoned, as the views say it
+     * (A1, 1.156.0).
+     */
+    public static final class AsReleased {
+        private final OWLOntology ontology;
+        private final String said;
+
+        AsReleased(OWLOntology ontology, String said) {
+            this.ontology = ontology;
+            this.said = said;
+        }
+
+        public OWLOntology ontology() {
+            return ontology;
+        }
+
+        /**
+         * "the working copy reasoned with HermiT, as Release would", or "the working copy
+         * compared without reasoning: HermiT finds it inconsistent".
+         */
+        public String said() {
+            return said;
+        }
+    }
+
+    /**
+     * The working copy as a release would hold it, reasoned with the reasoner Release would use
+     * for {@code editFile}'s project ({@link ReleaseReasoners#preselected}): its own, else HermiT.
+     */
+    public static AsReleased asReleasedFor(OWLOntology workingCopy, File editFile)
+            throws OWLOntologyCreationException {
+        String name = ReleaseReasoners.preselected(editFile);
+        Reasoned done = reasoned(workingCopy, ReleaseReasoners.factory(name));
+        if (done.failure == null) {
+            return new AsReleased(done.ontology, "the working copy reasoned with " + name
+                    + ", as Release would");
+        }
+        String why = inconsistent(done.failure) ? name + " finds it inconsistent"
+                : name + " could not reason it (" + firstLineOf(done.failure) + ")";
+        return new AsReleased(done.ontology, done.reasonedAtAll
+                ? "the working copy reasoned with " + name + " but not relaxed and reduced: "
+                        + why
+                : "the working copy compared without reasoning: " + why);
+    }
+
+    /** What reasoning, relaxing and reducing made, and where it stopped. */
+    private static final class Reasoned {
+        OWLOntology ontology;
+        RuntimeException failure;
+        boolean reasonedAtAll;
+    }
+
+    private static Reasoned reasoned(OWLOntology workingCopy,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner)
+            throws OWLOntologyCreationException {
+        Reasoned done = new Reasoned();
+        done.ontology = merged(workingCopy);
         try {
             for (de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.Kind step
                     : new de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.Kind[] {
@@ -714,15 +828,32 @@ public final class ReleaseHistory {
                         de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.Kind.RELAX,
                         de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.Kind.REDUCE}) {
                 de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.Diff made =
-                        de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.preview(copy, step,
-                                de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.DEFAULT
-                                        .newFactory());
-                copy.getOWLOntologyManager().applyChanges(made.getChanges());
+                        de.fizkarlsruhe.ise.ontoboard.robot.RobotTransform.preview(done.ontology,
+                                step, reasoner);
+                done.ontology.getOWLOntologyManager().applyChanges(made.getChanges());
+                done.reasonedAtAll = true;
             }
         } catch (RuntimeException cannotReason) {
-            // Compared as far as it got.
+            // Compared as far as it got - and said, since 1.156.0 (A1): HermiT throws on an
+            // inconsistent copy, where the comparison went on in silence.
+            done.failure = cannotReason;
         }
-        return copy;
+        return done;
+    }
+
+    /** Whether the reasoner stopped because the ontology is inconsistent. */
+    private static boolean inconsistent(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            String said = cause.getMessage() == null ? "" : cause.getMessage();
+            if (cause.getClass().getSimpleName().contains("Inconsistent")
+                    || said.toLowerCase(java.util.Locale.ROOT).contains("inconsistent")) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 
     /** A copy of the ontology with its imports folded in, as a release has them. */
@@ -764,7 +895,8 @@ public final class ReleaseHistory {
         return iris;
     }
 
-    private static Set<String> individualsOf(OWLOntology ontology) {
+    /** The named individuals, imports included, by IRI: what History and Compare list (D9). */
+    public static Set<String> individualsOf(OWLOntology ontology) {
         Set<String> iris = new LinkedHashSet<String>();
         for (OWLEntity entity : ontology.getIndividualsInSignature(Imports.INCLUDED)) {
             iris.add(entity.getIRI().toString());
