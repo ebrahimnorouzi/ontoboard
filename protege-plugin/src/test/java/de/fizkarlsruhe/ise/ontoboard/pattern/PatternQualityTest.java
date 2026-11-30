@@ -113,7 +113,8 @@ class PatternQualityTest {
     private static String[] sourceOf(String id) throws Exception {
         JsonNode metadata = new ObjectMapper().readTree(new File(new File(patternsDirectory(), id), "metadata.json"));
         return PatternCuration.Licences.read(new File(patternsDirectory(), "licences.tsv"))
-                .of(metadata.path("source").asText(null), metadata.path("pattern_iri").asText(null));
+                .forPattern(metadata.path("source").asText(null),
+                        metadata.path("pattern_iri").asText(null));
     }
 
     @Test

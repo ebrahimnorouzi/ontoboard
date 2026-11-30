@@ -12,6 +12,7 @@
 <http://purl.org/net/detectorfinalstate/> rdf:type owl:Ontology ;
                                            owl:imports <http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl> ;
                                            dcterms:description "This pattern represent schematic model for data obtained from results of high-energy physics experiments, such as ones ran in the CERN's Large Hadron Collider. Specifically, this pattern models the notion of Detector Final State, a composition obatined by a selection of some target characteristics concerning physics measurements and parameters of experiments."^^xsd:string ;
+                                           dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> ;
                                            dcterms:title "Detectorfinalstate Pattern"^^xsd:string ;
                                            cpannotationschema:coversRequirements "Retrieve all analyses requireing particles to have an invariant mass near the Z pole." ,
                                                                                  "Retrieve all analyses requiring large missing energy." ,
@@ -19,9 +20,10 @@
                                                                                  "Retrieve all analyses that veto extra leptons." ;
                                            cpannotationschema:hasIntent "This pattern represent schematic model for data obtained from results of high-energy physics experiments, such as ones ran in the CERN's Large Hadron Collider. Specifically, this pattern models the notion of Detector Final State, a composition obatined by a selection of some target characteristics concerning physics measurements and parameters of experiments."^^xsd:string ;
                                            cpannotationschema:scenarios "Representing detection of final state of a high-energy physics experiment." ;
-                                           rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x5; term declared x5;
+                                           rdfs:comment """Curated by OntoBoard 1.156.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x6; term declared x6;
 - header: dcterms:title \"Detectorfinalstate Pattern\" - the library's name for the pattern
 - header: dcterms:description - the library's description of the pattern
+- header: dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> - https://raw.githubusercontent.com/Vocamp/DetectorFinalState/master/LICENSE
 Each change is listed under \"curated\" in the pattern's metadata.json in OntoBoard's pattern library."""@en .
 
 #################################################################
@@ -31,6 +33,11 @@ Each change is listed under \"curated\" in the pattern's metadata.json in OntoBo
 ###  http://purl.org/dc/terms/description
 dcterms:description rdf:type owl:AnnotationProperty ;
                     rdfs:label "Description (DC terms)"@en .
+
+
+###  http://purl.org/dc/terms/license
+dcterms:license rdf:type owl:AnnotationProperty ;
+                rdfs:label "License"@en .
 
 
 ###  http://purl.org/dc/terms/title

@@ -11,7 +11,7 @@
 id	imports	pattern_axioms	pattern_consistent	pattern_unsat	example_axioms	merged_consistent	merged_unsat	notes
 actingfor	1	46	true	none	7	true	none	
 actuation-actuator-effect	0	263	true	none	48	true	none	
-affordance	4	66	true	none	38	true	none	
+affordance	4	68	true	none	38	true	none	
 agent-role	0	16	true	none	24	true	none	
 agentrole	2	38	true	none	21	true	none	
 airline	1	35	true	none	11	true	none	
@@ -43,7 +43,7 @@ controlflow	2	135	true	none	55	true	none
 countingas	2	26	true	none	14	true	none	
 description	0	16	true	none	8	true	none	
 descriptionandsituation	4	60	true	none	21	true	none	
-detectorfinalstate	1	94	true	none	27	true	none	
+detectorfinalstate	1	96	true	none	27	true	none	
 digitalvideo	1	300	true	none	94	true	none	
 eep	0	1566	true	none	121	true	none	
 ethnicgroup	2	241	true	none	59	true	none	
@@ -62,7 +62,7 @@ intensionextension	1	71	true	none	29	true	none
 invoice	1	150	true	none	51	true	none	
 linnaeantaxonomy	1	124	true	none	28	true	none	
 list	2	81	true	none	32	true	none	
-material-transformation	2	59	true	none	27	true	none	
+material-transformation	2	61	true	none	27	true	none	
 move	1	91	true	none	23	true	none	
 mwo-material-entity-description	0	325	true	none	39	true	none	
 mwo-process-agent-role	0	163	true	none	12	true	none	
@@ -142,7 +142,7 @@ smarthome-property	1	22	true	none	24	true	none
 smarthome-sensing	2	100	true	none	45	true	none	
 smarthome-situation	1	30	true	none	36	true	none	
 smarthome-timeinterval	1	69	true	none	21	true	none	
-spatial-graph-adapter-sga	0	57	true	none	-	-	none	no example.ttl
+spatial-graph-adapter-sga	0	59	true	none	-	-	none	no example.ttl
 spatial-object	0	16	true	none	26	true	none	
 spatiotemporalextent	2	37	true	none	28	true	none	
 speciesbathymetry	2	48	true	none	31	true	none	

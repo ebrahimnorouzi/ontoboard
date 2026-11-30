@@ -47,7 +47,7 @@ against the papers' claims.
   is saved beside the ontology.
 - Collaboration is **axiom-level**, so two people editing different axioms never interleave into
   a third axiom neither wrote. See [Conflicts and concurrent editing](conflicts.md).
-- A **pattern library** of 162 design patterns, each reasoned over and all but one with a worked example.
+- A **pattern library** of 162 design patterns, each reasoned over and all but two with a worked example.
 
 ## Where it is behind
 

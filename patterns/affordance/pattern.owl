@@ -76,10 +76,12 @@ Otherwise, if the battery is in critical level, then X go recharging itself.
   aff:hasTask :Recharge  .
 &lt;/pre&gt;</dc:description>
         <dc:title xml:lang="en">Affordance Ontology</dc:title>
+        <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
         <j.0:coversRequirements xml:lang="en">What are the tasks afforded in a certain situation?</j.0:coversRequirements>
         <j.0:coversRequirements xml:lang="en">Which is the strength of an Affordance?</j.0:coversRequirements>
         <j.0:hasIntent xml:lang="en">To represent the model for supporting the action selection mechanism.</j.0:hasIntent>
-        <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x13; term declared x5;
+        <rdfs:comment xml:lang="en">Curated by OntoBoard 1.156.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x14; term declared x6;
+- header: dcterms:license &lt;https://creativecommons.org/licenses/by/4.0/&gt; - https://raw.githubusercontent.com/luigi-asprino/MON/main/README.md
 Each change is listed under &quot;curated&quot; in the pattern&apos;s metadata.json in OntoBoard&apos;s pattern library.</rdfs:comment>
     </owl:Ontology>
     
@@ -108,6 +110,14 @@ Each change is listed under &quot;curated&quot; in the pattern&apos;s metadata.j
 
     <owl:AnnotationProperty rdf:about="http://purl.org/dc/elements/1.1/title">
         <rdfs:label xml:lang="en">Title</rdfs:label>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- http://purl.org/dc/terms/license -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/license">
+        <rdfs:label xml:lang="en">License</rdfs:label>
     </owl:AnnotationProperty>
     
 

@@ -85,7 +85,7 @@ final class PatternCuration {
 
     /** How the comment begins - the import carries it to a project's module by this (ImportProvenance). */
     static final String CURATED = de.fizkarlsruhe.ise.ontoboard.robot.ImportProvenance.CURATED;
-    static final String VERSION = "1.155.0";
+    static final String VERSION = "1.156.0";
 
     private static final String SKOS = "http://www.w3.org/2004/02/skos/core#";
     private static final String DCTERMS = "http://purl.org/dc/terms/";
@@ -178,6 +178,18 @@ final class PatternCuration {
                 rows.add(new String[] {cells[0], cells[1], cells[2]});
             }
             return new Licences(rows);
+        }
+
+        /**
+         * The row for a pattern: the one its own IRI starts with, else the one its source does.
+         *
+         * <p>G4 (1.156.0): a pattern the ODP portal lists but its publisher publishes elsewhere
+         * has its publisher's licence, read where the pattern's own IRI leads - not the portal's
+         * "none found", which the longest prefix of either address could pick.
+         */
+        String[] forPattern(String source, String patternIri) {
+            String[] own = of(patternIri);
+            return own != null ? own : of(source);
         }
 
         /** The row whose prefix is the longest that one of {@code urls} starts with, or null. */
@@ -605,7 +617,7 @@ final class PatternCuration {
         }
         if (!has(ontology, DCTERMS + "license")) {
             OWLAnnotationValue own = valueOf(ontology, CC_LICENSE);
-            String[] row = licences.of(metadata.path("source").asText(null),
+            String[] row = licences.forPattern(metadata.path("source").asText(null),
                     metadata.path("pattern_iri").asText(null));
             if (own != null) {
                 add(ontology, DCTERMS + "license", own);
