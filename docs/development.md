@@ -33,6 +33,14 @@ git config core.hooksPath .githooks    # once per clone
 
 `--no-verify` for a commit it misjudges, with the reason in the message.
 
+### Releasing
+
+A version is loaded in Protégé before it is released (`tools/smoke.ps1`, `tools/smoke.sh`), and
+its receipt, `protege-plugin/tools/smoke-receipt/<version>.txt`, names the jar the smoke ran by its
+sha256. That jar is the release: it is uploaded with `gh release create`, beside a copy named
+`ontoboard.jar` and `THIRD-PARTY-NOTICES.txt`. `release.yml` builds nothing: it checks that the
+release offers those bytes, and puts a release that does not back to a draft.
+
 ### End-to-end runs
 
 ```bash
