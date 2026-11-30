@@ -125,6 +125,15 @@ public final class VersionIriShape {
         return pattern;
     }
 
+    /**
+     * Whether each file of a release gets an IRI of its own: the pattern has a {@code {file}}
+     * part. Without one every file gets the release's one IRI - the import modules too, as ODK's
+     * import recipes read the same variable (D1, 1.156.0).
+     */
+    public boolean hasFilePart() {
+        return pattern.contains(FILE);
+    }
+
     /** The version IRI of one file of a release. */
     public String iriFor(String ontbase, String version, String file) {
         return filled(ontbase, version, checked("file name", file, "[A-Za-z0-9._/-]+"));

@@ -14,9 +14,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.EntityType;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLOntology;
 
@@ -41,6 +43,9 @@ public final class OdkRelease {
     /** The box that lets a release that cannot be compared with the last one go on (F6). */
     public static final String UNCOMPARED_LABEL =
             "Release even when it cannot be compared with the last release";
+
+    /** The box that fetches the imports again first; a stop names it (D7, 1.156.0). */
+    public static final String REFRESH_LABEL = "Refresh the imports first";
 
     /** A full release prints tens of thousands of lines; the transcript keeps this many. */
     static final int MAX_LINES = 4000;
@@ -379,6 +384,18 @@ public final class OdkRelease {
         default boolean goOnWithoutVerdict(ReleaseVerdict verdict) {
             return false;
         }
+
+        /**
+         * Whether to put back the files the release's run changed, now that it has stopped (D6,
+         * 1.156.0): asked once, with every file named, before the stop is reported. No keeps them
+         * as the run left them.
+         *
+         * @param changed the files that differ from the copy kept before the run, sorted
+         * @param why     why the release stopped, as the result will say it
+         */
+        default boolean putBack(List<File> changed, String why) {
+            return false;
+        }
     }
 
     /**
@@ -593,6 +610,8 @@ public final class OdkRelease {
         private final String summary;
 
         private final ReleaseVerdict verdict;
+        private final List<List<String>> removedTerms;
+        private final List<String> removedTermIris;
 
         private Outcome(String failure, Log log, boolean committed, String tag, String summary) {
             this.failure = failure;
@@ -604,6 +623,23 @@ public final class OdkRelease {
             this.tag = tag;
             this.summary = summary;
             this.verdict = log.verdict;
+            this.removedTerms = Collections.unmodifiableList(
+                    new ArrayList<List<String>>(log.removedTerms));
+            this.removedTermIris = Collections.unmodifiableList(
+                    new ArrayList<String>(log.removedTermIris));
+        }
+
+        /**
+         * Every published term this release no longer has, a row each: the term, the import that
+         * held it before the release's run, and its kind (D7, 1.156.0). Empty when none is gone.
+         */
+        public List<List<String>> getRemovedTerms() {
+            return removedTerms;
+        }
+
+        /** The IRI of each row of {@link #getRemovedTerms}, in their order. */
+        public List<String> getRemovedTermIris() {
+            return removedTermIris;
         }
 
         /** What the release's reasoner said before anything was built; null if it was not asked. */
@@ -666,6 +702,8 @@ public final class OdkRelease {
         private final List<File> written = new ArrayList<File>();
         private final List<String> warnings = new ArrayList<String>();
         private final List<String> later = new ArrayList<String>();
+        private final List<List<String>> removedTerms = new ArrayList<List<String>>();
+        private final List<String> removedTermIris = new ArrayList<String>();
 
         /**
          * The git commands that were not run, kept as lines to copy. The sentence that says
@@ -759,8 +797,10 @@ public final class OdkRelease {
             log.warn("Checked and released with " + asking + ". " + misses);
         }
 
-        // What builds it: the project's own script when it has one, else ODK's target.
+        // What builds it: the project's own script when it has one, else ODK's target - one run of
+        // make, or two where the imports are refreshed with their own version IRIs (D1, 1.156.0).
         List<String> command;
+        List<List<String>> runs;
         boolean passThrough = false;
         ReleaseRun.Script script;
         try {
@@ -781,6 +821,7 @@ public final class OdkRelease {
                 } else {
                     command = Arrays.asList("sh", script.file().getName());
                 }
+                runs = Collections.singletonList(command);
                 passThrough = new File(facts.ontology(), "run.sh").isFile();
                 if (chosen != null) {
                     log.warn("The project's " + script.file().getName() + " reasons with the "
@@ -795,8 +836,9 @@ public final class OdkRelease {
                             + "Release with ODK's shape, " + VersionIriShape.of(
                                     VersionIriShape.Kind.ODK).pattern() + ".");
                 }
-                command = ReleaseRun.makeArguments(version, request.shape, facts.ontbase(),
+                runs = ReleaseRun.releaseRuns(version, request.shape, facts.ontbase(),
                         request.refreshImports, chosen);
+                command = runs.get(runs.size() - 1);
             }
         } catch (IllegalStateException cannotRead) {
             return log.failed(cannotRead.getMessage());
@@ -804,24 +846,44 @@ public final class OdkRelease {
             return log.failed(cannotSay.getMessage());
         }
 
-        ProcessRunner.Outcome built;
+        // D6 (1.156.0): what the runs may rewrite, kept until the release goes on, so that a stop
+        // can name what changed and put it back.
+        ReleaseSnapshot snapshot = null;
+        try {
+            snapshot = ReleaseSnapshot.take(facts.root(), facts.ontology());
+        } catch (IOException | RuntimeException cannotKeep) {
+            log.warn("No copy of the files the release may rewrite could be kept ("
+                    + cannotKeep.getMessage() + "), so if it stops they cannot be put back.");
+        }
+        ProcessRunner.Outcome built = null;
+        int runsDone = 0;
         try {
             if (script == null) {
                 // What a test left behind is not taken for the release's own.
                 ProcessRunner.Outcome cleaned = ran(ReleaseRun.cleanArguments(), false, odk,
                         log);
                 if (!cleaned.isSuccess()) {
-                    return log.failed(MakeRun.explain("clean", cleaned)
-                            + " Nothing was built, copied, committed or tagged.");
+                    return stopped(log, snapshot, asks, facts.root(),
+                            MakeRun.explain("clean", cleaned)
+                                    + " Nothing was built, copied, committed or tagged.");
                 }
             }
-            built = ran(command, passThrough, odk, log);
+            for (List<String> run : runs) {
+                command = run;
+                built = ran(run, passThrough, odk, log);
+                if (!built.isSuccess()) {
+                    break;
+                }
+                runsDone++;
+            }
         } catch (IOException cannotStart) {
-            return log.failed(cannotStart.getMessage() + " Nothing was built, copied, "
-                    + "committed or tagged.");
+            return stopped(log, snapshot, asks, facts.root(), cannotStart.getMessage()
+                    + (runsDone == 0 ? " Nothing was built, copied, committed or tagged."
+                            : " The imports were refreshed; nothing else was built, and nothing "
+                                    + "was copied, committed or tagged."));
         }
         if (!built.isSuccess()) {
-            return log.failed((script == null
+            return stopped(log, snapshot, asks, facts.root(), (script == null
                     ? whyTheBuildStopped(command.get(1), built, request.editFile)
                     : whyTheScriptStopped(script, built))
                     + " Nothing was copied, committed or tagged.");
@@ -842,15 +904,15 @@ public final class OdkRelease {
             why = cannotStart.getMessage();
         }
         if (assets.isEmpty()) {
-            return log.failed("The release was built, but 'make show_release_assets' did not "
-                    + "say which files it is made of (" + why + "), so nothing was copied, "
-                    + "committed or tagged. The files are at the top of the project: commit "
-                    + "them yourself, or bring the project's Makefile up to date with "
-                    + "OntoBoard > Project > Update project files... and release again.");
+            return stopped(log, snapshot, asks, facts.root(), "The release was built, but 'make "
+                    + "show_release_assets' did not say which files it is made of (" + why
+                    + "), so nothing was copied, committed or tagged. The files are at the top of "
+                    + "the project: commit them yourself, or bring the project's Makefile up to "
+                    + "date with OntoBoard > Project > Update project files... and release again.");
         }
         log.written.addAll(assets);
         if (asks != null && asks.stopped()) {
-            return log.failed(STOPPED_ONCE_BUILT);
+            return stopped(log, snapshot, asks, facts.root(), STOPPED_ONCE_BUILT);
         }
 
         // Against the release before it. A term that is gone rather than obsoleted breaks every
@@ -889,7 +951,8 @@ public final class OdkRelease {
             }
             if (uncompared != null) {
                 if (!request.releaseUncompared) {
-                    return log.failed(uncompared + " ODK built the release files and put them "
+                    return stopped(log, snapshot, asks, facts.root(), uncompared
+                            + " ODK built the release files and put them "
                             + "at the top of the project; nothing was copied to releases/, "
                             + "committed or tagged. " + (after == null
                                     ? "Look at " + primary.getName() + ", which ODK's build "
@@ -903,19 +966,36 @@ public final class OdkRelease {
             }
         }
         if (diff != null && !diff.removals().isEmpty()) {
-            for (ReleaseDiff.TermChange removed : diff.removals()) {
-                log.warn("Removed: " + named(removed));
+            // D7 (1.156.0): every term gone is a row of the result's table, with the import that
+            // held it before this release's run - read from the copy D6 keeps - and its kind.
+            File imports = new File(facts.ontology(), "imports");
+            Map<IRI, String> heldBy = importsThatHeld(diff.removals(), imports,
+                    snapshot == null ? null : snapshot::before);
+            Set<IRI> byTheRefresh = request.refreshImports
+                    ? goneFromTheirModules(heldBy, imports) : Collections.<IRI>emptySet();
+            String ownPrefix = ownTermPrefix(facts.ontology(), facts.id());
+            List<List<String>> rows = removedRows(diff.removals(), heldBy, ownPrefix);
+            for (int at = 0; at < rows.size(); at++) {
+                log.removedTerms.add(rows.get(at));
+                log.removedTermIris.add(diff.removals().get(at).getIri().toString());
             }
             if (request.refuseRemovedTerms) {
-                return log.failed(whyTermsAreMissed(diff.removals(), last.version,
-                        ownTermPrefix(facts.ontology(), facts.id())));
+                return stopped(log, snapshot, asks, facts.root(), whyTermsAreMissed(
+                        diff.removals(), last.version, ownPrefix, heldBy, byTheRefresh,
+                        facts.id()));
             }
+            log.warn(goneSentence(diff.removals(), last.version) + ". The table lists each, "
+                    + "with the import that held it.");
         }
 
         // Holding two ontologies against each other takes its time on large ones: asked
         // again, before the first file of OntoBoard's own is written.
         if (asks != null && asks.stopped()) {
-            return log.failed(STOPPED_ONCE_BUILT);
+            return stopped(log, snapshot, asks, facts.root(), STOPPED_ONCE_BUILT);
+        }
+        // The release goes on: what it rewrote is the release now (D6).
+        if (snapshot != null) {
+            snapshot.discard();
         }
 
         // The copy that ODK's version IRIs point at, for a project that keeps one.
@@ -950,10 +1030,16 @@ public final class OdkRelease {
                     + "reasoner it chooses; " + log.verdict.reasoner() + " was asked before it "
                     + "ran.";
         }
-        String record = ReleaseRecord.markdown(ReleaseRecord.collect(facts.root(), facts.id(),
+        ReleaseRecord.Facts recordFacts = ReleaseRecord.collect(facts.root(), facts.id(),
                 version, java.time.LocalDate.now().toString(), odk.describe(),
                 checked,
-                last == null ? null : last.version, diff == null ? null : diff.summary()));
+                last == null ? null : last.version, diff == null ? null : diff.summary());
+        if (script == null) {
+            // D8 (1.156.0): the next release's form starts from this choice. A project's own
+            // script decides for itself, and its record says nothing of one.
+            recordFacts.importsRefreshed(request.refreshImports);
+        }
+        String record = ReleaseRecord.markdown(recordFacts);
         log.note("");
         for (String line : record.split("\n")) {
             log.note(line);
@@ -976,6 +1062,71 @@ public final class OdkRelease {
                 + (kept ? ", a copy under releases/" + version : "");
         return recorded(facts, version, assets, git, asks, log, done,
                 request.commitsNewFilesFirst(), request.newFiles(), tagMessage, started);
+    }
+
+    /** How many changed files a stop names before it counts the rest. */
+    private static final int CHANGED_NAMED = 8;
+
+    /**
+     * A release that stops after its runs began (D6, 1.156.0): the stop names every file the runs
+     * changed - against the copy kept before them - and the person is asked whether to put them
+     * back as they were. The copy goes either way, unless putting back failed: then the stop says
+     * where it is.
+     */
+    private static Outcome stopped(Log log, ReleaseSnapshot snapshot, Asks asks, File root,
+            String why) {
+        if (snapshot == null) {
+            return log.failed(why);
+        }
+        StringBuilder said = new StringBuilder(why);
+        try {
+            List<File> changed = snapshot.changed();
+            if (!changed.isEmpty()) {
+                List<String> names = new ArrayList<String>();
+                for (File file : changed) {
+                    names.add(root.getAbsoluteFile().toPath().relativize(
+                            file.getAbsoluteFile().toPath()).toString().replace('\\', '/'));
+                }
+                // The question names them; the result says what became of them in a clause, as a
+                // refusal is kept short for the log under it, which names them all.
+                String asked = why + (changed.size() == 1 ? " The run changed one file: "
+                        : " The run changed " + changed.size() + " files: ")
+                        + String.join(", ", names.subList(0, Math.min(CHANGED_NAMED,
+                                names.size())))
+                        + (names.size() > CHANGED_NAMED
+                                ? " and " + (names.size() - CHANGED_NAMED) + " more" : "")
+                        + ".";
+                boolean back = asks != null && asks.putBack(changed, asked);
+                if (back) {
+                    snapshot.restore();
+                    // What was put back is no longer written: the result's "Wrote:" named the
+                    // files put back (Task 10's probe walk).
+                    java.util.Set<java.nio.file.Path> givenBack =
+                            new java.util.HashSet<java.nio.file.Path>();
+                    for (File file : changed) {
+                        givenBack.add(file.toPath().toAbsolutePath().normalize());
+                    }
+                    log.written.removeIf(file -> givenBack.contains(
+                            file.toPath().toAbsolutePath().normalize()));
+                }
+                log.note("");
+                log.note((back ? "Put back as they were before the release: "
+                        : "Kept as the release's run left them: ") + String.join(", ", names));
+                said.append(changed.size() == 1
+                        ? (back ? " The file it changed was put back."
+                                : " The file it changed is kept; the log names it.")
+                        : (back ? " The " + changed.size() + " files it changed were put back."
+                                : " The " + changed.size() + " files it changed are kept; the "
+                                        + "log names them."));
+            }
+        } catch (IOException | RuntimeException cannotPutBack) {
+            said.append(" Not every file could be put back (").append(cannotPutBack.getMessage())
+                    .append("); the copy made before the run is kept in ")
+                    .append(snapshot.folder()).append('.');
+            return log.failed(said.toString());
+        }
+        snapshot.discard();
+        return log.failed(said.toString());
     }
 
     /** Said of a release the person stopped when ODK's part was done and OntoBoard's not begun. */
@@ -1327,6 +1478,138 @@ public final class OdkRelease {
                 + (removed.getBefore().isEmpty() ? "" : " (" + removed.getBefore() + ")");
     }
 
+    /** How many terms a stop's sentence names; the result's table holds every one (D7). */
+    private static final int NAMED_IN_A_STOP = 6;
+
+    /**
+     * "2 terms that the 1.0.0 release published are gone from this one: A and B" - every one,
+     * up to {@link #NAMED_IN_A_STOP}, then how many more the table lists (D7, 1.156.0: the stop
+     * named the first one "among them" and left the rest to the log).
+     */
+    static String goneSentence(List<ReleaseDiff.TermChange> removals, String previous) {
+        List<String> names = new ArrayList<String>();
+        for (ReleaseDiff.TermChange removed : removals) {
+            names.add(named(removed));
+        }
+        String listed;
+        if (names.size() > NAMED_IN_A_STOP) {
+            listed = String.join(", ", names.subList(0, NAMED_IN_A_STOP)) + " and "
+                    + (names.size() - NAMED_IN_A_STOP) + " more, which the table lists";
+        } else if (names.size() > 1) {
+            listed = String.join(", ", names.subList(0, names.size() - 1)) + " and "
+                    + names.get(names.size() - 1);
+        } else {
+            listed = names.isEmpty() ? "" : names.get(0);
+        }
+        return (removals.size() == 1 ? "1 term that the " + previous + " release published is "
+                : removals.size() + " terms that the " + previous + " release published are ")
+                + "gone from this one: " + listed;
+    }
+
+    /**
+     * A row of the result's table for each term gone: the term, the import that held it before
+     * the release's run - or "this project's own", or "-" when no module held it - and its kind,
+     * as the earlier release declares it (D7, 1.156.0).
+     */
+    static List<List<String>> removedRows(List<ReleaseDiff.TermChange> removals,
+            Map<IRI, String> heldBy, String ownPrefix) {
+        String namespace = namespaceOf(ownPrefix);
+        List<List<String>> rows = new ArrayList<List<String>>();
+        for (ReleaseDiff.TermChange removed : removals) {
+            String module = heldBy.get(removed.getIri());
+            String from = module != null ? module
+                    : namespace != null && removed.getIri().toString().startsWith(namespace)
+                            ? "this project's own" : "-";
+            rows.add(Arrays.asList(named(removed), from,
+                    removed.getType().getPrintName().toLowerCase(java.util.Locale.ROOT)));
+        }
+        return rows;
+    }
+
+    /**
+     * For each term gone, the import module that held it before this release's run - "bfo_import"
+     * - read from {@code before}'s copy of each {@code *_import.owl}, or from the module itself
+     * when there is no copy.
+     */
+    static Map<IRI, String> importsThatHeld(List<ReleaseDiff.TermChange> removals, File imports,
+            java.util.function.Function<File, File> before) {
+        Map<IRI, String> held = new LinkedHashMap<IRI, String>();
+        File[] modules = imports.listFiles();
+        if (modules == null) {
+            return held;
+        }
+        Arrays.sort(modules);
+        for (File module : modules) {
+            String name = module.getName();
+            if (!name.endsWith("_import.owl")) {
+                continue;
+            }
+            List<IRI> open = new ArrayList<IRI>();
+            for (ReleaseDiff.TermChange removed : removals) {
+                if (!held.containsKey(removed.getIri())) {
+                    open.add(removed.getIri());
+                }
+            }
+            File was = before == null ? null : before.apply(module);
+            for (IRI iri : mentionedIn(was != null ? was : module, open)) {
+                held.put(iri, name.substring(0, name.length() - ".owl".length()));
+            }
+        }
+        return held;
+    }
+
+    /** Of the terms {@code heldBy} places in a module, the ones that module no longer holds. */
+    static Set<IRI> goneFromTheirModules(Map<IRI, String> heldBy, File imports) {
+        Map<String, List<IRI>> byModule = new LinkedHashMap<String, List<IRI>>();
+        for (Map.Entry<IRI, String> held : heldBy.entrySet()) {
+            List<IRI> iris = byModule.get(held.getValue());
+            if (iris == null) {
+                iris = new ArrayList<IRI>();
+                byModule.put(held.getValue(), iris);
+            }
+            iris.add(held.getKey());
+        }
+        Set<IRI> gone = new java.util.LinkedHashSet<IRI>();
+        for (Map.Entry<String, List<IRI>> module : byModule.entrySet()) {
+            Set<IRI> still = mentionedIn(new File(imports, module.getKey() + ".owl"),
+                    module.getValue());
+            for (IRI iri : module.getValue()) {
+                if (!still.contains(iri)) {
+                    gone.add(iri);
+                }
+            }
+        }
+        return gone;
+    }
+
+    /**
+     * Which of {@code iris} a file mentions, as RDF/XML writes an IRI ({@code "..."}) or a
+     * functional or Turtle file does ({@code <...>}). Line by line, so a large module is not read
+     * whole; nothing when the file cannot be read.
+     */
+    private static Set<IRI> mentionedIn(File file, java.util.Collection<IRI> iris) {
+        Set<IRI> found = new java.util.LinkedHashSet<IRI>();
+        if (iris.isEmpty() || !file.isFile()) {
+            return found;
+        }
+        try (java.io.BufferedReader in = Files.newBufferedReader(file.toPath(),
+                StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = in.readLine()) != null && found.size() < iris.size()) {
+                for (IRI iri : iris) {
+                    String text = iri.toString();
+                    if (!found.contains(iri) && (line.contains("\"" + text + "\"")
+                            || line.contains("<" + text + ">"))) {
+                        found.add(iri);
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            return found;
+        }
+        return found;
+    }
+
     /**
      * Why a release with terms gone was refused, and what to do, by whose terms they are: one of
      * the project's own is brought back and deprecated; one an import brought is named in that
@@ -1339,17 +1622,75 @@ public final class OdkRelease {
      */
     static String whyTermsAreMissed(List<ReleaseDiff.TermChange> removals, String previous,
             String ownPrefix) {
+        return whyTermsAreMissed(removals, previous, ownPrefix,
+                Collections.<IRI, String>emptyMap(), Collections.<IRI>emptySet(), null);
+    }
+
+    /**
+     * The same, knowing where the terms were (D7, N15, 1.156.0).
+     *
+     * <p>When the refresh of the imports took every one of them out of its module, that is said,
+     * with the way to keep them and the way to release without refreshing. When all of those are
+     * annotation properties, it is ODK's import recipe: with {@code strip_annotation_properties}
+     * on, as it is by default, a module keeps only the annotation properties
+     * {@code import_group}'s {@code annotation_properties} lists or the import's term list names
+     * (an import product's own {@code annotation_properties} is read only by a module with a rule
+     * of its own). pizza-bfo's 1.1.1 release with Refresh lost six that way (2026-11-26).
+     *
+     * @param heldBy              for a term gone, the import module that held it before this
+     *                            release's run ("bfo_import"); empty when not known
+     * @param removedByTheRefresh the terms gone that were in their module before the run and are
+     *                            not in it after
+     * @param id                  the project's id, for its ODK configuration; null when not known
+     */
+    static String whyTermsAreMissed(List<ReleaseDiff.TermChange> removals, String previous,
+            String ownPrefix, Map<IRI, String> heldBy, Set<IRI> removedByTheRefresh, String id) {
         boolean one = removals.size() == 1;
         String it = one ? "it" : "them";
-        // Short: the dialog that shows it keeps the build's log on screen below. Every term
-        // that is gone is a line of that log.
-        String gone = one ? "1 term that the " + previous + " release published is gone from "
-                + "this one: " + named(removals.get(0))
-                : removals.size() + " terms that the " + previous + " release published are "
-                        + "gone from this one, " + named(removals.get(0)) + " among them";
+        // Short: the dialog that shows it keeps the build's log on screen below. Every term that
+        // is gone is a row of the result's table, with the import that held it.
+        String gone = goneSentence(removals, previous);
         String built = " ODK built the release files and put them at the top of the project; "
                 + "nothing was copied to releases/, committed or tagged. ";
         String untick = "To drop " + it + " anyway, untick \"" + REFUSE_LABEL + "\".";
+        boolean allByTheRefresh = !removals.isEmpty();
+        boolean allAnnotationProperties = !removals.isEmpty();
+        Set<String> modules = new java.util.TreeSet<String>();
+        for (ReleaseDiff.TermChange removed : removals) {
+            allByTheRefresh &= removedByTheRefresh.contains(removed.getIri())
+                    && heldBy.get(removed.getIri()) != null;
+            allAnnotationProperties &= removed.getType() == EntityType.ANNOTATION_PROPERTY;
+            if (heldBy.get(removed.getIri()) != null) {
+                modules.add(heldBy.get(removed.getIri()));
+            }
+        }
+        if (allByTheRefresh) {
+            String where = String.join(" and ", modules);
+            List<String> lists = new ArrayList<String>();
+            for (String module : modules) {
+                lists.add("src/ontology/imports/" + (module.endsWith("_import")
+                        ? module.substring(0, module.length() - "_import".length()) : module)
+                        + "_terms.txt");
+            }
+            String termLists = String.join(" and ", lists);
+            String unticked = "release with \"" + REFRESH_LABEL + "\" unticked, which keeps the "
+                    + "modules as they are";
+            if (allAnnotationProperties) {
+                String config = id == null ? "the project's ODK configuration"
+                        : "src/ontology/" + id + "-odk.yaml";
+                return gone + " - " + (one ? "an annotation property" : "annotation properties")
+                        + " ODK's import recipe does not keep: the refresh of the imports rebuilt "
+                        + where + " without " + it + "." + built + "To keep " + it + ", name "
+                        + it + " in " + termLists + ", or add " + it + " to annotation_properties"
+                        + " under import_group in " + config + ", beside rdfs:label, IAO:0000115 "
+                        + "and OMO:0002000; then release again. Or " + unticked + ". " + untick;
+            }
+            return gone + " - the refresh of the imports rebuilt " + where + " without " + it
+                    + "." + built + "Release again with \"" + REFRESH_LABEL + "\" unticked, "
+                    + "which keeps the modules as they are; or, to keep " + it + " after a "
+                    + "refresh, name " + it + " in " + termLists + ", where the source still has "
+                    + it + ". " + untick;
+        }
         String list = "its import's term list (src/ontology/imports/<import>_terms.txt)";
         String namespace = namespaceOf(ownPrefix);
         int own = 0;
@@ -1378,7 +1719,7 @@ public final class OdkRelease {
                     + "Name " + (one ? "it" : "each") + " in " + list + " to keep " + it
                     + ", where the source still has " + it + "; then release again. " + untick;
         }
-        return gone + ": " + own + " of them this project's own, " + imported + " from its "
+        return gone + " - " + own + " of them this project's own, " + imported + " from its "
                 + "imports." + built + "Bring this project's own back and mark them "
                 + "owl:deprecated with a replacement, so that what imported them still "
                 + "resolves; name an import's in " + list + ", where its source still has it; "

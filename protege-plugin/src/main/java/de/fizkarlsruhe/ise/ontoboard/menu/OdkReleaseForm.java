@@ -71,20 +71,19 @@ final class OdkReleaseForm {
         private final GitRepo.Status status;
         /** Who builds the release; null for ODK in its container, the route of old. */
         private final ReleaseRoute route;
+        /**
+         * Whether the last release refreshed its imports, as its record says; null with no
+         * earlier release or a record that does not say (D8, 1.156.0).
+         */
+        private final Boolean lastRefreshed;
 
         private Start(File editFile, OdkRelease.Facts facts, List<String> tags,
                 List<OntologyVersion> released, OdkRelease.Proposal proposal,
                 ReleaseRun.Script script, OntologyVersion declared, String today,
-                String refusal, GitRepo.Status status) {
-            this(editFile, facts, tags, released, proposal, script, declared, today, refusal,
-                    status, null);
-        }
-
-        private Start(File editFile, OdkRelease.Facts facts, List<String> tags,
-                List<OntologyVersion> released, OdkRelease.Proposal proposal,
-                ReleaseRun.Script script, OntologyVersion declared, String today,
-                String refusal, GitRepo.Status status, ReleaseRoute route) {
+                String refusal, GitRepo.Status status, ReleaseRoute route,
+                Boolean lastRefreshed) {
             this.route = route;
+            this.lastRefreshed = lastRefreshed;
             this.status = status;
             this.editFile = editFile;
             this.facts = facts;
@@ -118,7 +117,7 @@ final class OdkReleaseForm {
          */
         Start withRoute(ReleaseRoute route) {
             return new Start(editFile, facts, tags, released, proposal, script, declared, today,
-                    refusal, status, route);
+                    refusal, status, route, lastRefreshed);
         }
 
         /** Whether the release may fetch the imported ontologies again first. */
@@ -159,8 +158,32 @@ final class OdkReleaseForm {
         } catch (RuntimeException noGit) {
             status = null;
         }
-        return new Start(editFile, facts, tags, OdkRelease.released(facts, tags),
-                OdkRelease.proposal(editFile, tags), script, declared, today, refusal, status);
+        List<OntologyVersion> released = OdkRelease.released(facts, tags);
+        return new Start(editFile, facts, tags, released, OdkRelease.proposal(editFile, tags),
+                script, declared, today, refusal, status, null,
+                lastRefreshChoice(facts.root(), tags, released));
+    }
+
+    /**
+     * What the last release's record says of its refresh (D8, 1.156.0): its
+     * {@code releases/<version>/RELEASE.md}, or its tag's message, which holds the same record;
+     * null with no earlier release, or a record that does not say. A release kept in no
+     * {@code releases/} folder is tagged "{@code <id> <version>}", without a record to read.
+     */
+    static Boolean lastRefreshChoice(File root, List<String> tags,
+            List<OntologyVersion> released) {
+        if (released.isEmpty()) {
+            return null;
+        }
+        String version = released.get(0).getText();
+        File record = new File(root, "releases/" + version + "/RELEASE.md");
+        if (record.isFile()) {
+            return de.fizkarlsruhe.ise.ontoboard.odk.ReleaseRecord.importsRefreshedIn(record);
+        }
+        String tag = de.fizkarlsruhe.ise.ontoboard.odk.GitTags.tagFor(version);
+        return tags.contains(tag) ? de.fizkarlsruhe.ise.ontoboard.odk.ReleaseRecord
+                .importsRefreshedIn(de.fizkarlsruhe.ise.ontoboard.odk.GitTags.messageOf(root, tag))
+                : null;
     }
 
     // ------------------------------------------------------------------ work that is not committed
@@ -300,7 +323,9 @@ final class OdkReleaseForm {
                 values.put(PATTERN, shape.pattern());
             }
             if (start.mayRefreshImports()) {
-                values.put(REFRESH, "true");
+                // D8 (1.156.0): from the last release's choice, which its record states; ticked
+                // with no earlier release, as ODK's prepare_release refreshes.
+                values.put(REFRESH, Boolean.FALSE.equals(start.lastRefreshed) ? "false" : "true");
             }
         } else if (start.script.priorVersion() != null) {
             OntologyVersion before = newest(start, proposed.getScheme());
@@ -406,7 +431,7 @@ final class OdkReleaseForm {
                         .build());
             }
             if (start.mayRefreshImports()) {
-                parameters.add(Parameter.of(REFRESH, "Refresh the imports first",
+                parameters.add(Parameter.of(REFRESH, OdkRelease.REFRESH_LABEL,
                         Parameter.Kind.FLAG)
                         .defaultValue(values.get(REFRESH))
                         .help("Fetches the ontologies this project imports again and rebuilds "
@@ -624,24 +649,32 @@ final class OdkReleaseForm {
                 && !"false".equalsIgnoreCase(chosen.get(REFRESH));
         String target = fresh ? "prepare_release" : "prepare_release_fast";
         String version = versionIn(chosen, VERSION);
-        List<String> make;
+        List<List<String>> runs;
         String reasoner = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseReasoners.canonical(
                 chosen.get(REASONER));
         try {
-            make = ReleaseRun.makeArguments(version, shape(start, chosen), start.facts.ontbase(),
+            // One run, or two where the imports are refreshed with their own IRIs (D1, 1.156.0).
+            runs = ReleaseRun.releaseRuns(version, shape(start, chosen), start.facts.ontbase(),
                     fresh, reasoner);
         } catch (IllegalArgumentException notYet) {
             // Not a version, or a pattern that cannot be one, yet: what was typed. The form
             // says what is wrong with it when it is sent.
-            make = new ArrayList<String>(Arrays.asList("make", target, "VERSION=" + version));
+            List<String> make = new ArrayList<String>(Arrays.asList("make", target,
+                    "VERSION=" + version));
             if (reasoner != null) {
                 make.add("REASONER=" + reasoner);
             }
+            runs = java.util.Collections.singletonList(make);
         }
         // Here the box "Refresh the imports first" is what chooses the target, so a release
         // that fetches them can say so.
-        return (fresh ? "Release, with fresh imports" : TargetWords.of(target)) + " - "
-                + String.join(" ", ReleaseRun.cleanArguments()) + ", then " + asTyped(make);
+        StringBuilder line = new StringBuilder(fresh ? "Release, with fresh imports"
+                : TargetWords.of(target)).append(" - ")
+                .append(String.join(" ", ReleaseRun.cleanArguments()));
+        for (List<String> run : runs) {
+            line.append(", then ").append(asTyped(run));
+        }
+        return line.toString();
     }
 
     /**
@@ -793,6 +826,14 @@ final class OdkReleaseForm {
         }
         for (String warning : outcome.getWarnings()) {
             result.warn(warning);
+        }
+        // D7 (1.156.0): every published term the release no longer has, a row each.
+        if (!outcome.getRemovedTerms().isEmpty()) {
+            result.columns("Term gone", "Import that held it", "Kind");
+            for (int at = 0; at < outcome.getRemovedTerms().size(); at++) {
+                result.rowAbout(outcome.getRemovedTermIris().get(at),
+                        outcome.getRemovedTerms().get(at).toArray(new String[0]));
+            }
         }
         List<File> rewrittenFiles = before.now().writtenSince(before);
         if (!rewrittenFiles.isEmpty() && readsAgain != null) {

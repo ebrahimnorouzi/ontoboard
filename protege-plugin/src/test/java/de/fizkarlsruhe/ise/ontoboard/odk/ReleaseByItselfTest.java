@@ -125,6 +125,68 @@ class ReleaseByItselfTest {
     }
 
     /**
+     * D1 (1.155.0 study walk): a version-only release with Refresh gave every refreshed import
+     * module the release's one version IRI, as ODK's import recipes read the same variable. Each
+     * module keeps ODK's own now, and the release files carry the release's. The import goldens'
+     * project, its upstream ontologies read from a folder (no network): the engine, for real.
+     */
+    @Test
+    void everyModuleKeepsItsOwnVersionIri(@TempDir File where) throws Exception {
+        File loim = ImportCases.fresh(where);
+        File project = new File(where, "project");
+        assertTrue(new File(project, ".git").mkdir(), "a repository");
+        final String upstream = ImportCases.upstream(where);
+        final OdkRelease.Odk engine = OdkRelease.byOntoBoardItself(loim, null);
+        OdkRelease.Odk fromTheFolder = new OdkRelease.Odk() {
+            @Override
+            public ProcessRunner.Outcome run(List<String> command, boolean passThroughRunSh)
+                    throws IOException {
+                List<String> withUpstream = new ArrayList<String>(command);
+                if (!withUpstream.isEmpty() && withUpstream.get(0).equals("make")) {
+                    withUpstream.add("OBOBASE=" + upstream);
+                }
+                return engine.run(withUpstream, passThroughRunSh);
+            }
+
+            @Override
+            public String shown(List<String> command, boolean passThroughRunSh) {
+                return engine.shown(command, passThroughRunSh);
+            }
+
+            @Override
+            public boolean runsTheMakefileAsItIs() {
+                return false;
+            }
+
+            @Override
+            public boolean runsScriptsInAShell() {
+                return false;
+            }
+        };
+
+        OdkRelease.Outcome outcome = OdkRelease.run(new OdkRelease.Request(loim, "1.0.0",
+                VersionIriShape.of(VersionIriShape.Kind.VERSION_ONLY), true, true), fromTheFolder,
+                git(), new OdkRelease.Asks() {
+                    @Override
+                    public boolean commit(ReleaseRun.Staging staging) {
+                        return true;
+                    }
+                });
+
+        String log = String.join("\n", outcome.getTranscript());
+        assertTrue(outcome.isOk(), outcome.getFailure() + "\n" + log);
+        assertTrue(log.contains("$ make refresh-imports VERSION=1.0.0"), log);
+        String ontbase = OdkRelease.Facts.of(loim).ontbase();
+        for (String module : Arrays.asList("ro", "iao", "bfo")) {
+            assertEquals(ontbase + "/releases/1.0.0/imports/" + module + "_import.owl",
+                    versionIriOf(new File(project, "src/ontology/imports/" + module
+                            + "_import.owl")), module + "'s own version IRI");
+        }
+        assertEquals(ontbase + "/1.0.0", versionIriOf(new File(project, "loim.owl")),
+                "the release's one version IRI");
+    }
+
+    /**
      * F1, to the end: the project OntoBoard 1.135.2 made, carried over - the conversion, then
      * ODK's update as OntoBoard itself makes it - and released by the engine says one version,
      * its own. Until 1.154.0 it said 1.135's "0.1.0" beside it.

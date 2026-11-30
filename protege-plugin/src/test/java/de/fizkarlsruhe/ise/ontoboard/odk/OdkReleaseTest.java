@@ -110,7 +110,11 @@ class OdkReleaseTest {
                     return new ProcessRunner.Outcome(0, Arrays.asList(
                             "../../eggboil.obo ../../eggboil.owl ../../eggboil-base.owl"), false);
                 }
-                if (buildFails && !inContainer.contains("clean")) {
+                if (inContainer.contains("clean")) {
+                    // As make clean: it empties mirror/ and tmp/ and writes no release file.
+                    return new ProcessRunner.Outcome(0, Collections.<String>emptyList(), false);
+                }
+                if (buildFails) {
                     return new ProcessRunner.Outcome(2, failsSaying != null ? failsSaying
                             : Arrays.asList("robot reason ...",
                                     "make: *** [Makefile:124: reason_test] Error 1"), false);
@@ -283,6 +287,121 @@ class OdkReleaseTest {
         assertTrue(outcome.getSummary().contains("after the project's new folder in a commit of "
                 + "its own (\"Files of the project before release 1.0.0\")"),
                 "git lists the new imports folder whole: " + outcome.getSummary());
+    }
+
+    /**
+     * Review Focus 4 (D6, the 1.155.0 study walk): a release stopped at the published-terms check,
+     * after ODK's run had refreshed a module and written the release files, offers exactly those
+     * files back, and putting them back leaves git's view of the project as it was before. With
+     * git itself.
+     */
+    @Test
+    void releaseStoppedAfterTheRefreshLeavesTheTreeAsItWas() throws Exception {
+        ReleaseHistoryTest.assumeGit();
+        Files.delete(new File(root, ".git").toPath());
+        ReleaseHistoryTest.git(root, "init", "-q");
+        for (String[] setting : new String[][] {{"user.name", "Test"},
+            {"user.email", "test@example.org"}, {"commit.gpgsign", "false"},
+            {"tag.gpgsign", "false"}}) {
+            ReleaseHistoryTest.git(root, "config", setting[0], setting[1]);
+        }
+        File module = new File(ontology, "imports/egg_import.owl");
+        write(module, owl("Spoon"));
+        write(new File(root, "releases/0.9.0/eggboil.owl"), owl("Egg", "Pan", "Pot"));
+        ReleaseHistoryTest.git(root, "add", "-A");
+        ReleaseHistoryTest.git(root, "commit", "-q", "-m", "the project");
+        ReleaseHistoryTest.git(root, "tag", "v0.9.0");
+        write(new File(root, "notes.txt"), "the person's own, never committed");
+        List<String> before = gitSays(root, "status", "--porcelain");
+        // ODK's run: the module refreshed, the release files written - without Pot.
+        final OdkRelease.Odk writing = odk();
+        OdkRelease.Odk refreshing = new OdkRelease.Odk() {
+            @Override
+            public ProcessRunner.Outcome run(List<String> command, boolean passThroughRunSh)
+                    throws IOException {
+                if (!command.contains("show_release_assets")) {
+                    write(module, owl("Spoon", "Fork"));
+                }
+                return writing.run(command, passThroughRunSh);
+            }
+
+            @Override
+            public String shown(List<String> command, boolean passThroughRunSh) {
+                return writing.shown(command, passThroughRunSh);
+            }
+        };
+        final List<List<File>> offered = new ArrayList<List<File>>();
+        final List<String> asked = new ArrayList<String>();
+
+        OdkRelease.Outcome outcome = OdkRelease.run(new OdkRelease.Request(edit, "1.0.0",
+                VersionIriShape.of(VersionIriShape.Kind.ODK), true, true), refreshing,
+                ProcessRunner.real(), new OdkRelease.Asks() {
+                    @Override
+                    public boolean commit(ReleaseRun.Staging staging) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean putBack(List<File> changed, String why) {
+                        offered.add(changed);
+                        asked.add(why);
+                        return true;
+                    }
+                });
+
+        assertFalse(outcome.isOk(), "Pot is gone, so the release stops");
+        assertEquals(1, offered.size(), "offered once");
+        List<String> named = new ArrayList<String>();
+        for (File file : offered.get(0)) {
+            named.add(root.toPath().relativize(file.toPath()).toString().replace('\\', '/'));
+        }
+        assertEquals(Arrays.asList("eggboil-base.owl", "eggboil.obo", "eggboil.owl",
+                "src/ontology/imports/egg_import.owl"), named);
+        String log = String.join("\n", outcome.getTranscript());
+        for (String name : named) {
+            assertTrue(asked.get(0).contains(name), "the question names " + name + ": "
+                    + asked.get(0));
+            assertTrue(log.contains(name), "and so does the log: " + log);
+        }
+        assertTrue(outcome.getFailure().contains("4 files it changed were put back"),
+                outcome.getFailure());
+        assertEquals(before, gitSays(root, "status", "--porcelain"),
+                "git sees the project as it was before the release");
+        assertEquals(owl("Spoon"), text(module));
+        // Seen in the probe walk: the result's "Wrote:" still named the files put back.
+        assertEquals(Collections.<File>emptyList(), outcome.getWritten(),
+                "what was put back is not said to be written");
+    }
+
+    /** Keep them: what the run wrote stays, and the stop says that it did. */
+    @Test
+    void releaseStoppedAndKeptSaysWhatItLeft() throws IOException {
+        write(new File(root, "releases/0.9.0/eggboil.owl"), owl("Egg", "Pan", "Pot"));
+        tags = new ArrayList<String>(Collections.singletonList("v0.9.0"));
+        final List<List<File>> offered = new ArrayList<List<File>>();
+
+        OdkRelease.Outcome outcome = OdkRelease.run(new OdkRelease.Request(edit, "1.0.0",
+                VersionIriShape.of(VersionIriShape.Kind.ODK), true, true), odk(), git(),
+                new OdkRelease.Asks() {
+                    @Override
+                    public boolean commit(ReleaseRun.Staging staging) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean putBack(List<File> changed, String why) {
+                        offered.add(changed);
+                        return false;
+                    }
+                });
+
+        assertFalse(outcome.isOk());
+        assertEquals(1, offered.size());
+        assertTrue(new File(root, "eggboil.owl").isFile(), "kept");
+        assertTrue(outcome.getFailure().contains("3 files it changed are kept; the log names them"),
+                outcome.getFailure());
+        assertTrue(outcome.getWritten().contains(new File(root, "eggboil.owl")),
+                "what was kept is said to be written: " + outcome.getWritten());
     }
 
     @Test
@@ -607,11 +726,15 @@ class OdkReleaseTest {
         OdkRelease.Outcome outcome = release("1.0.0");
         String failure = outcome.getFailure();
 
-        assertTrue(failure.contains("2 terms") && failure.contains("among them"), failure);
+        // D7 (1.156.0): each term gone is named, and is a row of the result's table.
+        assertTrue(failure.contains("2 terms") && failure.contains("Timer")
+                && failure.contains("Spoon"), failure);
         assertTrue(failure.length() < 480, failure.length() + " characters: " + failure);
-        assertTrue(outcome.getWarnings().toString().contains("Removed: Timer")
-                && outcome.getWarnings().toString().contains("Removed: Spoon"),
-                "each of them is a line of the log: " + outcome.getWarnings());
+        assertEquals(2, outcome.getRemovedTerms().size(), outcome.getRemovedTerms().toString());
+        assertTrue(outcome.getRemovedTerms().get(0).get(0).startsWith("Spoon"),
+                outcome.getRemovedTerms().toString());
+        assertEquals("class", outcome.getRemovedTerms().get(0).get(2));
+        assertEquals(2, outcome.getRemovedTermIris().size());
     }
 
     // ------------------------------------------------------------------ whose project it is
