@@ -62,6 +62,22 @@ public class IdRangesAction extends OntoBoardAction {
         return "ID ranges";
     }
 
+    /**
+     * What "Do what" offers, with an example of readable names: {@code example} is a label and
+     * the name it makes, as {@link TermMinter#classExample} finds one.
+     */
+    static String doWhatHelp(String rangesFileName, String[] example) {
+        return "Showing is read-only. Allocating writes one new range into "
+                + rangesFileName + " and changes nothing else - it is the "
+                + "answer to 'why can I not create a term', which is nearly "
+                + "always that the name you are editing under has no block.\n\n"
+                + "The last two choose how new terms are named in this project, "
+                + "for everybody: readable - '" + example[0] + "' a class " + example[1]
+                + ", 'has part' a property hasPart, under the project's own address - or "
+                + "numbered from each editor's range, as OBO ontologies are. The "
+                + "choice is written into the project's ODK configuration.";
+    }
+
     @Override
     protected boolean configure() {
         // What an earlier run in this window chose is not this run's: kept, a choice of names
@@ -80,15 +96,9 @@ public class IdRangesAction extends OntoBoardAction {
                         .choices(JUST_SHOW, ALLOCATE, NAME_READABLY, NAME_NUMBERED)
                         .defaultValue(JUST_SHOW)
                         .required()
-                        .help("Showing is read-only. Allocating writes one new range into "
-                                + rangesFile.getName() + " and changes nothing else - it is the "
-                                + "answer to 'why can I not create a term', which is nearly "
-                                + "always that the name you are editing under has no block.\n\n"
-                                + "The last two choose how new terms are named in this project, "
-                                + "for everybody: readable - 'boiled egg' a class BoiledEgg, 'has "
-                                + "part' a property hasPart, under the project's own address - or "
-                                + "numbered from each editor's range, as OBO ontologies are. The "
-                                + "choice is written into the project's ODK configuration.")
+                        .help(doWhatHelp(rangesFile.getName(), TermMinter.classExample(
+                                getOWLModelManager() == null ? null
+                                        : getOWLModelManager().getActiveOntology())))
                         .build(),
                 Parameter.of(OPTION_EDITOR, "Editor", Parameter.Kind.TEXT)
                         .defaultValue(defaultEditorName())
@@ -200,7 +210,7 @@ public class IdRangesAction extends OntoBoardAction {
         if (after.equals(before)) {
             return result.summary(readable ? "This project names its new terms from what is "
                     + "typed already." : "This project numbers its new terms already.")
-                    .note(TermMinter.forOntologyFile(editFile, editor).describe()).build();
+                    .note(TermMinter.forOntologyFile(editFile, editor).describe(ontology)).build();
         }
         try {
             Files.write(config.toPath(), after.getBytes(Charset.forName("UTF-8")));
@@ -220,7 +230,7 @@ public class IdRangesAction extends OntoBoardAction {
             ConfigSync.tell(result, synced);
         }
         TermMinter now = TermMinter.forOntologyFile(editFile, editor);
-        result.note(now.describe());
+        result.note(now.describe(ontology));
         if (readable) {
             result.note("Protege's own Add subclass... still numbers a new term from your ID "
                     + "range: Protege reads the ranges file of every project that has one, and "
@@ -279,54 +289,23 @@ public class IdRangesAction extends OntoBoardAction {
 
     /** Adds a block and writes the file back. */
     private OperationResult allocate(IdRanges ranges, File rangesFile) {
-        OperationResult.Builder result = OperationResult.of(operationName());
-        String original;
-        try {
-            original = new String(Files.readAllBytes(rangesFile.toPath()), "UTF-8");
-        } catch (IOException cannotRead) {
-            return result.failed("Could not re-read " + rangesFile.getAbsolutePath()
-                    + " to check that nothing would be lost: " + cannotRead.getMessage()).build();
-        }
-        if (editor.isEmpty()) {
-            return result.failed("A block has to belong to somebody. Give the name the editor "
-                    + "mints under.").build();
-        }
-        IdRanges.Range existing = ranges.rangeFor(editor);
-        if (existing != null) {
-            // Not refused outright - a second block for somebody who has exhausted the first is
-            // legitimate - but not done by accident either, since the usual cause is a name typed
-            // slightly differently from the one already there.
-            return result.failed("'" + editor + "' already has " + existing
-                    + ". If that block is exhausted, allocate a second one by editing "
-                    + rangesFile.getName() + " directly; if you meant a different person, check "
-                    + "the spelling - the existing owners are " + ranges.owners() + ".").build();
-        }
+        return allocate(operationName(), ranges, rangesFile, editor, blockSize);
+    }
 
+    /** Adds the editor's block to the ranges file and writes it back, as a result to show. */
+    static OperationResult allocate(String operation, IdRanges ranges, File rangesFile,
+            String editor, long blockSize) {
+        OperationResult.Builder result = OperationResult.of(operation);
+        // E1 (1.156.0): the one allocation, which the project's opening offers too.
         IdRanges updated;
         try {
-            updated = ranges.withRangeFor(editor, blockSize);
-        } catch (IllegalArgumentException overlaps) {
-            return result.failed(overlaps.getMessage()).build();
-        }
-        // Nothing is overwritten until the replacement is shown to contain everything the
-        // original did. IdRanges renders from a fixed template, so a declaration it has no field
-        // for would simply not be in the output - and allocating a range is not an operation
-        // anybody expects to delete a line from their file. Measured on a real project before
-        // this existed: one lost declaration, silently.
-        String replacement = updated.toManchester();
-        List<String> lost = IdRanges.whatWouldBeLost(original, replacement);
-        if (!lost.isEmpty()) {
-            return result.failed("Allocating this range would drop " + lost.size()
-                    + (lost.size() == 1 ? " line" : " lines") + " from "
-                    + rangesFile.getName() + " that OntoBoard cannot reproduce: "
-                    + join(lost) + ". Nothing has been written. Add the range by hand, or "
-                    + "remove the line if it is no longer needed.").build();
-        }
-        try {
-            Files.write(rangesFile.toPath(), replacement.getBytes("UTF-8"));
-        } catch (IOException cannotWrite) {
-            return result.failed("Could not write " + rangesFile.getAbsolutePath() + ": "
-                    + cannotWrite.getMessage()).build();
+            updated = de.fizkarlsruhe.ise.ontoboard.odk.RangeAllocation.allocate(rangesFile,
+                    editor, blockSize);
+        } catch (IOException cannotReadOrWrite) {
+            return result.failed("Could not allocate in " + rangesFile.getAbsolutePath() + ": "
+                    + cannotReadOrWrite.getMessage()).build();
+        } catch (IllegalArgumentException refused) {
+            return result.failed(refused.getMessage()).build();
         }
         result.wrote(rangesFile);
 
@@ -374,7 +353,8 @@ public class IdRangesAction extends OntoBoardAction {
         return result.build();
     }
 
-    private OperationResult.Builder withTable(OperationResult.Builder result, IdRanges ranges) {
+    private static OperationResult.Builder withTable(OperationResult.Builder result,
+            IdRanges ranges) {
         result.columns("Range", "Allocated to", "From", "To", "Identifiers");
         for (IdRanges.Range range : ranges.getRanges()) {
             result.row(String.valueOf(range.getNumber()), range.getAllocatedTo(),
@@ -400,21 +380,7 @@ public class IdRangesAction extends OntoBoardAction {
 
     /** The size of the blocks this project already uses, so everybody gets the same allowance. */
     static long suggestedBlockSize(File rangesFile) {
-        try {
-            IdRanges ranges = IdRanges.parse(new String(
-                    Files.readAllBytes(rangesFile.toPath()), Charset.forName("UTF-8")));
-            for (IdRanges.Range range : ranges.getRanges()) {
-                long size = range.getUpper() - range.getLower() + 1;
-                if (size > 0) {
-                    return size;
-                }
-            }
-        } catch (IOException cannotRead) {
-            return DEFAULT_BLOCK;
-        } catch (RuntimeException notRanges) {
-            return DEFAULT_BLOCK;
-        }
-        return DEFAULT_BLOCK;
+        return de.fizkarlsruhe.ise.ontoboard.odk.RangeAllocation.suggestedBlockSize(rangesFile);
     }
 
     /** The open ontology's {@code -idranges.owl}, or null; a test puts its own. */

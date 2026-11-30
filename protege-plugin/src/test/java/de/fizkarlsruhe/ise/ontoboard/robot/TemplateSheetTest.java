@@ -156,6 +156,28 @@ class TemplateSheetTest {
     }
 
     /**
+     * D14 (1.156.0): Build from sheets... said "row 7, column "Parent"" beside ROBOT's own words
+     * "at row 3". Each row is checked alone, under the two header rows, so to ROBOT every row it
+     * complained about was row 3. ROBOT's words now name the sheet's row.
+     */
+    @Test
+    void robotsRowIsTheSheetsRow() throws Exception {
+        TemplateSheet.Result result = run(
+                tabs("ID", "Label", "Parent"),
+                tabs("ID", "LABEL", "SC %"),
+                tabs("ex:0001", "one", "owl:Thing"),
+                tabs("ex:0002", "two", "owl:Thing"),
+                tabs("ex:0003", "three", "owl:Thing"),
+                tabs("ex:0004", "four", "owl:Thing"),
+                tabs("ex:0005", "bad one", "no such term"));
+
+        TemplateSheet.Problem problem = result.getProblems().get(0);
+        assertEquals(7, problem.getRow());
+        assertFalse(problem.getMessage().matches(".*\\brow 3\\b.*"), problem.getMessage());
+        assertTrue(problem.getMessage().contains("row 7"), problem.getMessage());
+    }
+
+    /**
      * The trap in checking rows separately: a row whose parent is introduced two rows later would
      * be reported as broken. A confident, precise, wrong finding is worse than the one real error
      * ROBOT gives.

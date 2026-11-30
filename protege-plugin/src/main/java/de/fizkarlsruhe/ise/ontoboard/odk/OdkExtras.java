@@ -196,8 +196,11 @@ public final class OdkExtras {
                 + "needs Docker.\n\n"
                 + "## Identifiers\n\n"
                 + (c.isReadableNames()
-                        ? "New terms are named from what is typed - \"boiled egg\" a class\n"
-                                + "`BoiledEgg`, \"has part\" a property `hasPart` - with what is "
+                        // A new project has no labels yet: the neutral example (D12, 1.156.0).
+                        ? "New terms are named from what is typed - \""
+                                + TermMinter.NEUTRAL_EXAMPLE[0] + "\" a class\n`"
+                                + TermMinter.NEUTRAL_EXAMPLE[1] + "`, \"has part\" a property "
+                                + "`hasPart` - with what is "
                                 + "typed\nas the label, as `ontoboard_term_names: readable` in\n"
                                 + "`src/ontology/" + id + "-odk.yaml` says. Protege's own *Add\n"
                                 + "subclass* still numbers a term from your range in\n"

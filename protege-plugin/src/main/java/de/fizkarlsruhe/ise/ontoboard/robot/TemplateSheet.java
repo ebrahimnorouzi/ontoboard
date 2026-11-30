@@ -401,6 +401,43 @@ public final class TemplateSheet {
         return results;
     }
 
+    /**
+     * The row each of a sheet's identifiers is on, by the IRI ROBOT makes of it (E6, 1.156.0), so
+     * that a build can say which row an axiom it adds or takes away is about. Numbered as the
+     * spreadsheet numbers its rows: 3 for the first row of terms. Where two rows have one
+     * identifier, the first; a row ROBOT cannot make an IRI of has none.
+     */
+    public static Map<IRI, Integer> rowsByIri(List<List<String>> rows,
+            Map<String, String> prefixes) {
+        Map<IRI, Integer> rowOf = new LinkedHashMap<IRI, Integer>();
+        if (rows == null || rows.size() <= FIRST_DATA_ROW) {
+            return rowOf;
+        }
+        TemplateColumns.Column id = TemplateColumns.of(rows).firstOf(TemplateColumns.Kind.ID);
+        if (id == null) {
+            return rowOf;
+        }
+        IOHelper io = ioHelper(prefixes);
+        for (int index = FIRST_DATA_ROW; index < rows.size(); index++) {
+            List<String> row = rows.get(index);
+            // As ROBOT reads it: the cell as written.
+            String identifier = row == null ? "" : rawAt(row, id.getNumber());
+            if (identifier.trim().isEmpty()) {
+                continue;
+            }
+            IRI iri;
+            try {
+                iri = io.createIRI(identifier);
+            } catch (RuntimeException notAnIri) {
+                iri = null;
+            }
+            if (iri != null && !rowOf.containsKey(iri)) {
+                rowOf.put(iri, index + 1);
+            }
+        }
+        return rowOf;
+    }
+
     private TemplateSheet() {
     }
 
@@ -769,9 +806,9 @@ public final class TemplateSheet {
             } catch (RowParseException failed) {
                 int column = failed.colNum;
                 problems.add(new Problem(index + 1, column,
-                        headingAt(headings, column), failed.cellValue, explain(failed)));
+                        headingAt(headings, column), failed.cellValue, explain(failed, index + 1)));
             } catch (Exception failed) {
-                problems.add(new Problem(index + 1, 0, "", "", explain(failed)));
+                problems.add(new Problem(index + 1, 0, "", "", explain(failed, index + 1)));
             }
         }
         return problems;
@@ -877,7 +914,7 @@ public final class TemplateSheet {
         if (failure instanceof RowParseException) {
             RowParseException parsed = (RowParseException) failure;
             return new Problem(index + 1, parsed.colNum, headingAt(headings, parsed.colNum),
-                    parsed.cellValue, explain(parsed));
+                    parsed.cellValue, explain(parsed, index + 1));
         }
         List<String> row = rows.get(index);
         int width = Math.min(row.size(), templateRow.size());
@@ -914,7 +951,7 @@ public final class TemplateSheet {
         }
 
         return new Problem(index + 1, 0, "", "",
-                failure == null ? "This row could not be read." : explain(failure));
+                failure == null ? "This row could not be read." : explain(failure, index + 1));
     }
 
     /** The row with everything cleared but the columns that say which thing it is about. */
@@ -1096,6 +1133,26 @@ public final class TemplateSheet {
             text = text.substring(hash + 1).trim();
         }
         return text;
+    }
+
+    /** ROBOT's words for the one data row of a row built alone: "at row 3", "for row 3"... */
+    private static final java.util.regex.Pattern ROW_ALONE = java.util.regex.Pattern.compile(
+            "\\b((?:at|for|in) row )" + (FIRST_DATA_ROW + 1) + "\\b");
+
+    /**
+     * {@link #explain(Exception)} for a row built alone, under the two header rows (D14,
+     * 1.156.0). ROBOT counts that row 3, whichever row of the sheet it is, and said so - "at row
+     * 3" - beside OntoBoard's "row 7". Its words are given the sheet's row.
+     */
+    static String explain(Exception failure, int sheetRow) {
+        java.util.regex.Matcher alone = ROW_ALONE.matcher(explain(failure));
+        StringBuffer said = new StringBuffer();
+        while (alone.find()) {
+            alone.appendReplacement(said,
+                    java.util.regex.Matcher.quoteReplacement(alone.group(1) + sheetRow));
+        }
+        alone.appendTail(said);
+        return said.toString();
     }
 
     private static String headingAt(List<String> headings, int column) {
