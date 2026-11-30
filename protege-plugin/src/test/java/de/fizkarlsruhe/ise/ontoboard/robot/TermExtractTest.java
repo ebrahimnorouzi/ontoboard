@@ -160,6 +160,26 @@ class TermExtractTest {
     }
 
     /**
+     * Nor what its manager holds (1.156.0, found by Task 15's trial extractions). ROBOT's extract
+     * builds its locality extractor on the source's own manager, and that leaves an anonymous
+     * copy of the source there: one per extraction, of an ontology that can be most of a
+     * gigabyte, and in Protégé's own manager when the source is open in Protégé. The module is
+     * the one ontology an extraction may add.
+     */
+    @Test
+    void extractingLeavesTheSourcesManagerAsItWas() {
+        Set<OWLOntology> before = new HashSet<OWLOntology>(manager.getOntologies());
+
+        for (TermExtract.Method method : TermExtract.Method.values()) {
+            OWLOntology module = TermExtract.run(source, terms("Polymer"), method, null)
+                    .getModule();
+            Set<OWLOntology> after = new HashSet<OWLOntology>(manager.getOntologies());
+            after.remove(module);
+            assertEquals(before, after, method + " left an ontology in the source's manager");
+        }
+    }
+
+    /**
      * A module names the annotation properties it uses, with the source's label. A tester's IAO
      * import declared 22 of them and named none, so Imported terms listed them by identifier.
      */

@@ -418,8 +418,15 @@ public final class TermExtract {
         }
 
         IRI iri = moduleIri != null ? moduleIri : moduleIriFor(source);
+        // ROBOT's extract builds its locality extractor on the source's own manager, and that
+        // leaves an anonymous copy of the source there - one per extraction, in Protégé's manager
+        // when the source is open in Protégé (1.156.0, found by Task 15's trial extractions).
+        // Whatever an extraction adds there, apart from the module, is taken out again.
+        org.semanticweb.owlapi.model.OWLOntologyManager sourceManager =
+                source.getOWLOntologyManager();
+        Set<OWLOntology> held = new java.util.HashSet<OWLOntology>(sourceManager.getOntologies());
+        OWLOntology module = null;
         try {
-            OWLOntology module;
             if (method == Method.MIREOT) {
                 java.util.Map<IRI, IRI> sources = new java.util.HashMap<IRI, IRI>();
                 module = MireotOperation.getAncestors(source,
@@ -471,6 +478,12 @@ public final class TermExtract {
         } catch (Exception failed) {
             throw new RobotException(
                     "Extract failed: " + failed.getMessage(), failed);
+        } finally {
+            for (OWLOntology added : new ArrayList<OWLOntology>(sourceManager.getOntologies())) {
+                if (added != module && !held.contains(added)) {
+                    sourceManager.removeOntology(added);
+                }
+            }
         }
     }
 
