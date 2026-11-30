@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import de.fizkarlsruhe.ise.ontoboard.odk.make.MakeFile;
 import de.fizkarlsruhe.ise.ontoboard.odk.seed.Goldens;
 import de.fizkarlsruhe.ise.ontoboard.odk.seed.OdkInstaller;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -162,10 +163,10 @@ class EngineReachCorpusTest {
      *
      * <p>One import of each kind: {@code refresh-<id>} of the first import of each module
      * type, mirror type, source (ODK's PURL or its own address), base, compression and size.
-     * The others of a kind run the same recipes under another name. Not asked: ODK's
+     * The others of a kind run the same recipes under another name. And {@code public_release},
+     * the release on GitHub, which every configuration has (E7, 1.156.0). Not asked: ODK's
      * {@code update_repo}, which is {@code odk.py update} - OntoBoard runs ODK's update by
-     * its own code ({@link OdkUpdate}) - and {@code public_release}, the GitHub release,
-     * which is no part of building an ontology.
+     * its own code ({@link OdkUpdate}).
      */
     static List<String> targets(Map<String, Object> model) {
         List<String> goals = new ArrayList<String>(MENUS.subList(0, 4));
@@ -206,6 +207,7 @@ class EngineReachCorpusTest {
         if (subsets != null && !list(subsets.get("products")).isEmpty()) {
             goals.add("all_subsets");
         }
+        goals.add("public_release");
         return goals;
     }
 
@@ -253,6 +255,11 @@ class EngineReachCorpusTest {
     private static Asking reasons(File edit, String goal, RecipeShell.Tool dosdp) {
         Map<String, RecipeShell.Tool> tools = OdkTools.forProject();
         tools.put("dosdp-tools", dosdp);
+        // The GitHub CLI as it is once installed and signed in, as dosdp-tools once downloaded:
+        // the same table on every machine. Nobody is asked: nothing is run.
+        tools.put("gh", new OdkGh((folder, command, minutes, sink) -> new ProcessRunner.Outcome(0,
+                Collections.singletonList("Logged in to github.com account someone"), false),
+                question -> false));
         Asking asked = new Asking(tools, edit);
         FallbackEligibility.Verdict verdict = FallbackEligibility.of(edit, goal,
                 Goldens.makeFixedVariables());
