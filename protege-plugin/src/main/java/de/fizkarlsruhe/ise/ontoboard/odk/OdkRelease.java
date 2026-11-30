@@ -750,6 +750,22 @@ public final class OdkRelease {
      * @param asks may be null, which is a no
      */
     public static Outcome run(Request request, Odk odk, ProcessRunner.Runner git, Asks asks) {
+        return run(request, odk, git, asks, ReleaseVerdict::check);
+    }
+
+    /** What asks the reasoner the person chose about the edit file, before anything is built. */
+    interface Verdicts {
+        ReleaseVerdict check(File editFile, String reasoner, long limitMillis,
+                java.util.function.BooleanSupplier stopped);
+    }
+
+    /**
+     * As {@link #run(Request, Odk, ProcessRunner.Runner, Asks)}, with what asks the reasoner given:
+     * a test gives one that cannot finish in time, where a limit of 1 ms was a race a fast machine
+     * won (1.156.0's first macOS run).
+     */
+    static Outcome run(Request request, Odk odk, ProcessRunner.Runner git, Asks asks,
+            Verdicts verdicts) {
         // What is saved in the project from now on is said before the commit (1.155.0, I3).
         long started = System.currentTimeMillis();
         Log log = new Log();
@@ -775,7 +791,7 @@ public final class OdkRelease {
         // otherwise, and ELK does not read inverse properties.
         String chosen = ReleaseReasoners.canonical(request.reasoner);
         String asking = chosen != null ? chosen : ReleaseReasoners.preselected(request.editFile);
-        ReleaseVerdict verdict = ReleaseVerdict.check(request.editFile, asking,
+        ReleaseVerdict verdict = verdicts.check(request.editFile, asking,
                 request.limitMillis, asks == null ? null : asks::stopped);
         log.verdict = verdict;
         log.note(verdict.said());

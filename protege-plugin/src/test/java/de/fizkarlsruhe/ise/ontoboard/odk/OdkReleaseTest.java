@@ -1415,19 +1415,35 @@ class OdkReleaseTest {
 
     private OdkRelease.Outcome releaseWith(String reasoner, long limitMillis) {
         return OdkRelease.run(new OdkRelease.Request(edit, "1.0.0", null, true, true)
-                .withReasoner(reasoner, limitMillis), odk(), git(), new OdkRelease.Asks() {
-                    @Override
-                    public boolean commit(ReleaseRun.Staging staging) {
-                        asked.add(staging);
-                        return sayYes;
-                    }
+                .withReasoner(reasoner, limitMillis), odk(), git(), asks());
+    }
 
-                    @Override
-                    public boolean goOnWithoutVerdict(ReleaseVerdict verdict) {
-                        verdictsAsked.add(verdict);
-                        return goOn;
-                    }
-                });
+    /**
+     * A release whose reasoner cannot finish within the limit: HermiT slowed to ten seconds, and
+     * 300 ms to finish in. A limit of 1 ms on HermiT itself was a race, and on 1.156.0's first
+     * macOS run HermiT won it: the check finished, and "not checked" was never said.
+     */
+    private OdkRelease.Outcome releaseNotFinished() {
+        return OdkRelease.run(new OdkRelease.Request(edit, "1.0.0", null, true, true)
+                .withReasoner("HermiT", 300), odk(), git(), asks(),
+                (editFile, reasoner, limitMillis, stopped) -> ReleaseVerdict.check(editFile,
+                        reasoner, SlowReasoner.factory(), limitMillis, stopped));
+    }
+
+    private OdkRelease.Asks asks() {
+        return new OdkRelease.Asks() {
+            @Override
+            public boolean commit(ReleaseRun.Staging staging) {
+                asked.add(staging);
+                return sayYes;
+            }
+
+            @Override
+            public boolean goOnWithoutVerdict(ReleaseVerdict verdict) {
+                verdictsAsked.add(verdict);
+                return goOn;
+            }
+        };
     }
 
     /** D1: inconsistent by the reasoner the person chose - nothing is built, nothing is run. */
@@ -1497,7 +1513,7 @@ class OdkReleaseTest {
     void notFinishedAsksAndStopsWhenTheAnswerIsNo() throws IOException {
         goOn = false;
 
-        OdkRelease.Outcome outcome = releaseWith("HermiT", 1);
+        OdkRelease.Outcome outcome = releaseNotFinished();
 
         assertFalse(outcome.isOk());
         assertEquals(1, verdictsAsked.size());
@@ -1510,7 +1526,7 @@ class OdkReleaseTest {
     void notFinishedGoesOnWhenThePersonSaysSo() throws IOException {
         goOn = true;
 
-        OdkRelease.Outcome outcome = releaseWith("HermiT", 1);
+        OdkRelease.Outcome outcome = releaseNotFinished();
 
         assertTrue(outcome.isOk(), outcome.getFailure());
         assertTrue(String.join("\n", outcome.getWarnings()).contains("not checked"),
