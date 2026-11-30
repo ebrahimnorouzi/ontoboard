@@ -57,6 +57,12 @@ public final class CanvasLegend {
         private final int opacity;
         /** The box's shape in a look, or null for the default look's. */
         private final String shape;
+        /**
+         * What in a box's style shows this marker (H5, 1.156.0), or null when the style's own name
+         * does: a defined class is a shape, an imported term a fade, an unsatisfiable class its
+         * red outline.
+         */
+        private final String[] marks;
 
         Entry(Form form, String styleName, String label, String meaning, String fill,
                 String stroke, String dashPattern) {
@@ -65,11 +71,11 @@ public final class CanvasLegend {
 
         Entry(Form form, String styleName, String label, String meaning, String fill,
                 String stroke, String dashPattern, int opacity) {
-            this(form, styleName, label, meaning, fill, stroke, dashPattern, opacity, null);
+            this(form, styleName, label, meaning, fill, stroke, dashPattern, opacity, null, null);
         }
 
         private Entry(Form form, String styleName, String label, String meaning, String fill,
-                String stroke, String dashPattern, int opacity, String shape) {
+                String stroke, String dashPattern, int opacity, String shape, String[] marks) {
             this.form = form;
             this.styleName = styleName;
             this.label = label;
@@ -79,6 +85,34 @@ public final class CanvasLegend {
             this.dashPattern = dashPattern;
             this.opacity = opacity;
             this.shape = shape;
+            this.marks = marks;
+        }
+
+        /** This row, shown where a box's style holds one of {@code fragments}. */
+        Entry markedBy(String... fragments) {
+            return new Entry(form, styleName, label, meaning, fill, stroke, dashPattern, opacity,
+                    shape, fragments);
+        }
+
+        /** Whether a cell with this style and id shows what this row explains (H5). */
+        boolean shownBy(String style, String id, Set<String> noted) {
+            if (form == Form.MODIFIER && SchemaStyles.NOTED.equals(styleName)) {
+                return id != null && noted.contains(id);
+            }
+            if (marks != null) {
+                for (String mark : marks) {
+                    if (style.contains(mark)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            for (String part : style.split(";")) {
+                if (part.trim().equals(styleName)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -94,7 +128,7 @@ public final class CanvasLegend {
                 }
                 String dash = look.get(styleName + ".line");
                 return new Entry(form, styleName, label, meaning, fill, colour,
-                        dash == null || dash.isEmpty() ? null : dash, opacity, null);
+                        dash == null || dash.isEmpty() ? null : dash, opacity, null, marks);
             }
             String box = form == Form.NODE ? styleName : SchemaStyles.CLASS;
             if (look.get(box + ".fill") == null) {
@@ -105,7 +139,7 @@ public final class CanvasLegend {
                     ? Integer.parseInt(look.get(BoardLook.IMPORTED_OPACITY)) : opacity;
             return new Entry(form, styleName, label, meaning, red ? fill : look.get(box + ".fill"),
                     red ? stroke : look.get(box + ".stroke"), dashPattern, fade,
-                    look.get(box + ".shape"));
+                    look.get(box + ".shape"), marks);
         }
 
         /**
@@ -266,6 +300,54 @@ public final class CanvasLegend {
     }
 
     /**
+     * The rows of {@code entries} for what these cells draw (H5, 1.156.0): a row is kept when its
+     * style is one of some cell's styles. A picture of classes and subclass lines carried the
+     * whole key - individuals, datatypes, rules - and a reader looked for them in it.
+     */
+    public static List<Entry> presentIn(List<Entry> entries, SchemaGraph graph, Object[] cells) {
+        if (entries == null) {
+            return null;
+        }
+        Set<String> noted = graph.getNotedIds();
+        List<Entry> kept = new ArrayList<Entry>();
+        for (Entry entry : entries) {
+            for (Object cell : cells) {
+                String style = graph.getModel().getStyle(cell);
+                if (style != null && entry.shownBy(style, graph.getIdForCell(cell), noted)) {
+                    kept.add(entry);
+                    break;
+                }
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * The namespace colours of these terms (H5): those whose namespace begins one of the ids,
+     * in their order.
+     */
+    public static Map<String, String> coloursIn(Map<String, String> prefixColours,
+            java.util.Collection<String> ids) {
+        Map<String, String> kept = new java.util.LinkedHashMap<String, String>();
+        if (prefixColours == null) {
+            return kept;
+        }
+        for (Map.Entry<String, String> colour : prefixColours.entrySet()) {
+            String namespace = colour.getKey();
+            if (namespace == null || namespace.isEmpty()) {
+                continue;
+            }
+            for (String id : ids) {
+                if (id != null && id.startsWith(namespace)) {
+                    kept.put(namespace, colour.getValue());
+                    break;
+                }
+            }
+        }
+        return kept;
+    }
+
+    /**
      * Every row of the key, nodes first.
      *
      * <p>Meanings name the OWL construct rather than describing the picture: someone reading a
@@ -379,17 +461,21 @@ public final class CanvasLegend {
                         + "from the box to each term it concludes (then).",
                 null, "#5B6B8C", "2 3"));
 
+        // Each marker row with what in a box's style shows it (H5, 1.156.0), so an exported key
+        // lists the markers its boxes show: none of them is a style of its own on the board.
         entries.add(new Entry(Form.MODIFIER, SchemaStyles.UNSATISFIABLE, "Cannot have instances",
                 "A reasoner has found this class unsatisfiable - two of its axioms cannot both "
                         + "hold, so nothing can ever be one. Shown only while inferences are on.",
-                "#FDF0EE", SchemaStyles.UNSATISFIABLE_STROKE, null));
+                "#FDF0EE", SchemaStyles.UNSATISFIABLE_STROKE, null)
+                .markedBy("strokeColor=" + SchemaStyles.UNSATISFIABLE_STROKE));
         entries.add(new Entry(Form.MODIFIER, SchemaStyles.CLASS, "\u2261 badge and \u2261 before a"
                 + " name: defined",
                 "A defined class: it is equivalent to the expression its arrows draw, so those "
                         + "conditions are sufficient as well as necessary - anything meeting them "
                         + "is one. The badge on the box's left shows three bars, as Prot\u00e9g\u00e9's class "
                         + "tree marks one. Without the mark, a class's arrows are necessary only.",
-                "#FFFFFF", "#2D6FBF", null));
+                "#FFFFFF", "#2D6FBF", null).markedBy("shape=" + DefinedClassShape.NAME,
+                        "shape=" + RowsShape.DEFINED));
         entries.add(new Entry(Form.MODIFIER, SchemaStyles.CLASS,
                 "name : datatype [n..m] under a rule: a data property",
                 "A row in a class's box, as UML draws a class's attributes: a data property whose "
@@ -398,7 +484,8 @@ public final class CanvasLegend {
                         + "[0..1] at most one, [1..*] at least one. \"name = value\" is a value "
                         + "every member has; \"key: a, b\" is the class's key. More > Properties "
                         + "as boxes draws each property as a box of its own instead.",
-                "#FFFFFF", "#2D6FBF", null));
+                "#FFFFFF", "#2D6FBF", null).markedBy("shape=" + RowsShape.NAME,
+                        "shape=" + RowsShape.DEFINED));
         entries.add(new Entry(Form.MODIFIER, SchemaStyles.NOTED, "Has an editorial note",
                 "A heavier border. Somebody has written an editor or curator note on this term - "
                         + "read them all with OntoBoard > Terms > All notes.",
@@ -407,7 +494,8 @@ public final class CanvasLegend {
                 "Faded. This term is defined in an ontology your file imports, not in your file - so "
                         + "refer to it freely, but do not edit it here: the next refresh of the "
                         + "imports can discard the change or leave a second definition behind.",
-                "#FFFFFF", "#2D6FBF", null, SchemaStyles.IMPORTED_OPACITY));
+                "#FFFFFF", "#2D6FBF", null, SchemaStyles.IMPORTED_OPACITY)
+                .markedBy(";opacity="));
 
         return entries;
     }

@@ -528,4 +528,19 @@ class SchemaCanvasViewTest {
             }
         }
     }
+
+    /**
+     * H5 (1.156.0): Export image's What is read by position, so its words name the areas in
+     * {@code CanvasExport.Area}'s order, the whole board first.
+     */
+    @Test
+    void theExportsChoicesNameItsAreasInOrder() {
+        de.fizkarlsruhe.ise.ontoboard.canvas.CanvasExport.Area[] areas =
+                de.fizkarlsruhe.ise.ontoboard.canvas.CanvasExport.Area.values();
+        assertEquals(areas.length, SchemaCanvasView.EXPORT_AREAS.length);
+        assertEquals("WHOLE_BOARD The whole board | SHOWN_NOW What is shown now | "
+                + "SELECTION The selection", areas[0] + " " + SchemaCanvasView.EXPORT_AREAS[0]
+                + " | " + areas[1] + " " + SchemaCanvasView.EXPORT_AREAS[1] + " | " + areas[2]
+                + " " + SchemaCanvasView.EXPORT_AREAS[2]);
+    }
 }

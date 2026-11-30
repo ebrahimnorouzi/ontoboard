@@ -1274,6 +1274,11 @@ public class SchemaGraph extends mxGraph {
      */
     @Override
     public void drawCell(com.mxgraph.canvas.mxICanvas canvas, Object cell) {
+        if (drawnOnly != null && getModel().getParent(cell) == getDefaultParent()
+                && !drawnOnly.contains(cell)) {
+            // A picture of part of the board (H5, 1.156.0).
+            return;
+        }
         if (cell != getDefaultParent() || !isKeepEdgesInBackground()) {
             super.drawCell(canvas, cell);
             return;
@@ -1284,9 +1289,28 @@ public class SchemaGraph extends mxGraph {
             for (int i = 0; i < count; i++) {
                 Object child = getModel().getChildAt(cell, i);
                 if (getModel().isEdge(child) == (pass == 0)) {
-                    super.drawCell(canvas, child);
+                    drawCell(canvas, child);
                 }
             }
+        }
+    }
+
+    /**
+     * The board's cells a picture draws while it is drawn, or null for all (H5, 1.156.0). The
+     * states are worked out for every cell, as for the whole board; only the drawing leaves the
+     * rest out, so a line is drawn between its ends as the board draws it.
+     */
+    private java.util.Set<Object> drawnOnly;
+
+    /** What {@code paint} gives, drawn with only these cells of the board. */
+    public <T> T drawingOnly(java.util.Collection<Object> cells,
+            java.util.function.Supplier<T> paint) {
+        java.util.Set<Object> was = drawnOnly;
+        drawnOnly = cells == null ? null : new java.util.HashSet<Object>(cells);
+        try {
+            return paint.get();
+        } finally {
+            drawnOnly = was;
         }
     }
 
@@ -1465,6 +1489,20 @@ public class SchemaGraph extends mxGraph {
     /** The terms drawn with a note, in the order they were drawn. */
     public java.util.Set<String> getNotedIds() {
         return java.util.Collections.unmodifiableSet(notedIds);
+    }
+
+    /**
+     * Whether the board shows a part of itself: Show only this and its neighbours, where the
+     * frames stay as the whole board has them and a frame may hold no box shown (D18, 1.156.0).
+     */
+    private boolean showingPart;
+
+    public void setShowingPart(boolean part) {
+        showingPart = part;
+    }
+
+    public boolean isShowingPart() {
+        return showingPart;
     }
 
     public Object getCellForId(String id) {

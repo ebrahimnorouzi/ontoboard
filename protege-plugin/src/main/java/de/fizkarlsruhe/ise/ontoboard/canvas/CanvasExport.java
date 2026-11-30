@@ -56,28 +56,280 @@ public final class CanvasExport {
      */
     static final double MARGIN = 8;
 
-    /**
-     * The graph's own bounds, widened by {@link #MARGIN} on every side.
-     *
-     * <p>Null when the graph is empty, which both renderers take to mean "work it out", and
-     * for an empty graph there is nothing to work out.
-     */
-    static com.mxgraph.util.mxRectangle framed(com.mxgraph.view.mxGraph graph, double scale) {
-        com.mxgraph.util.mxRectangle bounds = graph.getGraphBounds();
-        if (bounds == null || bounds.getWidth() <= 0 || bounds.getHeight() <= 0) {
-            return null;
-        }
-        return new com.mxgraph.util.mxRectangle(
-                (bounds.getX() - MARGIN) * scale,
-                (bounds.getY() - MARGIN) * scale,
-                (bounds.getWidth() + 2 * MARGIN) * scale,
-                (bounds.getHeight() + 2 * MARGIN) * scale);
-    }
-
     /** How wide the key is drawn when the diagram is narrower than it needs. */
     private static final int MINIMUM_KEY_WIDTH = 420;
 
     private CanvasExport() {
+    }
+
+    /** What a picture shows (H5, 1.156.0). */
+    public enum Area {
+        /** Everything on the board; under Show only this, the part shown. */
+        WHOLE_BOARD,
+        /** The part of the board in the window now. */
+        SHOWN_NOW,
+        /** The selected boxes, the lines between them, and the frames that hold them. */
+        SELECTION
+    }
+
+    /** A picture larger than Java can hold, refused with the largest scale that fits. */
+    public static final class TooLarge extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final double fits;
+
+        TooLarge(String message, double fits) {
+            super(message);
+            this.fits = fits;
+        }
+
+        /** The largest of the export's scales that fits, or 0 when even screen size does not. */
+        public double getScaleThatFits() {
+            return fits;
+        }
+    }
+
+    /**
+     * Writes a PNG of {@code area} at {@code scale}, with the key of what it draws (H5, 1.156.0).
+     *
+     * @param shown the window's rectangle on the board as it is drawn now, for
+     *              {@link Area#SHOWN_NOW}; null otherwise
+     * @param notes whether the board's sticky notes are in the picture
+     * @param entries the shape and line key, kept to the rows the picture draws; null for none
+     * @param namespaces the prefix colours, or null for none
+     * @throws TooLarge when the picture is larger than Java can hold, before anything is written
+     */
+    public static void writePng(SchemaGraph graph, File target, double scale, Area area,
+            java.awt.Rectangle shown, boolean notes, List<CanvasLegend.Entry> entries,
+            List<CanvasLegend.Namespace> namespaces) throws IOException {
+        if (scale <= 0) {
+            throw new IllegalArgumentException("export scale must be positive, got " + scale);
+        }
+        // Every line shown, routed, and the bounds framed round them: see the class comment.
+        graph.routeWaitingLinesNow();
+        final Object[] cells = cellsFor(graph, area, shown, notes);
+        final com.mxgraph.util.mxRectangle clip = areaAtScale(graph, area, scale, shown, cells);
+        refuseTooLarge(clip, scale);
+        BufferedImage diagram = clip == null ? null : graph.drawingOnly(
+                java.util.Arrays.asList(cells), () -> mxCellRenderer.createBufferedImage(
+                        graph, null, scale, BACKGROUND, true, clip));
+        if (diagram == null) {
+            // An empty graph has no bounds; emit a 1x1 rather than a corrupt file.
+            diagram = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            diagram.setRGB(0, 0, BACKGROUND.getRGB());
+        }
+
+        LegendLayout.Key key = LegendLayout.of(
+                entries == null ? null : CanvasLegend.presentIn(entries, graph, cells),
+                namespaces, keyWidthFor(diagram.getWidth(), scale));
+        ImageIO.write(key.isEmpty() ? diagram : withKeyBeneath(diagram, key, scale),
+                "PNG", target);
+    }
+
+    /** Writes an SVG of {@code area}, with the key of what it draws (H5, 1.156.0). */
+    public static void writeSvg(SchemaGraph graph, File target, Area area,
+            java.awt.Rectangle shown, boolean notes, List<CanvasLegend.Entry> entries,
+            List<CanvasLegend.Namespace> namespaces) throws IOException {
+        // Every line shown, routed, and the bounds framed round them: see the class comment.
+        graph.routeWaitingLinesNow();
+        Object[] cells = cellsFor(graph, area, shown, notes);
+        svgOf(graph, target, cells, areaAtScale(graph, area, SCALE, shown, cells),
+                entries == null ? null : CanvasLegend.presentIn(entries, graph, cells),
+                namespaces);
+    }
+
+    /**
+     * The cells a picture of {@code area} draws, in the board's order: frames behind (H5, D18).
+     *
+     * <ul>
+     *   <li>The whole board: every box and line, and every frame - but under Show only this, only
+     *       the frames that hold a term shown: the rest held terms now hidden (D18).</li>
+     *   <li>What is shown now: those of them the window's rectangle touches.</li>
+     *   <li>The selection: the selected boxes, the boxes a selected frame holds, the frames that
+     *       hold any of them, and the lines between them.</li>
+     * </ul>
+     * A line is drawn where both of its ends are; sticky notes as {@code notes} says.
+     */
+    public static Object[] cellsFor(SchemaGraph graph, Area area, java.awt.Rectangle shown,
+            boolean notes) {
+        com.mxgraph.model.mxIGraphModel model = graph.getModel();
+        Object[] all = graph.getChildCells(graph.getDefaultParent());
+        List<Object> frames = new java.util.ArrayList<Object>();
+        List<Object> boxes = new java.util.ArrayList<Object>();
+        for (Object cell : all) {
+            if (!model.isVertex(cell)) {
+                continue;
+            }
+            String id = graph.getIdForCell(cell);
+            if (id != null && id.startsWith(SchemaGraph.FRAME_ID_PREFIX)) {
+                frames.add(cell);
+            } else if (notes || id == null || !id.startsWith(SchemaGraph.NOTE_ID_PREFIX)) {
+                boxes.add(cell);
+            }
+        }
+        if (area == Area.SELECTION) {
+            java.util.Set<Object> selected = new java.util.HashSet<Object>(
+                    java.util.Arrays.asList(graph.getSelectionCells()));
+            List<Object> chosenFrames = new java.util.ArrayList<Object>();
+            for (Object frame : frames) {
+                if (selected.contains(frame)) {
+                    chosenFrames.add(frame);
+                }
+            }
+            List<Object> picked = new java.util.ArrayList<Object>();
+            for (Object box : boxes) {
+                if (selected.contains(box) || heldByAny(model, chosenFrames, box)) {
+                    picked.add(box);
+                }
+            }
+            boxes = picked;
+            frames = framesHolding(model, frames, boxes, chosenFrames);
+        } else if (graph.isShowingPart()) {
+            List<Object> terms = new java.util.ArrayList<Object>();
+            for (Object box : boxes) {
+                String id = graph.getIdForCell(box);
+                if (id == null || !id.startsWith(SchemaGraph.NOTE_ID_PREFIX)) {
+                    terms.add(box);
+                }
+            }
+            frames = framesHolding(model, frames, terms, java.util.Collections.emptyList());
+        }
+        if (area == Area.SHOWN_NOW && shown != null) {
+            boxes = touching(graph, boxes, shown);
+            frames = touching(graph, frames, shown);
+        }
+        java.util.Set<Object> drawn = new java.util.HashSet<Object>(frames);
+        drawn.addAll(boxes);
+        List<Object> ordered = new java.util.ArrayList<Object>();
+        for (Object cell : all) {
+            if (drawn.contains(cell) || (model.isEdge(cell)
+                    && drawn.contains(graph.getView().getVisibleTerminal(cell, true))
+                    && drawn.contains(graph.getView().getVisibleTerminal(cell, false)))) {
+                ordered.add(cell);
+            }
+        }
+        return ordered.toArray();
+    }
+
+    /** Whether one of these frames holds the box: the box's middle inside the frame. */
+    private static boolean heldByAny(com.mxgraph.model.mxIGraphModel model, List<Object> frames,
+            Object box) {
+        com.mxgraph.model.mxGeometry at = model.getGeometry(box);
+        if (at == null) {
+            return false;
+        }
+        for (Object frame : frames) {
+            com.mxgraph.model.mxGeometry around = model.getGeometry(frame);
+            if (around != null && around.contains(at.getCenterX(), at.getCenterY())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The frames that hold one of the boxes, and those given, in their order. */
+    private static List<Object> framesHolding(com.mxgraph.model.mxIGraphModel model,
+            List<Object> frames, List<Object> boxes, List<Object> kept) {
+        List<Object> holding = new java.util.ArrayList<Object>();
+        for (Object frame : frames) {
+            if (kept.contains(frame)) {
+                holding.add(frame);
+                continue;
+            }
+            for (Object box : boxes) {
+                if (heldByAny(model, java.util.Collections.singletonList(frame), box)) {
+                    holding.add(frame);
+                    break;
+                }
+            }
+        }
+        return holding;
+    }
+
+    /** The cells whose drawing touches the rectangle, as the board is drawn now. */
+    private static List<Object> touching(SchemaGraph graph, List<Object> cells,
+            java.awt.Rectangle shown) {
+        List<Object> seen = new java.util.ArrayList<Object>();
+        for (Object cell : cells) {
+            com.mxgraph.view.mxCellState state = graph.getView().getState(cell);
+            com.mxgraph.util.mxRectangle box = state == null ? null
+                    : graph.getView().getBoundingBox(state, true);
+            if (box != null && box.getRectangle().intersects(shown)) {
+                seen.add(cell);
+            }
+        }
+        return seen;
+    }
+
+    /**
+     * The part of the board a picture of {@code area} holds, at the export's scale (H5): the
+     * board's bounds at scale 1 - its bounds as drawn now, divided by the view's scale - times
+     * the export's scale, widened by {@link #MARGIN}. It was the bounds at the view's scale, so a
+     * board at 50 % was cut at half of itself.
+     */
+    public static com.mxgraph.util.mxRectangle areaAtScale(SchemaGraph graph, Area area,
+            double scale, java.awt.Rectangle shown, boolean notes) {
+        return areaAtScale(graph, area, scale, shown, cellsFor(graph, area, shown, notes));
+    }
+
+    private static com.mxgraph.util.mxRectangle areaAtScale(SchemaGraph graph, Area area,
+            double scale, java.awt.Rectangle shown, Object[] cells) {
+        double view = graph.getView().getScale() > 0 ? graph.getView().getScale() : 1;
+        if (area == Area.SHOWN_NOW && shown != null) {
+            return new com.mxgraph.util.mxRectangle(shown.x / view * scale,
+                    shown.y / view * scale, shown.width / view * scale,
+                    shown.height / view * scale);
+        }
+        com.mxgraph.util.mxRectangle bounds = cells.length == 0 ? null
+                : graph.getView().getBoundingBox(cells);
+        if (bounds == null || bounds.getWidth() <= 0 || bounds.getHeight() <= 0) {
+            return null;
+        }
+        return new com.mxgraph.util.mxRectangle(
+                (bounds.getX() / view - MARGIN) * scale,
+                (bounds.getY() / view - MARGIN) * scale,
+                (bounds.getWidth() / view + 2 * MARGIN) * scale,
+                (bounds.getHeight() / view + 2 * MARGIN) * scale);
+    }
+
+    /** The most pixels on a side a picture is made with: Java's images hold about this many. */
+    static final int MOST_PIXELS_A_SIDE = 16_384;
+
+    /**
+     * Refuses a picture larger than Java can hold - more than {@link #MOST_PIXELS_A_SIDE} on a
+     * side, or more pixels than half the memory Java may use - with the largest of the smaller
+     * scales that fits. Before anything is drawn or written: never half a file.
+     */
+    private static void refuseTooLarge(com.mxgraph.util.mxRectangle clip, double scale)
+            throws TooLarge {
+        if (clip == null || fits(clip.getWidth(), clip.getHeight())) {
+            return;
+        }
+        double fits = 0;
+        for (int smaller = (int) Math.ceil(scale) - 1; smaller >= 1; smaller--) {
+            if (fits(clip.getWidth() / scale * smaller, clip.getHeight() / scale * smaller)) {
+                fits = smaller;
+                break;
+            }
+        }
+        throw new TooLarge(String.format(Locale.ROOT, "The picture would be %,d x %,d px at %sx,"
+                + " more than Java can hold in one image (%,d px on a side, and no more pixels"
+                + " than the memory allows). ", (long) Math.ceil(clip.getWidth()) + 1,
+                (long) Math.ceil(clip.getHeight()) + 1, scaleText(scale), MOST_PIXELS_A_SIDE)
+                + (fits > 0 ? "At " + scaleText(fits) + "x it fits: choose that resolution."
+                        : "Even at screen size it does not: export the selection or what is "
+                                + "shown now, or an SVG."), fits);
+    }
+
+    private static boolean fits(double width, double height) {
+        long wide = (long) Math.ceil(width) + 1;
+        long tall = (long) Math.ceil(height) + 1;
+        return wide <= MOST_PIXELS_A_SIDE && tall <= MOST_PIXELS_A_SIDE
+                && wide * tall * 4 <= Runtime.getRuntime().maxMemory() / 2;
+    }
+
+    private static String scaleText(double scale) {
+        return scale == Math.rint(scale) ? String.valueOf((long) scale)
+                : String.format(Locale.ROOT, "%.1f", scale);
     }
 
     /** Writes a PNG at the default scale, with no key. Kept so existing callers are unaffected. */
@@ -109,23 +361,7 @@ public final class CanvasExport {
     public static void writePng(SchemaGraph graph, File target, double scale,
             List<CanvasLegend.Entry> entries, List<CanvasLegend.Namespace> namespaces)
             throws IOException {
-        if (scale <= 0) {
-            throw new IllegalArgumentException("export scale must be positive, got " + scale);
-        }
-        // Every line shown, routed, and the bounds framed round them: see the class comment.
-        graph.routeWaitingLinesNow();
-        BufferedImage diagram = mxCellRenderer.createBufferedImage(
-                graph, null, scale, BACKGROUND, true, framed(graph, scale));
-        if (diagram == null) {
-            // An empty graph has no bounds; emit a 1x1 rather than a corrupt file.
-            diagram = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
-            diagram.setRGB(0, 0, BACKGROUND.getRGB());
-        }
-
-        LegendLayout.Key key = LegendLayout.of(entries, namespaces,
-                keyWidthFor(diagram.getWidth(), scale));
-        ImageIO.write(key.isEmpty() ? diagram : withKeyBeneath(diagram, key, scale),
-                "PNG", target);
+        writePng(graph, target, scale, Area.WHOLE_BOARD, null, true, entries, namespaces);
     }
 
     /** Writes an SVG with no key. Kept so existing callers are unaffected. */
@@ -143,21 +379,26 @@ public final class CanvasExport {
     public static void writeSvg(SchemaGraph graph, File target,
             List<CanvasLegend.Entry> entries, List<CanvasLegend.Namespace> namespaces)
             throws IOException {
-        // Every line shown, routed, and the bounds framed round them: see the class comment.
-        graph.routeWaitingLinesNow();
+        writeSvg(graph, target, Area.WHOLE_BOARD, null, true, entries, namespaces);
+    }
+
+    /** Writes the SVG of {@code cells} framed by {@code clip}, with the key. */
+    private static void svgOf(SchemaGraph graph, File target, final Object[] cells,
+            final com.mxgraph.util.mxRectangle clip, List<CanvasLegend.Entry> entries,
+            List<CanvasLegend.Namespace> namespaces) throws IOException {
         // mxCellRenderer.createSvgDocument with JGraphX's canvas, which knows nothing of a class
         // box's rows; this one draws them (1.155.0).
-        com.mxgraph.canvas.mxSvgCanvas canvas = (com.mxgraph.canvas.mxSvgCanvas)
-                mxCellRenderer.drawCells(graph, null, SCALE, framed(graph, SCALE),
-                        new mxCellRenderer.CanvasFactory() {
-                            @Override
-                            public com.mxgraph.canvas.mxICanvas createCanvas(int width,
-                                    int height) {
-                                return new RowsSvgCanvas(
-                                        com.mxgraph.util.mxDomUtils.createSvgDocument(width,
-                                                height));
-                            }
-                        });
+        com.mxgraph.canvas.mxSvgCanvas canvas = clip == null ? null
+                : graph.drawingOnly(java.util.Arrays.asList(cells),
+                        () -> (com.mxgraph.canvas.mxSvgCanvas) mxCellRenderer.drawCells(graph,
+                                null, SCALE, clip, new mxCellRenderer.CanvasFactory() {
+                                    @Override
+                                    public com.mxgraph.canvas.mxICanvas createCanvas(int width,
+                                            int height) {
+                                        return new RowsSvgCanvas(com.mxgraph.util.mxDomUtils
+                                                .createSvgDocument(width, height));
+                                    }
+                                }));
         Document document = canvas == null ? null : canvas.getDocument();
         if (document == null) {
             Files.write(target.toPath(),
