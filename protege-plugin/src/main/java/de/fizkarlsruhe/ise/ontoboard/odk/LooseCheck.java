@@ -44,10 +44,18 @@ public final class LooseCheck {
         private final boolean secondOpinion;
         private final Map<String, String> report;
         private final String reasoner;
+        /** The file it was opened from, which places it in its project; null for none. */
+        private final java.io.File file;
 
         private Options(boolean secondOpinion, Map<String, String> report, String reasoner) {
+            this(secondOpinion, report, reasoner, null);
+        }
+
+        private Options(boolean secondOpinion, Map<String, String> report, String reasoner,
+                java.io.File file) {
             this.secondOpinion = secondOpinion;
             this.report = report;
+            this.file = file;
             this.reasoner = reasoner;
         }
 
@@ -61,24 +69,25 @@ public final class LooseCheck {
 
         /**
          * The defaults, with the quality report asked as {@code Quality report...} asks it of
-         * this file: in a project, with the project's profile and on its own terms, as ODK's
-         * test counts them; for a file in no project that is ROBOT's own, as by default. The
+         * this file: in a project, with the project's profile and on what ODK's test reads - the
+         * edit file without its imports (D21, 1.156.0) - with the project's base IRIs where it
+         * asks for them; for a file in no project, ROBOT's own profile, as by default. The
          * reasoner is the project's own, else HermiT, as Release offers it.
          */
         public static Options forFile(java.io.File file) {
             return new Options(true, file == null ? null : QualityReport.optionsFor(file),
-                    ReleaseReasoners.preselected(file));
+                    ReleaseReasoners.preselected(file), file);
         }
 
         /** The chosen reasoner alone, without HermiT's second opinion. */
         public Options withoutSecondOpinion() {
-            return new Options(false, report, reasoner);
+            return new Options(false, report, reasoner, file);
         }
 
         /** The reasoner the person chose (1.155.0: the check offered no choice before). */
         public Options withReasoner(String name) {
             String known = ReleaseReasoners.canonical(name);
-            return new Options(secondOpinion, report, known != null ? known : name);
+            return new Options(secondOpinion, report, known != null ? known : name, file);
         }
 
         /** The reasoner asked, as ROBOT names it. */
@@ -170,7 +179,9 @@ public final class LooseCheck {
         List<Line> lines = new ArrayList<Line>();
         Options asked = options == null ? Options.defaults() : options;
         lines.add(reasoner(ontology, asked));
-        lines.add(report(ontology, asked.reportOptions()));
+        // D21 (1.156.0): in a project, what ODK's report reads; else the ontology as it is open.
+        OWLOntology read = QualityReport.inputFor(ontology, asked.file);
+        lines.add(report(read, asked.reportOptions(), read != ontology));
         lines.add(labels(ontology));
         return new Result(lines);
     }
@@ -219,7 +230,8 @@ public final class LooseCheck {
      * from a project - its profile.txt, and only its own terms, as ODK's test counts them - or,
      * null, with ROBOT's own profile: ODK v1.6.1's profile.txt, rule for rule.
      */
-    private static Line report(OWLOntology ontology, Map<String, String> reportOptions) {
+    private static Line report(OWLOntology ontology, Map<String, String> reportOptions,
+            boolean asTheRelease) {
         String profile = reportOptions == null ? null
                 : reportOptions.get(QualityReport.OPTION_PROFILE);
         List<String> bases = QualityReport.baseIrisIn(reportOptions);
@@ -242,6 +254,10 @@ public final class LooseCheck {
         List<String> details = new ArrayList<String>();
         if (profile != null) {
             details.add("The profile: " + profile);
+        }
+        if (asTheRelease) {
+            details.add("Read: the edit file without its imports, with the project's components,"
+                    + " as ODK's test and release read it");
         }
         if (!bases.isEmpty()) {
             details.add("Counted: terms whose IRI starts with " + String.join(" or ", bases)
@@ -317,7 +333,7 @@ public final class LooseCheck {
     }
 
     private static String counted(int count, String one, String many) {
-        return count + " " + (count == 1 ? one : many);
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(count, one, many);
     }
 
     /** The first few, and how many more. */
