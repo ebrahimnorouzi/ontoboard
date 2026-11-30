@@ -1,10 +1,14 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
@@ -12,6 +16,8 @@ import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * OntoBoard &gt; Run self-test - actually runs the menu items, in the host, and reports.
@@ -51,7 +57,25 @@ public class SelfTestAction extends OntoBoardAction {
 
     private static final long serialVersionUID = 1L;
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(SelfTestAction.class);
+
     private static final String NS = "http://www.ontoboard.org/self-test#";
+
+    /**
+     * The lines in which Protégé says its plugins changed, as its own code writes them: the
+     * installer's "The {} plugin requires a restart of Protégé", "Copied the {} plugin to ...",
+     * "Installing the {} plugin", and the launcher's "Found duplicate plugin/bundle" (read in
+     * Protégé 5.6.9 for J1).
+     */
+    private static final Pattern PLUGIN_CHANGE = Pattern.compile(
+            "requires a restart of Prot|Copied the .+ plugin|Installing the .+ plugin"
+                    + "|Found duplicate plugin/bundle");
+
+    /** The launcher's line at the start of every session, in 5.5.0 and 5.6.9 alike. */
+    private static final String SESSION_START = "Initialising and Starting the OSGi Framework";
+
+    /** How much of the log's end is read for {@link #lastPluginChange}: one session's worth. */
+    private static final int LOG_TAIL_BYTES = 4 * 1024 * 1024;
 
     @Override
     protected String operationName() {
@@ -270,8 +294,95 @@ public class SelfTestAction extends OntoBoardAction {
             // Error included deliberately: a view that references a Protege type the bundle never
             // imported fails with NoClassDefFoundError, which is exactly the class of failure this
             // whole self-test exists to catch, and it is not a RuntimeException.
+            if (broke instanceof LinkageError) {
+                // The whole stack, for the person the report is sent to (J1): the row has room
+                // for one frame of it.
+                LOGGER.warn("OntoBoard self-test: opening or closing the tab threw", broke);
+            }
+            return whyTheTabFailed(broke, lastPluginChange(protegeLog()));
+        }
+    }
+
+    /**
+     * What the tab's row says when opening or closing the tab threw.
+     *
+     * <p>A {@link LinkageError} is a class the code needs that could no longer be reached: the
+     * 1.155.0 study's participant met {@code NoClassDefFoundError: com/google/common/base/Optional}
+     * at T0, and the row said nothing they could act on. It now says to restart Protégé, names
+     * whose code asked for the class - OntoBoard's or another plugin's - and quotes Protégé's own
+     * line about its plugins when there is one. The cause was not reproduced on Linux or Windows
+     * (ledger, Task 2), so the sentence claims none. Anything else is described as before.
+     */
+    static String whyTheTabFailed(Throwable broke, String protegeLogLine) {
+        if (!(broke instanceof LinkageError)) {
             return "opening or closing the tab threw " + describe(broke);
         }
+        StringBuilder said = new StringBuilder("opening or closing the tab threw ")
+                .append(describe(broke))
+                .append(": a class it needs could no longer be reached");
+        String where = firstFrameOutsideTheJdk(broke);
+        if (where != null) {
+            said.append(" (asked for by ").append(where).append(')');
+        }
+        said.append(". This happens when Protégé's plugins change while it runs. Restart Protégé;"
+                + " if it happens again, send this report and Protégé's log"
+                + " (.Protege/logs/protege.log in your home folder).");
+        if (protegeLogLine != null && !protegeLogLine.trim().isEmpty()) {
+            said.append(" Protégé's log says: ").append(protegeLogLine.trim());
+        }
+        return said.toString();
+    }
+
+    /**
+     * The first frame of the stack that is neither the JDK's nor the OSGi framework's, as
+     * {@code class.method}: whose code asked for the class. Null when there is none.
+     */
+    private static String firstFrameOutsideTheJdk(Throwable broke) {
+        for (StackTraceElement frame : broke.getStackTrace()) {
+            String type = frame.getClassName();
+            if (!type.startsWith("java.") && !type.startsWith("javax.") && !type.startsWith("sun.")
+                    && !type.startsWith("jdk.") && !type.startsWith("com.sun.")
+                    && !type.startsWith("org.apache.felix.") && !type.startsWith("org.osgi.")) {
+                return type + "." + frame.getMethodName();
+            }
+        }
+        return null;
+    }
+
+    /** Protégé's log, where its logback configuration writes it in 5.5.0 and 5.6.9. */
+    private static File protegeLog() {
+        return new File(new File(System.getProperty("user.home"), ".Protege"), "logs/protege.log");
+    }
+
+    /**
+     * The last line of this session in which Protégé says its plugins changed, or null: none, no
+     * log, or a log that cannot be read. "This session" is everything after the last start banner,
+     * so an install from another day is not quoted as today's news. Only the log's last
+     * {@value #LOG_TAIL_BYTES} bytes are read, decoded leniently.
+     */
+    static String lastPluginChange(File protegeLog) {
+        if (protegeLog == null || !protegeLog.isFile()) {
+            return null;
+        }
+        String text;
+        try (RandomAccessFile in = new RandomAccessFile(protegeLog, "r")) {
+            long from = Math.max(0, in.length() - LOG_TAIL_BYTES);
+            byte[] tail = new byte[(int) (in.length() - from)];
+            in.seek(from);
+            in.readFully(tail);
+            text = new String(tail, StandardCharsets.UTF_8);
+        } catch (IOException cannotRead) {
+            return null;
+        }
+        String found = null;
+        for (String line : text.split("\r?\n")) {
+            if (line.contains(SESSION_START)) {
+                found = null;
+            } else if (PLUGIN_CHANGE.matcher(line).find()) {
+                found = line;
+            }
+        }
+        return found;
     }
 
     /**
@@ -559,7 +670,7 @@ public class SelfTestAction extends OntoBoardAction {
         }
     }
 
-    private static List<String> skippedWithReasons() {
+    static List<String> skippedWithReasons() {
         List<String> skipped = new ArrayList<String>();
         skipped.add("Not run - Transform...: it defaults to applying its changes, and without its "
                 + "dialog it would push them through the live session's model manager.");
@@ -569,6 +680,9 @@ public class SelfTestAction extends OntoBoardAction {
                 + "that one just made does not have.");
         skipped.add("Not run - the canvas, the notes and the collaboration items: they are Swing "
                 + "surfaces, and nothing here opens a window.");
+        skipped.add("Not run - Assistant > Show the assistant, Set up a model..., Ask about the "
+                + "selected term...: they bring the assistant's column forward, a Swing surface "
+                + "too.");
         return skipped;
     }
 
