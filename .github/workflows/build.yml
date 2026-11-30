@@ -4,15 +4,16 @@
 # found 70 defects in code that passed those tests every time they were run - which is an argument
 # for running them without being asked, not against the tests.
 #
-# The smoke test needs a Protege install, a bundled JRE and a desktop. A Linux runner has none of
-# the three, so on Linux host verification stays a local command (protege-plugin/tools/smoke.ps1)
-# whose result is committed as a receipt under protege-plugin/tools/smoke-receipt/, and the test
-# job checks the receipt exists for the version being built - so a release cannot reach main
-# without somebody having run it in a host.
+# The smoke test needs a Protege install, a bundled JRE and a desktop. Host verification is also a
+# local command (protege-plugin/tools/smoke.ps1) whose result is committed as a receipt under
+# protege-plugin/tools/smoke-receipt/, and the test job checks the receipt exists for the version
+# being built - so a release cannot reach main without somebody having run it in a host.
 #
 # A Windows runner has all three: Protege publishes a Windows download with its JRE, and the
 # runner has a desktop session. So since 1.131.0 the Windows jobs below run the unit tests on a
 # Windows file system and smoke.ps1 itself, in both supported Protege versions, on every push.
+# Since 1.156.0 a Linux runner does the same with Protege's Linux downloads, which bring their JRE
+# too, under xvfb for the desktop: tools/smoke.sh, the same checks as smoke.ps1 (smoke-linux).
 name: build
 
 on:
@@ -53,6 +54,14 @@ jobs:
       - name: Package
         working-directory: protege-plugin
         run: mvn -B -DskipTests package
+
+      # The tests that read the built jar skip themselves in the test step above, which runs
+      # before there is one: whether it embeds what licenses/third-party.tsv lists, carries every
+      # licence text and NOTICE (G1, 1.156.0), and holds the manifest the bundle needs. Run them
+      # again, on the jar just packaged.
+      - name: Check the packaged jar's licences and manifest
+        working-directory: protege-plugin
+        run: xvfb-run -a mvn -B "-Dtest=ThirdPartyNoticesTest,BundleConfigurationTest" surefire:test
 
       # A 64 MB jar can be truncated by a copy that reports success, and the symptom is a plugin
       # that silently never appears. Cheap to check, and it has happened here.
@@ -164,5 +173,135 @@ jobs:
         if: always()
         with:
           name: protege-log-windows-${{ matrix.protege }}
+          path: protege-plugin/target/protege.log
+          if-no-files-found: ignore
+
+  # The same smoke on Protege's own Linux downloads (B1, 1.156.0): tools/smoke.sh, the jar just
+  # built as the only OntoBoard in plugins/, --self-test under xvfb, and the verdict read from
+  # protege.log - which is kept as an artifact, this job's receipt.
+  smoke-linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - protege: '5.6.9'
+            url: https://github.com/protegeproject/protege-distribution/releases/download/protege-5.6.9/Protege-5.6.9-linux.tar.gz
+          - protege: '5.5.0'
+            url: https://github.com/protegeproject/protege-distribution/releases/download/v5.5.0/Protege-5.5.0-linux.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Package
+        working-directory: protege-plugin
+        run: mvn -B -DskipTests package
+
+      - name: Install Protege ${{ matrix.protege }} for Linux, with this jar
+        run: |
+          into="$RUNNER_TEMP/protege"
+          mkdir -p "$into"
+          curl -sSL --retry 4 -o "$RUNNER_TEMP/protege.tar.gz" '${{ matrix.url }}'
+          tar xzf "$RUNNER_TEMP/protege.tar.gz" -C "$into"
+          install=$(dirname "$(find "$into" -maxdepth 3 -name run.sh | head -1)")
+          jar=$(ls protege-plugin/target/ontoboard-*.jar)
+          cp "$jar" "$install/plugins/"
+          echo "PROTEGE_INSTALL=$install" >> "$GITHUB_ENV"
+          echo "Protege at $install, with ${jar##*/}"
+
+      - name: Smoke
+        working-directory: protege-plugin
+        # A runner is slower than a laptop, and the self-test starts a reasoner. Run by bash, so
+        # that the script's mode in git does not decide whether it runs.
+        run: xvfb-run -a bash tools/smoke.sh --install "$PROTEGE_INSTALL" --self-test --heap 2G --wait 300
+
+      - name: Keep protege.log
+        if: always()
+        run: cp "$HOME/.Protege/logs/protege.log" protege-plugin/target/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: protege-log-linux-${{ matrix.protege }}
+          path: protege-plugin/target/protege.log
+          if-no-files-found: ignore
+
+  # The unit suite on macOS (B2, 1.156.0). A Mac runner costs more minutes, so it runs for pull
+  # requests to main and for tags only. The runner has a desktop of its own: no xvfb, and the tests
+  # that need a trackpad's gestures (PinchZoomTest) run here and nowhere else.
+  test-macos:
+    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Test
+        working-directory: protege-plugin
+        run: mvn -B clean test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surefire-reports-macos
+          path: |
+            protege-plugin/target/surefire-reports/
+            protege-plugin/target/surefire-reports-scaled/
+          if-no-files-found: ignore
+
+  # The smoke on Protege 5.6.9's macOS download (B2, 1.156.0), as on Linux: tools/smoke.sh, the jar
+  # just built as the only OntoBoard in Protégé.app/Contents/plugins/, --self-test, and the verdict
+  # read from protege.log. The app starts Java itself and reads Contents/conf/jvm.conf: smoke.sh
+  # passes the self-test through JAVA_TOOL_OPTIONS and the heap through that file, put back after.
+  smoke-macos:
+    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Package
+        working-directory: protege-plugin
+        run: mvn -B -DskipTests package
+
+      - name: Install Protege 5.6.9 for macOS, with this jar
+        run: |
+          into="$RUNNER_TEMP/protege"
+          mkdir -p "$into"
+          curl -sSL --retry 4 -o "$RUNNER_TEMP/protege.zip" 'https://github.com/protegeproject/protege-distribution/releases/download/protege-5.6.9/Protege-5.6.9-mac.zip'
+          unzip -q "$RUNNER_TEMP/protege.zip" -d "$into"
+          app=$(find "$into" -maxdepth 2 -name '*.app' -type d | head -1)
+          jar=$(ls protege-plugin/target/ontoboard-*.jar)
+          cp "$jar" "$app/Contents/plugins/"
+          echo "PROTEGE_INSTALL=$app" >> "$GITHUB_ENV"
+          echo "Protege at $app, with ${jar##*/}"
+
+      - name: Smoke
+        working-directory: protege-plugin
+        run: bash tools/smoke.sh --install "$PROTEGE_INSTALL" --self-test --heap 2G --wait 300
+
+      - name: Keep protege.log
+        if: always()
+        run: cp "$HOME/.Protege/logs/protege.log" protege-plugin/target/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: protege-log-macos-5.6.9
           path: protege-plugin/target/protege.log
           if-no-files-found: ignore
