@@ -126,6 +126,44 @@ public final class SparqlQuery {
     }
 
     /**
+     * A copy of the ontology to ask over, with what the reasoner concludes (E5, 1.156.0): its
+     * imports folded in, as a release has them, and ROBOT's {@code reason} with ODK's options,
+     * generating subclass, class assertion and property assertion axioms, indirect ones
+     * included - so a plain triple pattern, {@code ?x a C}, finds an individual of a subclass
+     * of C. The ontology itself is not touched.
+     *
+     * @throws RobotException when the reasoner cannot reason it - an inconsistent ontology among
+     *     the causes - with its own message
+     */
+    public static OWLOntology reasonedCopy(OWLOntology ontology,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory factory)
+            throws org.semanticweb.owlapi.model.OWLOntologyCreationException {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        OWLOntology copy = manager.createOntology();
+        for (OWLOntology part : ontology.getImportsClosure()) {
+            manager.addAxioms(copy, part.getAxioms());
+        }
+        java.util.Map<String, String> options = RobotTransform.reasonOptions();
+        options.put("axiom-generators", "SubClass ClassAssertion PropertyAssertion");
+        options.put("include-indirect", "true");
+        // A question is asked of what is there: an equivalence the reasoner finds between named
+        // classes is answered with, where a release refuses it.
+        options.put(RobotTransform.OPTION_EQUIVALENT_CLASSES_ALLOWED, "all");
+        try {
+            org.obolibrary.robot.ReasonOperation.reason(copy, factory, options);
+        } catch (org.semanticweb.owlapi.model.OWLOntologyCreationException cannotCopy) {
+            throw cannotCopy;
+        } catch (Exception cannotReason) {
+            String said = cannotReason.getMessage() == null
+                    ? cannotReason.getClass().getSimpleName() : cannotReason.getMessage();
+            throw new RobotException("The reasoner could not reason the ontology: " + said,
+                    cannotReason);
+        }
+        return copy;
+    }
+
+    /**
      * Runs one SPARQL {@code SELECT} or {@code ASK} against the open ontology.
      *
      * @throws RobotException if the query cannot be parsed or executed - a curator editing a query

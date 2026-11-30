@@ -290,4 +290,36 @@ class SparqlQueryTest {
         assertThrows(IllegalArgumentException.class,
                 () -> SparqlQuery.writeTsv(null, new File(dir, "x.tsv")));
     }
+
+    /**
+     * E5 (1.156.0): SPARQL asked what is asserted only, so a question a reasoner answers - an
+     * individual of a subclass of C, asked as {@code ?x a C} - found nothing. Over the reasoned
+     * copy it is found, and the ontology itself is left as it was.
+     */
+    @Test
+    void anIndividualOfASubclassIsFoundOnlyWhenReasoned() throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        org.semanticweb.owlapi.model.OWLDataFactory factory = manager.getOWLDataFactory();
+        org.semanticweb.owlapi.model.OWLOntology egg = manager.createOntology(
+                org.semanticweb.owlapi.model.IRI.create("https://example.org/egg.owl"));
+        org.semanticweb.owlapi.model.OWLClass boiled = factory.getOWLClass(
+                org.semanticweb.owlapi.model.IRI.create("https://example.org/egg#BoiledEgg"));
+        org.semanticweb.owlapi.model.OWLClass food = factory.getOWLClass(
+                org.semanticweb.owlapi.model.IRI.create("https://example.org/egg#Food"));
+        org.semanticweb.owlapi.model.OWLNamedIndividual breakfast = factory.getOWLNamedIndividual(
+                org.semanticweb.owlapi.model.IRI.create("https://example.org/egg#breakfast"));
+        manager.addAxiom(egg, factory.getOWLSubClassOfAxiom(boiled, food));
+        manager.addAxiom(egg, factory.getOWLClassAssertionAxiom(boiled, breakfast));
+        String query = "SELECT ?x WHERE { ?x a <https://example.org/egg#Food> }";
+
+        assertEquals(0, SparqlQuery.run(egg, query).size(), "asserted: nothing is food");
+
+        org.semanticweb.owlapi.model.OWLOntology reasoned = SparqlQuery.reasonedCopy(egg,
+                new org.semanticweb.HermiT.ReasonerFactory());
+        SparqlQuery.Answer answer = SparqlQuery.run(reasoned, query);
+
+        assertEquals(Arrays.asList("https://example.org/egg#breakfast"), column(answer, "x"));
+        assertEquals(2, egg.getAxiomCount(), "the ontology itself is as it was");
+    }
 }

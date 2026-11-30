@@ -213,4 +213,26 @@ class SparqlActionChecksTest {
         assertEquals("No .rq files under src/sparql. " + writesOne,
                 SparqlAction.checksOf(null).noneFound());
     }
+
+    /** E5 (1.156.0): a query over what the reasoner concludes says which reasoner concluded. */
+    @Test
+    void theSummaryNamesTheReasoner() {
+        String reasoned = SparqlAction.summary(3, "HermiT", null);
+        assertTrue(reasoned.startsWith("3 rows") && reasoned.contains("HermiT concludes"),
+                reasoned);
+        assertEquals("1 row", SparqlAction.summary(1, null, null));
+        assertEquals("2 rows, written to cq8.tsv", SparqlAction.summary(2, null, "cq8.tsv"));
+    }
+
+    /**
+     * N16 (1.156.0): only a query gets the choice. The project's checks ask what is asserted, as
+     * ODK runs them, so their answers stay ODK's.
+     */
+    @Test
+    void theChecksModeOffersNoReasoning() {
+        assertTrue(SparqlAction.reasons(SparqlAction.MODE_QUERY, SparqlAction.ASK_INFERRED));
+        assertFalse(SparqlAction.reasons(SparqlAction.MODE_QUERY, SparqlAction.ASK_ASSERTED));
+        assertFalse(SparqlAction.reasons(SparqlAction.MODE_CHECKS, SparqlAction.ASK_INFERRED),
+                "the project's checks are ODK's: what is asserted");
+    }
 }
