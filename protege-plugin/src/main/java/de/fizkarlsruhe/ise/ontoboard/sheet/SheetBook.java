@@ -394,13 +394,17 @@ public final class SheetBook {
             return false;
         }
         final List<String> line = sheet.rows.get(row - 1);
-        while (line.size() < column) {
-            line.add("");
-        }
-        final String before = line.get(column - 1) == null ? "" : line.get(column - 1);
+        final String before = column <= line.size() && line.get(column - 1) != null
+                ? line.get(column - 1) : "";
         final String after = value == null ? "" : value;
         if (before.equals(after)) {
             return false;
+        }
+        // The padding written to reach the cell is the edit's too, and goes with its undo
+        // (A11, 1.156.0): a row left a cell longer kept the sheet a column wider.
+        final int sizeBefore = line.size();
+        while (line.size() < column) {
+            line.add("");
         }
         final int at = column - 1;
         line.set(at, after);
@@ -409,9 +413,43 @@ public final class SheetBook {
                     @Override
                     public void run() {
                         line.set(at, before);
+                        trimTo(line, sizeBefore);
                     }
                 });
         return true;
+    }
+
+    /** A row back to the cells it had. */
+    private static void trimTo(List<String> line, int size) {
+        while (line.size() > size) {
+            line.remove(line.size() - 1);
+        }
+    }
+
+    /**
+     * A new column at the sheet's right, named {@code heading} in row 1: one change to undo.
+     * Only the heading is written - an empty template string is ROBOT's own "ignore this
+     * column" - and {@link #width} is the widest row, so that one cell makes the column.
+     */
+    public void addColumn(String sheetName, String heading) {
+        final Sheet sheet = sheets.get(sheetName);
+        if (sheet == null || sheet.rows.isEmpty()) {
+            return;
+        }
+        final List<String> line = sheet.rows.get(0);
+        final int sizeBefore = line.size();
+        int column = width(sheetName) + 1;
+        while (line.size() < column) {
+            line.add("");
+        }
+        line.set(column - 1, heading == null ? "" : heading);
+        // One change, named for what the person did, whose undo takes the column away (A11).
+        touched(sheet, "add column " + heading + " to " + sheetName, new Runnable() {
+            @Override
+            public void run() {
+                trimTo(line, sizeBefore);
+            }
+        });
     }
 
     /** A new empty row at the end, returned as its spreadsheet row number. */

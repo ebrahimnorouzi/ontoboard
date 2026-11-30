@@ -80,6 +80,29 @@ class TermNamesTest {
         assertEquals(-1, chosen.replace("\r\n", "").indexOf('\n'), chosen);
     }
 
+    /**
+     * A8 (1.156.0): a configuration with both endings - a teammate's editor, a line pasted in -
+     * came back all CRLF, every line changed for git. Each line keeps its own; a changed line
+     * keeps the one it had, and a new line takes the one before it.
+     */
+    @Test
+    void eachLineKeepsItsOwnEnding() {
+        String mixed = "id: egg\r\nuribase: https://example.org\nontoboard_term_names: readable\r\n"
+                + "namespaces:\n  - https://example.org/EGG_\r\n  - https://example.org/egg/\n"
+                + "import_group:\r\n  products:\n    - id: ro\r\n";
+
+        assertEquals(mixed.replace("ontoboard_term_names: readable\r\n",
+                "ontoboard_term_names: numbered\r\n"),
+                TermNames.choose(mixed, false, "egg-odk.yaml"));
+
+        String withoutTheKey = "id: egg\r\nuribase: https://example.org\nimport_group:\r\n"
+                + "  products:\n    - id: ro\n";
+        String added = TermNames.choose(withoutTheKey, true, "egg-odk.yaml");
+        assertTrue(added.startsWith(withoutTheKey), added);
+        assertEquals(-1, added.substring(withoutTheKey.length()).indexOf('\r'),
+                "added after a line ending in LF, the new lines end in LF: " + added);
+    }
+
     /** A new project's configuration says it from the start, and names both addresses. */
     @Test
     void aNewReadableProjectSaysSo() {

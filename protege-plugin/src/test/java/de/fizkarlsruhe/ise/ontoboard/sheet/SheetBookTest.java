@@ -313,6 +313,40 @@ class SheetBookTest {
         assertEquals("Max Planck", book.cell("organization", 4, 3));
     }
 
+    /**
+     * A11 (1.156.0): Add column is one change, and undoing it takes the column away - the
+     * heading's cell and the padding written to reach it, so the sheet is as wide as it was.
+     */
+    @Test
+    void undoAfterAddColumnTakesTheColumnAway() {
+        SheetBook book = withOneSheet();
+        int wide = book.width("organization");
+
+        book.addColumn("organization", "Founded");
+
+        assertEquals(wide + 1, book.width("organization"));
+        assertEquals("Founded", book.cell("organization", 1, wide + 1));
+        assertTrue(book.nextUndo().contains("Founded"), book.nextUndo());
+        assertEquals("organization", book.undo());
+        assertEquals(wide, book.width("organization"));
+        assertFalse(book.canUndo());
+    }
+
+    /** The padding any edit past a row's end writes is undone with it (the map's A11 note). */
+    @Test
+    void undoingAnEditPastARowsEndTakesThePaddingBack() {
+        SheetBook book = SheetBook.empty();
+        book.add("s", null, rows(
+                new String[] {"#", "Label", "Note"},
+                new String[] {"ID", "LABEL", "A rdfs:comment"},
+                new String[] {"ex:1"}), '\t');
+
+        book.setCell("s", 3, 3, "an added note");
+        book.undo();
+
+        assertEquals(1, book.get("s").getRows().get(2).size(), "row 3 as it was read");
+    }
+
     @Test
     void undoingNothingIsSafe() {
         assertEquals("", SheetBook.empty().undo());
