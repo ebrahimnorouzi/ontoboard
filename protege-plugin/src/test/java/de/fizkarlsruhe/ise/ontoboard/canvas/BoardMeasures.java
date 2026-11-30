@@ -102,6 +102,42 @@ final class BoardMeasures {
                 && onLines.isEmpty() && offTheirLine.isEmpty() && through.isEmpty();
     }
 
+    /**
+     * What was drawn, as records, tab-separated (1.156.0): {@code drawnbox} (id, x, y, w, h, name)
+     * and {@code drawnline} (id, whether it is the hierarchy, source id, target id, the points as
+     * x,y;x,y, the label's box as x,y,w,h or nothing, the line's name) - what the measures here are
+     * taken from, so that a board written on another system can be measured here as it was there.
+     */
+    String drawnRecords() {
+        StringBuilder text = new StringBuilder();
+        for (Object box : boxCells) {
+            double[] r = rect(box);
+            text.append("drawnbox\t").append(graph.getIdForCell(box)).append('\t').append(r[0])
+                    .append('\t').append(r[1]).append('\t').append(r[2]).append('\t').append(r[3])
+                    .append('\t').append(name(box)).append('\n');
+        }
+        for (Object edge : lineCells) {
+            StringBuilder points = new StringBuilder();
+            for (double[] point : points(edge)) {
+                points.append(points.length() > 0 ? ";" : "").append(point[0]).append(',')
+                        .append(point[1]);
+            }
+            String text0 = graph.getLabel(edge);
+            mxRectangle bounds = graph.getView().getState(edge).getLabelBounds();
+            String chip = text0 == null || text0.trim().isEmpty() || bounds == null ? ""
+                    : bounds.getX() + "," + bounds.getY() + "," + bounds.getWidth() + ","
+                            + bounds.getHeight();
+            text.append("drawnline\t").append(graph.getIdForCell(edge)).append('\t')
+                    .append(isHierarchy(edge)).append('\t')
+                    .append(graph.getIdForCell(graph.getModel().getTerminal(edge, true)))
+                    .append('\t')
+                    .append(graph.getIdForCell(graph.getModel().getTerminal(edge, false)))
+                    .append('\t').append(points).append('\t').append(chip).append('\t')
+                    .append(lineName(edge)).append('\n');
+        }
+        return text.toString();
+    }
+
     private double[][] points(Object edge) {
         List<mxPoint> drawn = graph.getView().getState(edge).getAbsolutePoints();
         double[][] line = new double[drawn.size()][];

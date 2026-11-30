@@ -1128,6 +1128,39 @@ public class SchemaGraph extends mxGraph {
         return signature.toString();
     }
 
+    /**
+     * The router's input for the board as it stands, gathered as {@link #routeEdges(long)} gathers
+     * it: the boxes and frames into the two lists, the lines into {@code links}, in the board's
+     * order, each with its label's size (1.156.0). Returns each line's cell, in the same order.
+     *
+     * <p>A test writes it out, so that a board drawn on another system - in other fonts, so with
+     * other boxes and labels - can be routed again here; 1.156.0's first macOS run found two boards
+     * that Helvetica Neue's sizes route worse. That test also routes it again and compares, so this
+     * and routeEdges cannot drift apart unnoticed.
+     */
+    java.util.List<Object> routerInput(java.util.List<EdgeRouter.Box> boxes,
+            java.util.List<EdgeRouter.Box> frames, java.util.List<EdgeRouter.Link> links) {
+        boxesOnTheBoard(boxes, frames);
+        java.util.List<Object> cells = new java.util.ArrayList<Object>();
+        Object parent = getDefaultParent();
+        java.awt.FontMetrics label = labelMetrics();
+        for (int i = 0; i < getModel().getChildCount(parent); i++) {
+            Object cell = getModel().getChildAt(parent, i);
+            String id = getIdForCell(cell);
+            if (id == null || !getModel().isEdge(cell) || getModel().getTerminal(cell, true) == null
+                    || getModel().getTerminal(cell, false) == null || waitsForFocus(cell)) {
+                continue;
+            }
+            boolean hierarchy = isHierarchyLine(baseStyleOf(cell));
+            if (dense && !hierarchy) {
+                continue;
+            }
+            links.add(lineOf(cell, id, hierarchy, label));
+            cells.add(cell);
+        }
+        return cells;
+    }
+
     /** How an arrow's label is measured: in the font an arrow's label is drawn in. */
     private java.awt.FontMetrics labelMetrics() {
         return mxUtils.getFontMetrics(mxUtils.getFont(getStylesheet().getCellStyle(
