@@ -33,6 +33,49 @@ class TermRenameTest {
                 "the pizza has more than five terms under that prefix: "
                         + plan.getEntitiesAffected());
         assertTrue(plan.getUnmatched().isEmpty(), plan.getUnmatched().toString());
+        // Which IRI became which (D16, 1.156.0): every term moved, its local name kept.
+        assertEquals(plan.getEntitiesAffected(), plan.getRenames().size());
+        for (Map.Entry<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI> moved
+                : plan.getRenames().entrySet()) {
+            assertEquals("http://purl.obolibrary.org/obo/PIZZA_" + moved.getKey().toString()
+                    .substring("http://example.org/pizza#".length()), moved.getValue().toString());
+        }
+    }
+
+    /**
+     * A10 (1.156.0): the count was every IRI missing from the preview's copy, which holds the
+     * axioms only - so each IRI the ontology's header uses and no axiom does counted as renamed:
+     * "Would rename 17 terms" on the pizza, for one. The count is the terms renamed.
+     */
+    @Test
+    void theCountIsTheTermsRenamed() throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        org.semanticweb.owlapi.model.OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLOntology egg = manager.createOntology(
+                org.semanticweb.owlapi.model.IRI.create("https://example.org/egg.owl"));
+        Map<String, String> mappings = new LinkedHashMap<String, String>();
+        for (String name : new String[] {"Egg", "Yolk", "Shell", "Pan"}) {
+            org.semanticweb.owlapi.model.OWLClass term = factory.getOWLClass(
+                    org.semanticweb.owlapi.model.IRI.create("https://example.org/egg#" + name));
+            manager.addAxiom(egg, factory.getOWLDeclarationAxiom(term));
+            manager.addAxiom(egg, factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(),
+                    term.getIRI(), factory.getOWLLiteral(name.toLowerCase())));
+            mappings.put(term.getIRI().toString(), "https://example.org/EGG_" + name);
+        }
+        for (String said : new String[] {"http://purl.org/dc/terms/title",
+            "http://purl.org/dc/terms/description", "http://purl.org/dc/terms/license",
+            "https://example.org/egg#reviewedBy"}) {
+            manager.applyChange(new org.semanticweb.owlapi.model.AddOntologyAnnotation(egg,
+                    factory.getOWLAnnotation(factory.getOWLAnnotationProperty(
+                            org.semanticweb.owlapi.model.IRI.create(said)),
+                            factory.getOWLLiteral("said in the header"))));
+        }
+
+        TermRename.Plan plan = TermRename.plan(egg, TermRename.Mode.FULL_IRI, mappings);
+
+        assertEquals(4, plan.getEntitiesAffected());
+        assertEquals(4, plan.getRenames().size());
     }
 
     /** One term, renamed by its whole IRI. */
@@ -47,6 +90,10 @@ class TermRenameTest {
         assertEquals(1, plan.getEntitiesAffected(),
                 "renaming one IRI should move exactly one entity");
         assertTrue(plan.getUnmatched().isEmpty());
+        assertEquals(java.util.Collections.singletonMap(
+                org.semanticweb.owlapi.model.IRI.create(PizzaOntology.NS + "Pizza"),
+                org.semanticweb.owlapi.model.IRI.create(PizzaOntology.NS + "Flatbread")),
+                plan.getRenames());
     }
 
     /**

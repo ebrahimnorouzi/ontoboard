@@ -113,11 +113,24 @@ public final class TermRename {
         private final List<OWLOntologyChange> changes;
         private final List<String> unmatched;
         private final int entitiesAffected;
+        private final Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI>
+                renames;
 
-        Plan(List<OWLOntologyChange> changes, List<String> unmatched, int entitiesAffected) {
+        Plan(List<OWLOntologyChange> changes, List<String> unmatched, int entitiesAffected,
+                Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI> renames) {
             this.changes = Collections.unmodifiableList(changes);
             this.unmatched = Collections.unmodifiableList(unmatched);
             this.entitiesAffected = entitiesAffected;
+            this.renames = Collections.unmodifiableMap(renames);
+        }
+
+        /**
+         * Which IRI becomes which, by the old IRI's order (D16, 1.156.0): what the project's
+         * sheets are renamed by, so that a sheet built again does not bring the old term back.
+         */
+        public Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI>
+                getRenames() {
+            return renames;
         }
 
         /** Apply these through Protege's model manager so the whole rename is one undo. */
@@ -261,7 +274,47 @@ public final class TermRename {
         Set<String> gone = new HashSet<String>(irisBefore);
         gone.removeAll(irisAfter);
 
-        return new Plan(changes, unmatched(mode, mappings, irisBefore), gone.size());
+        // A10 (1.156.0): the count is the terms renamed - an IRI gone that a mapping names, its
+        // new IRI there instead - not every IRI gone: the copy holds no header, so each IRI only
+        // the header uses was gone too ("Would rename 17 terms" on the pizza, for one).
+        Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI> renames =
+                renamesOf(mode, mappings, gone, irisAfter);
+        return new Plan(changes, unmatched(mode, mappings, irisBefore), renames.size(), renames);
+    }
+
+    /**
+     * Which gone IRI became which: its mapping in FULL_IRI, else its longest matching prefix's,
+     * the rest kept - and only where the new IRI is in the result, as ROBOT renamed it.
+     */
+    private static Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI>
+            renamesOf(Mode mode, Map<String, String> mappings, Set<String> gone,
+                    Set<String> irisAfter) {
+        List<String> sorted = new ArrayList<String>(gone);
+        Collections.sort(sorted);
+        Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI> renames =
+                new LinkedHashMap<org.semanticweb.owlapi.model.IRI,
+                        org.semanticweb.owlapi.model.IRI>();
+        for (String was : sorted) {
+            String now = null;
+            if (mode == Mode.FULL_IRI) {
+                now = mappings.get(was);
+            } else {
+                String longest = null;
+                for (String prefix : mappings.keySet()) {
+                    if (was.startsWith(prefix)
+                            && (longest == null || prefix.length() > longest.length())) {
+                        longest = prefix;
+                    }
+                }
+                now = longest == null ? null
+                        : mappings.get(longest) + was.substring(longest.length());
+            }
+            if (now != null && irisAfter.contains(now)) {
+                renames.put(org.semanticweb.owlapi.model.IRI.create(was),
+                        org.semanticweb.owlapi.model.IRI.create(now));
+            }
+        }
+        return renames;
     }
 
     /** Mappings whose left-hand side matches no IRI in the ontology. */
