@@ -324,7 +324,14 @@ class PatternBoardsTest {
      * subclasses to five classes, and {@code chessgame} 17 lines at one class in a column of others
      * 20px apart. Every line is routed on both, and some run together.
      */
-    private static final List<String> FULL = Arrays.asList("notepattern", "chessgame");
+    static final List<String> FULL = Arrays.asList("notepattern", "chessgame");
+
+    /**
+     * Two lines share a stub of 20px at a box with no point left free, and run closer than 12px for
+     * up to 60px with the bend: no more, on a board of one pattern.
+     */
+    static final double MOST_SHARED = 20.5;
+    static final double MOST_CLOSE = 60.5;
 
     /**
      * Lines of any kind on top of each other, or closer than {@link BoardMeasures#APART} side by
@@ -353,8 +360,8 @@ class PatternBoardsTest {
             shared += measured.shared;
             close += measured.close;
             length += measured.length;
-            if (!FULL.contains(drawn.pattern) && (measured.longestShared > 20.5
-                    || measured.longestClose > 60.5)) {
+            if (!FULL.contains(drawn.pattern) && (measured.longestShared > MOST_SHARED
+                    || measured.longestClose > MOST_CLOSE)) {
                 found.add(details(measured));
             }
         }
@@ -552,12 +559,41 @@ class PatternBoardsTest {
                             + after);
                 }
             }
+            // And what is drawn of a route is rebuilt from it to the pixel, so the lines of a board
+            // written elsewhere are measured here as they were drawn there.
+            ReplayedBoard written = ReplayedBoard.of(Arrays.asList(text.split("\n")));
+            Map<String, double[][]> rebuilt = written.rebuiltAsWritten();
+            for (String[] line : written.drawnLines) {
+                double[][] rebuiltLine = rebuilt.get(line[0]);
+                String rebuiltPoints = rebuiltLine == null ? "none"
+                        : RouterReplay.points(Arrays.asList(rebuiltLine));
+                if (!rebuiltPoints.equals(line[4])) {
+                    otherwise.add(drawn.pattern + ": " + line[0] + " drawn " + line[4]
+                            + ", rebuilt " + rebuiltPoints);
+                }
+            }
+            BoardMeasures there = drawn.measured();
+            BoardMeasures fromTheFile = written.asDrawn();
+            for (List<String>[] pair : linesMeasured(there, fromTheFile)) {
+                if (!pair[0].equals(pair[1])) {
+                    otherwise.add(drawn.pattern + ": measured " + pair[0] + ", from the file "
+                            + pair[1]);
+                }
+            }
         }
         System.out.println(all.size() + " boards written to " + folder.getAbsolutePath() + "; "
                 + compared + " routed in full with time to spare, and routed again from what was "
                 + "written");
         assertTrue(compared > all.size() / 2, compared + " of " + all.size());
         assertEquals(new ArrayList<String>(), otherwise);
+    }
+
+    /** What two measures say of the lines alone, side by side. */
+    @SuppressWarnings("unchecked")
+    private static List<List<String>[]> linesMeasured(BoardMeasures one, BoardMeasures other) {
+        return Arrays.asList(new List[] {one.sharing, other.sharing},
+                new List[] {one.beside, other.beside}, new List[] {one.through, other.through},
+                new List[] {one.throughArrowheads, other.throughArrowheads});
     }
 
     /** Several patterns on one board, framed as the board frames them: in one row, then wrapped. */

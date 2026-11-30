@@ -81,6 +81,44 @@ public final class RouterReplay {
         return link.id;
     }
 
+    public static String sourceOf(EdgeRouter.Link link) {
+        return link.source;
+    }
+
+    public static String targetOf(EdgeRouter.Link link) {
+        return link.target;
+    }
+
+    /**
+     * A routed line as the board draws it: its bends, and at either end the point JGraphX puts on
+     * the box - its rectangle perimeter toward the nearest bend, kept on that bend's axis, the
+     * target's grown by {@code shortOfTarget} for the arrowhead (SchemaStyles' target perimeter
+     * spacing, 3px). JGraphX's own function, since a bend inside the box - a subclass line's at its
+     * superclass - ends where no clamp to the box would put it. PatternBoardsTest checks it on every
+     * line of every board it draws, to the pixel.
+     */
+    public static double[][] drawn(EdgeRouter.Box from, List<double[]> bends, EdgeRouter.Box to,
+            double shortOfTarget) {
+        List<double[]> line = new ArrayList<double[]>();
+        double[] first = bends.isEmpty() ? new double[] {to.x + to.w / 2, to.y + to.h / 2}
+                : bends.get(0);
+        double[] last = bends.isEmpty() ? new double[] {from.x + from.w / 2, from.y + from.h / 2}
+                : bends.get(bends.size() - 1);
+        line.add(end(from, first, 0));
+        line.addAll(bends);
+        line.add(end(to, last, shortOfTarget));
+        return line.toArray(new double[0][]);
+    }
+
+    /** Where JGraphX ends a line on a box, toward {@code next}, the box grown by {@code spacing}. */
+    private static double[] end(EdgeRouter.Box box, double[] next, double spacing) {
+        com.mxgraph.util.mxPoint point = com.mxgraph.view.mxPerimeter.RectanglePerimeter.apply(
+                new com.mxgraph.util.mxRectangle(box.x - spacing, box.y - spacing,
+                        box.w + 2 * spacing, box.h + 2 * spacing),
+                null, new com.mxgraph.util.mxPoint(next[0], next[1]), true);
+        return new double[] {point.getX(), point.getY()};
+    }
+
     /** Points as x,y;x,y, each number as Java writes a double. */
     public static String points(List<double[]> points) {
         StringBuilder text = new StringBuilder();

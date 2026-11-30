@@ -432,6 +432,7 @@ public final class EdgeRouter {
         Grid grid = Grid.over(boxes, frames);
         if (grid != null) {
             grid.wallCap = wallCap;
+            grid.keepOffHeads = true;
         }
         List<Drawn> drawn = new ArrayList<Drawn>();
         Map<String, Integer> loops = new HashMap<String, Integer>();
@@ -1275,6 +1276,17 @@ public final class EdgeRouter {
         /** Under the arrowhead of a subclass line: the number of its class, or 0. */
         final int[] head;
         /**
+         * Whether a search may not run through another class's arrowhead at all, rather than at
+         * {@link #THROUGH_AN_ARROWHEAD}: while {@link #give} looks for a route clear of every one.
+         */
+        boolean headsClosed;
+        /**
+         * Whether {@link #give} looks again for a line its first search sent through another
+         * class's arrowhead: for the board's own lines, which have the board's whole routing time,
+         * and not for the lines a click shows, which share one click's.
+         */
+        boolean keepOffHeads;
+        /**
          * By the way a step runs, across or down, and by the point it starts at: how many lines run
          * along it, the class whose subclass lines run there, numbered from 1, and how many of the
          * lines are those. A line of that class's subclasses may share the step when all are.
@@ -1846,6 +1858,10 @@ public final class EdgeRouter {
          * given the cheaper, label and all, of that route and two more: one leaving and arriving at
          * the top or the bottom of the boxes, and one at their sides. Between two boxes side by side
          * the direct route is 40px long, and its label had nowhere to go but on one of the two.
+         *
+         * <p>On the board's own lines ({@link #keepOffHeads}), a route through another class's
+         * arrowhead is looked for again clear of every one - see {@link #clearOfHeads} - and a
+         * better place for the label may not take the line back through one (1.156.0).
          */
         boolean give(Drawn line, List<Box> frames, long deadline, List<Drawn> drawn,
                 List<Box> boxes) {
@@ -1856,6 +1872,13 @@ public final class EdgeRouter {
             if (found == null || found == OUT_OF_TIME) {
                 return false;
             }
+            if (keepOffHeads && headsOn(line, found.bends) > 0) {
+                Found clear = clearOfHeads(line, frames, deadline);
+                if (clear != null) {
+                    found = clear;
+                }
+            }
+            int heads = keepOffHeads ? headsOn(line, found.bends) : 0;
             double[] spot = null;
             if (line.link.labelW > 0) {
                 List<double[]> chips = chipsOf(drawn);
@@ -1865,7 +1888,9 @@ public final class EdgeRouter {
                     double least = found.cost + spot[1];
                     for (int sides : new int[] {UP_OR_DOWN, LEFT_OR_RIGHT}) {
                         Found other = route(line, frames, deadline, sides, false);
-                        if (other == null || other == OUT_OF_TIME) {
+                        // Not a better place for the label through an arrowhead the line kept off.
+                        if (other == null || other == OUT_OF_TIME
+                                || keepOffHeads && headsOn(line, other.bends) > heads) {
                             continue;
                         }
                         double[] there = bestSpot(polyline(line.source, other.bends, line.target),
@@ -1885,6 +1910,58 @@ public final class EdgeRouter {
             line.to.uses++;
             line.chip = spot == null ? null : new double[] {spot[2], spot[3], spot[4], spot[5]};
             return true;
+        }
+
+        /**
+         * The cheapest route that runs through no other class's arrowhead, from any free point, one
+         * a lane crowds or one another line has; null when there is none (1.156.0).
+         *
+         * <p>A line through an arrowhead reads as an arrow to that class, and the search charged
+         * {@link #THROUGH_AN_ARROWHEAD} for it once, which a way round can cost more than: the
+         * pull request's macOS job found "concretizes" through two heads on five patterns imported
+         * together, and 8 of 10 fonts on Windows draw that board with a line through one. Two
+         * shapes of it: a class 40px under its parent, with a sibling under it, leaves by its top,
+         * whose 20px stub ends inside the heads' 26px, because the lane passes its side and those
+         * points are kept for a line that may share; and the line between two such classes, which
+         * a way round above the parent cost 30 more than the head.
+         */
+        private Found clearOfHeads(Drawn line, List<Box> frames, long deadline) {
+            headsClosed = true;
+            try {
+                Found clear = route(line, frames, deadline, ANY_SIDE, true);
+                return clear == OUT_OF_TIME ? null : clear;
+            } finally {
+                headsClosed = false;
+            }
+        }
+
+        /**
+         * How many points of another class's arrowheads, as {@link #markHead} marks them, the line
+         * runs through on these bends: the points the search charges {@link #THROUGH_AN_ARROWHEAD}
+         * for.
+         */
+        int headsOn(Drawn line, List<double[]> bends) {
+            double[][] points = polyline(line.source, bends, line.target);
+            int found = 0;
+            for (int k = 1; k < points.length; k++) {
+                double length = Math.abs(points[k][0] - points[k - 1][0])
+                        + Math.abs(points[k][1] - points[k - 1][1]);
+                for (double along = 0; along <= length; along += pitch) {
+                    double x = points[k - 1][0]
+                            + (points[k][0] - points[k - 1][0]) * along / Math.max(length, 1e-9);
+                    double y = points[k - 1][1]
+                            + (points[k][1] - points[k - 1][1]) * along / Math.max(length, 1e-9);
+                    int i = columnAtOrBefore(x + pitch / 2);
+                    int j = rowAtOrBefore(y + pitch / 2);
+                    if (i >= 0 && i < columns && j >= 0 && j < rows
+                            && Math.abs(x(i) - x) < pitch / 2 + 1e-9
+                            && Math.abs(y(j) - y) < pitch / 2 + 1e-9
+                            && head[i * rows + j] > 0 && head[i * rows + j] != line.owner) {
+                        found++;
+                    }
+                }
+            }
+            return found;
         }
 
         private static List<double[]> chipsOf(List<Drawn> drawn) {
@@ -2039,6 +2116,9 @@ public final class EdgeRouter {
                         through += THROUGH_A_NAME;
                     }
                     if (head[next] > 0 && head[next] != owner) {
+                        if (headsClosed) {
+                            continue;
+                        }
                         through += THROUGH_AN_ARROWHEAD;
                     }
                     if (covered[next] > 0) {

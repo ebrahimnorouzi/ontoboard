@@ -58,6 +58,7 @@ The defects fixed in each release, newest first. Each release's notes on
 - *SPARQL* answered from what is asserted only, so asking the pizza-bfo graph for every object found nothing.
 - A label corrected in a sheet gave the term a second label when built again, and nothing told which the sheet had built.
 - On a Mac, coming back to Protégé from another window selected everything in the board's *Find* box, so the next key typed replaced what it said.
+- A line could still run through the arrowhead of another class's subclass line, as "concretizes" did on five patterns imported together, drawn on a Mac.
 
 ## 1.155.0
 

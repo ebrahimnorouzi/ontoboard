@@ -45,9 +45,57 @@ final class BoardMeasures {
     /** A line through the arrowhead of another class's subclass line, which reads as a wrong arrow. */
     final List<String> throughArrowheads = new ArrayList<String>();
 
+    /** A line as measured: what it is called, whether it is the hierarchy, its ends, its points. */
+    static final class Line {
+        final String name;
+        final boolean hierarchy;
+        final Object source;
+        final Object target;
+        final double[][] points;
+
+        Line(String name, boolean hierarchy, Object source, Object target, double[][] points) {
+            this.name = name;
+            this.hierarchy = hierarchy;
+            this.source = source;
+            this.target = target;
+            this.points = points;
+        }
+    }
+
+    /** A box as measured: what it is called, what a line's end names it by, x, y, w and h. */
+    static final class Box {
+        final String name;
+        final Object end;
+        final double[] rect;
+
+        Box(String name, Object end, double[] rect) {
+            this.name = name;
+            this.end = end;
+            this.rect = rect;
+        }
+    }
+
     private final SchemaGraph graph;
     private final List<Object> boxCells = new ArrayList<Object>();
     private final List<Object> lineCells = new ArrayList<Object>();
+    private final List<Line> measuredLines = new ArrayList<Line>();
+    private final List<Box> measuredBoxes = new ArrayList<Box>();
+
+    /**
+     * Lines drawn on another system's board, or routed again here from what it wrote (1.156.0):
+     * measured as a board's lines are. Not their labels: JGraphX places those in the fonts of the
+     * system that draws them.
+     */
+    BoardMeasures(String board, List<Line> lines, List<Box> boxes) {
+        this.board = board;
+        this.graph = null;
+        measuredLines.addAll(lines);
+        measuredBoxes.addAll(boxes);
+        this.boxes = boxes.size();
+        this.lines = lines.size();
+        routed = lines.size();
+        measureLines();
+    }
 
     BoardMeasures(String board, SchemaGraph graph) {
         this.board = board;
@@ -75,7 +123,16 @@ final class BoardMeasures {
                 unrouted.add(lineName(edge));
             }
         }
-        measure();
+        for (Object box : boxCells) {
+            measuredBoxes.add(new Box(name(box), box, rect(box)));
+        }
+        for (Object edge : lineCells) {
+            measuredLines.add(new Line(lineName(edge), isHierarchy(edge),
+                    graph.getModel().getTerminal(edge, true),
+                    graph.getModel().getTerminal(edge, false), points(edge)));
+        }
+        measureLines();
+        measureLabels();
     }
 
     /** How many of the lines have a route of their own rather than the plain connector. */
@@ -170,40 +227,81 @@ final class BoardMeasures {
     }
 
     /** Subclasses of one class meet on the line down from it: that stretch is theirs to share. */
-    private boolean siblings(Object one, Object other) {
-        return isHierarchy(one) && isHierarchy(other)
-                && graph.getModel().getTerminal(one, false) == graph.getModel().getTerminal(other, false);
+    private static boolean siblings(Line one, Line other) {
+        return one.hierarchy && other.hierarchy && one.target.equals(other.target);
     }
 
-    private void measure() {
-        List<double[][]> drawn = new ArrayList<double[][]>();
-        for (Object edge : lineCells) {
-            double[][] line = points(edge);
-            drawn.add(line);
-            for (int i = 1; i < line.length; i++) {
-                length += Math.abs(line[i][0] - line[i - 1][0]) + Math.abs(line[i][1] - line[i - 1][1]);
+    /**
+     * On top of each other, side by side, through a box, through an arrowhead: what is measured of
+     * the lines alone, wherever they were drawn.
+     */
+    private void measureLines() {
+        for (Line line : measuredLines) {
+            double[][] points = line.points;
+            for (int i = 1; i < points.length; i++) {
+                length += Math.abs(points[i][0] - points[i - 1][0])
+                        + Math.abs(points[i][1] - points[i - 1][1]);
             }
         }
-        for (int a = 0; a < lineCells.size(); a++) {
-            for (int b = a + 1; b < lineCells.size(); b++) {
-                if (siblings(lineCells.get(a), lineCells.get(b))) {
+        for (int a = 0; a < measuredLines.size(); a++) {
+            Line one = measuredLines.get(a);
+            for (int b = a + 1; b < measuredLines.size(); b++) {
+                Line other = measuredLines.get(b);
+                if (siblings(one, other)) {
                     continue;
                 }
-                double[] runs = alongside(drawn.get(a), drawn.get(b));
+                double[] runs = alongside(one.points, other.points);
                 if (runs[0] > 2) {
                     shared += runs[0];
                     longestShared = Math.max(longestShared, runs[0]);
-                    sharing.add(Math.round(runs[0]) + "px: [" + lineName(lineCells.get(a)) + "] / ["
-                            + lineName(lineCells.get(b)) + "]");
+                    sharing.add(Math.round(runs[0]) + "px: [" + one.name + "] / [" + other.name
+                            + "]");
                 }
                 if (runs[1] > SHORT) {
                     close += runs[1];
                     longestClose = Math.max(longestClose, runs[1]);
                     beside.add(Math.round(runs[1]) + "px at " + Math.round(runs[2]) + "px: ["
-                            + lineName(lineCells.get(a)) + "] / [" + lineName(lineCells.get(b)) + "]");
+                            + one.name + "] / [" + other.name + "]");
                 }
             }
         }
+        for (Line line : measuredLines) {
+            for (Box box : measuredBoxes) {
+                if (!box.end.equals(line.source) && !box.end.equals(line.target)
+                        && crosses(line.points, box.rect)) {
+                    through.add(line.name + " passes " + box.name);
+                }
+            }
+        }
+        for (int a = 0; a < measuredLines.size(); a++) {
+            Line line = measuredLines.get(a);
+            if (!line.hierarchy || line.points.length < 2) {
+                continue;
+            }
+            double[] head = arrowheadOf(line.points);
+            for (int b = 0; b < measuredLines.size(); b++) {
+                Line other = measuredLines.get(b);
+                if (b != a && !siblings(line, other) && crosses(other.points, head)) {
+                    throughArrowheads.add("[" + other.name + "] through the arrowhead of ["
+                            + line.name + "]");
+                }
+            }
+        }
+    }
+
+    /** The arrowhead of a subclass line: its last 12px, 10px wide, as SchemaStyles draws it. */
+    static double[] arrowheadOf(double[][] line) {
+        double[] end = line[line.length - 1];
+        double[] before = line[line.length - 2];
+        boolean upright = Math.abs(end[0] - before[0]) < 0.5;
+        double sign = upright ? Math.signum(before[1] - end[1]) : Math.signum(before[0] - end[0]);
+        return upright
+                ? new double[] {end[0] - 5, Math.min(end[1], end[1] + 12 * sign), 10, 12}
+                : new double[] {Math.min(end[0], end[0] + 12 * sign), end[1] - 5, 12, 10};
+    }
+
+    /** Where the labels JGraphX placed sit: on boxes, on labels, on lines, off their own line. */
+    private void measureLabels() {
         List<double[]> chips = new ArrayList<double[]>();
         List<Object> chipLines = new ArrayList<Object>();
         for (int a = 0; a < lineCells.size(); a++) {
@@ -229,11 +327,12 @@ final class BoardMeasures {
                 }
             }
             for (int b = 0; b < lineCells.size(); b++) {
-                if (b != a && crosses(drawn.get(b), chip)) {
-                    onLines.add(what + " on [" + lineName(lineCells.get(b)) + "]");
+                if (b != a && crosses(measuredLines.get(b).points, chip)) {
+                    onLines.add(what + " on [" + measuredLines.get(b).name + "]");
                 }
             }
-            if (distance(chip[0] + chip[2] / 2, chip[1] + chip[3] / 2, drawn.get(a)) > 3) {
+            if (distance(chip[0] + chip[2] / 2, chip[1] + chip[3] / 2,
+                    measuredLines.get(a).points) > 3) {
                 offTheirLine.add(what);
             }
             if (onBoxes.size() + onLabels.size() + onLines.size() + offTheirLine.size() > before) {
@@ -241,37 +340,6 @@ final class BoardMeasures {
             }
             chips.add(chip);
             chipLines.add(edge);
-        }
-        for (int a = 0; a < lineCells.size(); a++) {
-            Object edge = lineCells.get(a);
-            Object from = graph.getModel().getTerminal(edge, true);
-            Object to = graph.getModel().getTerminal(edge, false);
-            for (Object box : boxCells) {
-                if (box != from && box != to && crosses(drawn.get(a), rect(box))) {
-                    through.add(lineName(edge) + " passes " + name(box));
-                }
-            }
-        }
-        // The arrowhead of a subclass line: its last 13px, 13px wide, as SchemaStyles draws it.
-        for (int a = 0; a < lineCells.size(); a++) {
-            if (!isHierarchy(lineCells.get(a)) || drawn.get(a).length < 2) {
-                continue;
-            }
-            double[][] line = drawn.get(a);
-            double[] end = line[line.length - 1];
-            double[] before = line[line.length - 2];
-            boolean upright = Math.abs(end[0] - before[0]) < 0.5;
-            double sign = upright ? Math.signum(before[1] - end[1]) : Math.signum(before[0] - end[0]);
-            double[] head = upright
-                    ? new double[] {end[0] - 5, Math.min(end[1], end[1] + 12 * sign), 10, 12}
-                    : new double[] {Math.min(end[0], end[0] + 12 * sign), end[1] - 5, 12, 10};
-            for (int b = 0; b < lineCells.size(); b++) {
-                if (b != a && !siblings(lineCells.get(a), lineCells.get(b))
-                        && crosses(drawn.get(b), head)) {
-                    throughArrowheads.add("[" + lineName(lineCells.get(b)) + "] through the arrowhead of ["
-                            + lineName(lineCells.get(a)) + "]");
-                }
-            }
         }
     }
 
