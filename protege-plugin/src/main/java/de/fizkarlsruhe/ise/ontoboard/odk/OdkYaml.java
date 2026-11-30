@@ -485,7 +485,12 @@ public final class OdkYaml {
             int nextStart = clamp(text, next.getStartMark().getIndex());
             lineEnd = text.lastIndexOf('\n', Math.max(0, nextStart - 1));
         } else {
-            lineEnd = text.indexOf('\n', clamp(text, node.getEndMark().getIndex()));
+            // The last item: its own lines, the first and every line indented deeper than its dash.
+            // Not snakeyaml's end mark either: a mapping item ends where the next key begins, so
+            // cutting to the end of that line took the next key's line too - Remove entry on the
+            // last import product deleted ontoboard_term_names after it (D3, 1.156.0).
+            int end = endOfItemAt(text, start, indentOfLineAt(text, start));
+            lineEnd = end >= text.length() ? -1 : end;
         }
         if (lineEnd < 0) {
             // The last line of the file: take the newline before it instead, so the file does not
@@ -493,6 +498,57 @@ public final class OdkYaml {
             return text.substring(0, Math.max(0, lineStart - 1));
         }
         return text.substring(0, lineStart) + text.substring(lineEnd + 1);
+    }
+
+    /**
+     * {@code text} without one item of a list, whichever way the list is written (D20, 1.156.0).
+     * A block list loses the item's lines, as {@link #removeFrom} takes them. A flow list on one
+     * line - {@code annotation_properties: ["rdfs:label", "skos:definition"]}, as OntoBoard
+     * writes it - is written again without the item, the other items exactly as they were. A list
+     * left with nothing is written {@code []}: an empty key reads as null, which ODK refuses for a
+     * list.
+     *
+     * @param path the list: {@code import_group.products[1].annotation_properties}
+     * @throws UnreadableException if the path names no list, or no such item
+     */
+    public static String withoutItem(String text, String path, int index) {
+        Node node = resolve(rootOf(text), path);
+        if (!(node instanceof SequenceNode)) {
+            throw new UnreadableException("'" + path + "' is not a list.");
+        }
+        List<Node> items = ((SequenceNode) node).getValue();
+        if (index < 0 || index >= items.size()) {
+            throw new UnreadableException("'" + path + "' has no item " + index + ".");
+        }
+        int from = clamp(text, node.getStartMark().getIndex());
+        // Told from the text: the node's own flow style is typed differently across the
+        // snakeyaml versions a Protégé may hold.
+        if (from < text.length() && text.charAt(from) == '[') {
+            int to = clamp(text, node.getEndMark().getIndex());
+            StringBuilder kept = new StringBuilder("[");
+            for (int at = 0; at < items.size(); at++) {
+                if (at == index) {
+                    continue;
+                }
+                Node item = items.get(at);
+                kept.append(kept.length() > 1 ? ", " : "").append(text,
+                        clamp(text, item.getStartMark().getIndex()),
+                        clamp(text, item.getEndMark().getIndex()));
+            }
+            return text.substring(0, from) + kept.append(']') + text.substring(to);
+        }
+        String shorter = removeFrom(text, path + "[" + index + "]");
+        if (items.size() > 1) {
+            return shorter;
+        }
+        Node empty = resolve(rootOf(shorter), path);
+        if (!(empty instanceof ScalarNode) || !((ScalarNode) empty).getValue().isEmpty()) {
+            return shorter;
+        }
+        int at = clamp(shorter, empty.getStartMark().getIndex());
+        String gap = at > 0 && (shorter.charAt(at - 1) == ' ' || shorter.charAt(at - 1) == '\t')
+                ? "" : " ";
+        return shorter.substring(0, at) + gap + "[]" + shorter.substring(at);
     }
 
     /** The item after the one this path names, or null when it is the last. */
