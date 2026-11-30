@@ -365,4 +365,15 @@ class WidocoTest {
         assertTrue(how.toString().contains("OWL API"),
                 "it should say why it is not bundled: " + how);
     }
+
+    /**
+     * G1 (1.156.0): what a person is told to download is said with its licence, as the jar now
+     * says what it carries - Widoco v1.4.25 is under the Apache License 2.0 (its LICENSE at the
+     * tag).
+     */
+    @Test
+    void howToInstallNamesWidocosLicence() {
+        assertTrue(WidocoInstall.howToInstall().toString().contains("Apache License 2.0"),
+                WidocoInstall.howToInstall().toString());
+    }
 }

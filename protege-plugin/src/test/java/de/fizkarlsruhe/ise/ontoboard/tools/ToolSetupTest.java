@@ -83,6 +83,22 @@ class ToolSetupTest {
         assertTrue(konclude.contains(KONCLUDE_WINDOWS.getUrl()), konclude);
     }
 
+    /**
+     * G3 (1.156.0): the offer to download a tool names the tool's licence, before anything is
+     * fetched. Widoco's is its LICENSE at the pinned tag; Konclude's its Readme.md at its tag
+     * ("version 3 of the GNU Lesser General Public License (LGPLv3)").
+     */
+    @Test
+    void everyOfferNamesTheToolsLicence() {
+        String widoco = said(ToolSetup.explanation(ToolSetup.Tool.WIDOCO, WIDOCO,
+                "Linux", "amd64", "11", true));
+        String konclude = said(ToolSetup.explanation(ToolSetup.Tool.KONCLUDE, KONCLUDE_WINDOWS,
+                "Windows 11", "amd64", "11", true));
+
+        assertTrue(widoco.contains("Apache License 2.0"), widoco);
+        assertTrue(konclude.contains("LGPLv3"), konclude);
+    }
+
     @Test
     void aChosenJarIsUsed(@TempDir File dir) throws IOException {
         File jar = new File(dir, "widoco-1.4.26-jar-with-dependencies.jar");

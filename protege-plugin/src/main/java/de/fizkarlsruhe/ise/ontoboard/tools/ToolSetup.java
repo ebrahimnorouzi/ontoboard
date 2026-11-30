@@ -52,6 +52,7 @@ public final class ToolSetup {
                     + "release, and fills it in.");
             lines.add("Or download it yourself with Copy link or Open release page, then pick the "
                     + "jar with Choose file...");
+            lines.add(de.fizkarlsruhe.ise.ontoboard.widoco.WidocoInstall.LICENCE);
             String spec = javaSpecificationVersion == null ? "" : javaSpecificationVersion;
             if (spec.startsWith("1.")) {
                 lines.add("Widoco also needs Java 11 or newer, and this Protégé runs on Java "

@@ -74,8 +74,13 @@ public final class WidocoInstall {
                 "from " + downloadUrl(),
                 "then point the Widoco jar field at it. OntoBoard remembers where it is.",
                 "It is not bundled: the jar carries its own OWL API and Guava, and a second copy "
-                        + "of those inside this plugin would stop it resolving."));
+                        + "of those inside this plugin would stop it resolving.",
+                LICENCE));
     }
+
+    /** G3 (1.156.0): Widoco's licence, as its own LICENSE at that tag states it. */
+    public static final String LICENCE = "Widoco " + KNOWN_RELEASE
+            + " is open source under the Apache License 2.0 (github.com/dgarijo/Widoco).";
 
     // ---------------------------------------------------------------- the jar
 
