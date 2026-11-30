@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
+import de.fizkarlsruhe.ise.ontoboard.Counted;
 import de.fizkarlsruhe.ise.ontoboard.menu.TemplateAction;
 import de.fizkarlsruhe.ise.ontoboard.prov.Provenance;
 import de.fizkarlsruhe.ise.ontoboard.prov.ProvenanceSettings;
@@ -591,7 +592,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     }
 
     private static String countOf(int files) {
-        return files == 1 ? "1 file" : files + " files";
+        return Counted.of(files, "file", "files");
     }
 
     /**
@@ -916,6 +917,22 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                         }
                     }));
         }
+        // E2 (1.156.0): a prefix the sheets write and the graph does not declare - each row's
+        // name twice until it is - declared at the address the graph gives, on agreement.
+        final OWLOntology graph = ontologyOrNull();
+        if (graph != null) {
+            for (final String prefix : de.fizkarlsruhe.ise.ontoboard.sheet.PrefixDeclaration
+                    .undeclared(book, graph)) {
+                String address = de.fizkarlsruhe.ise.ontoboard.sheet.PrefixDeclaration
+                        .likelyAddress(prefix, graph);
+                if (address != null) {
+                    fixes.add(button("Declare " + prefix + ": as " + address + "...",
+                            "Declare the prefix the sheets write in the open ontology, as "
+                                    + "Protégé's Ontology Prefixes would; then save it",
+                            event -> declarePrefix(graph, prefix)));
+                }
+            }
+        }
         fixes.revalidate();
         fixes.repaint();
 
@@ -924,12 +941,8 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             correctable += count;
         }
         int waiting = identifiersWanted();
-        say(book.size() + " sheets, " + book.index().size() + " names. "
-                + all.size() + (all.size() == 1 ? " finding" : " findings")
-                + ", " + correctable + " with an obvious correction."
-                + (waiting == 0 ? "" : "  " + waiting + (waiting == 1 ? " row needs"
-                        : " rows need") + " an identifier.")
-                + (book.isUnsaved() ? "  Unsaved changes." : ""));
+        say(statusSummary(book.size(), book.index().size(), all.size(), correctable, waiting,
+                book.isUnsaved()));
     }
 
     /** How many rows in the open sheet have content but no identifier. */
@@ -937,6 +950,32 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         SheetTable table = selectedTableOrNull();
         return table == null ? 0 : IriGenerator.rowsNeedingAnIdentifier(book,
                 ((SheetTableModel) table.getModel()).getSheetName()).size();
+    }
+
+    /**
+     * Declares the prefix on the open ontology after asking (E2, 1.156.0), tells Protégé the
+     * ontology changed, and checks the sheets again. Saving it is the person's.
+     */
+    private void declarePrefix(OWLOntology graph, String prefix) {
+        boolean declared;
+        try {
+            declared = de.fizkarlsruhe.ise.ontoboard.sheet.PrefixDeclaration.offer(graph, prefix,
+                    question -> JOptionPane.showConfirmDialog(this, wrap(question),
+                            "Declare " + prefix + ":", JOptionPane.YES_NO_OPTION,
+                            JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION);
+        } catch (IllegalStateException noPrefixes) {
+            say(noPrefixes.getMessage());
+            return;
+        }
+        if (!declared) {
+            return;
+        }
+        getOWLModelManager().setDirty(graph);
+        book.against(graph, "the open ontology");
+        recheck();
+        say("Declared " + prefix + ": in " + de.fizkarlsruhe.ise.ontoboard.sheet
+                .PrefixDeclaration.graphNameOf(graph) + " - save it, File > Save, to keep it. "
+                + statusText());
     }
 
     private void applyKind(SheetAudit.Kind kind) {
@@ -1054,9 +1093,8 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         preview.setText(wrap(offered.get(preferred).describe()));
 
         JPanel panel = new JPanel(new BorderLayout());
-        panel.add(new JLabel(wrap(waiting.size() + (waiting.size() == 1 ? " row in " : " rows in ")
-                + sheetName + " have content but no identifier. Nothing is written to the file "
-                + "until you save.")), BorderLayout.NORTH);
+        panel.add(new JLabel(wrap(rowsWithoutIdentifier(waiting.size(), sheetName))),
+                BorderLayout.NORTH);
         JPanel middle = new JPanel(new BorderLayout());
         middle.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
         middle.add(choice, BorderLayout.NORTH);
@@ -1278,7 +1316,15 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         if (name == null || name.trim().isEmpty()) {
             return;
         }
-        book.setCell(sheetName, 1, next, name.trim());
+        addColumn(sheetName, name);
+    }
+
+    /** Adds the column named {@code name} to the sheet, and shows it. */
+    void addColumn(String sheetName, String name) {
+        SheetTable table = tableFor(sheetName);
+        int next = book.width(sheetName) + 1;
+        // One change, whose undo takes the column away (A11, 1.156.0).
+        book.addColumn(sheetName, name.trim());
         SheetTableModel model = models.get(sheetName);
         if (model != null) {
             model.fireTableStructureChanged();
@@ -1287,30 +1333,59 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         if (header != null) {
             header.refreshStructure();
         }
-        table.configureColumns();
+        if (table != null) {
+            table.configureColumns();
+        }
         recheck();
         say("Column " + SheetHeaderTable.letterFor(next - 1) + " added as \"" + name.trim()
                 + "\". Its template row is empty, so the build ignores it - click the cell "
                 + "under the heading and choose what the column should do.");
     }
 
-    private void undo() {
+    void undo() {
+        Map<String, String> columnsBefore = new java.util.HashMap<String, String>();
+        for (String open : models.keySet()) {
+            columnsBefore.put(open, columnsOf(open));
+        }
         String where = book.undo();
         if (where.isEmpty()) {
             say("Nothing to undo.");
             return;
         }
         SheetTableModel model = models.get(where);
+        SheetHeaderTable header = headers.get(where);
+        SheetTable table = tableFor(where);
         if (model != null) {
             model.fireTableDataChanged();
         }
-        SheetHeaderTable header = headers.get(where);
-        if (header != null) {
-            // An undone heading shows what it is again.
-            header.repaint();
+        if (model != null && header != null && table != null
+                && !columnsOf(where).equals(columnsBefore.get(where))) {
+            // A9, A11 (1.156.0): a template string or the sheet's width came back, and each
+            // column's editor is bound from them: answered as a heading's edit is.
+            inHeaderEdit = true;
+            try {
+                answerTheHeaderEdit(model, table, header);
+            } finally {
+                inHeaderEdit = false;
+            }
+        } else {
+            if (header != null) {
+                // An undone heading shows what it is again.
+                header.repaint();
+            }
+            recheck();
         }
-        recheck();
         say("Undone, in " + where + ".");
+    }
+
+    /** What a sheet's columns are made of: how many, and their template strings (row 2). */
+    private String columnsOf(String sheetName) {
+        int width = book.width(sheetName);
+        StringBuilder made = new StringBuilder().append(width);
+        for (int column = 1; column <= width; column++) {
+            made.append('\t').append(book.cell(sheetName, 2, column));
+        }
+        return made.toString();
     }
 
     /**
@@ -1645,5 +1720,24 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     /** How many sheets are open, for the same reason. */
     int openSheets() {
         return sheets.getTabCount();
+    }
+
+    /** The status line after a check, each count read right for one (D11, 1.156.0). */
+    static String statusSummary(int sheets, int names, int findings, int correctable,
+            int waiting, boolean unsaved) {
+        return Counted.of(sheets, "sheet", "sheets") + ", "
+                + Counted.of(names, "name", "names") + ". "
+                + Counted.of(findings, "finding", "findings") + ", " + correctable
+                + " with an obvious correction."
+                + (waiting == 0 ? "" : "  " + Counted.of(waiting, "row", "rows") + " "
+                        + Counted.word(waiting, "needs", "need") + " an identifier.")
+                + (unsaved ? "  Unsaved changes." : "");
+    }
+
+    /** "1 row in 01_pizza_nights has content but no identifier..." (D11, 1.156.0). */
+    static String rowsWithoutIdentifier(int rows, String sheetName) {
+        return Counted.of(rows, "row", "rows") + " in " + sheetName + " "
+                + Counted.word(rows, "has", "have") + " content but no identifier."
+                + " Nothing is written to the file until you save.";
     }
 }

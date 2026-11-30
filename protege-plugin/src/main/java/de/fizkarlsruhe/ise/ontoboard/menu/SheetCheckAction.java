@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
+import de.fizkarlsruhe.ise.ontoboard.Counted;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet;
 import de.fizkarlsruhe.ise.ontoboard.sheet.LabelIndex;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
@@ -174,10 +175,10 @@ public class SheetCheckAction extends OntoBoardAction {
 
         List<SheetAudit.Finding> shown = select(findings);
         if (shown.isEmpty()) {
-            return result.summary(findings.isEmpty()
-                    ? "Nothing to report in " + sheets.size() + " sheets."
-                    : findings.size() + " findings, none of them in the category you asked for.")
-                    .build();
+            return result.summary(findings.isEmpty() ? nothingToReport(sheets.size())
+                    : Counted.of(findings.size(), "finding", "findings") + ", "
+                            + Counted.word(findings.size(), "not", "none of them")
+                            + " in the category you asked for.").build();
         }
 
         result.columns("Where", "What", "Cell", "Change it to", "Why");
@@ -203,9 +204,8 @@ public class SheetCheckAction extends OntoBoardAction {
                 fixable++;
             }
         }
-        return result.summary(findings.size() + " findings across " + sheets.size()
-                + " sheets, " + fixable + " of them with an obvious correction. Nothing was "
-                + "changed.").build();
+        return result.summary(findingsSummary(findings.size(), sheets.size(), fixable))
+                .build();
     }
 
     /**
@@ -318,5 +318,17 @@ public class SheetCheckAction extends OntoBoardAction {
     private static String describe(LabelIndex.Ambiguity ambiguity) {
         return "\"" + ambiguity.getLabel() + "\", which names "
                 + ambiguity.getCandidates().size() + " of them.";
+    }
+
+    /** "Nothing to report in 1 sheet." (D11, 1.156.0). */
+    static String nothingToReport(int sheets) {
+        return "Nothing to report in " + Counted.of(sheets, "sheet", "sheets") + ".";
+    }
+
+    /** The summary of a check, each count read right for one (D11, 1.156.0). */
+    static String findingsSummary(int findings, int sheets, int fixable) {
+        return Counted.of(findings, "finding", "findings") + " across "
+                + Counted.of(sheets, "sheet", "sheets") + ", " + fixable
+                + " of them with an obvious correction. Nothing was changed.";
     }
 }

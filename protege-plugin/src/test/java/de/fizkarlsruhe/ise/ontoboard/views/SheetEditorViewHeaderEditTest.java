@@ -3,8 +3,10 @@ package de.fizkarlsruhe.ise.ontoboard.views;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetTableModel;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -86,5 +88,90 @@ class SheetEditorViewHeaderEditTest {
 
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> SwingUtilities.invokeAndWait(
                 header::refreshStructure));
+    }
+
+    /** The grid in front, as the view finds it. */
+    private static SheetTable tableOf(SheetEditorView view) throws Exception {
+        java.lang.reflect.Method front = SheetEditorView.class.getDeclaredMethod(
+                "selectedTableOrNull");
+        front.setAccessible(true);
+        SheetTable table = (SheetTable) front.invoke(view);
+        assertNotNull(table, "no grid in front");
+        return table;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static SheetTableModel modelOf(SheetEditorView view) throws Exception {
+        java.lang.reflect.Field kept = SheetEditorView.class.getDeclaredField("models");
+        kept.setAccessible(true);
+        return ((java.util.Map<String, SheetTableModel>) kept.get(view)).get("terms");
+    }
+
+    /**
+     * A9 (1.156.0): a column's editor is bound once, from its template string. Undoing a row-2
+     * edit put the string back and left the editor the edit had bound: here a list of names in
+     * a column that names no term.
+     */
+    @Test
+    void undoingARowTwoCellConfiguresTheColumnsAgain() throws Exception {
+        SheetBook book = book();
+        SheetEditorView view = new SheetEditorView();
+        SheetHeaderTable header = opened(view, book);
+        SheetTable table = tableOf(view);
+        SwingUtilities.invokeAndWait(() -> header.setValueAt("SC %", 1, 3));
+        assertTrue(table.getColumnModel().getColumn(3).getCellEditor().getTableCellEditorComponent(
+                table, "", false, 0, 3) instanceof javax.swing.JComboBox, "a parent: names");
+
+        SwingUtilities.invokeAndWait(view::undo);
+
+        assertEquals("A IAO:0000115", book.cell("terms", 2, 4));
+        assertTrue(table.getColumnModel().getColumn(3).getCellEditor().getTableCellEditorComponent(
+                table, "", false, 0, 3) instanceof javax.swing.JTextField,
+                "a definition again: plain text");
+    }
+
+    /**
+     * A11 (1.156.0): Add column wrote the heading past the row's end, and its undo emptied the
+     * cell and left the padding: the sheet stayed a column wider, and the grid was not told.
+     */
+    @Test
+    void undoAfterAddColumnTakesTheColumnAway() throws Exception {
+        SheetBook book = book();
+        SheetEditorView view = new SheetEditorView();
+        opened(view, book);
+        SwingUtilities.invokeAndWait(() -> view.addColumn("terms", "Note"));
+        assertEquals(5, book.width("terms"));
+        SheetTableModel model = modelOf(view);
+        List<javax.swing.event.TableModelEvent> told =
+                new ArrayList<javax.swing.event.TableModelEvent>();
+        model.addTableModelListener(told::add);
+
+        SwingUtilities.invokeAndWait(view::undo);
+
+        assertEquals(4, book.width("terms"));
+        assertEquals(4, model.getColumnCount());
+        assertTrue(told.stream().anyMatch(
+                event -> event.getFirstRow() == javax.swing.event.TableModelEvent.HEADER_ROW),
+                "the grid is told its columns changed");
+    }
+
+    /** D11 (1.156.0): "1 row in 01_pizza_nights have content", in the pizzeria rehearsal. */
+    @Test
+    void oneRowHasContent() {
+        assertEquals("1 row in 01_pizza_nights has content but no identifier. Nothing is written "
+                + "to the file until you save.",
+                SheetEditorView.rowsWithoutIdentifier(1, "01_pizza_nights"));
+        assertEquals("2 rows in 01_pizza_nights have content but no identifier. Nothing is "
+                + "written to the file until you save.",
+                SheetEditorView.rowsWithoutIdentifier(2, "01_pizza_nights"));
+    }
+
+    /** D11: the status line counts one sheet as one. */
+    @Test
+    void oneSheet() {
+        assertEquals("1 sheet, 1 name. 1 finding, 0 with an obvious correction.  1 row needs an "
+                + "identifier.", SheetEditorView.statusSummary(1, 1, 1, 0, 1, false));
+        assertEquals("2 sheets, 1,200 names. 0 findings, 0 with an obvious correction.  Unsaved "
+                + "changes.", SheetEditorView.statusSummary(2, 1200, 0, 0, 0, true));
     }
 }
