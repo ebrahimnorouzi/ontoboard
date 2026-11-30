@@ -33,9 +33,12 @@ class RelationDialogPropertiesTest {
                 IRI.create("http://example.org/pattern"))));
         manager.applyChange(new AddAxiom(mine, factory.getOWLDeclarationAxiom(measures)));
 
-        List<OWLObjectProperty> offered = new ArrayList<OWLObjectProperty>(
-                RelationDialog.propertiesOffered(mine));
+        // Since 1.156.0 (F1) the dialog offers them through the terms chooser's model.
+        List<IRI> offered = new ArrayList<IRI>();
+        for (TermChoices.Entry entry : TermChoices.objectProperties(mine, null, null).entries()) {
+            offered.add(entry.iri());
+        }
 
-        assertEquals(Arrays.asList(hasInput, measures), offered);
+        assertEquals(Arrays.asList(hasInput.getIRI(), measures.getIRI()), offered);
     }
 }

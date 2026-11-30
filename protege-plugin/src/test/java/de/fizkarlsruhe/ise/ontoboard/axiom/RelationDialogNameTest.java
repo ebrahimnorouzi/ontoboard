@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
-import javax.swing.JPanel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -65,12 +64,15 @@ class RelationDialogNameTest {
         }
 
         @Override
-        public boolean form(JPanel panel) {
+        public boolean form(RelationDialog.Form shown) {
             forms++;
             if (names.isEmpty()) {
                 return false;
             }
-            form.newName.setText(names.removeFirst());
+            // Since 1.156.0 (D5) a new property is named in the chooser's search and made
+            // with New property...; the name check is the same.
+            shown.chooser.searchField().setText(names.removeFirst());
+            shown.newProperty.doClick();
             return true;
         }
 
