@@ -477,14 +477,145 @@ class PatternIndexTest {
                 PatternIndex.descriptionOf(metadata("description", "Plain prose survives.")));
     }
 
-    /** With nothing left, the competency questions stand in; otherwise nothing does. */
+    /**
+     * With nothing left, the scenarios stand in, and the competency questions never do (A4,
+     * 1.156.0): the summary shows them under "Answers:" already, and ten patterns showed them
+     * twice.
+     */
     @Test
-    void anEmptyDescriptionFallsBackRatherThanLying() {
-        Map<String, Object> rescued = metadata("description", "Diagram");
-        rescued.put("competency_questions", "What are the parts?");
-        assertEquals("What are the parts?", PatternIndex.descriptionOf(rescued));
+    void anEmptyDescriptionTakesTheScenariosNeverTheQuestions() {
+        Map<String, Object> questionsOnly = metadata("description", "Diagram");
+        questionsOnly.put("competency_questions", "What are the parts?");
+        assertEquals("", PatternIndex.descriptionOf(questionsOnly));
+
+        Map<String, Object> withScenarios = metadata("description", "Diagram");
+        withScenarios.put("scenarios", "A car and its wheels.");
+        withScenarios.put("competency_questions", "What are the parts?");
+        assertEquals("A car and its wheels.", PatternIndex.descriptionOf(withScenarios));
 
         assertEquals("", PatternIndex.descriptionOf(metadata("description", "Diagram")));
+    }
+
+    /**
+     * The wiki page's questions section is not a description either (A4, 1.156.0): two patterns
+     * showed "Competency Questions: | ..." where a description belongs, one with its questions in
+     * HTML list items.
+     */
+    @Test
+    void theQuestionsSectionIsNotADescription() {
+        assertEquals("", PatternIndex.descriptionOf(metadata("description",
+                "Diagram | Competency Questions: | ...")));
+        assertEquals("", PatternIndex.descriptionOf(metadata("description",
+                "Diagram (this article has no graphical representation) | Competency Questions: "
+                        + "| <li> What is the state?</li><li> Which is which?</li>")));
+        assertEquals("Prose that mentions competency questions: stays.",
+                PatternIndex.descriptionOf(metadata("description",
+                        "Prose that mentions competency questions: stays.")));
+    }
+
+    /** The patterns whose source page states no description, so the library wrote one (A4). */
+    static final String[] DESCRIPTIONS_WRITTEN = {"communities", "countingas",
+        "food-recipe-ingredient-substitution-odp", "informationobjectsandrepresentationlanguages",
+        "persons", "planconditions", "smarthome-featureofinterest", "smarthome-property",
+        "smarthome-sensing", "smarthome-situation", "timeindexedclassification",
+        "winstonpartwhole"};
+
+    /**
+     * A4 (1.156.0): no row of the shipped index has its competency questions for a description,
+     * and each of the ten that had has one of its own.
+     */
+    @Test
+    void noDescriptionRepeatsTheQuestions() throws Exception {
+        String shipped = new String(Files.readAllBytes(
+                new File(patternsDirectory(), "index.tsv").toPath()), StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
+        int description = 7;
+        int questions = 8;
+        List<String> repeating = new ArrayList<String>();
+        Map<String, String> rows = rowsById(shipped);
+        for (Map.Entry<String, String> row : rows.entrySet()) {
+            String[] cells = row.getValue().split("\t", -1);
+            if (!cells[questions].isEmpty() && cells[description].equals(cells[questions])) {
+                repeating.add(row.getKey());
+            }
+        }
+        assertEquals("[]", repeating.toString(), "description = competency questions");
+        for (String id : DESCRIPTIONS_WRITTEN) {
+            assertFalse(rows.get(id).split("\t", -1)[description].isEmpty(), id);
+        }
+    }
+
+    /**
+     * A4 (1.156.0): a description the library wrote says where it came from, as the questions it
+     * wrote do, and the pattern's own header says it: its dcterms:description had the wiki
+     * page's heading, "Diagram (this article has no graphical representation)".
+     */
+    @Test
+    void aWrittenDescriptionSaysWhereItCameFromAndIsInThePattern() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper json =
+                new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String id : DESCRIPTIONS_WRITTEN) {
+            File folder = new File(patternsDirectory(), id);
+            com.fasterxml.jackson.databind.JsonNode metadata =
+                    json.readTree(new File(folder, "metadata.json"));
+            String written = metadata.path("description").asText("");
+            assertFalse(PatternIndex.descriptionOf(metadata(
+                    "description", written)).isEmpty(), id + ": " + written);
+            assertTrue(metadata.path("description_source").asText("").contains("source page"),
+                    id + " says where its description came from");
+            for (String file : new String[] {"pattern.owl", "pattern.ttl"}) {
+                assertEquals(java.util.Collections.singletonList(written),
+                        headerDescriptions(new File(folder, file)), id + "/" + file);
+            }
+        }
+    }
+
+    /**
+     * Every row's description is what its metadata gives. The rebuild above compares no row whose
+     * imports did not load - on 2026-11-28 seven of the ten A4 rewrote among them - and the
+     * description column needs no import: this compares it on any machine.
+     */
+    @Test
+    void everyDescriptionIsWhatItsMetadataGives() throws Exception {
+        String shipped = new String(Files.readAllBytes(
+                new File(patternsDirectory(), "index.tsv").toPath()), StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
+        com.fasterxml.jackson.databind.ObjectMapper json =
+                new com.fasterxml.jackson.databind.ObjectMapper();
+        List<String> differing = new ArrayList<String>();
+        for (Map.Entry<String, String> row : rowsById(shipped).entrySet()) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> metadata = json.readValue(new File(new File(patternsDirectory(),
+                    row.getKey()), "metadata.json"), Map.class);
+            if (!PatternIndex.descriptionOf(metadata).equals(row.getValue().split("\t", -1)[7])) {
+                differing.add(row.getKey());
+            }
+        }
+        assertEquals("[]", differing.toString());
+    }
+
+    /** The dcterms:description values of a pattern file's header, its imports not asked for. */
+    private static List<String> headerDescriptions(File file) throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        manager.setOntologyLoaderConfiguration(manager.getOntologyLoaderConfiguration()
+                .setMissingImportHandlingStrategy(
+                        org.semanticweb.owlapi.model.MissingImportHandlingStrategy.SILENT));
+        final org.semanticweb.owlapi.model.IRI nowhere = org.semanticweb.owlapi.model.IRI.create(
+                new File(file.getParentFile(), "no-such-import.owl").toURI());
+        manager.getIRIMappers().add(iri -> nowhere);
+        org.semanticweb.owlapi.model.OWLOntology ontology =
+                manager.loadOntologyFromOntologyDocument(file);
+        List<String> values = new ArrayList<String>();
+        for (org.semanticweb.owlapi.model.OWLAnnotation header : ontology.getAnnotations()) {
+            if ("http://purl.org/dc/terms/description".equals(
+                    header.getProperty().getIRI().toString())
+                    && header.getValue() instanceof org.semanticweb.owlapi.model.OWLLiteral) {
+                values.add(((org.semanticweb.owlapi.model.OWLLiteral) header.getValue())
+                        .getLiteral());
+            }
+        }
+        return values;
     }
 
     /** A cell cannot contain a tab or a newline, because the format is tab separated. */

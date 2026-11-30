@@ -9,7 +9,7 @@
 @base <http://daselab.org/WinstonPartWhole> .
 
 <http://daselab.org/WinstonPartWhole> rdf:type owl:Ontology ;
-                                       dcterms:description "Diagram (this article has no graphical representation)"^^xsd:string ;
+                                       dcterms:description "Represents the six kinds of part-whole relation named by Winston: component, member, portion, stuff, feature and place. Each is a kind of part of that carries over within its own kind, so a component of a component is a component of the whole, and a component is spatially located wherever its whole is."^^xsd:string ;
                                        dcterms:title "Winstonpartwhole Pattern"^^xsd:string ;
                                        rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x10; term declared x2;
 - header: dcterms:title \"Winstonpartwhole Pattern\" - the library's name for the pattern

@@ -11,7 +11,7 @@
      xmlns:cpannotationschema="http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl#">
     <owl:Ontology rdf:about="http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_FeatureOfInterest.owl">
         <owl:imports rdf:resource="http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_Property.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram | Competency Questions: | ...</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents a feature of interest in a smart home: an information object about a physical object and one of its properties - such as the pressure sensed on a couch or the electric current of a TV - which is what an observation is about.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Smarthome Featureofinterest Pattern</dcterms:title>
         <cpannotationschema:coversRequirements rdf:datatype="http://www.w3.org/2001/XMLSchema#string">What is the object which is the interest of the observation process? Which property pf this object is important?</cpannotationschema:coversRequirements>
         <cpannotationschema:coversRequirements rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Which sensing process (SSN:Sensing) is monitoring the state of the feature of interest (i.e. a specific property of the object)</cpannotationschema:coversRequirements>

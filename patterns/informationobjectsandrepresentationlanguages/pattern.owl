@@ -18,7 +18,7 @@
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/communities.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/intensionextension.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/partof.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents information objects together with the language they are expressed in: linguistic objects in a natural language, which a community conceptualizes; iconic objects in a graphical language; and formal expressions in a formal language, which formally represent what they stand for.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Informationobjectsandrepresentationlanguages Pattern</dcterms:title>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label moved to skos:prefLabel x13; label added x8; term declared x3;
 - header: dcterms:title &quot;Informationobjectsandrepresentationlanguages Pattern&quot; - the library&apos;s name for the pattern

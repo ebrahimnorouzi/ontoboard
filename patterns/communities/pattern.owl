@@ -15,7 +15,7 @@
     <owl:Ontology rdf:about="http://www.ontologydesignpatterns.org/cp/owl/communities.owl">
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/agentrole.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/collectionentity.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents a community as a collection whose members are agents, such as the nursing staff of a hospital or the fans of a music style, so that who belongs to which community can be stated and asked.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Communities Pattern</dcterms:title>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label rewritten x1; label moved to skos:prefLabel x1; label added x6; term declared x3;
 - header: dcterms:title &quot;Communities Pattern&quot; - the library&apos;s name for the pattern

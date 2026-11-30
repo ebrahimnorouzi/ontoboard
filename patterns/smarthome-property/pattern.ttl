@@ -13,7 +13,7 @@
 
 <http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_Property.owl> rdf:type owl:Ontology ;
                                                                                owl:imports <http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl> ;
-                                                                               terms:description "Diagram (this article has no graphical representation)"^^xsd:string ;
+                                                                               terms:description "Represents the properties of the physical objects in a smart home: each smart home property is a property of some physical object, and an object is linked to its properties by has property."^^xsd:string ;
                                                                                terms:title "Smarthome Property Pattern"^^xsd:string ;
                                                                                cpannotationschema:coversRequirements "What are the properties of a physical object in a smart home?"^^xsd:string ;
                                                                                rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x8; term declared x3;

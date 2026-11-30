@@ -17,7 +17,7 @@
 <http://www.ontologydesignpatterns.org/cp/owl/timeindexedclassification.owl> rdf:type owl:Ontology ;
                                                                               owl:imports <http://www.ontologydesignpatterns.org/cp/owl/countingas.owl> ,
                                                                                           <http://www.ontologydesignpatterns.org/cp/owl/timeindexedsituation.owl> ;
-                                                                              dcterms:description "Diagram (this article has no graphical representation)"^^xsd:string ;
+                                                                              dcterms:description "Represents the classification of an entity at a time: a counts-as situation with a time interval, in which an entity is classified by a concept for that period."^^xsd:string ;
                                                                               dcterms:title "Timeindexedclassification Pattern"^^xsd:string ;
                                                                               rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x11; term declared x2;
 - header: dcterms:title \"Timeindexedclassification Pattern\" - the library's name for the pattern

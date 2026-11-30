@@ -12,7 +12,7 @@
     <owl:Ontology rdf:about="http://semantic.cs.put.poznan.pl/ontologies/food_ingredient_substitutes">
         <owl:versionIRI rdf:resource="http://semantic.cs.put.poznan.pl/ontologies/food_ingredient_substitutes/1.1.0"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents the substitution of ingredients in a food recipe as a plan specification: the recipe it applies to, how it changes the recipe&apos;s ingredient set and instruction set, the condition it has to satisfy - dietary, cultural or technological - and the objective it serves. An ingredient is specified as an amount, with its quantity and unit, of a food item whose dietary, tastiness and technological qualities can be recorded.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Food Recipe Ingredient Substitution ODP Pattern</dcterms:title>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x34; term declared x2;
 - header: dcterms:title &quot;Food Recipe Ingredient Substitution ODP Pattern&quot; - the library&apos;s name for the pattern

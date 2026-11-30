@@ -12,6 +12,26 @@ import org.semanticweb.owlapi.model.IRI;
 class PatternSummaryTest {
 
     /** The numbers shown are the ones read from the file. */
+    /**
+     * A4 (1.156.0): ten patterns showed their competency questions as their description, and then
+     * again under "Answers:". They are shown once, beside a description of the pattern's own.
+     */
+    @Test
+    void theQuestionsAreShownOnce() throws Exception {
+        for (String id : PatternIndexTest.DESCRIPTIONS_WRITTEN) {
+            DesignPattern pattern = PatternLibrary.find(id);
+            String html = PatternSummary.asHtml(pattern, PatternLibrary.contentsOf(pattern));
+            String first = PatternSummary.escape(
+                    pattern.getCompetencyQuestions().split(";")[0].trim());
+            int at = html.indexOf(first);
+
+            assertTrue(at >= 0, id + ":\n" + html);
+            org.junit.jupiter.api.Assertions.assertEquals(-1, html.indexOf(first, at + 1),
+                    id + " shows its questions twice:\n" + html);
+            assertFalse(pattern.getDescription().isEmpty(), id + " has a description of its own");
+        }
+    }
+
     @Test
     void theSummaryQuotesTheFile() throws Exception {
         DesignPattern affordance = PatternLibrary.find("affordance");
