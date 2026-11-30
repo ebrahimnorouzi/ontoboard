@@ -210,12 +210,38 @@ public final class CanvasSearch {
      * from another control - and not when the window itself comes back (1.135.1 review).
      * Participants read their guide in another window: "egg bo", Alt+Tab to the guide, back,
      * "iling", and the box held "iling".
+     *
+     * <p>On a Mac as well (1.156.0, its first macOS run). There the box's own caret, macOS's look
+     * and feel's, selects everything in the box whenever the focus arrives without a click, the
+     * window coming back included, and "iling" replaced "egg bo" all the same. So the text and the
+     * caret are noted as the focus leaves, and a selection of everything made on the way back from
+     * another window is undone - only that, so a click that has already placed the caret keeps it.
      */
     public static void selectAllOnFocus(final javax.swing.text.JTextComponent field) {
         field.addFocusListener(new java.awt.event.FocusAdapter() {
+            /** What the box said, and where its caret and selection were, as the focus left. */
+            private String leftSaying;
+            private int leftDot;
+            private int leftMark;
+
+            @Override
+            public void focusLost(java.awt.event.FocusEvent event) {
+                leftSaying = field.getText();
+                leftDot = field.getCaret().getDot();
+                leftMark = field.getCaret().getMark();
+            }
+
             @Override
             public void focusGained(java.awt.event.FocusEvent event) {
                 if (!fromTheSameWindow(field, event.getOppositeComponent())) {
+                    String saying = field.getText();
+                    if (saying.equals(leftSaying) && everything(field.getSelectionStart(),
+                            field.getSelectionEnd(), saying)
+                            && !everything(Math.min(leftDot, leftMark),
+                                    Math.max(leftDot, leftMark), saying)) {
+                        field.getCaret().setDot(leftMark);
+                        field.getCaret().moveDot(leftDot);
+                    }
                     return;
                 }
                 // Afterwards: a click puts the caret where it landed once focus has arrived, which
@@ -223,6 +249,11 @@ public final class CanvasSearch {
                 javax.swing.SwingUtilities.invokeLater(field::selectAll);
             }
         });
+    }
+
+    /** Whether {@code start} to {@code end} is all of {@code text}, and there is some. */
+    private static boolean everything(int start, int end, String text) {
+        return !text.isEmpty() && start == 0 && end == text.length();
     }
 
     /**
