@@ -194,6 +194,24 @@ class OdkYamlTest {
         assertEquals(1, differingLines(withEmoji, after));
     }
 
+    /**
+     * D20 (1.156.0): one item out of a list, whichever way the list is written - a flow list
+     * keeps the other items exactly as they were written, a block list loses the item's line,
+     * and a list left with nothing is {@code []}, never the null an empty key reads as.
+     */
+    @Test
+    void anItemLeavesAListWhicheverWayItIsWritten() {
+        assertEquals("a: [x, z]\nb: 1\n",
+                OdkYaml.withoutItem("a: [x, \"y\", z]\nb: 1\n", "a", 1));
+        assertEquals("a: [\"y\"]\n", OdkYaml.withoutItem("a: [x, \"y\"]\n", "a", 0));
+        assertEquals("a:\n  - y\nb: 1\n", OdkYaml.withoutItem("a:\n  - x\n  - y\nb: 1\n", "a", 0));
+        assertEquals("a: []\nb: 1\n", OdkYaml.withoutItem("a:\n  - x\nb: 1\n", "a", 0));
+        assertThrows(OdkYaml.UnreadableException.class,
+                () -> OdkYaml.withoutItem("a: [x]\n", "a", 1));
+        assertThrows(OdkYaml.UnreadableException.class,
+                () -> OdkYaml.withoutItem("a: x\n", "a", 0));
+    }
+
     /** Round-tripping with no change is the identity, which is the cheapest possible check. */
     @Test
     void writingBackTheSameValueChangesNothing() {
