@@ -482,4 +482,28 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!--
+      1.156.0: on a Mac the unit tests reach macOS's gesture package as Protege's own Java does.
+      PinchZoom reaches com.apple.eawt.event by reflection, which Java 11 allows by default
+      (illegal-access=permit opens every package Java 8 had), and Protege 5.6.9 for macOS ships
+      Java 11. The build's JDK is 25, where that default is gone, so on the first macOS run
+      PinchZoomTest.itInstallsOnAMac failed while the same run's Protege had installed pinch to
+      zoom ("pinch to zoom installed on the canvas" in its protege.log). This opens that one
+      package, as Java 11 does, and nothing else. A Java 8 test JVM (-Djvm) on a Mac would not
+      start with it; there are none, and the Java 8 runs are made on Windows.
+    -->
+    <profile>
+      <id>mac-gestures-as-in-java-11</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <properties>
+        <argLine>--add-opens java.desktop/com.apple.eawt.event=ALL-UNNAMED</argLine>
+      </properties>
+    </profile>
+  </profiles>
 </project>

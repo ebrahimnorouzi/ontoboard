@@ -50,6 +50,10 @@ class PinchZoomTest {
     /**
      * On a Mac the listener installs - which is the part that could fail, since the plugin reaches
      * a JDK-internal package of Java 11 by reflection.
+     *
+     * <p>As in Protege's own Java 11, where the package is open by default: the build's JDK 25
+     * keeps it closed, and the pom's mac profile opens it for the tests (1.156.0's first macOS
+     * run failed here while its Protege logged "pinch to zoom installed on the canvas").
      */
     @Test
     void itInstallsOnAMac() {
