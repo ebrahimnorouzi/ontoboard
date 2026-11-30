@@ -3,12 +3,15 @@ package de.fizkarlsruhe.ise.ontoboard.views;
 import com.mxgraph.swing.mxGraphOutline;
 import com.mxgraph.util.mxEvent;
 import com.mxgraph.util.mxEventSource.mxIEventListener;
+import de.fizkarlsruhe.ise.ontoboard.ProtegeWarmUp;
 import de.fizkarlsruhe.ise.ontoboard.axiom.AxiomRemoval;
 import de.fizkarlsruhe.ise.ontoboard.axiom.DrawnEdge;
 import de.fizkarlsruhe.ise.ontoboard.axiom.HierarchyAxioms;
 import de.fizkarlsruhe.ise.ontoboard.axiom.EdgeAxioms;
 import de.fizkarlsruhe.ise.ontoboard.axiom.EntityFactory;
 import de.fizkarlsruhe.ise.ontoboard.axiom.RelationDialog;
+import de.fizkarlsruhe.ise.ontoboard.axiom.TermChoices;
+import de.fizkarlsruhe.ise.ontoboard.axiom.TermChooserPanel;
 import de.fizkarlsruhe.ise.ontoboard.canvas.BoardLook;
 import de.fizkarlsruhe.ise.ontoboard.canvas.CanvasExport;
 import de.fizkarlsruhe.ise.ontoboard.canvas.CanvasGesture;
@@ -23,6 +26,7 @@ import de.fizkarlsruhe.ise.ontoboard.canvas.LegendPanel;
 import de.fizkarlsruhe.ise.ontoboard.canvas.PrefixColours;
 import de.fizkarlsruhe.ise.ontoboard.canvas.SchemaGraph;
 import de.fizkarlsruhe.ise.ontoboard.canvas.SelectionBridge;
+import de.fizkarlsruhe.ise.ontoboard.canvas.NoteToEditorNote;
 import de.fizkarlsruhe.ise.ontoboard.canvas.StartPanel;
 import de.fizkarlsruhe.ise.ontoboard.collab.BoardId;
 import de.fizkarlsruhe.ise.ontoboard.collab.CollabDialog;
@@ -1332,6 +1336,73 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     }
 
     /**
+     * Makes a sticky note the editorial note of a term chosen in the terms chooser, and takes it
+     * off the board (H2, 1.156.0).
+     *
+     * <p>The annotation goes in through Protégé's model manager, so Protégé's Undo takes it back;
+     * the note leaves through the board's history, so the board's Undo brings it back. The
+     * confirmation says both, since neither undo knows of the other.
+     */
+    private void makeEditorialNote(String noteId) {
+        CanvasLayout.NoteLayout note = null;
+        for (CanvasLayout.NoteLayout each : layout.notes) {
+            if (noteId.equals(each.id)) {
+                note = each;
+            }
+        }
+        OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        if (note == null || ontology == null) {
+            return;
+        }
+        IRI term = chooseTermForNote(this, ontology, membership.asSet(), termsUnder(noteId),
+                targetDialogs(this));
+        if (term == null) {
+            return;
+        }
+        String label = DisplayLabels.forEntity(ontology,
+                getOWLModelManager().getOWLDataFactory().getOWLClass(term));
+        List<OWLOntologyChange> changes;
+        try {
+            changes = NoteToEditorNote.changes(ontology, term, note.text);
+        } catch (IllegalArgumentException blank) {
+            JOptionPane.showMessageDialog(this, blank.getMessage(), "Make it an editorial note",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (changes.isEmpty()) {
+            JOptionPane.showMessageDialog(this, label + " has these words as its editorial note "
+                    + "already, so nothing was written and the note stays on the board.",
+                    "Make it an editorial note", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        getOWLModelManager().applyChanges(changes);
+        deleteAnnotation(noteId);
+        setStatus("The note is now the editorial note of " + label + ".");
+        JOptionPane.showMessageDialog(this, NoteToEditorNote.madeMessage(label),
+                "Made an editorial note", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    /** The board's terms whose boxes the note with this id lies on, as drawn. */
+    private java.util.Set<IRI> termsUnder(String noteId) {
+        java.util.Set<IRI> under = new java.util.LinkedHashSet<IRI>();
+        Object noteCell = graph.getCellForId(noteId);
+        com.mxgraph.util.mxRectangle noteBox = noteCell == null ? null
+                : graph.getCellBounds(noteCell);
+        if (noteBox == null) {
+            return under;
+        }
+        java.awt.Rectangle area = noteBox.getRectangle();
+        for (String iri : membership.asSet()) {
+            Object cell = graph.getCellForId(iri);
+            com.mxgraph.util.mxRectangle box = cell == null ? null : graph.getCellBounds(cell);
+            if (box != null && area.intersects(box.getRectangle())) {
+                under.add(IRI.create(iri));
+            }
+        }
+        return under;
+    }
+
+    /**
      * A suffix that does not collide with one made on another machine.
      *
      * <p>The sidecar is committed and merged, so two people adding a note between pulls would
@@ -1799,8 +1870,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 int bottom = getHeight() - margin;
                 zoomCluster.setBounds(right - zoom.width, bottom - zoom.height,
                         zoom.width, zoom.height);
-                minimapPanel.setBounds(right - map.width, bottom - zoom.height - 8 - map.height,
-                        map.width, map.height);
+                minimapPanel.setBounds(overviewBounds(getWidth(), getHeight(), zoom, map));
                 // The properties down the right edge, above the zoom: the overview steps aside
                 // while they are open (1.155.0) - beside it they were 200px tall at 1024x768.
                 int panelBottom = bottom - zoom.height - 8
@@ -1820,6 +1890,173 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         layers.add(zoomCluster, javax.swing.JLayeredPane.PALETTE_LAYER);
         layers.add(propertiesPanel, javax.swing.JLayeredPane.PALETTE_LAYER);
         return layers;
+    }
+
+    /** The Overview's size: its board outline, 200 x 140, under its title. */
+    static final Dimension OVERVIEW_SIZE = new Dimension(200, 168);
+
+    /**
+     * Where the Overview floats on a board this size: at the right edge, above the zoom cluster,
+     * 12px in from the edges and 8px above the zoom.
+     */
+    static java.awt.Rectangle overviewBounds(int width, int height, Dimension zoom,
+            Dimension map) {
+        int right = width - 12;
+        int bottom = height - 12;
+        return new java.awt.Rectangle(right - map.width, bottom - zoom.height - 8 - map.height,
+                map.width, map.height);
+    }
+
+    /**
+     * The part of the window nothing floats over (A5, 1.156.0): {@code view} - the viewport, in
+     * its own coordinates - less {@code covering}, the open Overview and properties panel there.
+     * The largest such rectangle that holds a box of size {@code fit}, or the largest of all.
+     */
+    static java.awt.Rectangle freeArea(java.awt.Rectangle view,
+            java.util.List<java.awt.Rectangle> covering, Dimension fit) {
+        java.util.List<java.awt.Rectangle> parts = new ArrayList<java.awt.Rectangle>();
+        freeParts(new java.awt.Rectangle(view), covering, parts);
+        java.awt.Rectangle largest = null;
+        java.awt.Rectangle largestFitting = null;
+        for (java.awt.Rectangle part : parts) {
+            long area = (long) part.width * part.height;
+            if (largest == null || area > (long) largest.width * largest.height) {
+                largest = part;
+            }
+            if (fit != null && part.width >= fit.width && part.height >= fit.height
+                    && (largestFitting == null
+                            || area > (long) largestFitting.width * largestFitting.height)) {
+                largestFitting = part;
+            }
+        }
+        return largestFitting != null ? largestFitting
+                : largest != null ? largest : new java.awt.Rectangle(view);
+    }
+
+    /** The largest parts of {@code part} that no rectangle of {@code covering} touches. */
+    private static void freeParts(java.awt.Rectangle part,
+            java.util.List<java.awt.Rectangle> covering, java.util.List<java.awt.Rectangle> into) {
+        if (part.width <= 0 || part.height <= 0) {
+            return;
+        }
+        for (java.awt.Rectangle cover : covering) {
+            if (cover != null && cover.intersects(part)) {
+                int right = part.x + part.width;
+                int bottom = part.y + part.height;
+                freeParts(new java.awt.Rectangle(part.x, part.y, cover.x - part.x, part.height),
+                        covering, into);
+                freeParts(new java.awt.Rectangle(cover.x + cover.width, part.y,
+                        right - cover.x - cover.width, part.height), covering, into);
+                freeParts(new java.awt.Rectangle(part.x, part.y, part.width, cover.y - part.y),
+                        covering, into);
+                freeParts(new java.awt.Rectangle(part.x, cover.y + cover.height, part.width,
+                        bottom - cover.y - cover.height), covering, into);
+                return;
+            }
+        }
+        into.add(part);
+    }
+
+    /**
+     * The view position that puts {@code box} - in the board's pixels - in the middle of
+     * {@code free}, the part of the window it is to be seen in, as far as the board's scroll range
+     * allows.
+     */
+    static Point centredIn(java.awt.Rectangle box, java.awt.Rectangle free, Dimension port,
+            Dimension board) {
+        int x = (int) Math.round(box.getCenterX() - (free.x + free.width / 2.0));
+        int y = (int) Math.round(box.getCenterY() - (free.y + free.height / 2.0));
+        return new Point(Math.max(0, Math.min(x, Math.max(0, board.width - port.width))),
+                Math.max(0, Math.min(y, Math.max(0, board.height - port.height))));
+    }
+
+    /**
+     * Whether a box of the board is in sight in {@code view}, the window's rectangle on the
+     * board, with {@code free} the part of the window nothing floats over.
+     */
+    static boolean inSight(java.awt.Rectangle box, java.awt.Rectangle view,
+            java.awt.Rectangle free) {
+        java.awt.Rectangle seen = new java.awt.Rectangle(free);
+        seen.translate(view.x, view.y);
+        return seen.intersects(box);
+    }
+
+    /**
+     * The view position nearest to {@code at} that shows {@code box} whole within {@code free},
+     * or, when it is larger, from its top-left corner.
+     */
+    static Point shownWithin(java.awt.Rectangle box, java.awt.Rectangle free, Point at,
+            Dimension port, Dimension board) {
+        java.awt.Rectangle within = free;
+        int x = at.x;
+        int y = at.y;
+        if (box.width > within.width || box.x - x < within.x) {
+            x = box.x - within.x;
+        } else if (box.x + box.width - x > within.x + within.width) {
+            x = box.x + box.width - within.x - within.width;
+        }
+        if (box.height > within.height || box.y - y < within.y) {
+            y = box.y - within.y;
+        } else if (box.y + box.height - y > within.y + within.height) {
+            y = box.y + box.height - within.y - within.height;
+        }
+        return new Point(Math.max(0, Math.min(x, Math.max(0, board.width - port.width))),
+                Math.max(0, Math.min(y, Math.max(0, board.height - port.height))));
+    }
+
+    /**
+     * The part of the board's window that the open Overview and properties panel leave free, in
+     * the viewport's coordinates (A5, 1.156.0).
+     */
+    java.awt.Rectangle freeArea() {
+        return freeArea((Dimension) null);
+    }
+
+    /** As {@link #freeArea()}, the largest free part that holds a box of size {@code fit}. */
+    private java.awt.Rectangle freeArea(Dimension fit) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        java.awt.Rectangle view = new java.awt.Rectangle(port.getExtentSize());
+        List<java.awt.Rectangle> covering = new ArrayList<java.awt.Rectangle>();
+        for (java.awt.Component floating : new java.awt.Component[] {minimapPanel,
+            propertiesPanel}) {
+            if (floating != null && floating.isVisible() && floating.getParent() != null) {
+                covering.add(javax.swing.SwingUtilities.convertRectangle(floating.getParent(),
+                        floating.getBounds(), port));
+            }
+        }
+        return freeArea(view, covering, fit);
+    }
+
+    /** Puts these cells in the middle of the board's free area (A5, 1.156.0). */
+    private void centreInFreeArea(Object... cells) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        java.awt.Rectangle box = boxOf(cells);
+        if (port == null || box == null) {
+            return;
+        }
+        port.setViewPosition(centredIn(box, freeArea(box.getSize()), port.getExtentSize(),
+                graphComponent.getGraphControl().getPreferredSize()));
+    }
+
+    /** Scrolls as little as shows this cell whole in the board's free area (A5, 1.156.0). */
+    private void showWholeInFreeArea(Object cell) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        java.awt.Rectangle box = boxOf(cell);
+        if (port == null || box == null) {
+            return;
+        }
+        port.setViewPosition(shownWithin(box, freeArea(box.getSize()), port.getViewPosition(),
+                port.getExtentSize(), graphComponent.getGraphControl().getPreferredSize()));
+    }
+
+    /** The box of one cell's own shape, or of several cells with their labels; null for none. */
+    private java.awt.Rectangle boxOf(Object... cells) {
+        if (cells.length == 1) {
+            com.mxgraph.view.mxCellState state = graph.getView().getState(cells[0]);
+            return state == null ? null : state.getRectangle();
+        }
+        com.mxgraph.util.mxRectangle box = graph.getView().getBoundingBox(cells);
+        return box == null ? null : box.getRectangle();
     }
 
     /**
@@ -1922,7 +2159,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         panel.setBackground(java.awt.Color.WHITE);
         panel.setBorder(javax.swing.BorderFactory.createLineBorder(
                 new java.awt.Color(0xD8, 0xDD, 0xE3)));
-        panel.setPreferredSize(new Dimension(200, 168));
+        panel.setPreferredSize(new Dimension(OVERVIEW_SIZE));
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
@@ -2426,7 +2663,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             return;
         }
         graph.setSelectionCell(cell);
-        graphComponent.scrollCellToVisible(cell, true);
+        centreInFreeArea(cell);
         String position = searchMatches.size() == 1
                 ? "" : "(" + (searchCursor + 1) + " of " + searchMatches.size() + ") ";
         setStatus(position + CanvasSearch.nameOf(match) + " - " + match.getId());
@@ -3534,7 +3771,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             cells.add(graph.getModel().getTerminal(edge, false));
         }
         graph.setSelectionCells(cells.toArray());
-        graphComponent.scrollCellToVisible(cells.get(0), true);
+        centreInFreeArea(cells.get(0));
         setStatus("On the board: " + found.size() + (found.size() == 1 ? " arrow" : " arrows")
                 + " for the axiom selected in the description.");
     }
@@ -5032,25 +5269,35 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             "DOT - the graph itself, to render with GraphViz"});
         JComboBox<String> resolution = new JComboBox<String>(new String[] {
             "Screen size (1x)", "Double (2x)", "Triple (3x) - for print"});
-
+        // H5 (1.156.0): what the picture holds - the whole board at any zoom, which is the
+        // default, or the part chosen - and a key of only what it shows.
+        JComboBox<String> what = new JComboBox<String>(EXPORT_AREAS);
         // On by default. A diagram whose dashed arrows and outline colours are unexplained is
         // one the reader has to be told about separately, and the picture usually outlives the
         // conversation - so the key travels with it unless somebody says otherwise.
-        javax.swing.JCheckBox withKey = new javax.swing.JCheckBox(
-                "Include the key (shapes, lines and namespace colours)", true);
+        JComboBox<String> key = new JComboBox<String>(new String[] {
+            "The kinds and namespaces in the picture", "None"});
+        javax.swing.JCheckBox notes = new javax.swing.JCheckBox("Include notes", true);
 
         javax.swing.JPanel form = new javax.swing.JPanel(new java.awt.GridLayout(0, 2, 6, 6));
         form.add(new javax.swing.JLabel("Format"));
         form.add(format);
+        form.add(new javax.swing.JLabel("What"));
+        form.add(what);
+        form.add(new javax.swing.JLabel("Key"));
+        form.add(key);
+        form.add(new javax.swing.JLabel(""));
+        form.add(notes);
         form.add(new javax.swing.JLabel("Resolution"));
         form.add(resolution);
-        form.add(new javax.swing.JLabel(""));
-        form.add(withKey);
-        // Only a raster has a resolution, and only a drawn picture can carry a key: DOT is
-        // handed to another layout engine, which will draw its own.
+        // Only a raster has a resolution, and only a drawn picture has a part, a key and notes:
+        // DOT is handed to another layout engine, which will draw its own.
         format.addActionListener(a -> {
             resolution.setEnabled(format.getSelectedIndex() == 0);
-            withKey.setEnabled(format.getSelectedIndex() != 2);
+            boolean drawn = format.getSelectedIndex() != 2;
+            what.setEnabled(drawn);
+            key.setEnabled(drawn);
+            notes.setEnabled(drawn);
         });
 
         if (JOptionPane.showConfirmDialog(this, form, "Export diagram",
@@ -5060,30 +5307,43 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
         String extension = format.getSelectedIndex() == 0 ? "png"
                 : format.getSelectedIndex() == 1 ? "svg" : "dot";
-        exportTo(extension, 1.0 + resolution.getSelectedIndex(), withKey.isSelected());
+        CanvasExport.Area area = CanvasExport.Area.values()[what.getSelectedIndex()];
+        if (area == CanvasExport.Area.SELECTION && graph.getSelectionCount() == 0
+                && !"dot".equals(extension)) {
+            JOptionPane.showMessageDialog(this, "Nothing is selected. Select the boxes to export"
+                    + " - a frame brings the boxes it holds - and export again.",
+                    "Export diagram", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        exportTo(extension, 1.0 + resolution.getSelectedIndex(), area, notes.isSelected(),
+                key.getSelectedIndex() == 0);
     }
 
-    private void exportTo(String extension) {
-        exportTo(extension, 1.0, true);
-    }
+    /** The export's choices of what the picture holds, in {@link CanvasExport.Area}'s order. */
+    static final String[] EXPORT_AREAS = {"The whole board", "What is shown now",
+        "The selection"};
 
-    private void exportTo(String extension, double scale) {
-        exportTo(extension, scale, true);
-    }
-
-    private void exportTo(String extension, double scale, boolean withKey) {
+    private void exportTo(String extension, double scale, CanvasExport.Area area, boolean notes,
+            boolean withKey) {
         JFileChooser chooser = new JFileChooser();
         chooser.setSelectedFile(new File("schema-diagram." + extension));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
+        // D18: under Show only this, the whole board is the part shown.
+        graph.setShowingPart(isolated != null);
+        java.awt.Rectangle shown = area == CanvasExport.Area.SHOWN_NOW
+                && graphComponent.getViewport() != null
+                ? graphComponent.getViewport().getViewRect() : null;
         // The same two lists the Legend dialog is built from, so the picture and the dialog
-        // cannot disagree about what the board's colours mean.
+        // cannot disagree about what the board's colours mean - kept to what the picture shows.
         java.util.List<de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.Entry> entries =
                 withKey ? de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.entries(effectiveLook()) : null;
         java.util.List<de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.Namespace> namespaces =
                 withKey ? de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.namespaces(
-                        layout == null ? null : layout.prefixColors,
+                        de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.coloursIn(
+                                layout == null ? null : layout.prefixColors,
+                                idsOf(CanvasExport.cellsFor(graph, area, shown, notes))),
                         prefixesByNamespace()) : null;
         try {
             if ("dot".equals(extension)) {
@@ -5093,15 +5353,33 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                                         getOWLModelManager().getActiveOntology()))
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             } else if ("png".equals(extension)) {
-                CanvasExport.writePng(graph, chooser.getSelectedFile(), scale, entries,
-                        namespaces);
+                CanvasExport.writePng(graph, chooser.getSelectedFile(), scale, area, shown,
+                        notes, entries, namespaces);
             } else {
-                CanvasExport.writeSvg(graph, chooser.getSelectedFile(), entries, namespaces);
+                CanvasExport.writeSvg(graph, chooser.getSelectedFile(), area, shown, notes,
+                        entries, namespaces);
             }
+        } catch (CanvasExport.TooLarge tooLarge) {
+            // Nothing was written; the message names the scale that fits.
+            JOptionPane.showMessageDialog(this, "<html><body style='width:420px'>"
+                    + tooLarge.getMessage().replace("&", "&amp;").replace("<", "&lt;")
+                    + "</body></html>", "Export diagram", JOptionPane.WARNING_MESSAGE);
         } catch (IOException e) {
             JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage(),
                     "OntoBoard", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /** The ids of these cells. */
+    private java.util.List<String> idsOf(Object[] cells) {
+        java.util.List<String> ids = new java.util.ArrayList<String>();
+        for (Object cell : cells) {
+            String id = graph.getIdForCell(cell);
+            if (id != null) {
+                ids.add(id);
+            }
+        }
+        return ids;
     }
 
     /**
@@ -5181,9 +5459,26 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
                 // ---- 1. what is under the cursor -------------------------------------------
                 if (onAnnotation) {
+                    boolean note = iri.startsWith(SchemaGraph.NOTE_ID_PREFIX);
+                    if (note) {
+                        // H2 (1.156.0): first, where the note is kept - asked in the study.
+                        JMenuItem kept = new JMenuItem(NoteToEditorNote.whereKept(
+                                layoutFile == null ? null : CanvasLayoutStore.sidecarFor(
+                                        layoutFile)));
+                        kept.setEnabled(false);
+                        menu.add(kept);
+                    }
                     JMenuItem edit = new JMenuItem("Edit this note or frame\u2026");
                     edit.addActionListener(a -> editAnnotation(iri));
                     menu.add(edit);
+                    if (note) {
+                        JMenuItem toEditorNote = new JMenuItem("Make it an editorial note\u2026");
+                        toEditorNote.setToolTipText("Writes the note's words as the editor note "
+                                + "(IAO:0000116) of a term you choose, and takes the note off the "
+                                + "board");
+                        toEditorNote.addActionListener(a -> makeEditorialNote(iri));
+                        menu.add(toEditorNote);
+                    }
                     menu.add(colourMenuFor(iri));
                 }
                 if (onTerm && getOWLModelManager().getActiveOntology().containsClassInSignature(
@@ -6684,12 +6979,17 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             return;
         }
         double scale = graph.getView().getScale();
-        java.awt.Dimension view = graphComponent.getViewport().getExtentSize();
+        javax.swing.JViewport port = graphComponent.getViewport();
+        // A5 (1.156.0): as much of it as the part the Overview and the properties leave free
+        // holds, in that part.
+        java.awt.Rectangle free = freeArea();
         com.mxgraph.util.mxPoint at = graph.getView().getTranslate();
-        graphComponent.getGraphControl().scrollRectToVisible(new java.awt.Rectangle(
+        java.awt.Rectangle corner = new java.awt.Rectangle(
                 (int) ((frame.x + at.getX()) * scale) - 20, (int) ((frame.y + at.getY()) * scale) - 20,
-                Math.min(view.width, (int) (frame.w * scale) + 40),
-                Math.min(view.height, (int) (frame.h * scale) + 40)));
+                Math.min(free.width, (int) (frame.w * scale) + 40),
+                Math.min(free.height, (int) (frame.h * scale) + 40));
+        port.setViewPosition(shownWithin(corner, free, port.getViewPosition(),
+                port.getExtentSize(), graphComponent.getGraphControl().getPreferredSize()));
     }
 
     /** Copies live cell geometry back into the layout so it survives the next save. */
@@ -6820,6 +7120,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     private void loadLayoutForActiveOntology() {
         currentOntologyFile = activeOntologyFile();
         TermMinter.readReleasesInBackground(currentOntologyFile);
+        // D17: Protégé's link registries, built here off the Swing thread, not on it when the
+        // first new class's annotations are drawn. Protégé's OWL bundle exports them.
+        ProtegeWarmUp.startOnce(AbstractOWLViewComponent.class.getClassLoader());
         layoutFile = currentOntologyFile;
         OWLOntology ontology = getOWLModelManager().getActiveOntology();
         layout = null;
@@ -7023,7 +7326,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                                         getOWLModelManager().getOWLDataFactory().getOWLClass(parent)))
                         // On lines of its own: the dialog does not wrap, and the sentence
                         // about ODK's placeholder ranges made it wider than a screen.
-                        + ":\n\n" + TermMinter.onLines(minter.describe(), 90),
+                        + ":\n\n" + TermMinter.onLines(minter.describe(ontology), 90),
                 parent == null ? "New " + what : kind == EntityFactory.Kind.INDIVIDUAL
                         ? "New individual" : "New subclass", JOptionPane.PLAIN_MESSAGE);
         if (name == null) {
@@ -7097,7 +7400,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             arrangeEverything(ontology, true);
             Object made = graph.getCellForId(iri.toString());
             if (made != null) {
-                graphComponent.scrollCellToVisible(made);
+                showWholeInFreeArea(made);
             }
             return;
         }
@@ -7285,40 +7588,128 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private void createRelationFrom(String sourceIri) {
         OWLOntology ontology = getOWLModelManager().getActiveOntology();
-        OWLDataFactory factory = getOWLModelManager().getOWLDataFactory();
-
-        List<String> targets = relationTargets(membership.asSet(), sourceIri, ontology);
-        if (targets.isEmpty()) {
-            JOptionPane.showMessageDialog(this,
-                    "Add another class to the canvas first - a relation needs a target.",
-                    "Nothing to relate to", JOptionPane.INFORMATION_MESSAGE);
+        java.util.Set<String> onBoard = membership.asSet();
+        IRI target = chooseTarget(this, ontology, sourceIri, onBoard, targetDialogs(this));
+        if (target == null) {
             return;
         }
-        Collections.sort(targets);
-
-        // Options carry their IRI. Round-tripping through the rendered label and looking the
-        // string back up meant two board entries rendering to the same text both resolved to the
-        // first one's IRI - so the axiom was written against a class the user had not picked, and
-        // the canvas then drew the arrow there because the axiom really did say so. Same text is
-        // easy to get: DisplayLabels falls back to the IRI's short name, so a#Pizza and b#Pizza
-        // both render "Pizza", which is precisely the case somebody aligning two ontologies has
-        // on the board.
-        Target[] labels = new Target[targets.size()];
-        for (int i = 0; i < targets.size(); i++) {
-            labels[i] = new Target(targets.get(i), DisplayLabels.forEntity(ontology,
-                    factory.getOWLClass(IRI.create(targets.get(i)))));
+        // N8: a class chosen with the tick is put on the board, so the arrow has two ends there.
+        if (offTheBoard(target, onBoard)) {
+            membership.add(target.toString());
         }
-        sortByWhatTheySay(labels);
-        String sourceLabel = DisplayLabels.forEntity(ontology,
-                factory.getOWLClass(IRI.create(sourceIri)));
+        relateWithObjectProperty(sourceIri, target.toString());
+    }
 
-        Object chosen = JOptionPane.showInputDialog(this,
-                "Relate " + sourceLabel + " to:", "Choose target",
-                JOptionPane.PLAIN_MESSAGE, null, labels, labels[0]);
-        if (chosen == null) {
-            return;
+    /** Choose target's dialogs: the chooser shown, and something said. A test answers them. */
+    interface TargetDialogs {
+        /** The chooser in a dialog titled {@code title}; true for OK. */
+        boolean form(TermChooserPanel chooser, String title);
+
+        /** Something said, with OK to close it. */
+        void tell(String title, String message);
+    }
+
+    /** The words of Choose target's tick. */
+    static final String EVERY_CLASS = "Show every class, not only the board's";
+
+    /**
+     * The class a relation from {@code sourceIri} goes to, chosen in the terms chooser; null for
+     * Cancel (D5, F1, H1, 1.156.0).
+     *
+     * <p>It was a list of the board's classes with its first item chosen before anybody chose,
+     * so OK related the source to whatever came first in the alphabet. Now the board's classes
+     * are offered, and every class with the tick - ticked from the start when the board has
+     * nothing else (N8; "Add another class to the canvas first" is gone) - with a search and the
+     * hierarchy beside them. The source is never among them, and OK with nothing chosen asks
+     * again. Each choice carries its IRI, so two classes that read alike stay two.
+     */
+    static IRI chooseTarget(java.awt.Component parent, OWLOntology ontology, String sourceIri,
+            java.util.Collection<String> onBoard, TargetDialogs dialogs) {
+        final IRI source = IRI.create(sourceIri);
+        String title = "Relate " + DisplayLabels.forEntity(ontology,
+                ontology.getOWLOntologyManager().getOWLDataFactory().getOWLClass(source))
+                + " to";
+        return chooseClass(ontology, onBoard, choices -> choices.without(source), "a target",
+                title, "Choose a target first: click it in the list or the tree, or type until "
+                        + "only one is left and press Enter.", dialogs);
+    }
+
+    /**
+     * The term a sticky note becomes the editorial note of, chosen in the terms chooser; null for
+     * Cancel (H2, 1.156.0). The terms the note lies on come first, nothing is chosen, and OK
+     * without a choice asks again.
+     */
+    static IRI chooseTermForNote(java.awt.Component parent, OWLOntology ontology,
+            java.util.Collection<String> onBoard, final java.util.Collection<IRI> lyingOn,
+            TargetDialogs dialogs) {
+        return chooseClass(ontology, onBoard, choices -> choices.firstOf(lyingOn), "a term",
+                "Make the note an editorial note", "Choose a term first: click it in the list or "
+                        + "the tree, or type until only one is left and press Enter.", dialogs);
+    }
+
+    /**
+     * A class chosen in the terms chooser: the board's classes, shaped by {@code shaped}, and
+     * every class with the tick - ticked from the start when the board offers nothing else. OK
+     * with nothing chosen tells {@code chooseFirst} and asks again; null for Cancel.
+     */
+    private static IRI chooseClass(final OWLOntology ontology, java.util.Collection<String> onBoard,
+            final java.util.function.UnaryOperator<TermChoices> shaped, String what, String title,
+            String chooseFirst, TargetDialogs dialogs) {
+        final List<IRI> board = new ArrayList<IRI>();
+        for (String iri : onBoard) {
+            board.add(IRI.create(iri));
         }
-        relateWithObjectProperty(sourceIri, ((Target) chosen).iri);
+        TermChoices boardOnly = shaped.apply(TermChoices.classes(ontology, board, false));
+        boolean everyClass = boardOnly.entries().isEmpty();
+        final TermChooserPanel chooser = new TermChooserPanel(everyClass
+                ? shaped.apply(TermChoices.classes(ontology, board, true)) : boardOnly, what,
+                EVERY_CLASS);
+        final javax.swing.JCheckBox tick = chooser.beyondTheBoard();
+        tick.setSelected(everyClass);
+        tick.addItemListener(event -> chooser.setChoices(shaped.apply(
+                TermChoices.classes(ontology, board, tick.isSelected()))));
+        while (dialogs.form(chooser, title)) {
+            TermChoices.Entry chosen = chooser.chosen();
+            if (chosen != null) {
+                return chosen.iri();
+            }
+            dialogs.tell(title, chooseFirst);
+        }
+        return null;
+    }
+
+    /** Whether a chosen target is still to be put on the board. */
+    static boolean offTheBoard(IRI target, java.util.Collection<String> onBoard) {
+        return target != null && !onBoard.contains(target.toString());
+    }
+
+    /** Choose target's dialogs, shown: Enter when the search finds one class is OK. */
+    private static TargetDialogs targetDialogs(final java.awt.Component parent) {
+        return new TargetDialogs() {
+            @Override
+            public boolean form(final TermChooserPanel chooser, String title) {
+                final JOptionPane pane = new JOptionPane(chooser, JOptionPane.PLAIN_MESSAGE,
+                        JOptionPane.OK_CANCEL_OPTION);
+                javax.swing.JDialog dialog = pane.createDialog(parent, title);
+                dialog.setResizable(true);
+                chooser.onEnterWithOnlyMatch(() -> pane.setValue(JOptionPane.OK_OPTION));
+                dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+                    @Override
+                    public void windowOpened(java.awt.event.WindowEvent event) {
+                        chooser.searchField().requestFocusInWindow();
+                    }
+                });
+                dialog.setVisible(true);
+                dialog.dispose();
+                return Integer.valueOf(JOptionPane.OK_OPTION).equals(pane.getValue());
+            }
+
+            @Override
+            public void tell(String title, String message) {
+                JOptionPane.showMessageDialog(parent, message, title,
+                        JOptionPane.INFORMATION_MESSAGE);
+            }
+        };
     }
 
     /**
@@ -7514,12 +7905,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             if (box == null || port == null) {
                 return;
             }
-            java.awt.Dimension board = graphComponent.getGraphControl().getPreferredSize();
-            int x = (int) Math.round(box.getCenterX() - port.getWidth() / 2.0);
-            int y = (int) Math.round(box.getCenterY() - port.getHeight() / 2.0);
-            x = Math.max(0, Math.min(x, Math.max(0, board.width - port.getWidth())));
-            y = Math.max(0, Math.min(y, Math.max(0, board.height - port.getHeight())));
-            port.setViewPosition(new java.awt.Point(x, y));
+            // A5 (1.156.0): in the middle of what the Overview and the properties leave free.
+            java.awt.Rectangle shape = box.getRectangle();
+            port.setViewPosition(centredIn(shape, freeArea(shape.getSize()),
+                    port.getExtentSize(), graphComponent.getGraphControl().getPreferredSize()));
         });
     }
 
@@ -7579,14 +7968,94 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         HierarchyAxioms.Kind kind = HierarchyAxioms.applicableTo(source,
                 entityOnCanvas(ontology, targets.get(0))).get(0);
 
-        Object chosen = JOptionPane.showInputDialog(this,
+        Object chosen = pickOne(labels, kind.getDisplayName(),
                 getOWLModelManager().getRendering(source) + " " + kind.getDlNotation()
-                        + " ...\n\n" + kind.getExplanation() + "\n",
-                kind.getDisplayName(), JOptionPane.PLAIN_MESSAGE, null, labels, labels[0]);
+                        + " ...\n\n" + kind.getExplanation() + "\n", pickDialogs(this));
         if (chosen == null) {
             return;
         }
         linkHierarchy(source, entityOnCanvas(ontology, ((Target) chosen).iri));
+    }
+
+    /** A list a person picks one item from; a test answers it. */
+    interface PickDialogs {
+        /** The item picked; {@link #NOTHING_PICKED} for OK with nothing picked; null for Cancel. */
+        Object pick(Object[] items, String title, String message);
+
+        /** Something said, with OK to close it. */
+        void tell(String title, String message);
+    }
+
+    /** OK in a {@link PickDialogs} list with nothing picked. */
+    static final Object NOTHING_PICKED = new Object();
+
+    /**
+     * One of {@code items}, or null for Cancel (N2, 1.156.0: "nothing in the list is selected
+     * until the person selects it, as D5 asks everywhere"). The board's list of a parent or a type
+     * opened with its first item chosen, so OK without a choice linked the term to whatever came
+     * first; OK with nothing picked now says so and asks again.
+     */
+    static Object pickOne(Object[] items, String title, String message, PickDialogs dialogs) {
+        while (true) {
+            Object picked = dialogs.pick(items, title, message);
+            if (picked != NOTHING_PICKED) {
+                return picked;
+            }
+            dialogs.tell(title, "Choose one first, or Cancel.");
+        }
+    }
+
+    /** Where {@link #pickPane} keeps its list. */
+    private static final String PICK_LIST = "ontoboard.pickList";
+
+    /**
+     * The pane that asks for one of {@code items}: the message, and a list with nothing picked.
+     * Not JOptionPane's own input - below 20 items that is a combo box, whose model picks the
+     * first item the moment it is added. A double-click on a row is OK.
+     */
+    static JOptionPane pickPane(Object[] items, String message) {
+        final javax.swing.JList<Object> list = new javax.swing.JList<Object>(items);
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setVisibleRowCount(Math.max(4, Math.min(12, items.length)));
+        final JOptionPane pane = new JOptionPane(new Object[] {message,
+                new javax.swing.JScrollPane(list)}, JOptionPane.PLAIN_MESSAGE,
+                JOptionPane.OK_CANCEL_OPTION);
+        pane.putClientProperty(PICK_LIST, list);
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent event) {
+                if (event.getClickCount() == 2 && list.getSelectedIndex() >= 0) {
+                    pane.setValue(JOptionPane.OK_OPTION);
+                }
+            }
+        });
+        return pane;
+    }
+
+    /** The pick, shown. */
+    private static PickDialogs pickDialogs(final java.awt.Component parent) {
+        return new PickDialogs() {
+            @Override
+            public Object pick(Object[] items, String title, String message) {
+                JOptionPane pane = pickPane(items, message);
+                javax.swing.JDialog dialog = pane.createDialog(parent, title);
+                dialog.setResizable(true);
+                dialog.setVisible(true);
+                dialog.dispose();
+                if (!Integer.valueOf(JOptionPane.OK_OPTION).equals(pane.getValue())) {
+                    return null;
+                }
+                Object picked = ((javax.swing.JList<?>) pane.getClientProperty(PICK_LIST))
+                        .getSelectedValue();
+                return picked == null ? NOTHING_PICKED : picked;
+            }
+
+            @Override
+            public void tell(String title, String message) {
+                JOptionPane.showMessageDialog(parent, message, title,
+                        JOptionPane.INFORMATION_MESSAGE);
+            }
+        };
     }
 
     /**
@@ -8121,6 +8590,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             return;
         }
         java.awt.Rectangle visible = graphComponent.getViewport().getViewRect();
+        // A5 (1.156.0): a cell under the Overview or the properties is not in sight.
+        java.awt.Rectangle free = freeArea();
         Object nearest = null;
         double best = Double.MAX_VALUE;
         for (Object cell : cells) {
@@ -8129,7 +8600,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 continue;
             }
             java.awt.Rectangle box = state.getRectangle();
-            if (visible.intersects(box)) {
+            if (inSight(box, visible, free)) {
                 return;
             }
             double away = Math.hypot(box.getCenterX() - visible.getCenterX(),
@@ -8140,7 +8611,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             }
         }
         if (nearest != null) {
-            graphComponent.scrollCellToVisible(nearest, true);
+            centreInFreeArea(nearest);
         }
     }
 

@@ -1,6 +1,13 @@
 package de.fizkarlsruhe.ise.ontoboard.odk;
 
 import de.fizkarlsruhe.ise.ontoboard.axiom.EntityFactory;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dialog;
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
+import java.awt.KeyboardFocusManager;
+import java.awt.Window;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -18,6 +25,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
 import org.semanticweb.owlapi.model.AddAxiom;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -160,8 +175,109 @@ public final class TermMinter {
         }, "OntoBoard: identifiers in the releases");
         reader.setDaemon(true);
         reader.setPriority(Thread.MIN_PRIORITY);
+        inFlight = reader;
         reader.start();
         return reader;
+    }
+
+    /** The read {@link #readReleasesInBackground} started last; it may have ended. */
+    private static volatile Thread inFlight;
+
+    /** How a caller waits for the background read; null for {@link #waitBehindADialog}. */
+    private static volatile Waiter waiter;
+
+    /** Waits for a reading thread to end. */
+    interface Waiter {
+        void waitFor(Thread reading) throws InterruptedException;
+    }
+
+    /** For tests: the read to treat as running in the background, or null for none. */
+    static void readingInTheBackground(Thread reading) {
+        inFlight = reading;
+    }
+
+    /** For tests: how to wait for the background read, or null for the dialog. */
+    static void waitWith(Waiter replacement) {
+        waiter = replacement;
+    }
+
+    /**
+     * Waits while the background read is still running (D17, 1.156.0). The first New subclass...
+     * of a session asked for every release's identifiers while that read was not done, and read
+     * them all a second time on the Swing thread, with nothing on the screen to say why Protégé
+     * did not answer. Now what is read once is read once, and the wait has a dialog.
+     */
+    private static void awaitTheBackgroundRead() {
+        Thread reading = inFlight;
+        if (reading == null || !reading.isAlive() || reading == Thread.currentThread()) {
+            return;
+        }
+        Waiter chosen = waiter;
+        try {
+            if (chosen != null) {
+                chosen.waitFor(reading);
+            } else {
+                waitBehindADialog(reading);
+            }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Waits until {@code reading} has ended. On the Swing thread, a wait longer than a quarter of
+     * a second is shown in a dialog that says what is being read and closes by itself when it is
+     * done; anywhere else the wait is quiet.
+     */
+    static void waitBehindADialog(final Thread reading) {
+        if (!SwingUtilities.isEventDispatchThread() || GraphicsEnvironment.isHeadless()) {
+            joinQuietly(reading, 0);
+            return;
+        }
+        joinQuietly(reading, 250);
+        if (!reading.isAlive()) {
+            return;
+        }
+        Window owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        final JDialog dialog = new JDialog(owner, "Reading the project's releases",
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        // A plain label a line, as BackgroundRun's window has.
+        JPanel text = new JPanel();
+        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        JLabel title = new JLabel("Reading the project's releases...");
+        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        text.add(title);
+        JLabel note = new JLabel("The new term gets an identifier that no release has used.");
+        note.setAlignmentX(Component.LEFT_ALIGNMENT);
+        note.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+        text.add(note);
+        JPanel content = new JPanel(new BorderLayout(0, 10));
+        content.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        content.add(text, BorderLayout.NORTH);
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        content.add(bar, BorderLayout.CENTER);
+        dialog.setContentPane(content);
+        dialog.pack();
+        dialog.setLocationRelativeTo(owner);
+        Thread closer = new Thread(() -> {
+            joinQuietly(reading, 0);
+            SwingUtilities.invokeLater(dialog::dispose);
+        }, "OntoBoard: waiting for the releases");
+        closer.setDaemon(true);
+        closer.start();
+        dialog.setVisible(true);
+        joinQuietly(reading, 0);
+    }
+
+    private static void joinQuietly(Thread reading, long millis) {
+        try {
+            reading.join(millis);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** How many release files have been read for identifiers and remembered. For tests. */
@@ -254,6 +370,16 @@ public final class TermMinter {
      */
     public boolean rangesNameNobodyYet() {
         return ranges != null && ranges.isOdkPlaceholders() && ranges.rangeFor(editor) == null;
+    }
+
+    /**
+     * Whether the project's ranges name others and not this editor (E1, 1.156.0): ranges that
+     * are not ODK's placeholders - those are the claim's question - and none of this name.
+     * Protégé asks on its own as such a project opens.
+     */
+    public boolean rangesLeaveYouOut() {
+        return ranges != null && !ranges.getRanges().isEmpty() && !ranges.isOdkPlaceholders()
+                && editor != null && !editor.trim().isEmpty() && ranges.rangeFor(editor) == null;
     }
 
     /** The placeholders the question offers, in the file's order; none unless all are. */
@@ -431,12 +557,6 @@ public final class TermMinter {
     }
 
     /**
-     * One line describing what will happen, for a dialog to show before the user commits.
-     *
-     * <p>Worth showing because the two styles produce very different IRIs, and a user who expects
-     * {@code #Person} and gets {@code MWO_0001000} will think something has gone wrong.
-     */
-    /**
      * A text broken into lines for a dialog that does not wrap what it shows
      * (JOptionPane): no line longer than {@code width}, broken between words. The line
      * breaks the text has stay, so paragraphs stay paragraphs.
@@ -467,12 +587,72 @@ public final class TermMinter {
         return lines.toString();
     }
 
+    /** The example readable names are explained with while a project has no labels yet. */
+    static final String[] NEUTRAL_EXAMPLE = {"new term", "NewTerm"};
+
+    /**
+     * A class label of {@code ontology}'s own and the readable name it makes, for the texts that
+     * explain readable names (D12, 1.156.0): "'pizza base' becomes PizzaBase" in the pizza, where
+     * every project was given the egg's "'boiled egg' becomes BoiledEgg".
+     *
+     * <p>The first label in alphabetical order that has two words or more - one word shows
+     * nothing of how words are joined - else the first label; {@link #NEUTRAL_EXAMPLE} while the
+     * ontology has none, or for no ontology. Only labels the ontology itself states count, not an
+     * import's.
+     */
+    public static String[] classExample(OWLOntology ontology) {
+        java.util.TreeSet<String> labels =
+                new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        if (ontology != null) {
+            for (org.semanticweb.owlapi.model.OWLClass type : ontology.getClassesInSignature(
+                    org.semanticweb.owlapi.model.parameters.Imports.EXCLUDED)) {
+                for (org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom said
+                        : ontology.getAnnotationAssertionAxioms(type.getIRI())) {
+                    if (said.getProperty().isLabel() && said.getValue().asLiteral().isPresent()) {
+                        String label = said.getValue().asLiteral().get().getLiteral().trim();
+                        if (!label.isEmpty()) {
+                            labels.add(label);
+                        }
+                    }
+                }
+            }
+        }
+        List<String> candidates = new ArrayList<String>();
+        for (String label : labels) {
+            if (label.contains(" ")) {
+                candidates.add(label);
+            }
+        }
+        candidates.addAll(labels);
+        for (String label : candidates) {
+            try {
+                return new String[] {label, readableName(label, EntityFactory.Kind.CLASS)};
+            } catch (RuntimeException noName) {
+                // A label no name can be made of is no example; the next one is tried.
+            }
+        }
+        return NEUTRAL_EXAMPLE.clone();
+    }
+
+    /** {@link #describe(OWLOntology)} without an ontology: a neutral example. */
     public String describe() {
+        return describe(null);
+    }
+
+    /**
+     * One line describing what will happen, for a dialog to show before the user commits; an
+     * example of readable names is taken from {@code ontology}'s own labels.
+     *
+     * <p>Worth showing because the two styles produce very different IRIs, and a user who expects
+     * {@code #Person} and gets {@code MWO_0001000} will think something has gone wrong.
+     */
+    public String describe(OWLOntology ontology) {
         if (style == Style.READABLE) {
-            return "New terms are named from what you type, in " + readableNamespace + " - "
-                    + "'boiled egg' becomes BoiledEgg, a property or an individual 'has part' "
-                    + "hasPart - with what you type as the label. This project chose readable "
-                    + "names (" + TERM_NAMES_KEY + " in its ODK configuration).";
+            String[] example = classExample(ontology);
+            return "New terms are named from what you type, in " + readableNamespace + " - '"
+                    + example[0] + "' becomes " + example[1] + ", a property or an individual "
+                    + "'has part' hasPart - with what you type as the label. This project chose "
+                    + "readable names (" + TERM_NAMES_KEY + " in its ODK configuration).";
         }
         if (!isNumeric()) {
             return "New terms are named from what you type - 'tensile test' becomes TensileTest,"
@@ -568,6 +748,7 @@ public final class TermMinter {
      *     the project root that file's directory belongs to
      */
     public static Set<String> releasedIdentifiers(File rangesFile, IdRanges ranges) {
+        awaitTheBackgroundRead();
         return releasedIdentifiers(rangesFile, ranges, GitHubReleases.cacheFolder());
     }
 

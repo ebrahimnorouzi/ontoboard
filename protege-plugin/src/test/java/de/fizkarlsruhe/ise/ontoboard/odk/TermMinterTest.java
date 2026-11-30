@@ -263,6 +263,127 @@ class TermMinterTest {
                 new File(dir.toFile(), "elsewhere/plain.owl")), "nothing to read without ranges");
     }
 
+    /**
+     * D17 (1.156.0): New subclass... while the releases are still being read in the background
+     * waits for that read, behind a dialog the person can see - not a second read of every
+     * release, git included, on the Swing thread behind a window that does not answer.
+     */
+    @Test
+    void releasedIdentifiersAreReadBeforeTheyAreNeeded(@TempDir Path dir) throws Exception {
+        File edit = odkProject(dir, "alice");
+        File release = new File(dir.toFile(), "releases/1.0.0/mwo.owl");
+        assertTrue(release.getParentFile().mkdirs());
+        Files.write(release.toPath(), ("Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n"
+                + "Ontology(Declaration(Class(obo:MWO_0001000)))\n")
+                .getBytes(StandardCharsets.UTF_8));
+        TermMinter minter = TermMinter.forOntologyFile(edit, "alice");
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Thread unfinished = new Thread(() -> {
+            try {
+                done.await();
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        unfinished.setDaemon(true);
+        unfinished.start();
+        java.util.List<String> waited = new java.util.ArrayList<String>();
+        TermMinter.readingInTheBackground(unfinished);
+        TermMinter.waitWith(reading -> {
+            waited.add(javax.swing.SwingUtilities.isEventDispatchThread() ? "on the event thread"
+                    : "elsewhere");
+            done.countDown();
+            reading.join();
+        });
+        try {
+            String[] minted = new String[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> minted[0] =
+                    minter.mintFor(ontology, "aluminium plate").toString());
+
+            assertEquals(java.util.Arrays.asList("on the event thread"), waited);
+            assertEquals("http://purl.obolibrary.org/obo/MWO_0001001", minted[0]);
+        } finally {
+            TermMinter.waitWith(null);
+            TermMinter.readingInTheBackground(null);
+            done.countDown();
+        }
+    }
+
+    /**
+     * The wait the person sees: a dialog, up while the reading lasts and gone after it, every
+     * word of it shown - plain labels, one a line as in BackgroundRun's window, each at least as
+     * wide as its text.
+     */
+    @Test
+    void theWaitIsADialogThePersonCanSee() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
+                "Swing needs a display");
+        Thread reading = new Thread(() -> {
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        reading.setDaemon(true);
+        reading.start();
+        javax.swing.JDialog[] seen = new javax.swing.JDialog[1];
+        java.util.List<String> cut = new java.util.ArrayList<String>();
+        Thread watching = new Thread(() -> {
+            for (int look = 0; look < 30 && seen[0] == null; look++) {
+                for (java.awt.Window window : java.awt.Window.getWindows()) {
+                    if (window instanceof javax.swing.JDialog && window.isShowing()
+                            && ((javax.swing.JDialog) window).getTitle().contains("releases")) {
+                        seen[0] = (javax.swing.JDialog) window;
+                    }
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException stopped) {
+                    return;
+                }
+            }
+            if (seen[0] != null) {
+                try {
+                    javax.swing.SwingUtilities.invokeAndWait(
+                            () -> cut.addAll(labelsCutShort(seen[0].getContentPane())));
+                } catch (Exception failed) {
+                    cut.add("could not look: " + failed);
+                }
+            }
+        });
+        watching.start();
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> TermMinter.waitBehindADialog(reading));
+        watching.join(10_000);
+
+        assertTrue(seen[0] != null, "a dialog was up while the releases were read");
+        assertEquals(java.util.Collections.emptyList(), cut, "every label shown whole");
+        assertFalse(reading.isAlive(), "and the wait lasted until the reading was done");
+    }
+
+    /**
+     * The labels under {@code parent} narrower than their own text, or written in HTML, which
+     * this cannot measure.
+     */
+    private static java.util.List<String> labelsCutShort(java.awt.Container parent) {
+        java.util.List<String> cut = new java.util.ArrayList<String>();
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof javax.swing.JLabel) {
+                javax.swing.JLabel label = (javax.swing.JLabel) child;
+                String text = label.getText();
+                int needed = label.getFontMetrics(label.getFont()).stringWidth(text)
+                        + label.getInsets().left + label.getInsets().right;
+                if (text.startsWith("<html>") || label.getWidth() < needed) {
+                    cut.add(text + " (" + label.getWidth() + " of " + needed + " px)");
+                }
+            } else if (child instanceof java.awt.Container) {
+                cut.addAll(labelsCutShort((java.awt.Container) child));
+            }
+        }
+        return cut;
+    }
+
     @Test
     void anExhaustedRangeIsRefused(@TempDir Path dir) throws Exception {
         TermMinter minter = TermMinter.forOntologyFile(odkProject(dir, "alice"), "alice");

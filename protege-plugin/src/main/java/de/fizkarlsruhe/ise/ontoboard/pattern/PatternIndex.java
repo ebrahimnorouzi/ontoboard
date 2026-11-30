@@ -226,10 +226,15 @@ public final class PatternIndex {
      *
      * <p>Seventeen of the 123 begin with {@code Diagram (this article has no graphical
      * representation)} or {@code Diagram | Intent: |} - section headings from the ODP wiki page,
-     * not prose about the pattern. For eight of them the heading is the whole field, so after
-     * cleaning there is genuinely nothing; those get the competency questions if there are any,
-     * and otherwise nothing at all. A heading shown where a description belongs tells the reader
-     * the pattern was documented when it was not.
+     * not prose about the pattern. Where the heading is the whole field, there is genuinely
+     * nothing after cleaning; the scenarios stand in if there are any, and otherwise nothing
+     * does. A heading shown where a description belongs tells the reader the pattern was
+     * documented when it was not.
+     *
+     * <p>The competency questions never stand in (A4, 1.156.0): the summary shows them under
+     * "Answers:", so ten patterns showed them twice. Those ten have a description the library
+     * wrote, from their source page's elements and their own axioms, and say so in their
+     * {@code description_source}.
      */
     static String descriptionOf(Map<String, Object> metadata) {
         String text = oneLine(text(metadata.get("description")), "");
@@ -237,12 +242,11 @@ public final class PatternIndex {
                 + "(\\(this article has no graphical representation\\))?\\s*\\|?\\s*", "");
         text = text.replaceAll("(?i)^\\s*Intent:\\s*\\|?\\s*", "");
         text = text.replaceAll("^[\\s|]+", "").trim();
-        if (!text.isEmpty()) {
+        // The page's questions section, swept up after the heading, is the questions again.
+        if (!text.isEmpty() && !text.matches("(?i)^Competency Questions:\\s*\\|.*")) {
             return text;
         }
-        String scenarios = oneLine(text(metadata.get("scenarios")), "");
-        return scenarios.isEmpty()
-                ? oneLine(text(metadata.get("competency_questions")), "") : scenarios;
+        return oneLine(text(metadata.get("scenarios")), "");
     }
 
     /**
@@ -314,9 +318,14 @@ public final class PatternIndex {
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
         // Not over the network. 101 of the 123 declare owl:imports - 76 of them to the ODP
         // annotation schema alone - and chasing those would make indexing depend on thirteen
-        // websites still being up.
+        // websites still being up. SILENT alone does not stop the asking: the OWL API still asks
+        // for every import and only keeps a failure quiet (D17, 1.156.0). So every import is
+        // answered by a file that is not there, as PatternLibrary answers them.
         manager.setOntologyLoaderConfiguration(manager.getOntologyLoaderConfiguration()
                 .setMissingImportHandlingStrategy(MissingImportHandlingStrategy.SILENT));
+        final IRI nowhere = IRI.create("file:/" + PatternLibrary.DIRECTORY
+                + "no-such-import.owl");
+        manager.getIRIMappers().add(iri -> nowhere);
         // Through a stream this code closes, under a document IRI that is not the file's own.
         // Both halves are needed, and the second is the surprising one.
         //
