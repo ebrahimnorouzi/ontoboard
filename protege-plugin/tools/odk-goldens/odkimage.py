@@ -62,14 +62,17 @@ def describe(tool, reference):
     return {"reference": reference, "id": out[0], "digests": json.loads(out[1]), "created": out[2]}
 
 
-def in_image(tool, reference, command, mounts=(), workdir=None, check=True):
+def in_image(tool, reference, command, mounts=(), workdir=None, check=True, network=None):
     """Runs a command in the image; returns (exit code, stdout bytes, stderr bytes).
 
     `mounts` are (host directory, container path, "ro" or "rw") triples. Host paths are handed over
     with forward slashes, which Docker Desktop takes on Windows and which keep a backslash out of
-    the colon-separated bind specification.
+    the colon-separated bind specification. `network` "none" gives the container no network but
+    its own loopback.
     """
     args = [tool, "run", "--rm"]
+    if network:
+        args += ["--network", network]
     for host, inside, mode in mounts:
         spec = os.path.abspath(host).replace("\\", "/") + ":" + inside + (":ro" if mode == "ro" else "")
         args += ["-v", spec]

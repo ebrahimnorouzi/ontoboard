@@ -71,14 +71,18 @@ class OdkToolsTest {
             + "Ontology(<https://example.org/myont/myont.owl>\n"
             + "Declaration(Class(:Egg))\nAnnotationAssertion(rdfs:label :Egg \"egg\")\n)\n";
 
+    /**
+     * wget and gh since 1.156.0 (E7): update_patterns' download and ODK's mirrors, and
+     * public_release's release on GitHub.
+     */
     @Test
-    void theToolsAreTheShellsOwnAndEightMore() {
+    void theToolsAreTheShellsOwnAndTenMore() {
         Map<String, RecipeShell.Tool> tools = OdkTools.forProject();
 
         assertTrue(tools.keySet().containsAll(RecipeShell.builtins().keySet()));
         assertTrue(tools.keySet().containsAll(Arrays.asList("robot", "odk-info", "dicer-cli",
-                "check-rdfxml", "curl", "sed", "dosdp-tools", "dosdp")));
-        assertEquals(RecipeShell.builtins().size() + 8, tools.size(), tools.keySet().toString());
+                "check-rdfxml", "curl", "wget", "gh", "sed", "dosdp-tools", "dosdp")));
+        assertEquals(RecipeShell.builtins().size() + 10, tools.size(), tools.keySet().toString());
     }
 
     // ------------------------------------------------------------------ robot

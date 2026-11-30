@@ -49,6 +49,7 @@ import robot_update_goldens  # noqa: E402
 import schema_goldens  # noqa: E402
 import sed_goldens  # noqa: E402
 import update_goldens  # noqa: E402
+import update_patterns_goldens  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -307,6 +308,20 @@ def stage_dosdp(tool, image):
     print("dosdp %d jars -> %s" % (len(lines), os.path.relpath(DOSDP_MANIFEST, PLUGIN)))
 
 
+def stage_update_patterns(tool, image):
+    """What ODK's update_patterns fetches and copies, twice (update_patterns_goldens): what
+    OntoBoard's own wget, find and cp are held against (OdkEngineTest)."""
+    said, versions = update_patterns_goldens.run(
+        tool, image, RES, os.path.join(PLUGIN, "target", "odk-goldens-update-patterns"))
+    for line in said:
+        print("update-patterns " + line)
+    provenance(tool, image, "update-patterns", versions,
+               "docker run --network none; equivalence/dosdp/project with "
+               "equivalence/update_patterns/external.txt, in /tmp/ptt/src/ontology: make "
+               "update_patterns twice, a server on the container's loopback serving served-1/, "
+               "then served-2/")
+
+
 def stage_corpus_runs(tool, image):
     said, versions = corpus_runs_goldens.run(
         tool, image, RES, os.path.join(PLUGIN, "target", "odk-goldens-corpus-runs"))
@@ -403,7 +418,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("stage", choices=["seed", "corpus", "lexer", "make", "equivalence",
                                           "update", "imports", "robot-update", "sed", "own",
-                                          "dosdp", "corpus-runs", "schema", "migration", "all"])
+                                          "dosdp", "update-patterns", "corpus-runs", "schema",
+                                          "migration", "all"])
     parser.add_argument("--converted", help="the 1.135.x project as OntoBoard's conversion "
                         "leaves it, written by MigrationConvertedWriter (for the migration "
                         "stage, which is not part of 'all')")
@@ -415,8 +431,8 @@ def main():
         stage_schema(None, None, options.odk_checkout)
         return
     if options.stage in ("seed", "corpus", "make", "equivalence", "update", "imports",
-                         "robot-update", "sed", "own", "dosdp", "corpus-runs", "schema",
-                         "migration", "all"):
+                         "robot-update", "sed", "own", "dosdp", "update-patterns", "corpus-runs",
+                         "schema", "migration", "all"):
         tool = odkimage.runtime()
         image = odkimage.pinned_image(tool)
         if options.stage in ("seed", "all"):
@@ -439,6 +455,8 @@ def main():
             stage_own(tool, image)
         if options.stage in ("dosdp", "all"):
             stage_dosdp(tool, image)
+        if options.stage in ("update-patterns", "all"):
+            stage_update_patterns(tool, image)
         if options.stage in ("corpus-runs", "all"):
             stage_corpus_runs(tool, image)
         if options.stage in ("schema", "all"):

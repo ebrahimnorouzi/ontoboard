@@ -476,6 +476,59 @@ class RecipeShellTest {
         assertFalse(file("copy.txt").exists());
     }
 
+    /**
+     * find, as update_patterns asks it whether a download brought any pattern (E7, 1.156.0):
+     * {@code find tmp -type f -path 'tmp/dosdp/*.yaml'}. As find's own -path, a star crosses a
+     * slash; what is found is listed as find lists it, from the folder it was given.
+     */
+    @Test
+    void findListsFilesMatchingAPath() throws IOException {
+        write("tmp/dosdp/locatedIn.yaml", "a");
+        write("tmp/dosdp/partOf.yaml", "b");
+        write("tmp/dosdp/notes.txt", "c");
+        write("tmp/dosdp/old/kept.yaml", "d");
+        write("tmp/other/elsewhere.yaml", "e");
+
+        assertEquals(0, run("find tmp -type f -path 'tmp/dosdp/*.yaml' > found.txt"));
+
+        assertEquals("tmp/dosdp/locatedIn.yaml\ntmp/dosdp/old/kept.yaml\ntmp/dosdp/partOf.yaml\n",
+                read("found.txt"));
+        assertEquals(0, run("find tmp -type f -name '*.txt' > named.txt"));
+        assertEquals("tmp/dosdp/notes.txt\n", read("named.txt"));
+        assertEquals(0, run("find tmp/dosdp -type d > folders.txt"));
+        assertEquals("tmp/dosdp\ntmp/dosdp/old\n", read("folders.txt"));
+        // Nothing found is nothing printed, and ODK's line goes by that.
+        assertEquals(0, run("if [ -n \"$(find tmp -type f -path 'tmp/none/*.yaml')\" ]; then "
+                + "echo found > said.txt; fi"));
+        assertFalse(file("said.txt").exists());
+        // A folder that is not there is said, as find says it.
+        assertEquals(1, run("find nowhere -type f"));
+        assertTrue(said.get(said.size() - 1).contains("'nowhere'"), said.toString());
+        String why = whyNot("find tmp -mtime 1");
+        assertTrue(why != null && why.contains("'-mtime'"), why);
+    }
+
+    /**
+     * cp -r of the files a pattern matches into a folder: update_patterns' last line,
+     * {@code cp -r tmp/dosdp/*.yaml ../patterns/dosdp-patterns} (E7, 1.156.0).
+     */
+    @Test
+    void cpCopiesSeveralFilesIntoAFolder() throws IOException {
+        write("tmp/dosdp/locatedIn.yaml", "a");
+        write("tmp/dosdp/partOf.yaml", "b");
+        write("../patterns/dosdp-patterns/example.yaml", "c");
+
+        assertEquals(0, run("cp -r tmp/dosdp/*.yaml ../patterns/dosdp-patterns"),
+                said.toString());
+
+        assertEquals("a", read("../patterns/dosdp-patterns/locatedIn.yaml"));
+        assertEquals("b", read("../patterns/dosdp-patterns/partOf.yaml"));
+        assertEquals("c", read("../patterns/dosdp-patterns/example.yaml"));
+        assertEquals(1, run("cp -r tmp/dosdp/*.yaml copy.txt"));
+        assertTrue(said.get(said.size() - 1).contains("is not a directory"), said.toString());
+        assertFalse(file("copy.txt").exists());
+    }
+
     @Test
     void commandsInParenthesesRunAsOneGroup() {
         assertEquals(1, run("test -f nothing.db || (echo \"SQLite/SemSQL generation failed\" "

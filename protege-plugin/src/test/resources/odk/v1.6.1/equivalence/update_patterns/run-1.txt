@@ -1,0 +1,28 @@
+rm -f tmp/dosdp/*.yaml.1 || true
+if [ -s ../patterns/dosdp-patterns/external.txt ]; then wget -i ../patterns/dosdp-patterns/external.txt --backups=1 -P tmp/dosdp; fi
+--2026-11-28 04:11:53--  http://127.0.0.1:8000/locatedIn.yaml
+Connecting to 127.0.0.1:8000... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 446 [application/yaml]
+Saving to: ‘tmp/dosdp/locatedIn.yaml’
+
+     0K                                                       100% 90.1M=0s
+
+2026-11-28 04:11:53 (90.1 MB/s) - ‘tmp/dosdp/locatedIn.yaml’ saved [446/446]
+
+--2026-11-28 04:11:53--  http://127.0.0.1:8000/more/partOf.yaml
+Connecting to 127.0.0.1:8000... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 437 [application/yaml]
+Saving to: ‘tmp/dosdp/partOf.yaml’
+
+     0K                                                       100% 37.6M=0s
+
+2026-11-28 04:11:53 (37.6 MB/s) - ‘tmp/dosdp/partOf.yaml’ saved [437/437]
+
+FINISHED --2026-11-28 04:11:53--
+Total wall clock time: 0.02s
+Downloaded: 2 files, 883 in 0s (53.3 MB/s)
+rm -f tmp/dosdp/*.yaml.1 || true
+if [ -n "$(find tmp -type f -path 'tmp/dosdp/*.yaml')" ]; then cp -r tmp/dosdp/*.yaml ../patterns/dosdp-patterns; fi
+status 0
