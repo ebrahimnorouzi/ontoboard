@@ -291,6 +291,12 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
         return new mxGraphControl() {
             private static final long serialVersionUID = 1L;
 
+            /** A card over the board, not the look and feel's pale box that hid boxes (J3). */
+            @Override
+            public javax.swing.JToolTip createToolTip() {
+                return new BoardToolTip(this);
+            }
+
             @Override
             public void paint(Graphics graphics) {
                 super.paint(graphics);

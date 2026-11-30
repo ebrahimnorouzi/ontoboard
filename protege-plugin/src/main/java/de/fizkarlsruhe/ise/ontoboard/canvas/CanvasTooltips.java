@@ -58,8 +58,8 @@ public final class CanvasTooltips {
         appendRows(text, node.getRows());
         appendSummary(text, node.getSummary());
         appendNotes(text, node.getNotes());
-        return text.append("<br><font size=\"-2\">").append(escape(node.getId()))
-                .append("</font></html>").toString();
+        return wrapLines(text.append("<br><font size=\"-2\">").append(escape(node.getId()))
+                .append("</font></html>").toString());
     }
 
     /**
@@ -107,7 +107,7 @@ public final class CanvasTooltips {
                 ? "<b>Inferred by the reasoner</b> - not an axiom in the ontology, and it will go "
                         + "when inferences are switched off"
                 : "Asserted in the ontology");
-        return text.append("</html>").toString();
+        return wrapLines(text.append("</html>").toString());
     }
 
     /**
@@ -140,19 +140,112 @@ public final class CanvasTooltips {
 
     /** A sticky note: its text, and a reminder that it is not in the ontology. */
     public static String forNote(String noteText) {
-        return "<html><b>Sticky note</b><br>"
+        return wrapLines("<html><b>Sticky note</b><br>"
                 + escape(noteText == null || noteText.trim().isEmpty() ? "(empty)" : noteText)
                 + "<br><font size=\"-2\">On the diagram only - not in the ontology, and not in a "
-                + "release. OntoBoard &gt; Terms &gt; Note on the selected term writes one that is.</font></html>";
+                + "release. OntoBoard &gt; Terms &gt; Note on the selected term writes one that is.</font></html>");
     }
 
     /** A frame: its label, and the same reminder. */
     public static String forFrame(String frameLabel) {
-        return "<html><b>Frame: "
+        return wrapLines("<html><b>Frame: "
                 + escape(frameLabel == null || frameLabel.trim().isEmpty() ? "(unlabelled)"
                         : frameLabel)
                 + "</b><br><font size=\"-2\">A region on the diagram. It groups what is inside it "
-                + "visually and asserts nothing.</font></html>";
+                + "visually and asserts nothing.</font></html>");
+    }
+
+    /**
+     * Every line of a tooltip wrapped at {@link #WRAP_AT} visible characters.
+     *
+     * <p>J3 (1.155.0 study): an imported term's tooltip ran to one line of 108 characters, about 700
+     * pixels on Linux, and covered the boxes beside and below the one hovered - "the blocks
+     * disappear sometimes when hovering". A line breaks only at a space outside a tag; a tag counts
+     * as nothing and an entity as the one character it shows, so the width is the width read.
+     */
+    static String wrapLines(String html) {
+        String body = html;
+        String head = "";
+        String tail = "";
+        if (body.startsWith("<html>")) {
+            head = "<html>";
+            body = body.substring(head.length());
+        }
+        if (body.endsWith("</html>")) {
+            tail = "</html>";
+            body = body.substring(0, body.length() - tail.length());
+        }
+        StringBuilder out = new StringBuilder(html.length() + 32).append(head);
+        String[] lines = body.split("<br>", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                out.append("<br>");
+            }
+            out.append(wrapLine(lines[i]));
+        }
+        return out.append(tail).toString();
+    }
+
+    /** One line of HTML broken at the spaces outside its tags, at most {@link #WRAP_AT} shown. */
+    private static String wrapLine(String line) {
+        java.util.List<String> words = new java.util.ArrayList<String>();
+        StringBuilder word = new StringBuilder();
+        boolean inTag = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '<') {
+                inTag = true;
+            } else if (c == '>') {
+                inTag = false;
+            }
+            if (c == ' ' && !inTag) {
+                words.add(word.toString());
+                word.setLength(0);
+            } else {
+                word.append(c);
+            }
+        }
+        words.add(word.toString());
+        StringBuilder out = new StringBuilder(line.length() + 16);
+        int sinceBreak = 0;
+        for (int i = 0; i < words.size(); i++) {
+            String next = words.get(i);
+            int shown = shownLength(next);
+            if (i == 0) {
+                out.append(next);
+                sinceBreak = shown;
+            } else if (sinceBreak > 0 && sinceBreak + 1 + shown > WRAP_AT) {
+                out.append("<br>").append(next);
+                sinceBreak = shown;
+            } else {
+                out.append(' ').append(next);
+                sinceBreak += 1 + shown;
+            }
+        }
+        return out.toString();
+    }
+
+    /** The characters a word shows: none for a tag, one for an entity such as {@code &amp;}. */
+    private static int shownLength(String word) {
+        int shown = 0;
+        boolean inTag = false;
+        for (int i = 0; i < word.length(); i++) {
+            char c = word.charAt(i);
+            if (c == '<') {
+                inTag = true;
+            } else if (c == '>' && inTag) {
+                inTag = false;
+            } else if (!inTag) {
+                if (c == '&') {
+                    int semicolon = word.indexOf(';', i);
+                    if (semicolon > i && semicolon - i <= 8) {
+                        i = semicolon;
+                    }
+                }
+                shown++;
+            }
+        }
+        return shown;
     }
 
     // ===================================================================== wording
