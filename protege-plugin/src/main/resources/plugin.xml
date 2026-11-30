@@ -363,6 +363,43 @@
     <editorKitId value="OWLEditorKit"/>
   </extension>
 
+  <!-- = Assistant: the model that drafts with you (H4, 1.156.0). Its column was found by
+       looking at the OntoBoard tab and, once closed, through Window > Views only. = -->
+
+  <extension id="menu.OntoBoard.assistant" name="Assistant"
+             point="org.protege.editor.core.application.EditorKitMenuAction">
+    <name value="Assistant"/>
+    <path value="ontoboard.menu.OntoBoard/SlotB-E"/>
+    <editorKitId value="OWLEditorKit"/>
+  </extension>
+
+  <extension id="menu.OntoBoard.assistant.show"
+             point="org.protege.editor.core.application.EditorKitMenuAction">
+    <name value="Show the assistant"/>
+    <toolTip value="Brings the OntoBoard tab forward with its Assistant column - and, where the column was closed, lets you place it again"/>
+    <class value="de.fizkarlsruhe.ise.ontoboard.menu.AssistantMenuActions$ShowAssistant"/>
+    <path value="ontoboard.menu.OntoBoard.assistant/SlotA-A"/>
+    <editorKitId value="OWLEditorKit"/>
+  </extension>
+
+  <extension id="menu.OntoBoard.assistant.setup"
+             point="org.protege.editor.core.application.EditorKitMenuAction">
+    <name value="Set up a model..."/>
+    <toolTip value="The assistant's Settings: which model it talks to, where it runs, and its key"/>
+    <class value="de.fizkarlsruhe.ise.ontoboard.menu.AssistantMenuActions$SetUpModel"/>
+    <path value="ontoboard.menu.OntoBoard.assistant/SlotA-B"/>
+    <editorKitId value="OWLEditorKit"/>
+  </extension>
+
+  <extension id="menu.OntoBoard.assistant.ask"
+             point="org.protege.editor.core.application.EditorKitMenuAction">
+    <name value="Ask about the selected term..."/>
+    <toolTip value="The assistant's question box, with the term selected on the board or in a hierarchy as the question's first chip"/>
+    <class value="de.fizkarlsruhe.ise.ontoboard.menu.AssistantMenuActions$AskAboutSelected"/>
+    <path value="ontoboard.menu.OntoBoard.assistant/SlotA-C"/>
+    <editorKitId value="OWLEditorKit"/>
+  </extension>
+
   <!-- = Check and test: is the ontology right, and does it answer its questions = -->
 
   <extension id="menu.OntoBoard.check" name="Check"

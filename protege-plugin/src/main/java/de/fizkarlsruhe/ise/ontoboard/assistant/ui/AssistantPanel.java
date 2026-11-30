@@ -533,6 +533,23 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         writeAsOwl.setEnabled(session != null && !busy);
     }
 
+    /**
+     * OntoBoard &gt; Assistant &gt; Ask about the selected term... (H4, 1.156.0): the cursor in
+     * the question box, at the end of what is there; the selected term is the first chip, as the
+     * session keeps the selection. With nothing selected, the column says what to do instead.
+     */
+    public boolean askAboutSelected() {
+        if (host.selectedIri() == null) {
+            showNotice("Select a term first - on the board or in a hierarchy - and ask again: "
+                    + "it becomes the question's first chip.");
+            return false;
+        }
+        showNotice("");
+        input.setCaretPosition(input.getDocument().getLength());
+        input.requestFocusInWindow();
+        return true;
+    }
+
     private void showNotice(String message) {
         boolean shown = message != null && !message.trim().isEmpty();
         notice.setText(shown ? message : "");

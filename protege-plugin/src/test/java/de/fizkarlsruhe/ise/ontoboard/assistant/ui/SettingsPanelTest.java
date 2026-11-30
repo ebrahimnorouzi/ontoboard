@@ -255,6 +255,28 @@ class SettingsPanelTest {
         assertTrue(seen[0] <= seen[1], "the box ends at y=" + seen[0] + " in a view of " + seen[1]);
     }
 
+    /**
+     * H4 (1.156.0): OntoBoard > Assistant > Set up a model... brought the tab forward where it had
+     * been scrolled - in Task 35's probe, at Role, the Model section out of sight above. It brings
+     * the Model section into view.
+     */
+    @Test
+    void setUpAModelShowsTheModelSection() throws Exception {
+        int[] tops = onEdt(() -> {
+            SettingsPanel settings = panel(null);
+            javax.swing.JScrollPane scroll = laidOut(settings, 430, 400);
+            javax.swing.JViewport port = scroll.getViewport();
+            port.setViewPosition(new java.awt.Point(0,
+                    Math.max(0, port.getView().getHeight() - port.getHeight())));
+            int before = port.getViewPosition().y;
+            settings.showTheModel();
+            return new int[] {before, port.getViewPosition().y};
+        });
+
+        assertTrue(tops[0] > 0, "scrolled down first: " + tops[0]);
+        assertEquals(0, tops[1], "the Model section, first, in view");
+    }
+
     @Test
     void theWheelMovesTheColumnByLinesNotPixels() throws Exception {
         int unit = onEdt(() -> laidOut(panel(null), 430, 800).getVerticalScrollBar()

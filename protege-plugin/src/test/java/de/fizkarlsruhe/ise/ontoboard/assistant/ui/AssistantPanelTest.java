@@ -43,6 +43,8 @@ class AssistantPanelTest {
 
     private final OWLOntology pizza = MiniPizza.load();
     private final IRI selected = MiniPizza.iri("VegetarianPizza");
+    /** What the host says is selected in Protégé; null for nothing. */
+    private IRI hostSelected = selected;
 
     @BeforeEach
     void needsADisplay() {
@@ -80,7 +82,7 @@ class AssistantPanelTest {
 
         @Override
         public IRI selectedIri() {
-            return selected;
+            return hostSelected;
         }
 
         @Override
@@ -596,6 +598,65 @@ class AssistantPanelTest {
             }
         }
         return null;
+    }
+
+    /**
+     * H4 (1.156.0): OntoBoard > Assistant > Ask about the selected term... puts the cursor in the
+     * question box, with the selected term the first chip.
+     */
+    @Test
+    void askAboutSelectedPutsTheTermFirst() throws Exception {
+        AssistantSession session = session(Collections.<String>emptyList());
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Ask about the selected term"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(420, 600);
+                frame.setVisible(true);
+                return built;
+            });
+
+            assertTrue(onEdt(panel::askAboutSelected));
+
+            assertEquals(ContextItem.term(selected, true), session.context().get(0),
+                    "the selected term is the first chip");
+            java.lang.reflect.Field kept = AssistantPanel.class.getDeclaredField("input");
+            kept.setAccessible(true);
+            javax.swing.JTextArea input = (javax.swing.JTextArea) kept.get(panel);
+            long until = System.currentTimeMillis() + 3000;
+            while (!onEdt(input::isFocusOwner) && System.currentTimeMillis() < until) {
+                Thread.sleep(50);
+            }
+            Assumptions.assumeTrue(onEdt(frame::isActive),
+                    "the window was not given the focus, so nothing in it can hold the cursor");
+            assertTrue(onEdt(input::isFocusOwner), "the cursor is in the question box");
+        } finally {
+            onEdt(() -> {
+                frame.dispose();
+                return null;
+            });
+        }
+    }
+
+    /** Nothing selected: nothing to ask about, and the column says what to do. */
+    @Test
+    void askingWithNothingSelectedSaysToSelectATerm() throws Exception {
+        hostSelected = null;
+        AssistantSession session = session(Collections.<String>emptyList());
+        AssistantPanel panel = onEdt(() -> {
+            AssistantPanel built = new AssistantPanel(new TestHost());
+            built.showSession(session);
+            return built;
+        });
+
+        assertFalse(onEdt(panel::askAboutSelected));
+        java.lang.reflect.Field kept = AssistantPanel.class.getDeclaredField("notice");
+        kept.setAccessible(true);
+        javax.swing.JTextArea notice = (javax.swing.JTextArea) kept.get(panel);
+        String said = onEdt(notice::getText);
+        assertTrue(said.contains("Select a term"), said);
     }
 
     private List<ContextItem> chips(int count) {

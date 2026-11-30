@@ -116,6 +116,7 @@ public final class SettingsPanel extends JPanel {
         chooserButtons.add(remove);
 
         JPanel connections = section("Model");
+        modelSection = connections;
         connections.add(chooser);
         connections.add(chooserButtons);
         connections.add(editor);
@@ -178,7 +179,7 @@ public final class SettingsPanel extends JPanel {
         all.add(projectSection);
         all.add(changes);
         all.add(role);
-        JScrollPane scroll = new JScrollPane(all, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+        scroll = new JScrollPane(all, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         add(scroll, BorderLayout.CENTER);
@@ -230,6 +231,22 @@ public final class SettingsPanel extends JPanel {
         public boolean getScrollableTracksViewportHeight() {
             return getParent() instanceof JViewport
                     && getParent().getHeight() > getPreferredSize().height;
+        }
+    }
+
+    /** The tab's sections, scrolled; the Model section, which says which model is asked. */
+    private JScrollPane scroll;
+    private JPanel modelSection;
+
+    /**
+     * The Model section in view (H4, 1.156.0), for OntoBoard &gt; Assistant &gt; Set up a model...:
+     * the tab came forward where it had been scrolled - at Role in the probe, the model out of
+     * sight above.
+     */
+    public void showTheModel() {
+        if (scroll != null && modelSection != null) {
+            scroll.getViewport().setViewPosition(new java.awt.Point(0,
+                    Math.max(0, modelSection.getY())));
         }
     }
 
