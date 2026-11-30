@@ -136,6 +136,43 @@ class ReleaseSnapshotTest {
         snapshot.discard();
     }
 
+    /**
+     * The 1.156.0 review: kept behind with Keep working, a release runs while the person works and
+     * saves the edit file, or moves the board and so saves its file. A release only reads the edit
+     * file and never writes OntoBoard's files beside an ontology - the board, its look, a graph's
+     * build record - so they are not kept: never named as the run's, never put back over what the
+     * person saved.
+     */
+    @Test
+    void whatThePersonSavesWhileTheReleaseRunsIsNeverPutBack() throws IOException {
+        File edit = new File(ontology, "egg-edit.owl");
+        File board = write(new File(ontology, "egg-edit.owl.ontoboard.json"), "the board");
+        File look = write(new File(ontology, "egg-edit.owl.ontoboard-look.json"), "its look");
+        File record = write(new File(root, "kg.ttl.ontoboard-built.json"), "a graph's record");
+        ReleaseSnapshot snapshot = ReleaseSnapshot.take(root, ontology, edit);
+        try {
+            write(edit, "the edit file, saved while the release ran");
+            write(board, "the board, its boxes moved meanwhile");
+            write(look, "its look, changed meanwhile");
+            write(record, "built again meanwhile");
+            write(new File(ontology, "imports/bfo_import.owl"), "bfo module, refreshed");
+
+            assertEquals(Arrays.asList("src/ontology/imports/bfo_import.owl"),
+                    relative(snapshot.changed()), "only what the release's run wrote");
+            snapshot.restore();
+
+            assertEquals("bfo module, old", read(new File(ontology, "imports/bfo_import.owl")));
+            assertEquals("the edit file, saved while the release ran", read(edit));
+            assertEquals("the board, its boxes moved meanwhile", read(board));
+            assertEquals("its look, changed meanwhile", read(look));
+            assertEquals("built again meanwhile", read(record));
+            org.junit.jupiter.api.Assertions.assertNull(snapshot.before(edit),
+                    "the edit file is not in the copy");
+        } finally {
+            snapshot.discard();
+        }
+    }
+
     private List<String> relative(List<File> files) {
         List<String> names = new ArrayList<String>();
         for (File file : files) {

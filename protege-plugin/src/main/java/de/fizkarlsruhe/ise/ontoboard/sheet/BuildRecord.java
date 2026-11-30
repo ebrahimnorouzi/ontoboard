@@ -31,7 +31,9 @@ import org.semanticweb.owlapi.util.DefaultPrefixManager;
 
 /**
  * What each sheet's builds added to a graph, kept beside it as
- * {@code <graph file name>.ontoboard-built.json} (E6, 1.156.0; design note N17).
+ * {@code <graph file name>.ontoboard-built.json} (E6, 1.156.0; design note N17) - and what they
+ * took away, until a later build finds it gone from the graph: an Undo of the build, or the graph
+ * closed unsaved, brings it back, and it is still the sheet's to take away.
  *
  * <p>A build of the sheets only ever added. A label corrected in a sheet gave the individual a
  * second label, and nothing told which of the two the sheet had built (guide B, B-S6). Replacing
@@ -61,6 +63,12 @@ public final class BuildRecord {
 
     /** By sheet, in order, so that the file is written in order. */
     private final Map<String, Set<OWLAxiom>> sheets = new TreeMap<String, Set<OWLAxiom>>();
+    /**
+     * What each sheet's builds took away, until a later build finds it gone from the graph: an
+     * Undo, or a graph closed unsaved, brings it back, and the next build takes it away again
+     * (the 1.156.0 review).
+     */
+    private final Map<String, Set<OWLAxiom>> takenAway = new TreeMap<String, Set<OWLAxiom>>();
     private final boolean exists;
 
     private BuildRecord(boolean exists) {
@@ -100,16 +108,24 @@ public final class BuildRecord {
                     + "(its version " + version.asText() + "; this one reads " + VERSION + ").");
         }
         BuildRecord record = new BuildRecord(true);
-        JsonNode sheets = root.get("sheets");
-        if (sheets == null || sheets.isNull()) {
-            return record;
-        }
-        if (!sheets.isObject()) {
-            throw new IOException(recordFile.getName() + " is not a record OntoBoard can read: "
-                    + "its \"sheets\" are not listed by sheet.");
-        }
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-        for (Iterator<Map.Entry<String, JsonNode>> each = sheets.fields(); each.hasNext();) {
+        readSheets(recordFile, root.get("sheets"), "sheets", "added", record.sheets, manager);
+        readSheets(recordFile, root.get("takenAway"), "takenAway", "took away", record.takenAway,
+                manager);
+        return record;
+    }
+
+    /** One list by sheet - what the sheets added, or what they took away - into {@code into}. */
+    private static void readSheets(File recordFile, JsonNode listed, String key, String did,
+            Map<String, Set<OWLAxiom>> into, OWLOntologyManager manager) throws IOException {
+        if (listed == null || listed.isNull()) {
+            return;
+        }
+        if (!listed.isObject()) {
+            throw new IOException(recordFile.getName() + " is not a record OntoBoard can read: "
+                    + "its \"" + key + "\" are not listed by sheet.");
+        }
+        for (Iterator<Map.Entry<String, JsonNode>> each = listed.fields(); each.hasNext();) {
             Map.Entry<String, JsonNode> sheet = each.next();
             List<String> axioms = new ArrayList<String>();
             if (sheet.getValue().isArray()) {
@@ -123,17 +139,16 @@ public final class BuildRecord {
                 }
             }
             if (axioms == null || !sheet.getValue().isArray()) {
-                throw new IOException(recordFile.getName() + ": what " + sheet.getKey()
-                        + " added is not a list of axioms.");
+                throw new IOException(recordFile.getName() + ": what " + sheet.getKey() + " "
+                        + did + " is not a list of axioms.");
             }
             try {
-                record.sheets.put(sheet.getKey(), parse(axioms, manager));
+                into.put(sheet.getKey(), parse(axioms, manager));
             } catch (IOException | RuntimeException unparsed) {
-                throw new IOException(recordFile.getName() + ": what " + sheet.getKey()
-                        + " added could not be read as OWL: " + firstLineOf(unparsed), unparsed);
+                throw new IOException(recordFile.getName() + ": what " + sheet.getKey() + " "
+                        + did + " could not be read as OWL: " + firstLineOf(unparsed), unparsed);
             }
         }
-        return record;
     }
 
     /** A record with nothing in it, for a graph that keeps none: one never saved to a file. */
@@ -146,6 +161,9 @@ public final class BuildRecord {
         BuildRecord copy = new BuildRecord(exists);
         for (Map.Entry<String, Set<OWLAxiom>> sheet : sheets.entrySet()) {
             copy.sheets.put(sheet.getKey(), new LinkedHashSet<OWLAxiom>(sheet.getValue()));
+        }
+        for (Map.Entry<String, Set<OWLAxiom>> sheet : takenAway.entrySet()) {
+            copy.takenAway.put(sheet.getKey(), new LinkedHashSet<OWLAxiom>(sheet.getValue()));
         }
         return copy;
     }
@@ -176,6 +194,32 @@ public final class BuildRecord {
         }
     }
 
+    /** What the sheet's builds took away, kept until a later build finds it gone from the graph. */
+    public Set<OWLAxiom> takenAwayBy(String sheet) {
+        Set<OWLAxiom> axioms = takenAway.get(sheet);
+        return axioms == null ? Collections.<OWLAxiom>emptySet()
+                : Collections.unmodifiableSet(axioms);
+    }
+
+    /** The sheets whose builds took something away that the record still keeps, in order. */
+    public Set<String> sheetsThatTookAway() {
+        return Collections.unmodifiableSet(takenAway.keySet());
+    }
+
+    /** Sets what the sheet's builds took away; an empty set takes the sheet out of that list. */
+    public void setTakenAwayBy(String sheet, Set<OWLAxiom> axioms) {
+        if (axioms == null || axioms.isEmpty()) {
+            takenAway.remove(sheet);
+        } else {
+            takenAway.put(sheet, new LinkedHashSet<OWLAxiom>(axioms));
+        }
+    }
+
+    /** Whether the other record holds the same, sheet for sheet and axiom for axiom. */
+    public boolean sameAs(BuildRecord other) {
+        return other != null && sheets.equals(other.sheets) && takenAway.equals(other.takenAway);
+    }
+
     /** Writes the record: UTF-8, LF, the sheets in order and each one's axioms in order. */
     public void write(File recordFile) throws IOException {
         ObjectNode root = MAPPER.createObjectNode();
@@ -189,16 +233,9 @@ public final class BuildRecord {
             throw new IOException("could not write " + recordFile.getName() + ": "
                     + firstLineOf(cannot), cannot);
         }
-        for (Map.Entry<String, Set<OWLAxiom>> sheet : sheets.entrySet()) {
-            List<String> axioms = new ArrayList<String>();
-            for (OWLAxiom axiom : sheet.getValue()) {
-                axioms.add(render(axiom, scratch));
-            }
-            Collections.sort(axioms);
-            ArrayNode each = listed.putArray(sheet.getKey());
-            for (String axiom : axioms) {
-                each.add(axiom);
-            }
+        writeSheets(listed, sheets, scratch);
+        if (!takenAway.isEmpty()) {
+            writeSheets(root.putObject("takenAway"), takenAway, scratch);
         }
         // One value a line, and LF whatever the machine: Jackson's own indenter takes the
         // system's line ending, and writes a list on a single line.
@@ -212,6 +249,22 @@ public final class BuildRecord {
             throw new IOException("could not create " + folder);
         }
         Files.write(recordFile.toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Each sheet's axioms, sorted, one a line. */
+    private static void writeSheets(ObjectNode into, Map<String, Set<OWLAxiom>> bySheet,
+            OWLOntology scratch) {
+        for (Map.Entry<String, Set<OWLAxiom>> sheet : bySheet.entrySet()) {
+            List<String> axioms = new ArrayList<String>();
+            for (OWLAxiom axiom : sheet.getValue()) {
+                axioms.add(render(axiom, scratch));
+            }
+            Collections.sort(axioms);
+            ArrayNode each = into.putArray(sheet.getKey());
+            for (String axiom : axioms) {
+                each.add(axiom);
+            }
+        }
     }
 
     /** The axiom in functional syntax, every IRI written whole. */

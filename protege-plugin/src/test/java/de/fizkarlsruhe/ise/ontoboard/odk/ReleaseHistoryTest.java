@@ -29,6 +29,9 @@ import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
+import org.semanticweb.owlapi.reasoner.OWLReasonerConfiguration;
+import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 class ReleaseHistoryTest {
 
@@ -677,6 +680,122 @@ class ReleaseHistoryTest {
 
         assertEquals("the working copy compared without reasoning: HermiT finds it inconsistent",
                 working.getReasoning());
+    }
+
+    /**
+     * The 1.156.0 review: History reasoned the working copy with HermiT, Release's reasoner, but
+     * with no limit and no way to stop it - where ELK had taken seconds. A reasoner that does not
+     * finish within Release's limit is left, and the copy is compared without reasoning, said.
+     */
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aReasonerThatDoesNotFinishInTimeIsLeftAndSaid() throws Exception {
+        OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
+        NeverFinishes slow = new NeverFinishes();
+
+        ReleaseHistory.AsReleased done = ReleaseHistory.asReleased(working, "Slow", slow, 2000);
+
+        assertEquals("the working copy compared without reasoning: Slow did not finish within "
+                + "2 seconds", done.said());
+        assertEquals(ReleaseHistory.merged(working).getAxioms(), done.ontology().getAxioms(),
+                "the copy as it is, with its imports, and nothing the reasoner began");
+        assertTrue(slow.left.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                "and the reasoner is not left running");
+    }
+
+    /**
+     * An Error from the reasoner - a StackOverflowError, an OutOfMemoryError - failed the whole
+     * history: "Could not read the history", no release listed. Now the copy is compared without
+     * reasoning, and that is said.
+     */
+    @Test
+    void aReasonerThatFailsWithAnErrorLeavesTheCopyUnreasoned() throws Exception {
+        OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
+
+        ReleaseHistory.AsReleased done = ReleaseHistory.asReleased(working, "Broken",
+                new FailsWith(new StackOverflowError()), 60_000);
+
+        assertEquals("the working copy compared without reasoning: Broken could not reason it "
+                + "(StackOverflowError)", done.said());
+        assertEquals(ReleaseHistory.merged(working).getAxioms(), done.ontology().getAxioms());
+    }
+
+    /** A reasoner that does not answer until it is interrupted, and then says it was left. */
+    private static final class NeverFinishes implements OWLReasonerFactory {
+        final java.util.concurrent.CountDownLatch left = new java.util.concurrent.CountDownLatch(1);
+
+        @Override
+        public String getReasonerName() {
+            return "Slow";
+        }
+
+        private OWLReasoner waiting() {
+            try {
+                while (true) {
+                    Thread.sleep(20);
+                }
+            } catch (InterruptedException interrupted) {
+                left.countDown();
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted");
+            }
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology) {
+            return waiting();
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology) {
+            return waiting();
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology,
+                OWLReasonerConfiguration config) {
+            return waiting();
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology, OWLReasonerConfiguration config) {
+            return waiting();
+        }
+    }
+
+    /** A reasoner that cannot even be made: it throws the error it was given. */
+    private static final class FailsWith implements OWLReasonerFactory {
+        private final Error error;
+
+        FailsWith(Error error) {
+            this.error = error;
+        }
+
+        @Override
+        public String getReasonerName() {
+            return "Broken";
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology) {
+            throw error;
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology) {
+            throw error;
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology,
+                OWLReasonerConfiguration config) {
+            throw error;
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology, OWLReasonerConfiguration config) {
+            throw error;
+        }
     }
 
     /** Dog under Animal only through q, the inverse of p: HermiT sees it, ELK does not. */

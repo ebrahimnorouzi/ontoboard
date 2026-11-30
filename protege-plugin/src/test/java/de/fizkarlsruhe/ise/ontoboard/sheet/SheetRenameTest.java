@@ -82,6 +82,93 @@ class SheetRenameTest {
                 + "ex:Mozzarella\tmozzarella\thttp://example.org/NewName\n", text(toppings));
     }
 
+    /**
+     * The 1.156.0 review: a sheet Excel saved as "Text (Tab delimited)" is in the Windows code
+     * page. Read as UTF-8, every byte that was not UTF-8 became U+FFFD, and the rename wrote it
+     * back that way: Müller lost his ü, in a file the person never opened. Such a sheet is left
+     * as it is, byte for byte, and named.
+     */
+    @Test
+    void aSheetThatIsNotUtf8IsLeftAsItIsAndNamed() throws Exception {
+        byte[] codePage = ("ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:OldName\tMüller\n")
+                .getBytes("windows-1252");
+        File people = new File(templates, "people.tsv");
+        Files.write(people.toPath(), codePage);
+        File toppings = sheet("toppings.tsv", "ID\tLabel\n" + "ID\tA rdfs:label\n"
+                + "ex:OldName\tmozzarella\n");
+
+        SheetRename.Planned planned = SheetRename.planned(editFile, RENAMES, PREFIXES);
+
+        assertEquals(1, planned.changes().size(), planned.changes().toString());
+        assertEquals(toppings.getCanonicalFile(),
+                planned.changes().get(0).getFile().getCanonicalFile());
+        assertEquals(1, planned.notUtf8().size(), planned.notUtf8().toString());
+        assertEquals(people.getCanonicalFile(), planned.notUtf8().get(0).getCanonicalFile());
+        SheetRename.apply(planned.changes());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(codePage,
+                Files.readAllBytes(people.toPath()), "byte for byte as it was");
+        assertTrue(text(toppings).contains("ex:NewName"), text(toppings));
+    }
+
+    /** A change listed while the sheet was UTF-8, applied after it was saved in the code page. */
+    @Test
+    void applyLeavesASheetThatIsNoLongerUtf8() throws Exception {
+        File people = sheet("people.tsv", "ID\tLabel\n" + "ID\tA rdfs:label\n"
+                + "ex:OldName\tMueller\n");
+        List<SheetRename.Change> changes = SheetRename.plan(editFile, RENAMES, PREFIXES);
+        byte[] codePage = ("ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:OldName\tMüller\n")
+                .getBytes("windows-1252");
+        Files.write(people.toPath(), codePage);
+
+        java.io.IOException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                java.io.IOException.class, () -> SheetRename.apply(changes));
+
+        assertTrue(refused.getMessage().contains("people.tsv")
+                && refused.getMessage().contains("UTF-8"), refused.getMessage());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(codePage,
+                Files.readAllBytes(people.toPath()));
+    }
+
+    /**
+     * The 1.156.0 review: of two sheets, the first was written before the second was found
+     * changed since the list, and the result said "the sheets as they were". Every sheet is read
+     * and checked before any is written.
+     */
+    @Test
+    void nothingIsWrittenWhenOneSheetChangedSinceTheList() throws Exception {
+        String first = "ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:OldName\tolive\n";
+        File a = sheet("a.tsv", first);
+        File b = sheet("b.tsv", "ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:OldName\tbasil\n");
+        List<SheetRename.Change> changes = SheetRename.plan(editFile, RENAMES, PREFIXES);
+        assertEquals(2, changes.size(), changes.toString());
+        Files.write(b.toPath(), ("ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:Basil\tbasil\n")
+                .getBytes(StandardCharsets.UTF_8));
+
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> SheetRename.apply(changes));
+
+        assertEquals(first, text(a), "the first sheet is not written either");
+    }
+
+    /** A sheet that cannot be written, after others were: the refusal names those written. */
+    @Test
+    void aSheetThatCannotBeWrittenNamesThoseThatWere() throws Exception {
+        File a = sheet("a.tsv", "ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:OldName\tolive\n");
+        File b = sheet("b.tsv", "ID\tLabel\n" + "ID\tA rdfs:label\n" + "ex:OldName\tbasil\n");
+        List<SheetRename.Change> changes = SheetRename.plan(editFile, RENAMES, PREFIXES);
+        assertTrue(b.setWritable(false), "made read-only");
+        try {
+            SheetRename.PartlyWritten partly = org.junit.jupiter.api.Assertions.assertThrows(
+                    SheetRename.PartlyWritten.class, () -> SheetRename.apply(changes));
+
+            assertEquals(1, partly.written().size(), partly.written().toString());
+            assertEquals(a.getCanonicalFile(), partly.written().get(0).getCanonicalFile());
+            assertTrue(partly.getMessage().contains("b.tsv"), partly.getMessage());
+        } finally {
+            b.setWritable(true);
+        }
+    }
+
     /** A label is text, whatever it says: only identifiers are renamed. */
     @Test
     void labelsAreLeftAlone() throws Exception {

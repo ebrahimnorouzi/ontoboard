@@ -384,8 +384,8 @@ public final class OdkYaml {
      *
      * <p>So the item's own text is what is measured: its first line, then every following line
      * indented deeper than the dash. A line at the dash's own indent is the next item, a shallower
-     * one closes the list, and a blank line ends the item - which is also what keeps the blank
-     * line a file may have before its next key.
+     * one closes the list, and a blank line ends the item unless the item's own keys go on after
+     * it - which is also what keeps the blank line a file may have before its next key.
      */
     private static int endOfItemAt(String text, int start, String indent) {
         int at = text.indexOf('\n', start);
@@ -400,18 +400,54 @@ public final class OdkYaml {
             }
             String line = text.substring(lineStart, lineEnd);
             if (line.trim().isEmpty()) {
-                return at;
+                // Inside the item when the item's own keys go on after it - YAML allows a blank
+                // line in a mapping - and the end of it otherwise, keeping the blank line before
+                // the next key (the 1.156.0 review: the keys after a blank line were left behind,
+                // and became the item before's).
+                int after = nextLineWithText(text, lineEnd);
+                if (after < 0 || depthOf(text, after) <= indent.length()) {
+                    return at;
+                }
+                at = lineEnd;
+                continue;
             }
-            int deep = 0;
-            while (deep < line.length() && (line.charAt(deep) == ' ' || line.charAt(deep) == '\t')) {
-                deep++;
-            }
+            int deep = depthOf(text, lineStart);
             if (deep <= indent.length()) {
                 return at;
             }
             at = lineEnd;
         }
         return at;
+    }
+
+    /** Where the first line after {@code from} with anything on it starts; -1 for none. */
+    private static int nextLineWithText(String text, int from) {
+        int at = from;
+        while (at < text.length()) {
+            int start = at + 1;
+            if (start > text.length()) {
+                return -1;
+            }
+            int end = text.indexOf('\n', start);
+            if (end < 0) {
+                end = text.length();
+            }
+            if (!text.substring(start, end).trim().isEmpty()) {
+                return start;
+            }
+            at = end;
+        }
+        return -1;
+    }
+
+    /** How far the line starting at {@code lineStart} is indented, in spaces and tabs. */
+    private static int depthOf(String text, int lineStart) {
+        int deep = 0;
+        while (lineStart + deep < text.length()
+                && (text.charAt(lineStart + deep) == ' ' || text.charAt(lineStart + deep) == '\t')) {
+            deep++;
+        }
+        return deep;
     }
 
     /**

@@ -246,12 +246,7 @@ public class ImportedTermsAction extends ProtegeOWLAction {
             }
         });
         table.setRowHeight(22);
-        table.getColumnModel().getColumn(0).setPreferredWidth(260);
-        table.getColumnModel().getColumn(1).setPreferredWidth(110);
-        table.getColumnModel().getColumn(2).setPreferredWidth(170);
-        table.getColumnModel().getColumn(3).setPreferredWidth(170);
-        table.getColumnModel().getColumn(4).setPreferredWidth(200);
-        table.getColumnModel().getColumn(5).setPreferredWidth(80);
+        sizeColumns(table);
         table.getSelectionModel().addListSelectionListener(e -> enableButtons());
 
         add = new JButton("Add terms...");
@@ -816,6 +811,25 @@ public class ImportedTermsAction extends ProtegeOWLAction {
     static final int USED = 5;
 
     /** What the last column's heading says when hovered. */
+    /**
+     * The table's columns, each as wide as it needs to be read. The last is never narrower than
+     * its heading: at 80 px "Used in your axioms" read "Used in y..." on Linux and "Used in yo..."
+     * on Windows at the dialog's opening size, the very words I2 gave it (the release's hand
+     * check).
+     */
+    static void sizeColumns(JTable table) {
+        table.getColumnModel().getColumn(0).setPreferredWidth(260);
+        table.getColumnModel().getColumn(1).setPreferredWidth(110);
+        table.getColumnModel().getColumn(2).setPreferredWidth(170);
+        table.getColumnModel().getColumn(3).setPreferredWidth(170);
+        table.getColumnModel().getColumn(4).setPreferredWidth(200);
+        java.awt.FontMetrics metrics =
+                table.getTableHeader().getFontMetrics(table.getTableHeader().getFont());
+        int heading = metrics.stringWidth(USED_COLUMN) + 16;
+        table.getColumnModel().getColumn(USED).setMinWidth(heading);
+        table.getColumnModel().getColumn(USED).setPreferredWidth(heading);
+    }
+
     static String usedColumnTip() {
         return "How many axioms of your own ontology mention the term, declarations aside. "
                 + "Double-click a number to see them.";

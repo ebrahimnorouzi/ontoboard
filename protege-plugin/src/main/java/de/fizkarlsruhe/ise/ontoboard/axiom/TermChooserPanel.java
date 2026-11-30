@@ -313,7 +313,7 @@ public final class TermChooserPanel extends JPanel {
         }
         for (TermChoices.Entry top : choices.childrenOf(null)) {
             if (kept.contains(top)) {
-                root.add(within(top, kept));
+                root.add(within(top, kept, new java.util.HashSet<TermChoices.Entry>()));
             }
         }
         treeModel.reload();
@@ -322,15 +322,22 @@ public final class TermChooserPanel extends JPanel {
         }
     }
 
-    /** A node of the searched tree: its children only those on the way to a match. */
-    private DefaultMutableTreeNode within(TermChoices.Entry entry, Set<TermChoices.Entry> kept) {
+    /**
+     * A node of the searched tree: its children only those on the way to a match, and none
+     * already on the way to it - two classes each a subclass of the other went round without
+     * end, a StackOverflowError at the key press (the 1.156.0 review).
+     */
+    private DefaultMutableTreeNode within(TermChoices.Entry entry, Set<TermChoices.Entry> kept,
+            Set<TermChoices.Entry> above) {
         DefaultMutableTreeNode node = new DefaultMutableTreeNode(entry);
         remember(entry, node);
+        above.add(entry);
         for (TermChoices.Entry child : choices.childrenOf(entry)) {
-            if (kept.contains(child)) {
-                node.add(within(child, kept));
+            if (kept.contains(child) && !above.contains(child)) {
+                node.add(within(child, kept, above));
             }
         }
+        above.remove(entry);
         return node;
     }
 

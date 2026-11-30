@@ -153,6 +153,65 @@ class OdkGhTest {
         assertTrue(String.join("\n", said).contains("not created"), said.toString());
     }
 
+    /**
+     * The 1.156.0 review: the question named each file by its last name, so a file from outside
+     * the project, which a project's own Makefile may name, looked like one of its releases; and
+     * without --draft it did not say the release is public at once. Each file is named from the
+     * project's top, one outside it by its whole path and as outside.
+     */
+    @Test
+    void theQuestionNamesEachFileFromTheProjectsTopAndSaysWhenItIsPublic() throws IOException {
+        File project = new File(temp, "ptt");
+        Files.createDirectories(new File(project, ".git").toPath());
+        File elsewhere = new File(temp, "elsewhere/notes.txt");
+        Files.createDirectories(elsewhere.getParentFile().toPath());
+        Files.write(elsewhere.toPath(), "notes".getBytes(StandardCharsets.UTF_8));
+        answer = false;
+
+        run("gh release create v1.2.0 --title \"1.2.0 Release\" ../../ptt.owl "
+                + "../../../elsewhere/notes.txt");
+
+        String question = asked.get(0);
+        assertTrue(question.contains("\n    ptt.owl\n"), "from the project's top: " + question);
+        assertFalse(question.contains("../"), question);
+        assertTrue(question.contains(elsewhere.getCanonicalPath() + " (outside the project)"),
+                question);
+        assertTrue(question.contains("published at once: everybody sees it"), question);
+
+        asked.clear();
+        run(RELEASE);
+        assertTrue(asked.get(0).contains("as a draft: nobody sees it"), asked.get(0));
+        assertFalse(asked.get(0).contains("published at once"), asked.get(0));
+    }
+
+    /** With nobody to ask - Protégé without a screen - the log does not say "you chose not to". */
+    @Test
+    void withNobodyToAskTheLogSaysSo() {
+        Map<String, RecipeShell.Tool> tools =
+                new LinkedHashMap<String, RecipeShell.Tool>(RecipeShell.builtins());
+        tools.put("gh", new OdkGh(runner, new OdkGh.Asker() {
+            @Override
+            public boolean createRelease(String question) {
+                asked.add(question);
+                return false;
+            }
+
+            @Override
+            public boolean canAsk() {
+                return false;
+            }
+        }));
+        RecipeShell.Script script = RecipeShell.parse(RELEASE);
+
+        assertNotEquals(0, script.run(tools, folder, said));
+
+        assertTrue(asked.isEmpty(), "nobody was asked: " + asked);
+        String log = String.join("\n", said);
+        assertTrue(log.contains("nobody to ask"), log);
+        assertFalse(log.contains("you chose not to"), log);
+        assertNull(released(), "nothing was created");
+    }
+
     @Test
     void otherGhCommandsAreRefused() {
         String why = whyNot("gh pr list");

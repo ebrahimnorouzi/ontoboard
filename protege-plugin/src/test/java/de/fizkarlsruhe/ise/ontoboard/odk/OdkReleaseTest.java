@@ -404,6 +404,66 @@ class OdkReleaseTest {
                 "what was kept is said to be written: " + outcome.getWritten());
     }
 
+    /**
+     * The 1.156.0 review: a release kept behind runs while the person works. The edit file they
+     * save meanwhile, and the board's file, are theirs, not the run's: a stop does not offer them
+     * back, and putting back what the run changed leaves them as they were saved.
+     */
+    @Test
+    void whatThePersonSavedWhileTheReleaseRanIsNotOfferedBack() throws IOException {
+        write(new File(root, "releases/0.9.0/eggboil.owl"), owl("Egg", "Pan", "Pot"));
+        tags = new ArrayList<String>(Collections.singletonList("v0.9.0"));
+        final File board = new File(edit.getParentFile(), edit.getName() + ".ontoboard.json");
+        write(board, "{}");
+        final String saved = text(edit) + "\n";
+        final OdkRelease.Odk writing = odk();
+        OdkRelease.Odk meanwhile = new OdkRelease.Odk() {
+            @Override
+            public ProcessRunner.Outcome run(List<String> command, boolean passThroughRunSh)
+                    throws IOException {
+                if (!command.contains("show_release_assets")) {
+                    // The person, in Protégé, while make runs.
+                    write(edit, saved);
+                    write(board, "{\"moved\": true}");
+                }
+                return writing.run(command, passThroughRunSh);
+            }
+
+            @Override
+            public String shown(List<String> command, boolean passThroughRunSh) {
+                return writing.shown(command, passThroughRunSh);
+            }
+        };
+        final List<List<File>> offered = new ArrayList<List<File>>();
+
+        OdkRelease.Outcome outcome = OdkRelease.run(new OdkRelease.Request(edit, "1.0.0",
+                VersionIriShape.of(VersionIriShape.Kind.ODK), true, true), meanwhile, git(),
+                new OdkRelease.Asks() {
+                    @Override
+                    public boolean commit(ReleaseRun.Staging staging) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean putBack(List<File> changed, String why) {
+                        offered.add(changed);
+                        return true;
+                    }
+                });
+
+        assertFalse(outcome.isOk(), "Pot is gone, so the release stops");
+        assertEquals(1, offered.size(), "the run's files are offered back");
+        List<String> named = new ArrayList<String>();
+        for (File file : offered.get(0)) {
+            named.add(root.toPath().relativize(file.toPath()).toString().replace('\\', '/'));
+        }
+        String editPath = root.toPath().relativize(edit.toPath()).toString().replace('\\', '/');
+        assertFalse(named.contains(editPath), "the edit file is the person's: " + named);
+        assertFalse(named.contains(editPath + ".ontoboard.json"), "so is the board: " + named);
+        assertEquals(saved, text(edit), "what the person saved stays");
+        assertEquals("{\"moved\": true}", text(board));
+    }
+
     @Test
     void aReleaseIsBuiltKeptAndRecorded() {
         OdkRelease.Outcome outcome = release("1.0.0");

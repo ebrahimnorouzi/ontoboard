@@ -108,21 +108,23 @@ public final class CanvasExport {
         graph.routeWaitingLinesNow();
         final Object[] cells = cellsFor(graph, area, shown, notes);
         final com.mxgraph.util.mxRectangle clip = areaAtScale(graph, area, scale, shown, cells);
-        refuseTooLarge(clip, scale);
-        BufferedImage diagram = clip == null ? null : graph.drawingOnly(
+        // With a key, the picture and the picture with its key are held at once.
+        refuseTooLarge(clip, scale, entries != null || namespaces != null ? 2 : 1);
+        BufferedImage drawnDiagram = clip == null ? null : drawn(() -> graph.drawingOnly(
                 java.util.Arrays.asList(cells), () -> mxCellRenderer.createBufferedImage(
-                        graph, null, scale, BACKGROUND, true, clip));
-        if (diagram == null) {
+                        graph, null, scale, BACKGROUND, true, clip)), scale, clip);
+        if (drawnDiagram == null) {
             // An empty graph has no bounds; emit a 1x1 rather than a corrupt file.
-            diagram = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
-            diagram.setRGB(0, 0, BACKGROUND.getRGB());
+            drawnDiagram = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            drawnDiagram.setRGB(0, 0, BACKGROUND.getRGB());
         }
+        final BufferedImage diagram = drawnDiagram;
 
-        LegendLayout.Key key = LegendLayout.of(
+        final LegendLayout.Key key = LegendLayout.of(
                 entries == null ? null : CanvasLegend.presentIn(entries, graph, cells),
                 namespaces, keyWidthFor(diagram.getWidth(), scale));
-        ImageIO.write(key.isEmpty() ? diagram : withKeyBeneath(diagram, key, scale),
-                "PNG", target);
+        ImageIO.write(key.isEmpty() ? diagram
+                : drawn(() -> withKeyBeneath(diagram, key, scale), scale, clip), "PNG", target);
     }
 
     /** Writes an SVG of {@code area}, with the key of what it draws (H5, 1.156.0). */
@@ -296,35 +298,102 @@ public final class CanvasExport {
 
     /**
      * Refuses a picture larger than Java can hold - more than {@link #MOST_PIXELS_A_SIDE} on a
-     * side, or more pixels than half the memory Java may use - with the largest of the smaller
-     * scales that fits. Before anything is drawn or written: never half a file.
+     * side, or more than the memory free now holds {@code pictures} times - with the largest of
+     * the smaller scales that fits. Before anything is drawn or written: never half a file.
      */
-    private static void refuseTooLarge(com.mxgraph.util.mxRectangle clip, double scale)
-            throws TooLarge {
-        if (clip == null || fits(clip.getWidth(), clip.getHeight())) {
+    private static void refuseTooLarge(com.mxgraph.util.mxRectangle clip, double scale,
+            int pictures) throws TooLarge {
+        long free = memoryFree();
+        if (clip == null || fits(clip.getWidth(), clip.getHeight(), pictures, free)) {
             return;
         }
-        double fits = 0;
-        for (int smaller = (int) Math.ceil(scale) - 1; smaller >= 1; smaller--) {
-            if (fits(clip.getWidth() / scale * smaller, clip.getHeight() / scale * smaller)) {
-                fits = smaller;
-                break;
-            }
-        }
+        double fits = smallerScaleThatFits(clip, scale, pictures, free);
         throw new TooLarge(String.format(Locale.ROOT, "The picture would be %,d x %,d px at %sx,"
                 + " more than Java can hold in one image (%,d px on a side, and no more pixels"
-                + " than the memory allows). ", (long) Math.ceil(clip.getWidth()) + 1,
+                + " than the memory free now allows). ", (long) Math.ceil(clip.getWidth()) + 1,
                 (long) Math.ceil(clip.getHeight()) + 1, scaleText(scale), MOST_PIXELS_A_SIDE)
                 + (fits > 0 ? "At " + scaleText(fits) + "x it fits: choose that resolution."
                         : "Even at screen size it does not: export the selection or what is "
                                 + "shown now, or an SVG."), fits);
     }
 
-    private static boolean fits(double width, double height) {
+    /** The largest whole scale below {@code scale} at which the picture fits; 0 for none. */
+    private static double smallerScaleThatFits(com.mxgraph.util.mxRectangle clip, double scale,
+            int pictures, long free) {
+        for (int smaller = (int) Math.ceil(scale) - 1; smaller >= 1; smaller--) {
+            if (fits(clip.getWidth() / scale * smaller, clip.getHeight() / scale * smaller,
+                    pictures, free)) {
+                return smaller;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Whether {@code pictures} images of this size fit in {@code freeBytes}: the picture, and
+     * with a key the picture and the picture with its key, both held at once (the 1.156.0
+     * review: the check was half of the most memory Java may ever have, whatever was in use).
+     */
+    static boolean fits(double width, double height, int pictures, long freeBytes) {
         long wide = (long) Math.ceil(width) + 1;
         long tall = (long) Math.ceil(height) + 1;
         return wide <= MOST_PIXELS_A_SIDE && tall <= MOST_PIXELS_A_SIDE
-                && wide * tall * 4 <= Runtime.getRuntime().maxMemory() / 2;
+                && wide * tall * 4 <= freeBytes / Math.max(1, pictures);
+    }
+
+    /** The memory Java can still hand out: the most it may have, less what it holds in use. */
+    static long memoryFree() {
+        Runtime runtime = Runtime.getRuntime();
+        return runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+    }
+
+    /**
+     * Draws a picture. Java running out of memory on the way - the memory free can be taken
+     * meanwhile - is the refusal a picture too large gets, with the scale that fits now, and
+     * not an error nobody hears of: the file is opened only after the drawing.
+     */
+    static BufferedImage drawn(java.util.function.Supplier<BufferedImage> draw, double scale,
+            com.mxgraph.util.mxRectangle clip) throws TooLarge {
+        try {
+            return draw.get();
+        } catch (OutOfMemoryError notEnough) {
+            double fits = clip == null ? 0 : smallerScaleThatFits(clip, scale, 2, memoryFree());
+            throw new TooLarge(String.format(Locale.ROOT, "Java ran out of memory drawing the "
+                    + "picture at %sx%s. ", scaleText(scale), clip == null ? ""
+                            : String.format(Locale.ROOT, ", %,d x %,d px",
+                                    (long) Math.ceil(clip.getWidth()) + 1,
+                                    (long) Math.ceil(clip.getHeight()) + 1))
+                    + (fits > 0 ? "At " + scaleText(fits) + "x it fits: choose that resolution."
+                            : "Export the selection or what is shown now, or an SVG, or give "
+                                    + "Protégé more memory."), fits);
+        }
+    }
+
+    /**
+     * Whether a picture of {@code area} would draw nothing: a selection of lines only, say, or of
+     * notes left out, which wrote a picture of one white pixel (the 1.156.0 review). Nothing is
+     * then written.
+     */
+    /**
+     * What the board says when the selection would draw nothing ({@link #drawsNothing}), wrapped
+     * as the export's other refusal is: on one line it was 1,302 px wide in DejaVu Sans, past the
+     * edge of a 1,280 px screen (the release's hand check on Linux).
+     */
+    public static String nothingToDrawMessage() {
+        return "<html><body style='width:420px'>The selection holds no box to draw: a line is "
+                + "drawn with the boxes at its ends, and a note only with Include notes. Select "
+                + "the boxes to export - a frame brings the boxes it holds - and export again."
+                + "</body></html>";
+    }
+
+    public static boolean drawsNothing(SchemaGraph graph, Area area, java.awt.Rectangle shown,
+            boolean notes) {
+        for (Object cell : cellsFor(graph, area, shown, notes)) {
+            if (graph.getModel().isVertex(cell)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String scaleText(double scale) {

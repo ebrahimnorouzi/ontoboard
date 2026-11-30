@@ -635,7 +635,7 @@ public final class ReleaseHistory {
     }
 
     /** What went wrong, in its first line - a parser's message runs on for a page. */
-    private static String firstLineOf(Exception unreadable) {
+    private static String firstLineOf(Throwable unreadable) {
         String said = unreadable.getMessage();
         if (said == null || said.trim().isEmpty()) {
             said = unreadable.getClass().getSimpleName();
@@ -796,12 +796,26 @@ public final class ReleaseHistory {
     public static AsReleased asReleasedFor(OWLOntology workingCopy, File editFile)
             throws OWLOntologyCreationException {
         String name = ReleaseReasoners.preselected(editFile);
-        Reasoned done = reasoned(workingCopy, ReleaseReasoners.factory(name));
+        return asReleased(workingCopy, name, ReleaseReasoners.factory(name),
+                ReleaseVerdict.DEFAULT_LIMIT_MILLIS);
+    }
+
+    /**
+     * The working copy as a release would hold it, reasoned with the reasoner called
+     * {@code name} for no longer than {@code limitMillis} - Release's own limit, from History and
+     * Compare (the 1.156.0 review: they waited on HermiT with no limit and no Stop).
+     */
+    static AsReleased asReleased(OWLOntology workingCopy, String name,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
+            throws OWLOntologyCreationException {
+        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis);
         if (done.failure == null) {
             return new AsReleased(done.ontology, "the working copy reasoned with " + name
                     + ", as Release would");
         }
-        String why = inconsistent(done.failure) ? name + " finds it inconsistent"
+        String why = done.timedOut
+                ? name + " did not finish within " + ReleaseVerdict.seconds(limitMillis)
+                : inconsistent(done.failure) ? name + " finds it inconsistent"
                 : name + " could not reason it (" + firstLineOf(done.failure) + ")";
         return new AsReleased(done.ontology, done.reasonedAtAll
                 ? "the working copy reasoned with " + name + " but not relaxed and reduced: "
@@ -812,8 +826,111 @@ public final class ReleaseHistory {
     /** What reasoning, relaxing and reducing made, and where it stopped. */
     private static final class Reasoned {
         OWLOntology ontology;
-        RuntimeException failure;
+        Throwable failure;
         boolean reasonedAtAll;
+        boolean timedOut;
+    }
+
+    /**
+     * {@link #reasoned} on a worker thread, for no longer than {@code limitMillis}. On the limit
+     * the reasoner is interrupted and left; on an Error from it - a StackOverflowError, an
+     * OutOfMemoryError, which failed the whole history - the working copy is compared without
+     * reasoning, which the views say. Never the copy the worker was given: it may still be
+     * changing it.
+     */
+    private static Reasoned reasonedWithin(final OWLOntology workingCopy,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
+            throws OWLOntologyCreationException {
+        final Interruptible watched = new Interruptible(reasoner);
+        java.util.concurrent.ExecutorService worker =
+                java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "OntoBoard history reasoning ("
+                            + reasoner.getReasonerName() + ")");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        java.util.concurrent.Future<Reasoned> asked =
+                worker.submit(() -> reasoned(workingCopy, watched));
+        worker.shutdown();
+        Reasoned unreasoned = new Reasoned();
+        try {
+            return asked.get(limitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException late) {
+            watched.interrupt();
+            asked.cancel(true);
+            unreasoned.timedOut = true;
+            unreasoned.failure = late;
+        } catch (java.util.concurrent.ExecutionException failed) {
+            unreasoned.failure = failed.getCause() == null ? failed : failed.getCause();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            watched.interrupt();
+            asked.cancel(true);
+            unreasoned.failure = interrupted;
+        }
+        unreasoned.ontology = merged(workingCopy);
+        return unreasoned;
+    }
+
+    /** The reasoner's factory, keeping each reasoner it makes, so that they can be stopped. */
+    private static final class Interruptible
+            implements org.semanticweb.owlapi.reasoner.OWLReasonerFactory {
+        private final org.semanticweb.owlapi.reasoner.OWLReasonerFactory made;
+        private final List<org.semanticweb.owlapi.reasoner.OWLReasoner> reasoners =
+                java.util.Collections.synchronizedList(
+                        new ArrayList<org.semanticweb.owlapi.reasoner.OWLReasoner>());
+
+        Interruptible(org.semanticweb.owlapi.reasoner.OWLReasonerFactory made) {
+            this.made = made;
+        }
+
+        private org.semanticweb.owlapi.reasoner.OWLReasoner kept(
+                org.semanticweb.owlapi.reasoner.OWLReasoner reasoner) {
+            reasoners.add(reasoner);
+            return reasoner;
+        }
+
+        /** Asks every reasoner made to stop; one that cannot is left on its daemon thread. */
+        void interrupt() {
+            synchronized (reasoners) {
+                for (org.semanticweb.owlapi.reasoner.OWLReasoner reasoner : reasoners) {
+                    try {
+                        reasoner.interrupt();
+                    } catch (RuntimeException | LinkageError cannot) {
+                        // Not every reasoner can be interrupted.
+                    }
+                }
+            }
+        }
+
+        @Override
+        public String getReasonerName() {
+            return made.getReasonerName();
+        }
+
+        @Override
+        public org.semanticweb.owlapi.reasoner.OWLReasoner createNonBufferingReasoner(
+                OWLOntology ontology) {
+            return kept(made.createNonBufferingReasoner(ontology));
+        }
+
+        @Override
+        public org.semanticweb.owlapi.reasoner.OWLReasoner createReasoner(OWLOntology ontology) {
+            return kept(made.createReasoner(ontology));
+        }
+
+        @Override
+        public org.semanticweb.owlapi.reasoner.OWLReasoner createNonBufferingReasoner(
+                OWLOntology ontology,
+                org.semanticweb.owlapi.reasoner.OWLReasonerConfiguration config) {
+            return kept(made.createNonBufferingReasoner(ontology, config));
+        }
+
+        @Override
+        public org.semanticweb.owlapi.reasoner.OWLReasoner createReasoner(OWLOntology ontology,
+                org.semanticweb.owlapi.reasoner.OWLReasonerConfiguration config) {
+            return kept(made.createReasoner(ontology, config));
+        }
     }
 
     private static Reasoned reasoned(OWLOntology workingCopy,

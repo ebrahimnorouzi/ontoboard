@@ -315,6 +315,82 @@ class TemplateRoundTripTest {
         assertEquals(before, new HashSet<OWLAxiom>(graph.getAxioms()));
     }
 
+    /** What Edit > Undo does with a build's list of changes: each reversed, the last first. */
+    private void undo(List<OWLOntologyChange> changes) {
+        List<OWLOntologyChange> undo = new ArrayList<OWLOntologyChange>();
+        for (int at = changes.size() - 1; at >= 0; at--) {
+            OWLOntologyChange change = changes.get(at);
+            undo.add(change instanceof AddAxiom ? new RemoveAxiom(graph, change.getAxiom())
+                    : new AddAxiom(graph, change.getAxiom()));
+        }
+        manager.applyChanges(undo);
+    }
+
+    /**
+     * The 1.156.0 review's first finding. A build that took a label away was undone - the build's
+     * own note invites it - or the graph was closed unsaved: the graph had the old label again,
+     * and the record no longer held it, so the next build added the sheet's label and left the
+     * old one for good, the defect the round trip exists to end. What a build took away stays in
+     * the sheet's record until a later build finds it gone, and goes again, after the preview.
+     */
+    @Test
+    void aCorrectionUndoneIsTakenAwayAgainAtTheNextBuild() throws Exception {
+        buildCities("kg:PB_0000101\tpz:City\tBerlim");
+        applied.clear();
+        buildCities("kg:PB_0000101\tpz:City\tBerlin");
+        undo(applied.get(0));
+        assertEquals(Collections.singleton("Berlim"), labelsOf("PB_0000101"), "undone");
+
+        TemplateAction.Plan plan = buildCities("kg:PB_0000101\tpz:City\tBerlin");
+
+        assertEquals(Collections.singleton("Berlin"), labelsOf("PB_0000101"),
+                "the label the sheet took away goes again");
+        assertEquals(1, plan.removals().size(), plan.removals().toString());
+        assertEquals(label("PB_0000101", "Berlim"), plan.removals().get(0).getAxiom());
+        assertEquals(CITIES + ", row 3", plan.removals().get(0).where());
+        assertEquals(2, previewsShown, "asked first, as every build that takes something away");
+    }
+
+    /**
+     * Undone, and the sheet put back as it was: the old label is the sheet's again, so that the
+     * next correction takes it away as the first one did.
+     */
+    @Test
+    void aLabelTakenAwayThatTheSheetSaysAgainIsTheSheetsAgain() throws Exception {
+        buildCities("kg:PB_0000101\tpz:City\tBerlim");
+        applied.clear();
+        buildCities("kg:PB_0000101\tpz:City\tBerlin");
+        undo(applied.get(0));
+
+        buildCities("kg:PB_0000101\tpz:City\tBerlim");
+        assertEquals(Collections.singleton("Berlim"), labelsOf("PB_0000101"));
+        assertTrue(BuildRecord.read(BuildRecord.fileFor(graphFile)).addedBy(CITIES)
+                .contains(label("PB_0000101", "Berlim")), "the sheet's again");
+
+        buildCities("kg:PB_0000101\tpz:City\tBerlin");
+        assertEquals(Collections.singleton("Berlin"), labelsOf("PB_0000101"));
+    }
+
+    /**
+     * What a build took away is let go once a later build finds it gone: a label added by hand
+     * after that is the hand's, and no build takes it away.
+     */
+    @Test
+    void aLabelTakenAwayAndLaterAddedByHandIsTheHands() throws Exception {
+        buildCities("kg:PB_0000101\tpz:City\tBerlim");
+        buildCities("kg:PB_0000101\tpz:City\tBerlin");
+        buildCities("kg:PB_0000101\tpz:City\tBerlin");
+        assertTrue(BuildRecord.read(BuildRecord.fileFor(graphFile)).takenAwayBy(CITIES).isEmpty(),
+                "found gone, and let go");
+        manager.addAxiom(graph, label("PB_0000101", "Berlim"));
+
+        TemplateAction.Plan plan = buildCities("kg:PB_0000101\tpz:City\tBerlin");
+
+        assertTrue(plan.removals().isEmpty(), plan.removals().toString());
+        assertEquals(new HashSet<String>(Arrays.asList("Berlin", "Berlim")),
+                labelsOf("PB_0000101"));
+    }
+
     @Test
     void aGraphWithoutARecordIsAskedOnce() throws Exception {
         // Built before 1.156.0: the graph holds what the sheet produced, and there is no record.

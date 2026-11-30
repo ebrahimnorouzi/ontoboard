@@ -30,6 +30,11 @@ final class OdkGh implements RecipeShell.Tool {
     /** Asks the person before a release is created on GitHub; true to create it. */
     interface Asker {
         boolean createRelease(String question);
+
+        /** Whether anybody can be asked: not when Protégé runs without a screen. */
+        default boolean canAsk() {
+            return true;
+        }
     }
 
     /**
@@ -37,6 +42,11 @@ final class OdkGh implements RecipeShell.Tool {
      * questions: its progress window does not come up over it. Nobody to ask is No.
      */
     static final Asker IN_A_DIALOG = new Asker() {
+        @Override
+        public boolean canAsk() {
+            return !java.awt.GraphicsEnvironment.isHeadless();
+        }
+
         @Override
         public boolean createRelease(final String question) {
             if (java.awt.GraphicsEnvironment.isHeadless()) {
@@ -202,7 +212,12 @@ final class OdkGh implements RecipeShell.Tool {
                             : " (" + repository.lastMeaningfulLine() + ")."));
             return 1;
         }
-        if (!asker.createRelease(question(name.trim(), asked))) {
+        if (!asker.canAsk()) {
+            call.complain("gh: the release " + asked.tag + " was not created on GitHub: there "
+                    + "was nobody to ask, as Protégé runs without a screen.");
+            return 1;
+        }
+        if (!asker.createRelease(question(name.trim(), asked, call.folder()))) {
             call.complain("gh: the release " + asked.tag + " was not created on GitHub: you "
                     + "chose not to.");
             return 1;
@@ -215,7 +230,10 @@ final class OdkGh implements RecipeShell.Tool {
         return made.getExitCode() < 0 ? 1 : made.getExitCode();
     }
 
-    /** The question before a release is made on GitHub: the repository, the tag, the files. */
+    /**
+     * The question before a release is made on GitHub: the repository, the tag, the files - each
+     * as {@link #shown} names it - and whether everybody sees the release at once.
+     */
     static String question(String repository, String tag, String title, boolean draft,
             boolean notes, List<String> files) {
         StringBuilder text = new StringBuilder("Create the release " + tag
@@ -223,21 +241,69 @@ final class OdkGh implements RecipeShell.Tool {
                 + repository + ", with " + (files.size() == 1 ? "1 file" : files.size()
                         + " files") + "?\n");
         for (String file : files) {
-            text.append("\n    ").append(new File(file).getName());
+            text.append("\n    ").append(file);
         }
         text.append("\n\nThe GitHub CLI you have signed in makes it, as ODK's public_release "
                 + "does");
-        if (draft) {
-            text.append(", as a draft: nobody sees it until it is published on GitHub");
-        }
+        // The 1.156.0 review: without --draft the question did not say the release is public.
+        text.append(draft ? ", as a draft: nobody sees it until it is published on GitHub"
+                : ", published at once: everybody sees it");
         if (notes) {
             text.append(". GitHub writes its notes from what was merged since the last release");
         }
         return text.append('.').toString();
     }
 
-    private static String question(String repository, Asked asked) {
-        return question(repository, asked.tag, asked.title, asked.draft, asked.notes,
-                asked.files);
+    private static String question(String repository, Asked asked, File folder) {
+        List<String> shown = new ArrayList<String>();
+        File project = projectOf(folder);
+        for (String file : asked.files) {
+            shown.add(shown(file, folder, project));
+        }
+        return question(repository, asked.tag, asked.title, asked.draft, asked.notes, shown);
+    }
+
+    /**
+     * A file the release takes, as the question names it: from the project's top, or by its
+     * whole path, as outside the project, when it is not in it (the 1.156.0 review: a file's last
+     * name alone made a file from elsewhere look like one of the project's releases).
+     */
+    static String shown(String file, File folder, File project) {
+        File given = new File(file);
+        File at = given.isAbsolute() || file.startsWith("/") ? given : new File(folder, file);
+        File whole;
+        try {
+            whole = at.getCanonicalFile();
+        } catch (IOException unresolved) {
+            whole = at.getAbsoluteFile();
+        }
+        java.nio.file.Path top = project.toPath();
+        java.nio.file.Path path = whole.toPath();
+        return path.startsWith(top) ? top.relativize(path).toString().replace('\\', '/')
+                : whole.getPath() + " (outside the project)";
+    }
+
+    /**
+     * The project a folder of it belongs to: the nearest folder holding {@code .git}, the clone
+     * gh releases from; else the one above {@code src/ontology}; else the folder itself.
+     */
+    static File projectOf(File folder) {
+        File start;
+        try {
+            start = folder.getCanonicalFile();
+        } catch (IOException unresolved) {
+            start = folder.getAbsoluteFile();
+        }
+        for (File at = start; at != null; at = at.getParentFile()) {
+            if (new File(at, ".git").exists()) {
+                return at;
+            }
+        }
+        File src = start.getParentFile();
+        if ("ontology".equals(start.getName()) && src != null && "src".equals(src.getName())
+                && src.getParentFile() != null) {
+            return src.getParentFile();
+        }
+        return start;
     }
 }

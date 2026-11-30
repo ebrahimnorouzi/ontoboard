@@ -548,7 +548,10 @@ public class TemplateAction extends OntoBoardAction {
             }
             apply.accept(plan.changes());
         }
-        if (keep && (asked || !plan.changes().isEmpty() || !plan.changedByHand().isEmpty())) {
+        // Written when it changed: what a build took away is let go by the first build that finds
+        // it gone, which changes nothing else.
+        if (keep && (asked || !plan.changes().isEmpty() || !plan.changedByHand().isEmpty()
+                || !plan.recordAfter().sameAs(record))) {
             writeRecord(recordFile, plan.recordAfter(), result);
         } else if (recordFile == null && !plan.changes().isEmpty()) {
             result.note("What each sheet added is not recorded: the graph has not been saved to "
@@ -576,6 +579,9 @@ public class TemplateAction extends OntoBoardAction {
      * still has, is taken away - unless another sheet has a claim on it: one built now that says
      * it, or one not built now whose record holds it.</li>
      * <li>One the graph no longer has was changed by hand: it is reported, and not touched.</li>
+     * <li>One an earlier build took away, which the graph has again - the build undone, or the
+     * graph closed unsaved - is taken away again, unless a sheet says it now; the record keeps it
+     * until a build finds it gone.</li>
      * <li>One about a row ROBOT could not read in full stays: a typo in a cell is not a change
      * anybody meant.</li>
      * </ul>
@@ -619,6 +625,18 @@ public class TemplateAction extends OntoBoardAction {
                     removals.add(new Change(sheet, row, axiom));
                 }
             }
+            // What an earlier build took away and the graph has again - the build undone, or the
+            // graph closed unsaved: it goes again, unless a sheet says it now (the 1.156.0 review).
+            for (OWLAxiom axiom : record.takenAwayBy(sheet)) {
+                if (!graph.containsAxiom(axiom) || says(sheet, axiom, built)) {
+                    continue;
+                }
+                int row = rows.rowOf(axiom);
+                if (!rows.wasPartlyRead(row)
+                        && !claimedElsewhere(sheet, axiom, built, record) && removed.add(axiom)) {
+                    removals.add(new Change(sheet, row, axiom));
+                }
+            }
         }
 
         // What each built sheet holds after the build.
@@ -634,14 +652,25 @@ public class TemplateAction extends OntoBoardAction {
                     kept.add(axiom);
                 }
             }
+            // What it took away, the graph has again and it says again is its own once more.
+            for (OWLAxiom axiom : record.takenAwayBy(sheet)) {
+                if (graph.containsAxiom(axiom) && !removed.contains(axiom)
+                        && says(sheet, axiom, built)) {
+                    kept.add(axiom);
+                }
+            }
             kept.addAll(addedBy.get(sheet));
             // What it says that another sheet's record holds is its too, so that the other one
             // dropping it does not take it away.
-            for (String other : record.sheets()) {
+            Set<String> others = new LinkedHashSet<String>(record.sheets());
+            others.addAll(record.sheetsThatTookAway());
+            for (String other : others) {
                 if (other.equals(sheet)) {
                     continue;
                 }
-                for (OWLAxiom axiom : record.addedBy(other)) {
+                Set<OWLAxiom> theirs = new LinkedHashSet<OWLAxiom>(record.addedBy(other));
+                theirs.addAll(record.takenAwayBy(other));
+                for (OWLAxiom axiom : theirs) {
                     if (graph.containsAxiom(axiom) && !removed.contains(axiom)
                             && says(sheet, axiom, built)) {
                         kept.add(axiom);
@@ -649,6 +678,21 @@ public class TemplateAction extends OntoBoardAction {
                 }
             }
             after.setAddedBy(sheet, kept);
+            // What it took away is kept until a later build finds it gone from the graph; one
+            // whose row was read in part waits, as what that row built does.
+            Set<OWLAxiom> gone = new LinkedHashSet<OWLAxiom>();
+            for (Change removal : removals) {
+                if (removal.getSheet().equals(sheet)) {
+                    gone.add(removal.getAxiom());
+                }
+            }
+            for (OWLAxiom axiom : record.takenAwayBy(sheet)) {
+                if (graph.containsAxiom(axiom) && !removed.contains(axiom)
+                        && !kept.contains(axiom) && rows.wasPartlyRead(rows.rowOf(axiom))) {
+                    gone.add(axiom);
+                }
+            }
+            after.setTakenAwayBy(sheet, gone);
         }
 
         sortByRow(removals);
@@ -1075,11 +1119,19 @@ public class TemplateAction extends OntoBoardAction {
         panel.add(ReleaseAction.wrapped(previewSummary(plan)), java.awt.BorderLayout.NORTH);
         panel.add(list, java.awt.BorderLayout.CENTER);
         panel.add(new javax.swing.JLabel(UNDO_NOTE), java.awt.BorderLayout.SOUTH);
-        Object[] options = {"Build", "Cancel"};
         return javax.swing.JOptionPane.showOptionDialog(front(), panel, "Build from sheets",
                 javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,
-                null, options, options[0]) == 0;
+                null, PREVIEW_CHOICES, PREVIEW_CHOICES[PREVIEW_STARTS_ON]) == 0;
     }
+
+    /** The preview's buttons: Build, which applies the plan, and Cancel. */
+    static final Object[] PREVIEW_CHOICES = {"Build", "Cancel"};
+
+    /**
+     * The button the preview starts on, which Enter presses: Cancel, as every other question
+     * that takes something away or publishes it starts on the safe answer (the 1.156.0 review).
+     */
+    static final int PREVIEW_STARTS_ON = 1;
 
     /** The window a question goes over: the one in front, or Protégé's. */
     private java.awt.Component front() {

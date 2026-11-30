@@ -27,4 +27,21 @@ class RenameActionWordingTest {
         assertEquals("1,200 terms, in 3,600 axiom changes, and 40 cells in 3 sheets",
                 RenameAction.counts(1200, 3600, 40, 3));
     }
+
+    /**
+     * The 1.156.0 review: a sheet that is not UTF-8 is left as it is, and the log says which,
+     * from the project's top, and what to do - before the person applies the rename.
+     */
+    @Test
+    void aSheetThatIsNotUtf8IsNamedWithWhatToDo() {
+        java.io.File root = new java.io.File("pizza");
+        String said = RenameAction.notUtf8Warning(new java.io.File(root, "src/templates/people.tsv"),
+                root);
+
+        org.junit.jupiter.api.Assertions.assertTrue(said.startsWith(
+                "src/templates/people.tsv names a renamed term but is not saved as UTF-8 text"),
+                said);
+        org.junit.jupiter.api.Assertions.assertTrue(said.contains("leaves it as it is"), said);
+        org.junit.jupiter.api.Assertions.assertTrue(said.contains("CSV UTF-8"), said);
+    }
 }

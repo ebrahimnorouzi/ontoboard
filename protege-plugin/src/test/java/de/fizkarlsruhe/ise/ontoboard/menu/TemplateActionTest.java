@@ -295,4 +295,15 @@ class TemplateActionTest {
         }
         return rows;
     }
+
+    /**
+     * The 1.156.0 review: the preview of a build that takes axioms away started on Build, so Enter
+     * took them away. The other questions that undo or publish something start on the safe
+     * answer; this one starts on Cancel.
+     */
+    @Test
+    void thePreviewOfWhatABuildTakesAwayStartsOnCancel() {
+        assertEquals("Build", TemplateAction.PREVIEW_CHOICES[0], "the first button applies it");
+        assertEquals("Cancel", TemplateAction.PREVIEW_CHOICES[TemplateAction.PREVIEW_STARTS_ON]);
+    }
 }

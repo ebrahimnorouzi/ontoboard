@@ -5315,6 +5315,13 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                     "Export diagram", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
+        // The 1.156.0 review: a selection of lines only drew nothing, and wrote one white pixel.
+        if (area == CanvasExport.Area.SELECTION && !"dot".equals(extension)
+                && CanvasExport.drawsNothing(graph, area, null, notes.isSelected())) {
+            JOptionPane.showMessageDialog(this, CanvasExport.nothingToDrawMessage(),
+                    "Export diagram", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         exportTo(extension, 1.0 + resolution.getSelectedIndex(), area, notes.isSelected(),
                 key.getSelectedIndex() == 0);
     }

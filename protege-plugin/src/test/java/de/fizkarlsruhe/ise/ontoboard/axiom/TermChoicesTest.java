@@ -230,6 +230,28 @@ class TermChoicesTest {
         assertFalse(iris(choices.childrenOf(null)).contains(slice.getIRI()), "not a root");
     }
 
+    /**
+     * The 1.156.0 review: two classes stated subclasses of each other, and of nothing outside, each
+     * have a parent, so neither was at the top of the tree, and nothing above led to them: they
+     * were nowhere in it. They are at its top, and a class under them is under them.
+     */
+    @Test
+    void aCycleWithNoParentOutsideItIsAtTheTopOfTheTree() {
+        OWLClass gamma = labelledClass(ontology, NS + "Gamma", "gamma");
+        OWLClass delta = labelledClass(ontology, NS + "Delta", "delta");
+        OWLClass epsilon = labelledClass(ontology, NS + "Epsilon", "epsilon");
+        manager.addAxiom(ontology, factory.getOWLSubClassOfAxiom(gamma, delta));
+        manager.addAxiom(ontology, factory.getOWLSubClassOfAxiom(delta, gamma));
+        manager.addAxiom(ontology, factory.getOWLSubClassOfAxiom(epsilon, gamma));
+        TermChoices choices = allClasses();
+
+        List<String> top = labels(choices.childrenOf(null));
+        assertTrue(top.contains("gamma") && top.contains("delta"), top.toString());
+        assertFalse(top.contains("epsilon"), "its parent is in the tree: " + top);
+        assertEquals(Arrays.asList("delta", "epsilon"),
+                labels(choices.childrenOf(choices.entryFor(gamma.getIRI()))));
+    }
+
     @Test
     void ancestorsAreTheAssertedNamedParentsNearestFirst() {
         OWLClass material = labelledClass(ontology, OBO + "BFO_0000040", "material entity");

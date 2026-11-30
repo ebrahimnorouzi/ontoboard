@@ -22,6 +22,26 @@ import org.semanticweb.owlapi.model.OWLOntologyManager;
  */
 class ImportedTermsUsedTest {
 
+    /**
+     * The release's hand check: at the dialog's opening size the last column was 80 px, and its
+     * heading read "Used in y..." on Linux and "Used in yo..." on Windows - the words I2 gave it
+     * to say what it counts. The column is never narrower than its heading.
+     */
+    @Test
+    void theLastColumnsHeadingReadsWholeAtTheDialogsSize() {
+        javax.swing.JTable table = new javax.swing.JTable(new ImportedTermsAction.TermsModel());
+        ImportedTermsAction.sizeColumns(table);
+        // The table's width in the 1,120 px dialog, beside the list of imports.
+        table.setSize(930, 400);
+        table.doLayout();
+
+        int column = table.getColumnModel().getColumn(ImportedTermsAction.USED).getWidth();
+        java.awt.FontMetrics metrics =
+                table.getTableHeader().getFontMetrics(table.getTableHeader().getFont());
+        int heading = metrics.stringWidth(ImportedTermsAction.USED_COLUMN);
+        assertTrue(column >= heading + 8, column + " px for a heading of " + heading + " px");
+    }
+
     @Test
     void theColumnSaysWhatItCounts() {
         assertEquals("Used in your axioms", ImportedTermsAction.USED_COLUMN);

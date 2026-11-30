@@ -28,8 +28,10 @@ import java.util.TreeSet;
  * {@code src/ontology/} and its {@code imports/}, {@code components/}, {@code subsets/} and
  * {@code reports/}; {@code src/patterns/} and {@code src/mappings/}. Not the mirrors, {@code tmp/}
  * or {@code target/}: git ignores them, {@code make clean} empties them anyway, and a mirror can
- * be hundreds of megabytes. Copies are made with today's dates, so a machine's cleanup of week-old
- * temporary files cannot take them while the release runs.
+ * be hundreds of megabytes. Nor the edit file and OntoBoard's files beside an ontology: a release
+ * does not write them, and the person may save them while it runs. Copies are made with today's
+ * dates, so a machine's cleanup of week-old temporary files cannot take them while the release
+ * runs.
  */
 public final class ReleaseSnapshot {
 
@@ -51,16 +53,20 @@ public final class ReleaseSnapshot {
     private final File root;
     private final File ontology;
     private final File folder;
+    /** The project's edit file, absolute; null when not known. */
+    private final java.nio.file.Path editFile;
     /** Each kept file, as its path from the project's root, with / between the names. */
     private final Set<String> kept = new TreeSet<String>();
     /** Each kept file's date when it was kept: given back with its bytes, as make reads dates. */
     private final java.util.Map<String, java.nio.file.attribute.FileTime> dates =
             new java.util.HashMap<String, java.nio.file.attribute.FileTime>();
 
-    private ReleaseSnapshot(File root, File ontology, File folder) {
+    private ReleaseSnapshot(File root, File ontology, File folder, File editFile) {
         this.root = root.getAbsoluteFile();
         this.ontology = ontology.getAbsoluteFile();
         this.folder = folder;
+        this.editFile = editFile == null ? null
+                : editFile.getAbsoluteFile().toPath().normalize();
     }
 
     /**
@@ -70,12 +76,25 @@ public final class ReleaseSnapshot {
      * @throws IOException when a file could not be copied; nothing is kept then
      */
     public static ReleaseSnapshot take(File projectRoot, File srcOntology) throws IOException {
+        return take(projectRoot, srcOntology, null);
+    }
+
+    /**
+     * As {@link #take(File, File)}, for a project whose edit file is {@code editFile}: it is not
+     * kept, as a release only reads it, and the person may save it while a release kept behind
+     * runs.
+     *
+     * @param editFile the project's edit file; null when not known
+     */
+    public static ReleaseSnapshot take(File projectRoot, File srcOntology, File editFile)
+            throws IOException {
         if (!srcOntology.getAbsoluteFile().toPath().startsWith(
                 projectRoot.getAbsoluteFile().toPath())) {
             throw new IllegalArgumentException(srcOntology + " is not inside " + projectRoot);
         }
         File folder = Files.createTempDirectory("ontoboard-release-copy-").toFile();
-        ReleaseSnapshot snapshot = new ReleaseSnapshot(projectRoot, srcOntology, folder);
+        ReleaseSnapshot snapshot = new ReleaseSnapshot(projectRoot, srcOntology, folder,
+                editFile);
         try {
             for (File file : snapshot.candidates()) {
                 String path = snapshot.pathOf(file);
@@ -179,8 +198,24 @@ public final class ReleaseSnapshot {
                 filesIn(new File(src, name), true, found);
             }
         }
+        found.removeIf(this::thePersons);
         Collections.sort(found);
         return found;
+    }
+
+    /**
+     * Whether a file is the person's and never a release's: the edit file, which a release only
+     * reads, and OntoBoard's own files beside an ontology - its board, the board's look, a graph's
+     * build record. A release kept behind with Keep working runs while the person works, and they
+     * may save these meanwhile (the 1.156.0 review): they are not kept, so never put back.
+     */
+    private boolean thePersons(File file) {
+        if (editFile != null && file.getAbsoluteFile().toPath().normalize().equals(editFile)) {
+            return true;
+        }
+        String name = file.getName();
+        return name.endsWith(".ontoboard.json") || name.endsWith(".ontoboard-look.json")
+                || name.endsWith(".ontoboard-built.json");
     }
 
     private static void filesIn(File folder, boolean whole, List<File> found) {

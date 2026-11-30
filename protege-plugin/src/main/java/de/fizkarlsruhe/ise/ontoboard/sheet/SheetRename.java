@@ -31,7 +31,9 @@ import org.semanticweb.owlapi.model.IRI;
  * <p>A cell is renamed when it is an identifier - a CURIE, a full IRI, or one of the values of a
  * cell its template splits ({@code SPLIT=|}) - that names a renamed term. A label, a comment, an
  * expression is text and stays as it is, as do the header row and the template row. A file is
- * changed only where its cells change: its quoting and its line endings stay as they were.
+ * changed only where its cells change: its quoting and its line endings stay as they were. A
+ * sheet that is not UTF-8 text - Excel's "Text (Tab delimited)" writes the Windows code page - is
+ * not changed at all, and named.
  */
 public final class SheetRename {
 
@@ -80,27 +82,62 @@ public final class SheetRename {
         }
     }
 
-    private static final String OBO = "http://purl.obolibrary.org/obo/";
-    private static final Pattern FULL_IRI = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:\\S+");
-    private static final Pattern OBO_ID = Pattern.compile("([A-Za-z][A-Za-z0-9]*)_([^\\s/#_]+)");
-    private static final Pattern SPLIT = Pattern.compile("SPLIT=(\\S+)");
+    /** What a rename finds in the sheets: the cells to change, and the sheets it leaves alone. */
+    public static final class Planned {
+        private final List<Change> changes;
+        private final List<File> notUtf8;
 
-    private SheetRename() {
+        Planned(List<Change> changes, List<File> notUtf8) {
+            this.changes = Collections.unmodifiableList(changes);
+            this.notUtf8 = Collections.unmodifiableList(notUtf8);
+        }
+
+        /** The cells to change, in file and row order. */
+        public List<Change> changes() {
+            return changes;
+        }
+
+        /**
+         * The sheets that name a renamed term but are not UTF-8 text - a sheet Excel saved as
+         * "Text (Tab delimited)", in the Windows code page: never written, so that no character
+         * of theirs is lost.
+         */
+        public List<File> notUtf8() {
+            return notUtf8;
+        }
+    }
+
+    /** Some sheets were written before one could not be: which, so nobody is told otherwise. */
+    public static final class PartlyWritten extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final List<File> written;
+
+        PartlyWritten(String message, List<File> written, Throwable cause) {
+            super(message, cause);
+            this.written = Collections.unmodifiableList(new ArrayList<File>(written));
+        }
+
+        /** The sheets written before the one that could not be. */
+        public List<File> written() {
+            return written;
+        }
     }
 
     /**
      * The cells to change, in every sheet of the folders {@link TemplateDiscovery} finds for
-     * {@code ontologyFile}, in file and row order. Nothing is written.
+     * {@code ontologyFile}, in file and row order, and the sheets that name a renamed term but
+     * are not UTF-8 text, which are left as they are. Nothing is written.
      *
      * @param ontologyFile the edit file, or the project's root
      * @param renames      which IRI becomes which
      * @param prefixes     the CURIE prefixes the sheets are written with: the ontology's own
      */
-    public static List<Change> plan(File ontologyFile, Map<IRI, IRI> renames,
+    public static Planned planned(File ontologyFile, Map<IRI, IRI> renames,
             Map<String, String> prefixes) {
         List<Change> changes = new ArrayList<Change>();
+        List<File> notUtf8 = new ArrayList<File>();
         if (ontologyFile == null || renames == null || renames.isEmpty()) {
-            return changes;
+            return new Planned(changes, notUtf8);
         }
         Map<String, String> byIri = new HashMap<String, String>();
         for (Map.Entry<IRI, IRI> rename : renames.entrySet()) {
@@ -125,25 +162,42 @@ public final class SheetRename {
                     continue;
                 }
                 String text;
+                boolean utf8 = true;
                 try {
                     text = read(file);
+                } catch (NotUtf8 codePage) {
+                    // Read as well as it can be, only to say whether it names a renamed term.
+                    text = codePage.text;
+                    utf8 = false;
                 } catch (IOException unreadable) {
                     continue;
                 }
-                List<List<Cell>> rows = cells(text, delimiterOf(file));
-                List<Cell> template = rows.size() > 1 ? rows.get(1)
-                        : Collections.<Cell>emptyList();
-                for (int row = 2; row < rows.size(); row++) {
-                    List<Cell> cells = rows.get(row);
-                    for (int column = 0; column < cells.size(); column++) {
-                        String value = cells.get(column).value;
-                        String split = column < template.size()
-                                ? splitOf(template.get(column).value) : null;
-                        String renamed = renamed(value, split, byIri, known);
-                        if (!renamed.equals(value)) {
-                            changes.add(new Change(file, row, column, value, renamed));
-                        }
-                    }
+                List<Change> its = changesIn(file, text, byIri, known);
+                if (utf8) {
+                    changes.addAll(its);
+                } else if (!its.isEmpty()) {
+                    notUtf8.add(file);
+                }
+            }
+        }
+        return new Planned(changes, notUtf8);
+    }
+
+    /** The cells of one sheet that name a renamed term, as {@link #planned} lists them. */
+    private static List<Change> changesIn(File file, String text, Map<String, String> byIri,
+            Map<String, String> known) {
+        List<Change> changes = new ArrayList<Change>();
+        List<List<Cell>> rows = cells(text, delimiterOf(file));
+        List<Cell> template = rows.size() > 1 ? rows.get(1) : Collections.<Cell>emptyList();
+        for (int row = 2; row < rows.size(); row++) {
+            List<Cell> cells = rows.get(row);
+            for (int column = 0; column < cells.size(); column++) {
+                String value = cells.get(column).value;
+                String split = column < template.size()
+                        ? splitOf(template.get(column).value) : null;
+                String renamed = renamed(value, split, byIri, known);
+                if (!renamed.equals(value)) {
+                    changes.add(new Change(file, row, column, value, renamed));
                 }
             }
         }
@@ -151,8 +205,47 @@ public final class SheetRename {
     }
 
     /**
-     * Writes the changes, each file once, every other byte as it was. A file whose cell no longer
-     * holds what the list said is not written at all, and the exception names it.
+     * A sheet that is not UTF-8 text: never written, so that none of its characters is lost (the
+     * 1.156.0 review). It carries the text as well as it could be read.
+     */
+    private static final class NotUtf8 extends IOException {
+        private static final long serialVersionUID = 1L;
+        final transient String text;
+
+        NotUtf8(File file, String text) {
+            super(file.getName() + " is not saved as UTF-8 text, so it was left as it is: save it "
+                    + "as UTF-8 and change it again.");
+            this.text = text;
+        }
+    }
+
+    private static final String OBO = "http://purl.obolibrary.org/obo/";
+    private static final Pattern FULL_IRI = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:\\S+");
+    private static final Pattern OBO_ID = Pattern.compile("([A-Za-z][A-Za-z0-9]*)_([^\\s/#_]+)");
+    private static final Pattern SPLIT = Pattern.compile("SPLIT=(\\S+)");
+
+    private SheetRename() {
+    }
+
+    /**
+     * The cells to change, in every sheet of the folders {@link TemplateDiscovery} finds for
+     * {@code ontologyFile}, in file and row order. Nothing is written.
+     *
+     * @param ontologyFile the edit file, or the project's root
+     * @param renames      which IRI becomes which
+     * @param prefixes     the CURIE prefixes the sheets are written with: the ontology's own
+     */
+    public static List<Change> plan(File ontologyFile, Map<IRI, IRI> renames,
+            Map<String, String> prefixes) {
+        return new ArrayList<Change>(planned(ontologyFile, renames, prefixes).changes());
+    }
+
+    /**
+     * Writes the changes, each file once, every other byte as it was. Every file is read and
+     * checked before any is written (the 1.156.0 review: one sheet was written before the next
+     * was found changed). A file whose cell no longer holds what the list said, or that is no
+     * longer UTF-8 text, stops it with nothing written, and the exception names it; a file that
+     * cannot be written after others were is a {@link PartlyWritten}, naming those written.
      */
     public static void apply(List<Change> changes) throws IOException {
         Map<File, List<Change>> byFile = new LinkedHashMap<File, List<Change>>();
@@ -164,35 +257,60 @@ public final class SheetRename {
             }
             its.add(change);
         }
+        Map<File, String> toWrite = new LinkedHashMap<File, String>();
         for (Map.Entry<File, List<Change>> each : byFile.entrySet()) {
-            File file = each.getKey();
-            String text = read(file);
-            char delimiter = delimiterOf(file);
-            List<List<Cell>> rows = cells(text, delimiter);
-            List<Object[]> splices = new ArrayList<Object[]>();
-            for (Change change : each.getValue()) {
-                Cell cell = change.getRow() < rows.size()
-                        && change.getColumn() < rows.get(change.getRow()).size()
-                        ? rows.get(change.getRow()).get(change.getColumn()) : null;
-                if (cell == null || !cell.value.equals(change.getOldText())) {
-                    throw new IOException(file.getName() + " has changed since the list was made:"
-                            + " row " + (change.getRow() + 1) + ", column "
-                            + (change.getColumn() + 1) + " no longer reads '"
-                            + change.getOldText() + "'. Nothing was written to it.");
-                }
-                splices.add(new Object[] {cell, change.getNewText()});
-            }
-            Collections.sort(splices, (a, b) -> ((Cell) b[0]).start - ((Cell) a[0]).start);
-            StringBuilder written = new StringBuilder(text);
-            for (Object[] splice : splices) {
-                Cell cell = (Cell) splice[0];
-                String value = (String) splice[1];
-                written.replace(cell.start, cell.end, cell.quoted
-                        ? '"' + value.replace("\"", "\"\"") + '"'
-                        : Delimited.escape(value, delimiter));
-            }
-            Files.write(file.toPath(), written.toString().getBytes(StandardCharsets.UTF_8));
+            toWrite.put(each.getKey(), changed(each.getKey(), each.getValue()));
         }
+        List<File> written = new ArrayList<File>();
+        for (Map.Entry<File, String> each : toWrite.entrySet()) {
+            try {
+                Files.write(each.getKey().toPath(),
+                        each.getValue().getBytes(StandardCharsets.UTF_8));
+            } catch (IOException cannotWrite) {
+                if (written.isEmpty()) {
+                    throw new IOException(each.getKey().getName() + " could not be written ("
+                            + cannotWrite + "). Nothing was written.", cannotWrite);
+                }
+                List<String> names = new ArrayList<String>();
+                for (File done : written) {
+                    names.add(done.getName());
+                }
+                throw new PartlyWritten(each.getKey().getName() + " could not be written ("
+                        + cannotWrite + "); written before it: " + String.join(", ", names)
+                        + ".", written, cannotWrite);
+            }
+            written.add(each.getKey());
+        }
+    }
+
+    /** One file's text with its changes made, after checking each cell still says what it said. */
+    private static String changed(File file, List<Change> changes) throws IOException {
+        String text = read(file);
+        char delimiter = delimiterOf(file);
+        List<List<Cell>> rows = cells(text, delimiter);
+        List<Object[]> splices = new ArrayList<Object[]>();
+        for (Change change : changes) {
+            Cell cell = change.getRow() < rows.size()
+                    && change.getColumn() < rows.get(change.getRow()).size()
+                    ? rows.get(change.getRow()).get(change.getColumn()) : null;
+            if (cell == null || !cell.value.equals(change.getOldText())) {
+                throw new IOException(file.getName() + " has changed since the list was made:"
+                        + " row " + (change.getRow() + 1) + ", column "
+                        + (change.getColumn() + 1) + " no longer reads '"
+                        + change.getOldText() + "'. No sheet was written.");
+            }
+            splices.add(new Object[] {cell, change.getNewText()});
+        }
+        Collections.sort(splices, (a, b) -> ((Cell) b[0]).start - ((Cell) a[0]).start);
+        StringBuilder written = new StringBuilder(text);
+        for (Object[] splice : splices) {
+            Cell cell = (Cell) splice[0];
+            String value = (String) splice[1];
+            written.replace(cell.start, cell.end, cell.quoted
+                    ? '"' + value.replace("\"", "\"\"") + '"'
+                    : Delimited.escape(value, delimiter));
+        }
+        return written.toString();
     }
 
     // ------------------------------------------------------------------ identifiers
@@ -378,8 +496,20 @@ public final class SheetRename {
         return file.getName().toLowerCase(Locale.ROOT).endsWith(".csv") ? ',' : '\t';
     }
 
+    /**
+     * The sheet's text, read as UTF-8 and nothing else: a byte that is not UTF-8 is a
+     * {@link NotUtf8}, never a U+FFFD written back in its place.
+     */
     private static String read(File file) throws IOException {
-        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException notUtf8) {
+            throw new NotUtf8(file, new String(bytes, StandardCharsets.UTF_8));
+        }
     }
 
     private static String pathOf(File folder) {

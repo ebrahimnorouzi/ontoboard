@@ -120,6 +120,43 @@ class BuildRecordTest {
                 "the axiom's own annotation came back: " + annotated);
     }
 
+    /**
+     * What a build took away is kept too, apart from what the sheets added (the 1.156.0 review):
+     * an Undo, or a graph closed unsaved, brings it back into the graph, and the next build must
+     * know it was the sheet's.
+     */
+    @Test
+    void whatABuildTookAwayIsReadBackAsWritten(@TempDir File folder) throws Exception {
+        List<OWLAxiom> axioms = aSheetsOutput();
+        BuildRecord record = BuildRecord.read(new File(folder, "none.json"));
+        record.setAddedBy(CITIES, new LinkedHashSet<OWLAxiom>(axioms.subList(0, 2)));
+        Set<OWLAxiom> gone = new LinkedHashSet<OWLAxiom>(axioms.subList(2, axioms.size()));
+        record.setTakenAwayBy(CITIES, gone);
+        File file = new File(folder, "pizza-kg.ttl.ontoboard-built.json");
+        record.write(file);
+
+        BuildRecord read = BuildRecord.read(file);
+
+        assertEquals(gone, read.takenAwayBy(CITIES));
+        assertEquals(new LinkedHashSet<OWLAxiom>(axioms.subList(0, 2)), read.addedBy(CITIES),
+                "what was added stays apart from what was taken away");
+        assertTrue(read.sameAs(record) && record.sameAs(read), "the same record");
+        BuildRecord without = read.copy();
+        without.setTakenAwayBy(CITIES, Collections.<OWLAxiom>emptySet());
+        assertTrue(without.takenAwayBy(CITIES).isEmpty());
+        assertFalse(without.sameAs(read), "a record that let them go is another record");
+        assertEquals(gone, read.takenAwayBy(CITIES), "a copy is changed without the original");
+        String text = new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(text.contains("\"takenAway\""), text);
+
+        File plain = new File(folder, "plain.json");
+        without.write(plain);
+        assertFalse(new String(java.nio.file.Files.readAllBytes(plain.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8).contains("takenAway"),
+                "a record with nothing taken away is written as before");
+    }
+
     @Test
     void aMissingRecordIsEmpty(@TempDir File folder) throws Exception {
         File graph = new File(folder, "pizza-kg.ttl");

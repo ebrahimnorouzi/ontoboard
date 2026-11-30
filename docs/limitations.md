@@ -78,6 +78,11 @@ What OntoBoard does not do today, and the constraints of what it does.
   sheet editor saved while it ran before it commits; a file saved by another program is not
   known. Anything else that writes the project waits, and quitting Protégé stops the run midway.
   A release of an ontology outside an ODK project reads the open ontology, and keeps its window.
+- **A release stopped by quitting Protégé, or by Protégé closing, leaves the files its run had
+  changed** - refreshed import modules, release files at the project's top - and the next start
+  does not name them: git shows them, and `git restore` puts them back. A release that stops
+  while Protégé runs names them and offers to put them back; it never puts back the edit file or
+  the board's files, which you may have saved meanwhile.
 - **A release commits the project's new files under `src/` first**, in a commit of their own; new
   files elsewhere are named but not committed.
 - **ODK's `.gitignore` leaves the release files out of git**; *Release...* adds them by name.
@@ -120,8 +125,11 @@ What OntoBoard does not do today, and the constraints of what it does.
 **History and Compare**
 
 - **A working copy is compared as ODK's full release would hold it** - its imports folded in,
-  reasoned with ELK, relaxed and reduced. A project whose primary release is the base or the
-  simple one, or one released with HermiT, may read moves its release does not hold.
+  reasoned with the reasoner *Release...* would use (the project's own, else HermiT), relaxed and
+  reduced. A project whose primary release is the base or the simple one may read moves its
+  release does not hold.
+- **A reasoner that does not finish within three minutes is left**, as *Release...* leaves it, and
+  the working copy is compared without reasoning; the status line says so.
 - **History names a property or an individual by its identifier**; *Compare releases* names both.
 
 **Spreadsheets and the knowledge graph**
@@ -134,6 +142,12 @@ What OntoBoard does not do today, and the constraints of what it does.
   saying it. The preview lists it first, and *Edit → Undo* brings it back.
 - **A sheet moved to another folder is a new sheet to the record**, which knows a sheet by its path
   from the graph's folder; what its earlier builds added stays.
+- **A sheet deleted from its folder keeps what it built**: the graph keeps its axioms, and the
+  record its claim on an axiom another sheet shares. To take them away, build it once with all its
+  rows deleted, then delete the file.
+- **In a graph built before 1.156.0, a sheet the record does not hold yet has no claim** on an
+  axiom it says. Build the sheets of a graph together the first time, so that each is recorded;
+  the preview lists what a build takes away before anything goes.
 - **The identifiers' prefix must be declared in the graph file**, exactly, final slash included.
   *Edit sheets* offers to declare the one its sheets use.
 - ***Build from sheets...* types a value only when the cell says so**
@@ -166,8 +180,9 @@ What OntoBoard does not do today, and the constraints of what it does.
   selection; a board shows up to 1,500 terms, and on one with more than 150 relations they are
   drawn straight; literals and annotations are not drawn; a board's settings for the project are
   kept in a file of their own beside the board's file too (`<edit file>.ontoboard-look.json`), as
-  OntoBoard 1.154.0 drops them from the board's file when it saves it. See
-  [what the board draws](canvas.md).
+  OntoBoard 1.154.0 drops them from the board's file when it saves it; a class chosen beyond the
+  board for a relation stays on it when *Create relation* is then cancelled (*Remove from board*
+  takes it off). See [what the board draws](canvas.md).
 - **The bundle is about 64 MB**, because ROBOT runs inside it.
 
 ### What is tested where

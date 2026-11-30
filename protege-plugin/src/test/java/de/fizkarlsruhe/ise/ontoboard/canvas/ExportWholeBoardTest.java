@@ -266,4 +266,80 @@ class ExportWholeBoardTest {
         assertFalse(file.exists(), "nothing written");
         assertTrue(refused.getMessage().contains("1x"), refused.getMessage());
     }
+
+    /**
+     * The 1.156.0 review: a picture was let through when it needed no more than half of the most
+     * memory Java may ever have, whatever was in use already, and with a key a second image - the
+     * picture and the key - is made while the first is held. A picture of 1,000 x 1,000 px is
+     * 1,001 x 1,001 x 4 bytes, 4,008,004.
+     */
+    @Test
+    void aPictureMustFitInTheMemoryFreeNowTwiceWithAKey() {
+        assertTrue(CanvasExport.fits(1000, 1000, 1, 5_000_000L));
+        assertFalse(CanvasExport.fits(1000, 1000, 1, 3_000_000L), "more than is free now");
+        assertFalse(CanvasExport.fits(1000, 1000, 2, 5_000_000L), "with a key it is made twice");
+        assertTrue(CanvasExport.fits(1000, 1000, 2, 9_000_000L));
+        assertFalse(CanvasExport.fits(20_000, 10, 1, Long.MAX_VALUE),
+                "still no more than Java can hold on a side");
+    }
+
+    /** Java running out of memory while drawing is the export's refusal, not a silent end. */
+    @Test
+    void runningOutOfMemoryWhileDrawingIsSaidAsTooLarge() {
+        // Caught here, not by assertThrows: JUnit rethrows an OutOfMemoryError as unrecoverable,
+        // which ends the whole run rather than failing this test.
+        Throwable thrown = null;
+        try {
+            CanvasExport.drawn(() -> {
+                throw new OutOfMemoryError("Java heap space");
+            }, 3, new com.mxgraph.util.mxRectangle(0, 0, 6000, 4000));
+        } catch (Throwable any) {
+            thrown = any;
+        }
+
+        assertTrue(thrown instanceof CanvasExport.TooLarge, "said as too large, not: " + thrown);
+        CanvasExport.TooLarge refused = (CanvasExport.TooLarge) thrown;
+        assertTrue(refused.getMessage().contains("memory"), refused.getMessage());
+        assertTrue(refused.getScaleThatFits() < 3, "a lower resolution is offered, or none: "
+                + refused.getMessage());
+    }
+
+    /**
+     * The 1.156.0 review: The selection with only a line selected drew no box, and wrote a
+     * picture of one white pixel without a word. Nothing is drawn, and the board says so first.
+     */
+    @Test
+    void aSelectionWithNoBoxInItDrawsNothing() {
+        CanvasLayout layout = new CanvasLayout();
+        layout.nodes.put(NEAR, new CanvasLayout.NodeLayout(0, 0));
+        layout.nodes.put(FAR, new CanvasLayout.NodeLayout(400, 0));
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(Arrays.asList(new CanvasNode(NEAR, NodeKind.CLASS, "Pan"),
+                new CanvasNode(FAR, NodeKind.CLASS, "Egg")), Collections.singletonList(
+                        new CanvasEdge("pan-egg", NEAR, FAR, "", CanvasEdge.Kind.SUBCLASS))),
+                layout);
+        Object[] lines = graph.getChildEdges(graph.getDefaultParent());
+        assertEquals(1, lines.length, "the board has its line");
+
+        graph.setSelectionCells(lines);
+        assertTrue(CanvasExport.drawsNothing(graph, CanvasExport.Area.SELECTION, null, true),
+                "a line alone draws nothing");
+
+        graph.setSelectionCell(graph.getCellForId(FAR));
+        assertFalse(CanvasExport.drawsNothing(graph, CanvasExport.Area.SELECTION, null, true));
+        assertFalse(CanvasExport.drawsNothing(graph, CanvasExport.Area.WHOLE_BOARD, null, true));
+    }
+
+    /**
+     * The release's hand check on Linux: that message came up as one line 1,302 px wide, past the
+     * edge of a 1,280 px screen. It wraps, as the export's other refusal does.
+     */
+    @Test
+    void theMessageForASelectionThatDrawsNothingFitsTheScreen() {
+        String said = CanvasExport.nothingToDrawMessage();
+
+        assertTrue(said.contains("The selection holds no box to draw"), said);
+        int width = new javax.swing.JLabel(said).getPreferredSize().width;
+        assertTrue(width <= 600, width + " px");
+    }
 }

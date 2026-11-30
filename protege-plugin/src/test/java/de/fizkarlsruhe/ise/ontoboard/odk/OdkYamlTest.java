@@ -212,6 +212,24 @@ class OdkYamlTest {
                 () -> OdkYaml.withoutItem("a: x\n", "a", 0));
     }
 
+    /**
+     * The 1.156.0 review: the last item of a list ended at a blank line, so removing a last
+     * import product with a blank line between two of its keys left the keys after it behind,
+     * where they became the item before's - a different configuration, and no error. A blank
+     * line followed by the item's own keys is inside it; one before the next key is kept.
+     */
+    @Test
+    void theLastItemGoesWithItsKeysPastABlankLineInsideIt() {
+        String text = "import_group:\n  products:\n    - id: ro\n    - id: pato\n"
+                + "      module_type: filter\n\n      base_iris:\n"
+                + "        - http://purl.obolibrary.org/obo/PATO_\n\nexport_formats:\n  - owl\n";
+
+        String removed = OdkYaml.removeFrom(text, "import_group.products[1]");
+
+        assertEquals("import_group:\n  products:\n    - id: ro\n\nexport_formats:\n  - owl\n",
+                removed);
+    }
+
     /** Round-tripping with no change is the identity, which is the cheapest possible check. */
     @Test
     void writingBackTheSameValueChangesNothing() {

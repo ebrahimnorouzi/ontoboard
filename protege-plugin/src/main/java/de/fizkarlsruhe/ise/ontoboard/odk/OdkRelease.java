@@ -850,7 +850,7 @@ public final class OdkRelease {
         // can name what changed and put it back.
         ReleaseSnapshot snapshot = null;
         try {
-            snapshot = ReleaseSnapshot.take(facts.root(), facts.ontology());
+            snapshot = ReleaseSnapshot.take(facts.root(), facts.ontology(), request.editFile());
         } catch (IOException | RuntimeException cannotKeep) {
             log.warn("No copy of the files the release may rewrite could be kept ("
                     + cannotKeep.getMessage() + "), so if it stops they cannot be put back.");

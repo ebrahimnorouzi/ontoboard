@@ -141,6 +141,8 @@ public final class TermChoices {
     private final String fitting;
     private Map<IRI, List<IRI>> parents;
     private Map<IRI, List<IRI>> children;
+    /** The entries of a cycle no entry above leads to, at the top; computed with the rest. */
+    private List<Entry> cycleTops;
 
     private TermChoices(OWLOntology ontology, List<Entry> entries, boolean properties,
             String fitting) {
@@ -446,7 +448,8 @@ public final class TermChoices {
 
     /**
      * The entries under {@code parent} in the asserted hierarchy, by label; for null those with
-     * no parent among the entries.
+     * no parent among the entries, and those of a cycle - two each a subclass of the other - that
+     * nothing above leads to, which would be nowhere in the tree (the 1.156.0 review).
      */
     public List<Entry> childrenOf(Entry parent) {
         hierarchy();
@@ -457,6 +460,7 @@ public final class TermChoices {
                     found.add(entry);
                 }
             }
+            found.addAll(cycleTops());
         } else {
             List<IRI> under = children.get(parent.iri());
             for (IRI child : under == null ? Collections.<IRI>emptyList() : under) {
@@ -465,6 +469,39 @@ public final class TermChoices {
         }
         Collections.sort(found, BY_ORDER);
         return found;
+    }
+
+    /**
+     * The entries no entry without a parent leads to, which are above themselves: the members of
+     * a cycle with no parent outside it. A class under such a cycle is under it, not at the top.
+     */
+    private List<Entry> cycleTops() {
+        if (cycleTops != null) {
+            return cycleTops;
+        }
+        Set<IRI> reached = new java.util.HashSet<IRI>();
+        java.util.Deque<IRI> next = new java.util.ArrayDeque<IRI>();
+        for (Entry entry : entries) {
+            if (!parents.containsKey(entry.iri()) && reached.add(entry.iri())) {
+                next.add(entry.iri());
+            }
+        }
+        while (!next.isEmpty()) {
+            List<IRI> under = children.get(next.poll());
+            for (IRI child : under == null ? Collections.<IRI>emptyList() : under) {
+                if (reached.add(child)) {
+                    next.add(child);
+                }
+            }
+        }
+        List<Entry> tops = new ArrayList<Entry>();
+        for (Entry entry : entries) {
+            if (!reached.contains(entry.iri()) && ancestorsOf(entry).contains(entry)) {
+                tops.add(entry);
+            }
+        }
+        cycleTops = tops;
+        return tops;
     }
 
     /** The entries above {@code entry} in the asserted hierarchy, the nearest first. */

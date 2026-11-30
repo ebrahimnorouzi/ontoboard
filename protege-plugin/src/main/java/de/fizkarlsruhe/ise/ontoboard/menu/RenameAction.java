@@ -184,8 +184,9 @@ public class RenameAction extends OntoBoardAction {
         // D16, E3 (1.156.0): the project's sheets that name these terms, listed with the axioms
         // and changed with them, so that a sheet built again does not bring the old term back.
         java.io.File editFile = fileOf(ontology);
-        List<SheetRename.Change> sheets = sheetChanges(editFile, plan,
+        SheetRename.Planned found = sheetsFound(editFile, plan,
                 de.fizkarlsruhe.ise.ontoboard.model.Curies.prefixesOf(ontology));
+        List<SheetRename.Change> sheets = found.changes();
         java.io.File projectRoot = editFile == null ? null
                 : de.fizkarlsruhe.ise.ontoboard.sheet.TemplateDiscovery.of(editFile)
                         .getProjectRoot();
@@ -193,6 +194,10 @@ public class RenameAction extends OntoBoardAction {
         for (SheetRename.Change change : sheets) {
             result.row("sheet", sheetRow(change, projectRoot));
             sheetFiles.add(change.getFile());
+        }
+        // The 1.156.0 review: a sheet in the Windows code page lost every accent to a rename.
+        for (java.io.File notUtf8 : found.notUtf8()) {
+            result.warn(notUtf8Warning(notUtf8, projectRoot));
         }
 
         String counts = counts(plan.getEntitiesAffected(), plan.getChanges().size(),
@@ -220,6 +225,21 @@ public class RenameAction extends OntoBoardAction {
         }
         try {
             SheetRename.apply(sheets);
+        } catch (SheetRename.PartlyWritten partly) {
+            // Some sheets were written before one could not be: said as it is, not "as they were".
+            int cells = 0;
+            for (SheetRename.Change change : sheets) {
+                if (partly.written().contains(change.getFile())) {
+                    cells++;
+                }
+            }
+            result.warn("The ontology was renamed, and not every sheet: " + partly.getMessage()
+                    + " Edit > Undo takes back the ontology's part; git shows the sheets' change, "
+                    + "and puts it back.");
+            return result.summary("Renamed " + counts(plan.getEntitiesAffected(),
+                    plan.getChanges().size(), cells, partly.written().size()) + "; "
+                    + (sheetFiles.size() - partly.written().size()) + " of " + sheetFiles.size()
+                    + " sheets not written.").build();
         } catch (java.io.IOException failure) {
             result.warn("The ontology was renamed, but the sheets were not: "
                     + failure.getMessage() + " Edit > Undo takes back the ontology's part.");
@@ -255,6 +275,35 @@ public class RenameAction extends OntoBoardAction {
             return new ArrayList<SheetRename.Change>();
         }
         return SheetRename.plan(editFile, plan.getRenames(), prefixes);
+    }
+
+    /** What the log says of a sheet the rename leaves alone because it is not UTF-8 text. */
+    static String notUtf8Warning(java.io.File sheet, java.io.File projectRoot) {
+        String path = sheet.getName();
+        if (projectRoot != null) {
+            try {
+                path = projectRoot.getAbsoluteFile().toPath().relativize(
+                        sheet.getAbsoluteFile().toPath()).toString().replace('\\', '/');
+            } catch (IllegalArgumentException elsewhere) {
+                path = sheet.getAbsolutePath();
+            }
+        }
+        return path + " names a renamed term but is not saved as UTF-8 text, so Rename IRIs "
+                + "leaves it as it is: rewritten, it would lose every accent. To rename in it "
+                + "too, save it as UTF-8 (in Excel: CSV UTF-8) before applying the rename, or "
+                + "change its cells by hand.";
+    }
+
+    /**
+     * The cells of the project's sheets this rename would change, and the sheets it leaves alone
+     * because they are not UTF-8 text; nothing written.
+     */
+    static SheetRename.Planned sheetsFound(java.io.File editFile, TermRename.Plan plan,
+            Map<String, String> prefixes) {
+        if (editFile == null || plan == null || plan.getRenames().isEmpty()) {
+            return SheetRename.planned(null, null, null);
+        }
+        return SheetRename.planned(editFile, plan.getRenames(), prefixes);
     }
 
     /** {@code src/templates/toppings.tsv, row 3, column 1: ex:OldName -> ex:NewName}. */

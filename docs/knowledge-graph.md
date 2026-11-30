@@ -67,8 +67,10 @@ nothing* first. *File → Save* keeps the result.
 **Building a sheet again replaces what it built before.** A label corrected in the sheet replaces
 the old one; a row deleted takes its axioms with it; a row whose ID changed is taken out and added
 again. What would be taken away is shown first, each with the row it is about, and nothing changes
-before you agree; *Edit → Undo* takes the whole build back. What another sheet still says, what
-was changed by hand, and what a row with a problem had built stay as they are.
+before you agree; *Edit → Undo* takes the whole build back, and the next build takes away again
+what that build took away - as it does after the graph was closed unsaved - unless a sheet says it
+once more. What another sheet still says, what was changed by hand, and what a row with a problem
+had built stay as they are.
 
 For this, each build keeps a record beside the graph of what each sheet added,
 `<graph file>.ontoboard-built.json`: commit it with the project. A graph built before OntoBoard
