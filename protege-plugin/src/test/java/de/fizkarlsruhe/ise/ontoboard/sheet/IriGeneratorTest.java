@@ -263,6 +263,81 @@ class IriGeneratorTest {
                 || minting.getRefusal().contains("no identifier ending"), minting.getRefusal());
     }
 
+    // ---------- D2 (1.156.0): the stem comes from numbered identifiers only ----------
+
+    /** The sources whose local part is not a number: they take only a namespace from the sheets. */
+    private static final IriGenerator.Source[] UNNUMBERED = {
+        IriGenerator.Source.TIMESTAMP, IriGenerator.Source.TIMESTAMP_AND_EDITOR,
+        IriGenerator.Source.UUID_RANDOM, IriGenerator.Source.UUID_FROM_LABEL,
+        IriGenerator.Source.LABEL_SLUG};
+
+    private static SheetBook kg(String... identifiers) {
+        String[][] table = new String[identifiers.length + 2][];
+        table[0] = new String[] {"ID", "Label"};
+        table[1] = new String[] {"ID", "LABEL"};
+        for (int at = 0; at < identifiers.length; at++) {
+            table[at + 2] = new String[] {identifiers[at], "row " + at};
+        }
+        SheetBook book = SheetBook.empty();
+        book.add("eggs", null, rows(table), '\t');
+        return book;
+    }
+
+    /**
+     * The 1.155.0 study's walk: Generate IRIs... put a whole identifier that ends in no number,
+     * {@code kg/egg_1__rawegg_1__boiled_6_minutes}, in front of every new one. An identifier that
+     * does not end in a number is no stem, as Continue the numbering already had it.
+     */
+    @Test
+    void anUnnumberedIdIsNoStem() {
+        SheetBook book = kg("kg/egg_1__rawegg_1__boiled_6_minutes", "kg/egg_1");
+
+        for (IriGenerator.Source source : UNNUMBERED) {
+            String said = IriGenerator.using(source, book, null, null, "eno").describe();
+            assertTrue(said.contains("kg/egg_"), source + ": " + said);
+            assertFalse(said.contains("boiled_6_minutes"), source + ": " + said);
+        }
+    }
+
+    /** Where every identifier has a stem of its own, the shortest decides - not the first read. */
+    @Test
+    void aTieGoesToTheShortestStem() {
+        SheetBook book = kg("kg/a_1__b_2", "kg/a_1");
+
+        assertEquals("kg/a_2", IriGenerator.using(IriGenerator.Source.SHEET_PATTERN, book, null,
+                null, "eno").mint(1).get(0));
+        String said = IriGenerator.using(IriGenerator.Source.UUID_RANDOM, book, null, null, "eno")
+                .describe();
+        assertTrue(said.contains("kg/a_") && !said.contains("kg/a_1__b_"), said);
+    }
+
+    @Test
+    void theCommonestStemStillWins() {
+        SheetBook book = kg("kg/egg_1__rawegg_1__boiled_6", "kg/egg_1", "kg/egg_2");
+
+        assertEquals("kg/egg_3", IriGenerator.using(IriGenerator.Source.SHEET_PATTERN, book,
+                null, null, "eno").mint(1).get(0));
+        String said = IriGenerator.using(IriGenerator.Source.UUID_RANDOM, book, null, null, "eno")
+                .describe();
+        assertTrue(said.contains("kg/egg_") && !said.contains("rawegg"), said);
+    }
+
+    /** The dialog's line says how many identifiers it did not count, and why. */
+    @Test
+    void theIdsLeftOutAreSaid() {
+        SheetBook book = kg("kg/egg_1__rawegg_1__boiled_6_minutes", "kg/egg_1", "kg/egg_2");
+
+        for (IriGenerator.Source source : new IriGenerator.Source[] {
+            IriGenerator.Source.SHEET_PATTERN, IriGenerator.Source.UUID_RANDOM}) {
+            String said = IriGenerator.using(source, book, null, null, "eno").describe();
+            assertTrue(said.contains("1 identifier in these sheets does not end in a number, so "
+                    + "it was not counted"), source + ": " + said);
+        }
+        String none = IriGenerator.using(IriGenerator.Source.SHEET_PATTERN,
+                kg("kg/egg_1", "kg/egg_2"), null, null, "eno").describe();
+        assertFalse(none.contains("not counted"), none);
+    }
+
     // ---------- choosing between the two ----------
 
     @Test
