@@ -1,0 +1,152 @@
+OntoBoard 1.156.0 - host smoke receipt
+
+The fixes release: what the 1.155.0 study's participants met, the licences of everything the
+plugin carries, the defects found while bringing the study and its presentations to 1.155.0, the
+twelve minor defects 1.155.0 left, and the limits the studies ran into. See WHAT THIS RELEASE
+ADDS.
+
+Produced on Windows 11 Pro (10.0.26100) with tools/smoke.ps1 and -Dontoboard.selftest=true, the
+verdict read from what Protege logged, in throwaway copies of the study's copies of the
+maintainer's Protege 5.6.9 and 5.5.0, each with this jar the only ontoboard-*.jar in plugins; the
+maintainer's own installs were not read. And on Ubuntu 22.04 in WSL2 with tools/smoke.sh under
+xvfb-run, in fresh installs of Protege's own Linux downloads. smoke.ps1 ran under Windows
+PowerShell 5.1 with -WaitSeconds 300, smoke.sh with --wait 300, and neither opened an ontology.
+
+  2026-11-29  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-11-29  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx500M  PASS  check 11/11
+  2026-11-29  Windows  Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-11-29  Linux    Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-11-29  Linux    Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
+
+The self-test's summary starts with the version it tested: "OntoBoard 1.156.0: 12 of 12 checks
+ran - 9 menu items, ODK's test run by OntoBoard itself and 2 tabs". Its item "Build (nothing
+installed)" makes a project from ODK v1.6.1's templates and runs ODK's test on it by OntoBoard
+itself - the reasoner, ODK's five checks, the quality report and the OWL profile - without
+starting any program: 2020 ms in the copy of 5.6.9 on Windows and 1435 ms in 5.5.0; 1437 ms in
+5.6.9 on Linux and 1060 ms in 5.5.0. In the Windows copy of 5.5.0 two other plugins of the
+install, cellfie 2.2.4 and swrltab 2.1.3, failed to install; neither is OntoBoard's.
+
+The bundle's manifest is 1.155.0's but for the version and two changes. JUnit 4.13.1 and Hamcrest
+1.3, which came in through ROBOT, are no longer embedded: 101 libraries, 102 entries on the
+bundle's class path with its own classes (G2). One package import is new,
+org.semanticweb.owlapi.functional.parser, with which the sheets' build record reads its axioms
+back: both Protege versions' OWL API export it, and the bundle resolved and started on both. The
+self-import of OntoBoard's own sheet package is gone. The same 261 imports in number, the same 34
+exported packages.
+
+By hand, every window this release changed, in isolated copies of Protege 5.6.9 - on Windows (a
+copy of the study's copy of the maintainer's install, its own home and preferences, the screen at
+2x) and on Linux (Protege's own Linux download in WSL, under Xvfb, DejaVu Sans) - with the first
+candidate of this release (sha256 706a6a45...), which differs from this jar in three classes and
+their inner classes - the export's, Imported terms' and the board view's - and then those
+windows again with this jar:
+
+  2026-11-28  Find terms in another ontology...: the Ontology box with its suggestions in a list
+              under it, "iao" typed leaving IAO - documents, data and identifiers, its address in
+              grey; in a project that imports IAO, "already imported: iao".
+  2026-11-28  Relate to another term... and Create relation: the terms chooser - the search
+              empty, nothing chosen, label, identifier and module, the hierarchy beside it -
+              then the property chosen in the same way, those that fit first, the edge read as
+              existential, and its sentence.
+  2026-11-28  A sticky note's menu: its first line says where the note is kept, the board's file,
+              which git shares; Make it an editorial note... offers the term the note lies on
+              first, nothing chosen.
+  2026-11-28  OntoBoard > Assistant, after Knowledge graph, its three items whole.
+  2026-11-28  More > Export image...: its dialog whole; the whole board at 2x with the key,
+              every box, the frames, the note, and a key of only what the picture holds.
+  2026-11-28  Imported terms...: the terms, how each came in, where else, and the counts.
+
+The hand checks found two defects: the message for a selection that draws nothing came up as one
+line, 1,302 px wide on Linux and 1,191 on Windows, wider than a 1,280 px screen; and Imported
+terms' last column, 80 px, cut its heading - "Used in your axioms", the words this release gave
+it - to "Used in y...". Both are fixed, each with a test that failed first, and both windows were
+checked again with this jar:
+
+  2026-11-29  More > Export image... of The selection, one line selected (Linux): the message in
+              three lines, its window 613 x 105 px.
+  2026-11-30  The same on Windows, in the egg project the study's rehearsal had just built with
+              this jar: three lines, 641 x 144 px.
+  2026-11-29  Imported terms... (Linux), and 2026-11-30 (Windows): "Used in your axioms" whole.
+
+The study's two scenarios, rehearsed through Protege's menus and forms with this jar, in copies of
+the study's Protege 5.6.9 at -Xmx500M, as a double-clicked Protege.exe has it, on Windows, each
+from a new ODK project to its releases 1.0.0 and 1.1.0, with the facilitator's checks of the
+files: the egg boiling scenario on 2026-11-29, all 10 tasks passed; the pizzeria on BFO 2020 and
+NFDIcore on 2026-11-30, all 10 tasks passed, and the 6 tasks that take it further, to its
+release 1.2.0. No ERROR in Protege's log in either; Protege's No Id Range Found came up in no
+task.
+
+The jar: sha256 126435a74d697ec5e6a4484efaaadffd3b700926383fa16f9847ed780e34a675, 68,449,878
+bytes, built on Windows by mvn -o -B clean package in a copy of this release's tree, which no IDE
+watched; it is the jar the smoke runs. The unit suite in that build, on Java 11: 6,605 tests, 1
+failure, 0 errors, 30 skipped. The failure was RealProjectsLiveTest's MWO case: MWO's own rule
+fetches PMDco from w3id.org, whose name could not be looked up then. It had passed in the three
+builds before, and the next day, in the same copy, its class passed (2 tests, 0 failures, its
+usual skip), as did the scaled run (15 tests at a scale of 1.5, 0 failures). The jar was then
+packaged from that build's classes, without a clean, and its own tests run against it: 27 tests,
+0 failures. The 30 skips: five of those 27, which a clean build reaches before the jar exists;
+the live tests without what they need - the collaboration server's 12 (no node_modules),
+DOSDP-Tools' 3 (not installed), the real projects' further development, 2 (asked for by a
+property), and one case each of RealProjectsLiveTest and MigrationLiveTest; PinchZoomTest, on a
+Mac only; KoncludeTest's and SettingsPanelTest's file-system cases, which run on CI's Linux job;
+two tests that write pictures only when asked; and ReleaseWorkflowTest's test of this receipt,
+written after the build.
+
+The release checks ran on the first candidate's tree: the board drawn as GitHub's Linux runner
+draws it, in DejaVu Sans - the layout and canvas tests, 81 classes, 549 tests, 0 failures; the
+dialogs measured in DejaVu Sans, 33 classes, 413 tests, 0 failures, 3 skipped. On Java 8,
+Protege 5.5.0's own 1.8.0_121: the licences, the release, the sheets and the export, 672 tests, 0
+failures, 5 skipped. On this jar's tree, in DejaVu Sans, the test classes of the two fixes and
+the board view's - ExportWholeBoardTest, ImportedTermsUsedTest, SchemaCanvasViewTest: 45 tests, 0
+failures, the fonts taken in each.
+
+
+WHAT THIS RELEASE ADDS
+
+- What the participants met: Run self-test's row for a class that could no longer be reached
+  says to restart Protege, and what to send; the board's hover tooltip has the pinned card's
+  colours and wraps at 64 characters, so the boxes under it no longer look gone; Find terms in
+  another ontology shows its suggestions in a list under the box, narrowed as one types.
+- Licences: the jar carries OntoBoard's LICENSE and NOTICE and the licence texts and NOTICE files
+  of the 101 libraries it embeds, named in licenses/third-party.tsv; THIRD-PARTY-NOTICES.txt is in
+  the jar and beside it on the release; JUnit and Hamcrest are out of the bundle; the downloads
+  of Widoco, DOSDP-Tools and Konclude name their licences; every library pattern has a licence
+  record, and all 162 ship.
+- A release that stops names every file its run changed and offers to put them back - never the
+  edit file or the board's files, which may have been saved meanwhile. A refreshed import keeps
+  its own version IRI. Empty modules, modules that make classes equal and a pattern that defines a
+  BFO class a second time are said; RELEASE.md's quality counts are Quality report's.
+- One chooser for terms and properties - Choose target, Relate to another term, Set parent or
+  type, Create relation's property - with search, list and hierarchy, two terms with one label
+  told apart, the properties that fit first, and nothing chosen before the person chooses.
+- A sticky note says where it is kept and can become a term's editor note; the assistant has its
+  place in the OntoBoard menu; Export image draws the whole board at any zoom, what is shown now
+  or the selection, with a key of what it shows; Imported terms says what its last column counts.
+- The twelve minors of 1.155.0, among them: History and Compare reason the working copy as
+  Release would, within its limit; a teammate on 1.154.0 no longer drops a board's settings.
+- Limits lifted: building a sheet again replaces what it built, with a record beside the graph;
+  Rename IRIs reaches the sheets; SPARQL can ask over what the reasoner concludes; the sheet
+  editor declares the prefix its sheets use; opening a project whose ranges name others offers a
+  block first; the engine runs update_patterns and public_release (through the GitHub CLI, after
+  asking) - 755 of the 789 targets of ODK's 79 sample configurations without ODK's container.
+- CI loads the jar in Protege 5.6.9 and 5.5.0 on Linux and macOS as well as Windows; the release
+  checks draw the board and the dialogs as GitHub's Linux runner does.
+- The release is the jar this receipt names: release.yml builds nothing, checks both jars' sha256
+  against the line above, and takes a release that fails back to a draft.
+- A review of the whole branch found no critical defect, five important and nine minor; ten are
+  fixed, each with a test that failed first, and four are said in docs/limitations.md. The hand
+  checks of every window this release changed found two more, both fixed the same way (above).
+  docs/fixed.md has the entries marked 1.156.0.
+
+
+WHAT THIS RECEIPT DOES NOT COVER
+
+- macOS: this jar was not loaded on a Mac here; CI's smoke-macos job loads it in Protege 5.6.9
+  and 5.5.0 for macOS on the pull request.
+- Real mouse input: the scripted runs send events to the components directly; focus, drag, the
+  hover and the native file dialogs were not exercised with a real mouse on this jar. The hover
+  tooltip's fix is tested in the unit suite.
+- Display scaling at 125 % and 150 % on Windows with a real pointer: the chooser, the source list
+  and the hover tooltip are tested at a scale of 1.5 in the unit suite's scaled run.
+- The publication of the release itself (release.yml on GitHub): emulated step for step in bash
+  with a stand-in gh, eleven cases; its first real run is this release's.
