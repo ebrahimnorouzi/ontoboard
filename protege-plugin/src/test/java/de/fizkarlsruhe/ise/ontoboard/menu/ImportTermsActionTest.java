@@ -16,6 +16,108 @@ import org.junit.jupiter.api.Test;
  */
 class ImportTermsActionTest {
 
+    /**
+     * D4 (1.156.0): ODK's filter and minimal recipes remove every axiom about a term outside the
+     * source's own addresses ({@code remove --axioms external}, then {@code --base-iri} for each
+     * of its base IRIs); with none given the module comes out empty. The form says so before
+     * anything is written.
+     */
+    @Test
+    void filterWithoutBaseIrisIsRefusedWithOdksReason() {
+        for (de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind kind : new de.fizkarlsruhe.ise
+                .ontoboard.odk.ImportProducts.Kind[] {
+                    de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.ONLY_THESE,
+                    de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.WITH_RELATIONS}) {
+            java.util.Map<String, String> values = new java.util.LinkedHashMap<String, String>();
+            values.put("source", "http://purl.obolibrary.org/obo/iao.owl");
+            values.put("terms", "IAO:0000030");
+            values.put("kind", ImportTermsAction.kindLabel(kind));
+            values.put("baseIris", "");
+
+            java.util.List<String> problems = ImportTermsAction.crossFieldProblems(values);
+
+            assertEquals(1, problems.size(), kind + ": " + problems);
+            assertTrue(problems.get(0).contains("remove --axioms external")
+                    && problems.get(0).contains("comes out empty"), problems.get(0));
+            assertTrue(problems.get(0).contains(kind.odkName()), problems.get(0));
+
+            values.put("baseIris", "http://purl.obolibrary.org/obo/IAO_");
+            assertTrue(ImportTermsAction.crossFieldProblems(values).isEmpty(), kind.toString());
+        }
+        java.util.Map<String, String> module = new java.util.LinkedHashMap<String, String>();
+        module.put("source", "http://purl.obolibrary.org/obo/iao.owl");
+        module.put("terms", "IAO:0000030");
+        module.put("kind", ImportTermsAction.kindLabel(
+                de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE));
+        module.put("baseIris", "");
+        assertTrue(ImportTermsAction.crossFieldProblems(module).isEmpty(),
+                "a module of the default kind needs no base IRIs");
+    }
+
+    /**
+     * A7 (1.156.0): ODK's template reads some fields only when others are absent. A source given
+     * as mirror_from - any source but its OBO PURL - wins over use_base and use_gzipped, and
+     * use_base without use_gzipped takes the base as it is, without make_base. Each field's help
+     * says so, rather than naming each field alone.
+     */
+    @Test
+    void odkHelpSaysWhichFieldsIgnoreEachOther() {
+        java.util.Map<String, String> help = new java.util.HashMap<String, String>();
+        for (Parameter field : ImportTermsAction.odkFieldsFrom(
+                new java.util.LinkedHashMap<String, String>())) {
+            help.put(field.getKey(), field.getHelp());
+        }
+        for (String field : new String[] {"useBase", "gzipped"}) {
+            assertTrue(help.get(field).contains("mirror_from")
+                    && help.get(field).contains("wins"), field + ": " + help.get(field));
+        }
+        assertTrue(help.get("useBase").contains("make_base"), help.get("useBase"));
+        assertTrue(help.get("makeBase").contains("use_base"), help.get("makeBase"));
+
+        String source = ImportTermsAction.sourceParameter("", true).getHelp();
+        assertTrue(source.contains("mirror_from") && source.contains("wins")
+                && source.contains("use_base") && source.contains("use_gzipped"), source);
+        assertFalse(ImportTermsAction.sourceParameter("", false).getHelp().contains("mirror_from"),
+                "ROBOT's form writes no mirror_from");
+    }
+
+    /**
+     * A7 (1.156.0): use_base, use_gzipped and make_base together reach the branch of ODK
+     * v1.6.1's template that reads the download from $(MIRROR_DIR), which nothing defines - the
+     * download is saved in $(MIRRORDIR) - so the import cannot be built. The form refuses the
+     * combination with that reason, and allows it where mirror_from wins.
+     */
+    @Test
+    void useBaseGzippedWithMakeBaseIsRefusedWithOdksReason() {
+        java.util.Map<String, String> values = new java.util.LinkedHashMap<String, String>();
+        values.put("source", "http://purl.obolibrary.org/obo/iao.owl");
+        values.put("terms", "IAO:0000030");
+        values.put("kind", ImportTermsAction.kindLabel(
+                de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE));
+        values.put("baseIris", "");
+        values.put("useBase", "true");
+        values.put("gzipped", "true");
+        values.put("makeBase", "true");
+
+        java.util.List<String> problems = ImportTermsAction.crossFieldProblems(values);
+
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("$(MIRROR_DIR)")
+                && problems.get(0).contains("v1.6.1"), problems.get(0));
+
+        values.put("makeBase", "false");
+        assertTrue(ImportTermsAction.crossFieldProblems(values).isEmpty(),
+                "use_base with use_gzipped alone is ODK's working branch");
+        values.put("makeBase", "true");
+        values.put("gzipped", "false");
+        assertTrue(ImportTermsAction.crossFieldProblems(values).isEmpty(),
+                "without use_gzipped the base is taken as it is");
+        values.put("gzipped", "true");
+        values.put("source", "https://example.org/other.owl");
+        assertTrue(ImportTermsAction.crossFieldProblems(values).isEmpty(),
+                "a source written as mirror_from wins, and the branch is never reached");
+    }
+
     private static final String IMPORTED = "https://nfdi.example.org/ontology/nfdicore/imports/iao_import.owl";
     private static final String DECLARED = "https://nfdi.example.org/ontology/imports/iao_import.owl";
     private static final String CATALOG = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
@@ -323,5 +425,136 @@ class ImportTermsActionTest {
                 .contains("not taken"));
         assertTrue(ImportTermsAction.kindParameter(null).getHelp().contains("already declared"),
                 ImportTermsAction.kindParameter(null).getHelp());
+    }
+
+    private static final String NS = "http://example.org/source#";
+
+    /** Beta under Alpha, and Alpha and Gamma each under the other: equal, though nothing says so. */
+    private static org.semanticweb.owlapi.model.OWLOntology cycleAboveBeta() throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        org.semanticweb.owlapi.model.OWLDataFactory df = manager.getOWLDataFactory();
+        org.semanticweb.owlapi.model.OWLOntology source =
+                manager.createOntology(org.semanticweb.owlapi.model.IRI.create(
+                        "http://example.org/source.owl"));
+        java.util.Map<String, org.semanticweb.owlapi.model.OWLClass> classes =
+                new java.util.LinkedHashMap<String, org.semanticweb.owlapi.model.OWLClass>();
+        for (String name : new String[] {"Alpha", "Beta", "Gamma"}) {
+            org.semanticweb.owlapi.model.OWLClass cls =
+                    df.getOWLClass(org.semanticweb.owlapi.model.IRI.create(NS + name));
+            classes.put(name, cls);
+            manager.addAxiom(source, df.getOWLDeclarationAxiom(cls));
+            manager.addAxiom(source, df.getOWLAnnotationAssertionAxiom(df.getRDFSLabel(),
+                    cls.getIRI(), df.getOWLLiteral(name.toLowerCase(java.util.Locale.ROOT))));
+        }
+        manager.addAxiom(source, df.getOWLSubClassOfAxiom(classes.get("Beta"),
+                classes.get("Alpha")));
+        manager.addAxiom(source, df.getOWLSubClassOfAxiom(classes.get("Alpha"),
+                classes.get("Gamma")));
+        manager.addAxiom(source, df.getOWLSubClassOfAxiom(classes.get("Gamma"),
+                classes.get("Alpha")));
+        return source;
+    }
+
+    private static ImportTermsAction.ModuleAdvice adviceForBeta(boolean odk) throws Exception {
+        org.semanticweb.owlapi.model.OWLOntology source = cycleAboveBeta();
+        org.semanticweb.owlapi.model.IRI moduleIri = org.semanticweb.owlapi.model.IRI.create(
+                "http://example.org/edit/imports/source_import.owl");
+        java.util.List<org.semanticweb.owlapi.model.IRI> terms = java.util.Collections
+                .singletonList(org.semanticweb.owlapi.model.IRI.create(NS + "Beta"));
+        org.semanticweb.owlapi.model.OWLOntology module = de.fizkarlsruhe.ise.ontoboard.robot
+                .TermExtract.run(source, terms,
+                        de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT, moduleIri)
+                .getModule();
+        org.semanticweb.owlapi.model.OWLOntology edit =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager()
+                        .createOntology(org.semanticweb.owlapi.model.IRI.create(
+                                "http://example.org/edit.owl"));
+        return ImportTermsAction.equivalenceAdvice(edit, source, module, moduleIri, terms,
+                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT,
+                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Options.defaults(), odk,
+                new org.semanticweb.HermiT.ReasonerFactory(),
+                de.fizkarlsruhe.ise.ontoboard.odk.ModuleCheck.DEFAULT_MILLIS);
+    }
+
+    /**
+     * D10, E4 (1.156.0): the BOT module of Beta brings its ancestors, among which Alpha and Gamma
+     * are each under the other, so HermiT finds them equal - which ODK's release refuses, nobody
+     * having said so. The import names the equal classes and the first smaller method that adds no
+     * such equality: STAR, whose module of a plain hierarchy is empty.
+     */
+    @Test
+    void theSmallerMethodIsNamed() throws Exception {
+        ImportTermsAction.ModuleAdvice advice = adviceForBeta(false);
+
+        String warning = advice.warning();
+        assertTrue(warning != null, "the module makes Alpha and Gamma equal; nothing was said");
+        String lower = warning.toLowerCase(java.util.Locale.ROOT);
+        assertTrue(lower.contains("alpha") && lower.contains("gamma"), warning);
+        assertTrue(warning.contains(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.STAR
+                .getDisplayName()), warning);
+        assertFalse(warning.contains(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.TOP
+                .getDisplayName()), "only the first method that adds none is named: " + warning);
+        assertTrue(warning.contains("asserted-only"), "says why it matters: " + warning);
+    }
+
+    /**
+     * UO's own shape (D10's real case, 2026-11-27: the BOT module of gram makes 35 pairs equal,
+     * base pair and giga base pair among them, and neither STAR nor TOP avoids it). Each unit
+     * is a class with one member, so locality keeps every axiom about it in STAR and TOP alike.
+     * Outside an ODK project the last way out is ROBOT's subset, the plain form's counterpart of
+     * ODK's minimal module.
+     */
+    @Test
+    void outsideOdkSubsetIsTheLastWayOut() throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        org.semanticweb.owlapi.model.OWLDataFactory df = manager.getOWLDataFactory();
+        org.semanticweb.owlapi.model.OWLOntology source = manager.createOntology(
+                org.semanticweb.owlapi.model.IRI.create("http://example.org/units.owl"));
+        org.semanticweb.owlapi.model.OWLClass basePair =
+                df.getOWLClass(org.semanticweb.owlapi.model.IRI.create(NS + "base_pair"));
+        org.semanticweb.owlapi.model.OWLClass gigaBasePair =
+                df.getOWLClass(org.semanticweb.owlapi.model.IRI.create(NS + "giga_base_pair"));
+        manager.addAxiom(source, df.getOWLEquivalentClassesAxiom(basePair,
+                df.getOWLObjectOneOf(df.getOWLNamedIndividual(basePair.getIRI()))));
+        manager.addAxiom(source, df.getOWLEquivalentClassesAxiom(gigaBasePair,
+                df.getOWLObjectOneOf(df.getOWLNamedIndividual(gigaBasePair.getIRI()))));
+        manager.addAxiom(source, df.getOWLSubClassOfAxiom(gigaBasePair, basePair));
+        org.semanticweb.owlapi.model.IRI moduleIri = org.semanticweb.owlapi.model.IRI.create(
+                "http://example.org/edit/imports/units_import.owl");
+        java.util.List<org.semanticweb.owlapi.model.IRI> terms =
+                java.util.Collections.singletonList(gigaBasePair.getIRI());
+        org.semanticweb.owlapi.model.OWLOntology module = de.fizkarlsruhe.ise.ontoboard.robot
+                .TermExtract.run(source, terms,
+                        de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT, moduleIri)
+                .getModule();
+        org.semanticweb.owlapi.model.OWLOntology edit =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager()
+                        .createOntology(org.semanticweb.owlapi.model.IRI.create(
+                                "http://example.org/edit.owl"));
+
+        String warning = ImportTermsAction.equivalenceAdvice(edit, source, module, moduleIri,
+                terms, de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT,
+                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Options.defaults(), false,
+                new org.semanticweb.HermiT.ReasonerFactory(),
+                de.fizkarlsruhe.ise.ontoboard.odk.ModuleCheck.DEFAULT_MILLIS).warning();
+
+        assertTrue(warning != null, "the module makes base pair and giga base pair equal");
+        assertTrue(warning.contains(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.SUBSET
+                .getDisplayName()), warning);
+    }
+
+    /** In an ODK project the order is ODK's: its minimal module first, then STAR, then TOP. */
+    @Test
+    void inAnOdkProjectTheMinimalModuleComesFirst() throws Exception {
+        ImportTermsAction.ModuleAdvice advice = adviceForBeta(true);
+
+        String warning = advice.warning();
+        assertTrue(warning != null, "the module makes Alpha and Gamma equal; nothing was said");
+        assertTrue(warning.contains(ImportTermsAction.kindLabel(
+                de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.WITH_RELATIONS)), warning);
+        assertFalse(warning.contains(ImportTermsAction.kindLabel(
+                de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_STAR)), warning);
     }
 }

@@ -556,6 +556,28 @@ class OdkUpdateFormTest {
                 "what to do about it: " + log);
     }
 
+    /**
+     * D4 (1.156.0): a module with nothing in it - ODK's filter recipe without base IRIs builds
+     * one - made Protégé's reload say it "could not load" it. The update names the module as
+     * empty instead; the update of this case writes both modules with no axiom.
+     */
+    @Test
+    void updateProjectFilesSaysEmptyNotCouldNotLoad() {
+        UpdateCases.write(UpdateCases.before("egg-changed"), root);
+        Open open = new Open(false, "Could not load imported ontology: "
+                + "<https://example.org/eggboil/eggboil/imports/utensils_import.owl>");
+
+        OperationResult result = OdkUpdateForm.run("Update project files", root, true, itself(),
+                noContainer(), open);
+
+        String log = String.join("\n", result.getLog());
+        assertTrue(log.contains("src/ontology/imports/utensils_import.owl is empty: no axioms"),
+                log);
+        assertFalse(log.contains("ro_import.owl is empty"), "the reload did not name it: " + log);
+        assertFalse(log.contains("Could not load imported ontology"), log);
+        assertTrue(log.contains("Close the project and open it again"), log);
+    }
+
     // ------------------------------------------------------------------ the imports it would take out
 
     private static final String WHOLE = "https://example.invalid/whole.owl";

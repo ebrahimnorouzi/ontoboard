@@ -579,15 +579,20 @@ final class OdkUpdateForm {
                 : new File(root, migration.editFilePath()).getAbsoluteFile();
         if (reread != null && (written.contains(reread) || declared.contains(reread))
                 && session != null && session.isOpen(reread)) {
-            String notRead = session.readAgain(reread, servedFrom(root, plan.imports()));
+            Map<String, File> served = servedFrom(root, plan.imports());
+            String notRead = session.readAgain(reread, served);
             if (notRead == null) {
                 result.note("The edit file was rewritten on disk, and the ontology was read "
                         + "again from it.");
             } else {
+                // D4 (1.156.0): where Protégé could not load a module that has nothing in it -
+                // ODK's filter without base IRIs builds one - that is said instead.
+                String empty = emptyModulesNamedIn(notRead, root, served);
                 result.warn("The edit file was rewritten on disk, and reading it again did "
-                        + "not work: " + notRead + ". What is open is behind the file now. "
-                        + "Close the project and open it again before you edit - saving "
-                        + "what is open would write the old import declarations back.");
+                        + "not work: " + (empty == null ? notRead : empty) + ". What is open is "
+                        + "behind the file now. Close the project and open it again before you "
+                        + "edit - saving what is open would write the old import declarations "
+                        + "back.");
             }
         } else if (editWrittenAsItWas && session != null && session.isOpen(editFile)) {
             // No change, so it is not listed and nothing is read again - but whoever has
@@ -603,6 +608,48 @@ final class OdkUpdateForm {
                 + (way.inContainer() ? " with ODK's own update, in its container."
                         : ", by OntoBoard itself.")
                 + (migration == null ? "" : " The project is an ODK project now.")).build();
+    }
+
+    /**
+     * The modules a reload's "could not load" names that hold no axiom, said as
+     * "src/ontology/imports/x.owl is empty: no axioms"; null when the failure is another, or names
+     * no empty one (D4, 1.156.0). Each is read on its own, its imports left out; one that cannot
+     * be read is not called empty.
+     */
+    static String emptyModulesNamedIn(String failure, File root, Map<String, File> served) {
+        if (failure == null
+                || !failure.toLowerCase(java.util.Locale.ROOT).contains("could not load")) {
+            return null;
+        }
+        List<String> empty = new ArrayList<String>();
+        for (Map.Entry<String, File> each : served.entrySet()) {
+            File module = each.getValue();
+            if (module == null || !module.isFile() || !failure.contains(each.getKey())) {
+                continue;
+            }
+            try {
+                org.semanticweb.owlapi.model.OWLOntologyManager aside =
+                        org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+                org.semanticweb.owlapi.model.OWLOntology read =
+                        aside.loadOntologyFromOntologyDocument(
+                                new org.semanticweb.owlapi.io.FileDocumentSource(module),
+                                new org.semanticweb.owlapi.model.OWLOntologyLoaderConfiguration()
+                                        .setMissingImportHandlingStrategy(org.semanticweb.owlapi
+                                                .model.MissingImportHandlingStrategy.SILENT));
+                if (!ImportsAction.stateOf(read).isEmpty()) {
+                    empty.add(root.getAbsoluteFile().toPath().relativize(
+                            module.getAbsoluteFile().toPath()).toString().replace('\\', '/'));
+                }
+            } catch (Exception | LinkageError unreadable) {
+                // Not called empty: what it holds was not seen.
+            }
+        }
+        if (empty.isEmpty()) {
+            return null;
+        }
+        return empty.size() == 1 ? empty.get(0) + " is empty: no axioms"
+                : String.join(", ", empty.subList(0, empty.size() - 1)) + " and "
+                        + empty.get(empty.size() - 1) + " are empty: no axioms";
     }
 
     /**

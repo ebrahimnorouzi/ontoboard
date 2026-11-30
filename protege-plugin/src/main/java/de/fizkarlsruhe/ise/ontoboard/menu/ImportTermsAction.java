@@ -7,7 +7,9 @@ import de.fizkarlsruhe.ise.ontoboard.robot.OntologySource;
 import de.fizkarlsruhe.ise.ontoboard.robot.RobotException;
 import de.fizkarlsruhe.ise.ontoboard.odk.ImportModules;
 import de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts;
+import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
 import de.fizkarlsruhe.ise.ontoboard.odk.ImportedTerms;
+import de.fizkarlsruhe.ise.ontoboard.odk.ModuleCheck;
 import de.fizkarlsruhe.ise.ontoboard.odk.ModuleRebuild;
 import de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings;
 import de.fizkarlsruhe.ise.ontoboard.robot.TermExtract;
@@ -30,6 +32,7 @@ import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 /**
  * ROBOT &gt; Import terms - borrowing a piece of somebody else's ontology.
@@ -108,6 +111,8 @@ public class ImportTermsAction extends OntoBoardAction {
     private volatile ImportProducts.Kind kind = ImportProducts.Kind.MODULE;
     /** ROBOT extract's own options, as chosen (1.155.0). */
     private volatile TermExtract.Options extractOptions = TermExtract.Options.defaults();
+    /** What the extraction ran with, upper terms and branches included: the check's too (D10). */
+    private volatile TermExtract.Options optionsUsed = TermExtract.Options.defaults();
     /** MIREOT's upper terms and branches, as typed; read with the terms' prefixes. */
     private volatile String upperText = "";
     private volatile String branchText = "";
@@ -434,7 +439,7 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /** The rules a per-field validator cannot express. */
-    private static List<String> crossFieldProblems(Map<String, String> values) {
+    static List<String> crossFieldProblems(Map<String, String> values) {
         List<String> problems = new ArrayList<String>();
         if (isBlank(values.get(OPTION_SOURCE))) {
             problems.add("Name the ontology to take terms from - a file, or a URL such as "
@@ -442,6 +447,35 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         if (isBlank(values.get(OPTION_TERMS)) && isBlank(values.get(OPTION_TERM_FILE))) {
             problems.add("Give some terms, either typed into the box or in a term file.");
+        }
+        // A7 (1.156.0): with use_base, use_gzipped and make_base, and no mirror_from to win over
+        // them, ODK v1.6.1's template writes a rule that reads $(MIRROR_DIR) - which nothing
+        // defines; the download goes to $(MIRRORDIR) - so the import can never be built.
+        String source = values.get(OPTION_SOURCE) == null ? "" : values.get(OPTION_SOURCE).trim();
+        boolean mirrorFrom = !source.matches(java.util.regex.Pattern.quote(
+                ImportProducts.OBO_BASE + "/") + "[^/]+\\.owl");
+        if (!mirrorFrom && flag(values, OPTION_USE_BASE) && flag(values, OPTION_GZIPPED)
+                && flag(values, OPTION_MAKE_BASE)) {
+            problems.add("Leave out one of use_base, use_gzipped and make_base: with all three, "
+                    + "ODK v1.6.1's template (the use_base and use_gzipped branch of its mirror "
+                    + "rule) reads the download from $(MIRROR_DIR), which it never defines - it "
+                    + "saves it in $(MIRRORDIR) - so the import cannot be built. A base release "
+                    + "is already the source's own terms; make_base adds nothing to it.");
+        }
+        // D4 (1.156.0): ODK's filter and minimal recipes keep only what is about the source's
+        // own terms - "remove --axioms external", then a --base-iri for each base IRI - so with
+        // none given the module comes out empty (template, special products' rules).
+        if (values.get(OPTION_KIND) != null) {
+            ImportProducts.Kind kind = kindByLabel(values.get(OPTION_KIND));
+            boolean external = "filter".equals(kind.odkName())
+                    || "minimal".equals(kind.odkName());
+            if (external && lines(values.get(OPTION_BASE_IRIS)).isEmpty()) {
+                problems.add("Give the source's own addresses (its base IRIs, such as "
+                        + "http://purl.obolibrary.org/obo/IAO_ for IAO): ODK's " + kind.odkName()
+                        + " recipe removes every axiom about a term outside them (robot remove "
+                        + "--axioms external), so without them the module comes out empty. Or "
+                        + "choose another kind of module.");
+            }
         }
         return problems;
     }
@@ -537,15 +571,7 @@ public class ImportTermsAction extends OntoBoardAction {
 
         List<Parameter> own = odk ? odkFieldsFrom(values) : robotOptionsFrom(values);
         List<Parameter> form = new ArrayList<Parameter>(Arrays.asList(
-                Parameter.of(OPTION_SOURCE, "Take terms from", Parameter.Kind.FILE)
-                        .defaultValue(values.get(OPTION_SOURCE))
-                        .help("The ontology to borrow from, as a path to a file on disk or as a "
-                                + "URL - an OBO PURL such as "
-                                + "http://purl.obolibrary.org/obo/iao.owl works and is the usual "
-                                + "case. If Protege already has that ontology open it is used "
-                                + "as-is rather than downloaded again, which for a large ontology "
-                                + "is the difference between instant and several minutes.")
-                        .build(),
+                sourceParameter(values.get(OPTION_SOURCE), odk),
                 Parameter.of(OPTION_TERMS, "Terms", Parameter.Kind.MULTILINE)
                         .defaultValue(values.get(OPTION_TERMS))
                         .help("One term per line, as a full IRI or a CURIE - IAO:0000109 and "
@@ -652,8 +678,29 @@ public class ImportTermsAction extends OntoBoardAction {
                         .build());
     }
 
+    /**
+     * Where the terms come from. In an ODK project the help also says what ODK makes of it (A7,
+     * 1.156.0): any source but its OBO PURL is written as mirror_from, which ODK's template
+     * reads before use_base and use_gzipped.
+     */
+    static Parameter sourceParameter(String value, boolean odk) {
+        return Parameter.of(OPTION_SOURCE, "Take terms from", Parameter.Kind.FILE)
+                .defaultValue(value)
+                .help("The ontology to borrow from, as a path to a file on disk or as a "
+                        + "URL - an OBO PURL such as "
+                        + "http://purl.obolibrary.org/obo/iao.owl works and is the usual "
+                        + "case. If Protege already has that ontology open it is used "
+                        + "as-is rather than downloaded again, which for a large ontology "
+                        + "is the difference between instant and several minutes."
+                        + (odk ? " In this ODK project, a source other than its OBO PURL "
+                                + "(" + ImportProducts.OBO_BASE + "/<id>.owl) is written as "
+                                + "mirror_from, which wins: ODK downloads it as it is, and "
+                                + "use_base and use_gzipped are not used." : ""))
+                .build();
+    }
+
     /** The import product's own fields ODK reads, each saying what it is for (1.155.0). */
-    private static List<Parameter> odkFieldsFrom(Map<String, String> values) {
+    static List<Parameter> odkFieldsFrom(Map<String, String> values) {
         return Arrays.asList(
                 Parameter.of(OPTION_INDIVIDUALS, "Individuals (the slme kinds)",
                         Parameter.Kind.CHOICE)
@@ -680,21 +727,33 @@ public class ImportTermsAction extends OntoBoardAction {
                         .help("ODK's is_large: its refresh of all imports leaves this one out "
                                 + "unless asked, as a large download takes long.")
                         .build(),
+                // A7 (1.156.0): ODK's template reads these only when others are absent, and
+                // the help says which (Makefile.jinja2, the mirror rules).
                 Parameter.of(OPTION_GZIPPED, "Download it gzipped", Parameter.Kind.FLAG)
                         .defaultValue(values.get(OPTION_GZIPPED))
-                        .help("ODK's use_gzipped: the source is fetched as .owl.gz.")
+                        .help("ODK's use_gzipped: the source is fetched as .owl.gz. " + MIRROR_WINS)
                         .build(),
                 Parameter.of(OPTION_USE_BASE, "Use the source's base release", Parameter.Kind.FLAG)
                         .defaultValue(values.get(OPTION_USE_BASE))
                         .help("ODK's use_base: the source's -base.owl, its own terms only, is "
-                                + "fetched instead of the whole.")
+                                + "fetched instead of the whole. " + MIRROR_WINS + " Without "
+                                + "use_gzipped, ODK takes the base as it is, and make_base is "
+                                + "not used.")
                         .build(),
                 Parameter.of(OPTION_MAKE_BASE, "Make a base of the source", Parameter.Kind.FLAG)
                         .defaultValue(values.get(OPTION_MAKE_BASE))
                         .help("ODK's make_base: a base is made of the source by its own "
-                                + "addresses, for a source that publishes none.")
+                                + "addresses, for a source that publishes none. With use_base, "
+                                + "ODK takes the source's base as it is and does not use this - "
+                                + "and with use_gzipped as well, ODK v1.6.1 cannot build the "
+                                + "import at all.")
                         .build());
     }
+
+    /** What use_base and use_gzipped say about a source written as mirror_from (A7). */
+    private static final String MIRROR_WINS = "Not used when the source is written as "
+            + "mirror_from - any source but its OBO PURL: mirror_from wins, and ODK downloads "
+            + "it as it is.";
 
     @Override
     protected OperationResult run(OWLOntology ontology) {
@@ -766,6 +825,7 @@ public class ImportTermsAction extends OntoBoardAction {
             options = options.withBranchTerms(termsIn(branchText, ontology, "With everything "
                     + "under", result));
         }
+        optionsUsed = options;
         TermExtract.Result extracted =
                 TermExtract.run(source, extracting, method, moduleIri, options);
         // Which release this module was cut from, recorded in the module itself. Without it a
@@ -1047,6 +1107,25 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         result.wrote(target);
 
+        // D10, E4 (1.156.0): what the new module makes HermiT find equal that no axiom says is -
+        // ODK's release stops on it - said now, with the smaller method that avoids it. Not for a
+        // kind ODK builds by a rule of its own (filter, minimal, mirror): that module is not this
+        // one.
+        File editFile = fileOf(ontology);
+        boolean odk = editFile != null
+                && de.fizkarlsruhe.ise.ontoboard.odk.OdkRelease.isOdkProject(editFile);
+        boolean asPattern = patternBeingImported() != null;
+        if (!odk || asPattern || kind.slmeMethod() != null || kind == ImportProducts.Kind.CUSTOM) {
+            ModuleAdvice advice = checkTheModule(ontology, source, extracted.getModule(),
+                    moduleIri, requestedTerms, odk && !asPattern);
+            if (advice.warning() != null) {
+                result.warn(advice.warning());
+            }
+            if (advice.note() != null) {
+                result.note(advice.note());
+            }
+        }
+
         // The term list, beside the module. An ODK project does not commit a module as a finished
         // artefact - it commits the list of terms it wants and rebuilds the module from it, which
         // is what makes `make refresh-imports` meaningful. Writing only the module leaves the next
@@ -1067,9 +1146,6 @@ public class ImportTermsAction extends OntoBoardAction {
         //
         // AND NOT AT ALL, in an ODK project, for a module that is saved and nothing else: a
         // declared product is an import there - ODK's update writes it into the edit file.
-        File editFile = fileOf(ontology);
-        boolean odk = editFile != null
-                && de.fizkarlsruhe.ise.ontoboard.odk.OdkRelease.isOdkProject(editFile);
         boolean declared = false;
         if (odk && !andImport && ImportProducts.named(ImportProducts.declaredIn(
                 editFile.getAbsoluteFile().getParentFile()), moduleName(source)) == null) {
@@ -1473,7 +1549,227 @@ public class ImportTermsAction extends OntoBoardAction {
 
     /** {@code 1 term}, {@code 2 terms}. */
     static String counted(int count, String noun) {
-        return count + " " + noun + (count == 1 ? "" : "s");
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(count, noun, noun + "s");
+    }
+
+    // ------------------------------------------------------------------ D10, E4: the module check
+
+    /** D10, E4 (1.156.0): what reasoning over a new module found, for the import's result. */
+    static final class ModuleAdvice {
+        private final String warning;
+        private final String note;
+
+        ModuleAdvice(String warning, String note) {
+            this.warning = warning;
+            this.note = note;
+        }
+
+        /** The classes the module makes equal and the smaller method that does not, or null. */
+        String warning() {
+            return warning;
+        }
+
+        /** That HermiT had no answer, in time or at all, or null. */
+        String note() {
+            return note;
+        }
+    }
+
+    /** The check of the module just written, with HermiT and the default time limit. */
+    private ModuleAdvice checkTheModule(OWLOntology ontology, OWLOntology source,
+            OWLOntology module, IRI moduleIri, List<IRI> terms, boolean odk) {
+        final OWLReasonerFactory hermit;
+        try {
+            hermit = new org.semanticweb.HermiT.ReasonerFactory();
+        } catch (LinkageError unavailable) {
+            return new ModuleAdvice(null, null);
+        }
+        try {
+            return equivalenceAdvice(ontology, source, module, moduleIri, terms, method,
+                    optionsUsed, odk, hermit, ModuleCheck.DEFAULT_MILLIS);
+        } catch (RuntimeException | LinkageError failed) {
+            return new ModuleAdvice(null, "The new module could not be reasoned over ("
+                    + failed.getClass().getSimpleName() + "); Release's reasoner checks it.");
+        }
+    }
+
+    /**
+     * The smaller ways to make a module that the check tries, in this order. MINIMAL is ODK's
+     * own, so only in an ODK project; SUBSET, its counterpart among ROBOT's methods, only outside
+     * one, and last there: STAR and TOP keep the terms' meaning, and a subset keeps only what
+     * holds between the terms chosen.
+     */
+    private enum Smaller {
+        MINIMAL(null, ImportProducts.Kind.WITH_RELATIONS),
+        STAR(TermExtract.Method.STAR, ImportProducts.Kind.SLME_STAR),
+        TOP(TermExtract.Method.TOP, ImportProducts.Kind.SLME_TOP),
+        SUBSET(TermExtract.Method.SUBSET, null);
+
+        final TermExtract.Method method;
+        final ImportProducts.Kind kind;
+
+        Smaller(TermExtract.Method method, ImportProducts.Kind kind) {
+            this.method = method;
+            this.kind = kind;
+        }
+
+        /** Whether the form of a project of this kind offers it. */
+        boolean offered(boolean odk) {
+            return odk ? kind != null : method != null;
+        }
+
+        /** As the form offers it: one of ODK's kinds in an ODK project, ROBOT's method elsewhere. */
+        String label(boolean odk) {
+            return odk ? kindLabel(kind) : method.getDisplayName();
+        }
+    }
+
+    /**
+     * D10, E4 (1.156.0): what a new module makes HermiT find equal that no axiom says is - ODK's
+     * release stops on it ({@code robot reason --equivalent-classes-allowed asserted-only}) - said
+     * when the module is made, with the first of the smaller methods ODK offers that adds no such
+     * equality: in an ODK project its minimal module, then STAR, then TOP; elsewhere STAR, then
+     * TOP, then ROBOT's subset. UO's units, each a class with one member, made
+     * {@code giga base pair} equal to {@code base pair} in the BOT module of {@code gram}, and
+     * until now only Release said so.
+     */
+    static ModuleAdvice equivalenceAdvice(OWLOntology edit, OWLOntology source,
+            OWLOntology module, IRI moduleIri, List<IRI> terms, TermExtract.Method used,
+            TermExtract.Options options, boolean odk, OWLReasonerFactory hermit, long millis) {
+        OWLOntology without = ModuleCheck.merged(edit, moduleIri, null);
+        OWLOntology with = ModuleCheck.merged(edit, moduleIri, module.getAxioms());
+        ModuleCheck.Result found = ModuleCheck.of(with, without, hermit, millis);
+        if (found.timedOut()) {
+            return new ModuleAdvice(null, "HermiT had no answer within " + (millis / 1000)
+                    + " s on whether the new module makes classes equal that no axiom says are;"
+                    + " Release's reasoner checks it.");
+        }
+        if (found.failure() != null) {
+            return new ModuleAdvice(null, "HermiT could not reason over the ontology with the"
+                    + " new module (" + found.failure() + "), so whether the module makes classes"
+                    + " equal that no axiom says are was not checked; Release's reasoner checks"
+                    + " it.");
+        }
+        if (found.inconsistent()) {
+            return new ModuleAdvice("With the new module the ontology is inconsistent for HermiT,"
+                    + " and without it, it is not. Release stops on that.", null);
+        }
+        if (found.newEquivalences().isEmpty()) {
+            return new ModuleAdvice(null, null);
+        }
+        StringBuilder warning = new StringBuilder("HermiT finds that the new module makes ")
+                .append(equalPairs(found.newEquivalences(), with))
+                .append(" ODK's release stops on such an equality (robot reason"
+                        + " --equivalent-classes-allowed asserted-only).");
+        List<String> tried = new ArrayList<String>();
+        for (Smaller smaller : Smaller.values()) {
+            if (!smaller.offered(odk) || smaller.method == used) {
+                continue;
+            }
+            OWLOntology alternative = null;
+            boolean extractedHere = false;
+            try {
+                if (smaller == Smaller.MINIMAL) {
+                    OWLOntology bot = used == TermExtract.Method.BOT ? module
+                            : extractForTheCheck(source, terms, TermExtract.Method.BOT, options);
+                    alternative = minimalModuleLogic(bot, terms);
+                    if (bot != module) {
+                        bot.getOWLOntologyManager().removeOntology(bot);
+                    }
+                } else {
+                    alternative = extractForTheCheck(source, terms, smaller.method, options);
+                    extractedHere = true;
+                }
+                ModuleCheck.Result itsOwn = ModuleCheck.of(
+                        ModuleCheck.merged(edit, moduleIri, alternative.getAxioms()), without,
+                        hermit, millis);
+                if (!itsOwn.timedOut() && itsOwn.failure() == null && !itsOwn.inconsistent()
+                        && itsOwn.newEquivalences().isEmpty()) {
+                    return new ModuleAdvice(warning.append(" Imported as \"")
+                            .append(smaller.label(odk))
+                            .append("\", it adds no such equality: that module has ")
+                            .append(smaller == Smaller.MINIMAL ? "at most " : "")
+                            .append(counted(alternative.getLogicalAxiomCount(), "logical axiom"))
+                            .append(", against ").append(module.getLogicalAxiomCount())
+                            .append(" in this one")
+                            .append(smaller == Smaller.MINIMAL
+                                    ? ", and the form asks for the source's base IRIs." : ".")
+                            .toString(), null);
+                }
+            } catch (RuntimeException cannot) {
+                // A module ROBOT will not make is a method that cannot be named.
+            } finally {
+                if (extractedHere && alternative != null) {
+                    alternative.getOWLOntologyManager().removeOntology(alternative);
+                }
+            }
+            tried.add("\"" + smaller.label(odk) + "\"");
+        }
+        if (tried.size() == 1) {
+            warning.append(" ").append(tried.get(0)).append(" does not avoid it either.");
+        } else if (tried.size() == 2) {
+            warning.append(" Neither ").append(tried.get(0)).append(" nor ").append(tried.get(1))
+                    .append(" avoids it.");
+        } else if (tried.size() > 2) {
+            warning.append(" None of ")
+                    .append(String.join(", ", tried.subList(0, tried.size() - 1)))
+                    .append(" and ").append(tried.get(tried.size() - 1)).append(" avoids it.");
+        }
+        return new ModuleAdvice(warning.append(" If the classes are meant to be equal, an"
+                + " equivalence axiom that says so lets Release pass.").toString(), null);
+    }
+
+    /** A module made only to be checked, under an IRI of its own, so that nothing clashes. */
+    private static OWLOntology extractForTheCheck(OWLOntology source, List<IRI> terms,
+            TermExtract.Method method, TermExtract.Options options) {
+        return TermExtract.run(source, terms, method,
+                IRI.create("urn:ontoboard:module-check:" + java.util.UUID.randomUUID()), options)
+                .getModule();
+    }
+
+    /**
+     * ODK's minimal module, as far as its logic goes: the BOT module without every axiom about a
+     * class or an individual outside the terms - its last step, {@code remove --select complement
+     * --select "classes individual annotation-properties"}. ODK also takes out the source's
+     * external axioms before that, which can only leave fewer, so an equality this one does not
+     * bring, ODK's does not bring either.
+     */
+    static OWLOntology minimalModuleLogic(OWLOntology bot, java.util.Collection<IRI> terms) {
+        java.util.Set<IRI> kept = new java.util.HashSet<IRI>(terms);
+        java.util.Set<OWLAxiom> axioms = new java.util.HashSet<OWLAxiom>();
+        for (OWLAxiom axiom : bot.getLogicalAxioms()) {
+            boolean inside = true;
+            for (org.semanticweb.owlapi.model.OWLClass cls : axiom.getClassesInSignature()) {
+                inside &= cls.isBuiltIn() || kept.contains(cls.getIRI());
+            }
+            for (org.semanticweb.owlapi.model.OWLNamedIndividual individual
+                    : axiom.getIndividualsInSignature()) {
+                inside &= kept.contains(individual.getIRI());
+            }
+            if (inside) {
+                axioms.add(axiom);
+            }
+        }
+        try {
+            return OWLManager.createOWLOntologyManager().createOntology(axioms);
+        } catch (org.semanticweb.owlapi.model.OWLOntologyCreationException cannot) {
+            throw new IllegalStateException("could not hold the minimal module", cannot);
+        }
+    }
+
+    /** "'alpha' and 'gamma' equal, which no axiom says.", or the pairs, five of them named. */
+    private static String equalPairs(List<ModuleCheck.Pair> pairs, OWLOntology labels) {
+        List<String> named = new ArrayList<String>();
+        for (ModuleCheck.Pair pair : pairs) {
+            named.add("'" + DisplayLabels.forEntity(labels, pair.first()) + "' and '"
+                    + DisplayLabels.forEntity(labels, pair.second()) + "'");
+        }
+        if (named.size() == 1) {
+            return named.get(0) + " equal, which no axiom says.";
+        }
+        return named.size() + " pairs of classes equal, which no axiom says: "
+                + String.join("; ", named.subList(0, Math.min(5, named.size())))
+                + (named.size() > 5 ? " and " + (named.size() - 5) + " more." : ".");
     }
 
     /**
