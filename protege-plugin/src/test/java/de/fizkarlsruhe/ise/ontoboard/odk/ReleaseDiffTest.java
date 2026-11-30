@@ -648,7 +648,8 @@ class ReleaseDiffTest {
                 factory.getOWLObjectSomeValuesFrom(r, cls("X"))));
         manager.addAxiom(before, factory.getOWLSubClassOfAxiom(cls("D"), under));
 
-        ReleaseDiff diff = ReleaseDiff.between(before, ReleaseHistory.asReleased(after));
+        ReleaseDiff diff = ReleaseDiff.between(before, ReleaseHistory.asReleased(after,
+                ReleaseReasoners.factory("HermiT")));
 
         assertEquals(java.util.Collections.emptyList(), diff.getChanges());
     }
@@ -677,7 +678,8 @@ class ReleaseDiffTest {
         declare(before, "Imported");
         declare(before, "Own");
 
-        ReleaseDiff diff = ReleaseDiff.between(before, ReleaseHistory.asReleased(after));
+        ReleaseDiff diff = ReleaseDiff.between(before, ReleaseHistory.asReleased(after,
+                ReleaseReasoners.factory("HermiT")));
 
         assertEquals(java.util.Collections.emptyList(), diff.getChanges());
     }
@@ -703,7 +705,8 @@ class ReleaseDiffTest {
         manager.addAxiom(before, factory.getOWLDeclarationAxiom(source));
         declare(before, "Imported");
 
-        ReleaseDiff diff = ReleaseDiff.between(before, ReleaseHistory.asReleased(after));
+        ReleaseDiff diff = ReleaseDiff.between(before, ReleaseHistory.asReleased(after,
+                ReleaseReasoners.factory("HermiT")));
 
         assertEquals(java.util.Collections.emptyList(), diff.getChanges());
     }
