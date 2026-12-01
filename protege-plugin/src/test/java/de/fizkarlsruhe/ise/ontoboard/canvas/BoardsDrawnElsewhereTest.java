@@ -24,13 +24,18 @@ import org.junit.jupiter.api.Test;
  * UI and DejaVu Sans, which the tests had drawn it in, did not. PatternBoardsTest writes every
  * board as the router was given it, and those boards are kept under
  * {@code src/test/resources/board-replay/}: routed here, they are routed as where they were drawn.
+ * {@code fonts/}: that board in the eight fonts. {@code macos/}: basicplan and the five patterns as
+ * the second macOS run wrote them, where a change of the router to keep lines off arrowheads ran an
+ * arrow 10px beside a lane for 80px. {@code dejavu-sans/}: trajectory as Linux draws it, which a
+ * change that would have cured basicplan sent two arrows side by side for 67px on.
  *
  * <p>Their lines only: JGraphX places the labels in the fonts of the system that draws them. A
  * board the router had no time to spare for there is left out - notepattern, which the clock stops
  * somewhere different each time.
  *
- * <p>{@code -Dontoboard.replayDir} reads another folder of such files - another system's, or this
- * one's in another font.
+ * <p>{@code -Dontoboard.replayDir} reads other folders of such files, separated by {@code ;} -
+ * another system's, as a CI job's {@code surefire-reports/board-replay/}, or this one's in another
+ * font.
  */
 class BoardsDrawnElsewhereTest {
 
@@ -40,9 +45,12 @@ class BoardsDrawnElsewhereTest {
     @Test
     void boardsDrawnInOtherFontsAreRoutedHereAsCleanlyAsTheRulesSay() throws IOException {
         List<File> files = new ArrayList<File>();
-        try (java.util.stream.Stream<java.nio.file.Path> found = Files.walk(FOLDER.toPath())) {
-            found.filter(path -> path.toString().endsWith(".tsv")).sorted()
-                    .forEach(path -> files.add(path.toFile()));
+        for (String folder : FOLDER.getPath().split(";")) {
+            try (java.util.stream.Stream<java.nio.file.Path> found =
+                    Files.walk(new File(folder).toPath())) {
+                found.filter(path -> path.toString().endsWith(".tsv")).sorted()
+                        .forEach(path -> files.add(path.toFile()));
+            }
         }
         assertTrue(!files.isEmpty(), "no boards in " + FOLDER.getAbsolutePath());
         List<String> wrong = new ArrayList<String>();

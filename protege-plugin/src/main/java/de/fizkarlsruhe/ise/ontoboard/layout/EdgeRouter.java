@@ -88,6 +88,23 @@ public final class EdgeRouter {
     /** What each pixel closer than {@link #APART} beside a line already there costs. */
     static final double BESIDE = 8;
 
+    /**
+     * How many times {@link #BESIDE} a step beside a lane of the hierarchy costs - one a class's
+     * subclass lines run along - since an arrow beside it reads as one more subclass line (1.156.0).
+     * The macOS job drew basicplan with "hasMainGoal" 10px beside plan's lane for 80px, rather
+     * than round goal's other side.
+     */
+    private static final double BESIDE_A_LANE = 2;
+
+    /**
+     * What a point another line has costs, on top of {@code SHARED}, while a line looks for a way
+     * clear of every arrowhead (1.156.0): two arrows into plan shared one for 37px on the macOS
+     * job's basicplan; closing such points altogether sent two arrows into trajectory's Fix side by
+     * side for 67px in DejaVu Sans. Every value from 150 to 800 left every board of the Mac, Segoe
+     * UI and DejaVu Sans clean; 0 and 1,000 did not.
+     */
+    private static final double SHARED_WHILE_KEEPING_OFF_HEADS = 450;
+
     /** What each pixel under another line's label costs: it would be hidden under the chip. */
     static final double UNDER_A_LABEL = 8;
 
@@ -2021,7 +2038,8 @@ public final class EdgeRouter {
             goalStamp++;
             List<double[]> aims = new ArrayList<double[]>();
             for (Port port : goals) {
-                double cost = costOf(port, to, sides, true, share);
+                double cost = costOf(port, to, sides, true, share)
+                        + (headsClosed && port.uses > 0 ? SHARED_WHILE_KEEPING_OFF_HEADS : 0);
                 if (cost == Double.MAX_VALUE
                         || goalSeen[port.point] == goalStamp && goalCost[port.point] <= cost) {
                     continue;
@@ -2039,7 +2057,8 @@ public final class EdgeRouter {
             open.clear();
             for (int k = 0; k < starts.length; k++) {
                 Port port = starts[k];
-                double cost = costOf(port, from, sides, false, share);
+                double cost = costOf(port, from, sides, false, share)
+                        + (headsClosed && port.uses > 0 ? SHARED_WHILE_KEEPING_OFF_HEADS : 0);
                 int i = port.point / rows;
                 int j = port.point % rows;
                 if (cost == Double.MAX_VALUE || i < window[0] || i > window[2] || j < window[1]
@@ -2130,10 +2149,12 @@ public final class EdgeRouter {
                     int over = along == ACROSS ? 1 : rows;
                     for (int n = 1; n <= beside; n++) {
                         if (besideOf(along, step, n) && theirs(along, step + n * over, owner)) {
-                            through += BESIDE * pitch;
+                            through += BESIDE * pitch
+                                    * (who[along][step + n * over] > 0 ? BESIDE_A_LANE : 1);
                         }
                         if (besideOf(along, step, -n) && theirs(along, step - n * over, owner)) {
-                            through += BESIDE * pitch;
+                            through += BESIDE * pitch
+                                    * (who[along][step - n * over] > 0 ? BESIDE_A_LANE : 1);
                         }
                     }
                     // Crossing: running into a point where a line passes the other way.
