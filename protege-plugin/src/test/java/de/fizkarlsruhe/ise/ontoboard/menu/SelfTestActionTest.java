@@ -1,6 +1,8 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -101,6 +103,97 @@ class SelfTestActionTest {
                 SelfTestAction.QUALITY_ROW, "0 findings, 0 of them errors"));
         assertEquals("the sample's 12 findings, as expected", SelfTestAction.reported(
                 SelfTestAction.QUALITY_ROW, "12 findings, 0 of them errors"));
+    }
+
+    // ------------------------------------------------------------------ J1: a class gone missing
+
+    /**
+     * J1 (1.155.0 study, T0): "Window > Tabs > OntoBoard FAILED: opening or closing the tab threw
+     * java.lang.NoClassDefFoundError: com/google/common/base/Optional", and nothing in the row said
+     * what to do. It now says to restart Protégé, keeps the class that could not be reached, and
+     * quotes Protégé's own log line about its plugins.
+     */
+    @Test
+    void aLinkageErrorOnTheTabSaysToRestartProtege() {
+        String said = SelfTestAction.whyTheTabFailed(
+                new NoClassDefFoundError("com/google/common/base/Optional"), "Refreshing bundles...");
+
+        assertTrue(said.contains("Restart Protégé"), said);
+        assertTrue(said.contains("com/google/common/base/Optional"), said);
+        assertTrue(said.contains("Refreshing bundles..."), said);
+    }
+
+    @Test
+    void anOrdinaryExceptionIsDescribedAsBefore() {
+        assertEquals("opening or closing the tab threw java.lang.IllegalStateException: x",
+                SelfTestAction.whyTheTabFailed(new IllegalStateException("x"), null));
+    }
+
+    /** Without a log line there is no quotation, and no "null" in the sentence. */
+    @Test
+    void aLinkageErrorWithoutALogLineQuotesNothing() {
+        String said = SelfTestAction.whyTheTabFailed(new NoClassDefFoundError("x/Y"), null);
+
+        assertTrue(said.contains("Restart Protégé"), said);
+        assertFalse(said.contains("null"), said);
+        assertFalse(said.contains("log says"), said);
+    }
+
+    /**
+     * The row says whose code asked for the class: the first frame outside the JDK and Felix. The
+     * participant's report could not tell OntoBoard's code from another plugin's (ruling J1-R2).
+     */
+    @Test
+    void aLinkageErrorSaysWhereItWasThrown() {
+        NoClassDefFoundError broke = new NoClassDefFoundError("com/google/common/base/Optional");
+        broke.setStackTrace(new StackTraceElement[] {
+            new StackTraceElement("java.lang.ClassLoader", "loadClass", "ClassLoader.java", 1),
+            new StackTraceElement("org.apache.felix.framework.BundleWiringImpl",
+                    "findClassOrResourceByDelegation", "BundleWiringImpl.java", 2),
+            new StackTraceElement("org.example.otherplugin.Listener", "selectionChanged",
+                    "Listener.java", 42),
+            new StackTraceElement("de.fizkarlsruhe.ise.ontoboard.views.SchemaCanvasView",
+                    "initialiseOWLView", "SchemaCanvasView.java", 7),
+        });
+
+        String said = SelfTestAction.whyTheTabFailed(broke, null);
+
+        assertTrue(said.contains("org.example.otherplugin.Listener.selectionChanged"), said);
+        assertFalse(said.contains("BundleWiringImpl"), said);
+        assertFalse(said.contains("SchemaCanvasView"), said);
+    }
+
+    /**
+     * The line quoted is the last one of this session in which Protégé says its plugins changed:
+     * the installer's "requires a restart", its "Copied the ... plugin", its launcher's "Found
+     * duplicate plugin/bundle". A line from an earlier session (before the last start banner) is
+     * not this session's news.
+     */
+    @Test
+    void theLastPluginChangeOfThisSessionIsQuoted(@TempDir File temp) throws IOException {
+        File log = new File(temp, "protege.log");
+        Files.write(log.toPath(), Arrays.asList(
+                "2026-11-20 10:00:00.000 [main] INFO  Launcher    -- Initialising and Starting the OSGi Framework --",
+                "2026-11-20 10:05:00.000 [Installing plugins thread] INFO  PluginInstaller    Copied the Cellfie plugin to cellfie-2.2.4.jar in the plugins directory",
+                "2026-11-26 21:31:00.000 [main] INFO  Launcher    -- Initialising and Starting the OSGi Framework --",
+                "2026-11-26 21:31:39.254 [Installing plugins thread] INFO  PluginInstaller    The SWRLTab plugin requires a restart of Protégé",
+                "2026-11-26 21:31:40.000 [AWT-EventQueue-0] INFO  OntoBoardStartup    OntoBoard self-check: PASS 11/11"),
+                StandardCharsets.UTF_8);
+
+        assertEquals("2026-11-26 21:31:39.254 [Installing plugins thread] INFO  PluginInstaller    "
+                + "The SWRLTab plugin requires a restart of Protégé", SelfTestAction.lastPluginChange(log));
+    }
+
+    @Test
+    void aLogWithoutPluginChangesGivesNothing(@TempDir File temp) throws IOException {
+        File log = new File(temp, "protege.log");
+        Files.write(log.toPath(), Arrays.asList(
+                "2026-11-26 21:31:00.000 [main] INFO  Launcher    -- Initialising and Starting the OSGi Framework --",
+                "2026-11-26 21:31:40.000 [AWT-EventQueue-0] INFO  OntoBoardStartup    OntoBoard self-check: PASS 11/11"),
+                StandardCharsets.UTF_8);
+
+        assertNull(SelfTestAction.lastPluginChange(log));
+        assertNull(SelfTestAction.lastPluginChange(new File(temp, "no-such.log")));
     }
 
     // ------------------------------------------------------------------ an ODK project

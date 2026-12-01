@@ -15,7 +15,7 @@
     <owl:Ontology rdf:about="http://www.ontologydesignpatterns.org/cp/owl/persons.owl">
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/agentrole.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/description.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents persons as agents, either natural or social: a social person, such as an organization or an office, acts through an agent that acts for it, and is introduced by a description, such as the charter that establishes an office.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Persons Pattern</dcterms:title>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label moved to skos:prefLabel x7; label added x5; term declared x3;
 - header: dcterms:title &quot;Persons Pattern&quot; - the library&apos;s name for the pattern

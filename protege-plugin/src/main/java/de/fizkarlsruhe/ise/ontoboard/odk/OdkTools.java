@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.odk;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.BuildInfo;
 import de.fizkarlsruhe.ise.ontoboard.odk.seed.OdkPin;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener;
 import java.io.File;
 import java.io.IOException;
@@ -107,6 +108,10 @@ final class OdkTools {
         tools.put("dicer-cli", new Dicer());
         tools.put("check-rdfxml", new CheckRdfXml());
         tools.put("curl", new OdkCurl(stopped));
+        // E7 (1.156.0): update_patterns' download, and the mirrors ODK fetches with wget.
+        tools.put("wget", new OdkWget(stopped));
+        // E7 (1.156.0): public_release's gh release create, by the GitHub CLI, after asking.
+        tools.put("gh", new OdkGh(ProcessRunner.real(), OdkGh.IN_A_DIALOG));
         tools.put("sed", new OdkSed());
         tools.put("dosdp-tools", new DosdpToolsRun(dosdpHome, DosdpToolsRun::onThisMachine,
                 stopped));

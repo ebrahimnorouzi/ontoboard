@@ -72,6 +72,39 @@ class RenamedMenuItemsTest {
         assertTrue(found.isEmpty(), String.join("\n", found));
     }
 
+    /**
+     * D13 (1.156.0): Knowledge graph &gt; Build from sheets... opened a dialog titled "Template",
+     * the item's name before 1.155.0. A dialog titled with a name alone carries its operation's
+     * name, which is its menu item's. One that names the term it is about ("Note on " and the
+     * term) is not held to it.
+     */
+    @Test
+    void theDialogIsTitledAsTheMenuItem() throws Exception {
+        Pattern operation = Pattern.compile(
+                "operationName\\(\\)\\s*\\{\\s*return\\s+\"([^\"]*)\"");
+        Pattern title = Pattern.compile(
+                "ParameterDialog\\.show\\(getOWLWorkspace\\(\\),\\s*\"([^\"]*)\",");
+        List<String> found = new ArrayList<String>();
+        int checked = 0;
+        for (File source : javaUnder(new File("src/main/java"))) {
+            String text = new String(Files.readAllBytes(source.toPath()), StandardCharsets.UTF_8);
+            Matcher named = operation.matcher(text);
+            if (!named.find()) {
+                continue;
+            }
+            Matcher titled = title.matcher(text);
+            while (titled.find()) {
+                checked++;
+                if (!titled.group(1).equals(named.group(1))) {
+                    found.add(source.getName() + " titles its dialog \"" + titled.group(1)
+                            + "\", its operation is \"" + named.group(1) + "\"");
+                }
+            }
+        }
+        assertTrue(checked > 20, "the dialogs were found: " + checked);
+        assertTrue(found.isEmpty(), String.join("\n", found));
+    }
+
     @Test
     void theDeckGeneratorAsksForTheItemsByTheirNames() throws Exception {
         File generator = new File("../tools/build-deck.py");

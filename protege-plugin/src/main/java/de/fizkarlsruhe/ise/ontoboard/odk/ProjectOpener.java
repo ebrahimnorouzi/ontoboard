@@ -56,6 +56,44 @@ public final class ProjectOpener {
         return placeholders.get(at);
     }
 
+    /**
+     * Before a project opens whose ranges name others and not this person: offers their block.
+     *
+     * @param ask given the question, whether to allocate
+     * @return the block written; null when nothing was asked, or no was answered
+     */
+    static IdRanges.Range offerBeforeOpening(File editFile, String editor,
+            java.util.function.Predicate<String> ask) throws java.io.IOException {
+        TermMinter minter = TermMinter.forOntologyFile(editFile, editor);
+        File rangesFile = TermMinter.findRangesFile(editFile);
+        if (rangesFile == null || !minter.rangesLeaveYouOut()) {
+            return null;
+        }
+        long block = RangeAllocation.suggestedBlockSize(rangesFile);
+        if (!ask.test(offerQuestion(editor, minter.getRanges().owners(), block,
+                rangesFile.getName()))) {
+            return null;
+        }
+        return RangeAllocation.allocate(rangesFile, editor, block).rangeFor(editor);
+    }
+
+    /**
+     * What is asked before a project opens whose ranges name others and not this person (E1,
+     * 1.156.0): their name, the block's size, where it goes, and what happens otherwise.
+     */
+    static String offerQuestion(String editor, java.util.Collection<String> owners, long block,
+            String rangesFileName) {
+        return "This project's ID ranges name " + String.join(", ", owners) + ", and not you, "
+                + editor + ".\n\nOntoBoard can add a block of "
+                + String.format(java.util.Locale.ROOT, "%,d", block) + " identifiers in your "
+                + "name to " + rangesFileName + " before the project opens, "
+                // One literal: MenuPathsInMessagesTest reads a menu path within one.
+                + "as Project > ID ranges... does, "
+                + "so that new terms are numbered from your own block. Commit "
+                + rangesFileName + " so that nobody else takes the same block.\n\n"
+                + "No writes nothing; the project opens, and Protege asks which range is yours.";
+    }
+
     /** The question before the project opens, in words; what goes wrong is said, and it opens. */
     private static void claimARangeFirst(Component parent, File editFile) {
         final String editor = de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator.editorName(editFile);
@@ -74,6 +112,20 @@ public final class ProjectOpener {
                     + "written into " + rangesFile.getName() + ": " + notClaimed.getMessage()
                     + "\n\nThe project opens, and Protege asks which range is yours."),
                     "Range not claimed", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        // E1 (1.156.0): ranges that name others and not you - a project made by somebody else,
+        // or by OntoBoard 1.135.2 - offer your block, before Protégé asks on its own.
+        try {
+            offerBeforeOpening(editFile, editor, question -> JOptionPane.showConfirmDialog(
+                    parent, ProjectWizard.wrapped(question), "A block of identifiers for you",
+                    JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
+                    == JOptionPane.YES_OPTION);
+        } catch (java.io.IOException | RuntimeException notAllocated) {
+            JOptionPane.showMessageDialog(parent, ProjectWizard.wrapped("Your block was not "
+                    + "written into " + rangesFile.getName() + ": " + notAllocated.getMessage()
+                    + "\n\nThe project opens, and Protege asks which range is yours."),
+                    "Block not allocated", JOptionPane.WARNING_MESSAGE);
         }
     }
 

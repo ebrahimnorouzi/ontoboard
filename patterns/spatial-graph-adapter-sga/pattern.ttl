@@ -10,13 +10,15 @@
 
 <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern> rdf:type owl:Ontology ;
                                                                     dcterms:description "Diagram (this article has no graphical representation) | Intent: | Link to OWL File: https://raw.githubusercontent.com/HollyFerguson/Spatial-Graph-Adapter-Pattern/master/SGA\\Protege\\OWL.owlPDF of SGA Pattern Image: Image:USOcore3.pdfTo answer the modern, interdisciplinary questions asked within the Building domain, industry tools and data standards need to become f..."^^xsd:string ;
+                                                                    dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> ;
                                                                     dcterms:title "Spatial Graph Adapter (SGA) Pattern"^^xsd:string ;
-                                                                    rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x14; term declared x2;
+                                                                    rdfs:comment """Curated by OntoBoard 1.156.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x15; term declared x3;
 - header: dcterms:title \"Spatial Graph Adapter (SGA) Pattern\" - the library's name for the pattern
 - header: dcterms:description - the library's description of the pattern
 - axiom removed: ObjectPropertyDomain(<http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#hasType> <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#Attribute>) - two rdfs:domain axioms mean their intersection, and the pattern makes Attribute and ContextualizedRelation disjoint while each has exactly one hasType - so both were unsatisfiable; the domain is their union, the one reading under which both classes' own restrictions hold
 - axiom added: ObjectPropertyDomain(<http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#hasType> ObjectUnionOf(<http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#Attribute> <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#ContextualizedRelation>)) - two rdfs:domain axioms mean their intersection, and the pattern makes Attribute and ContextualizedRelation disjoint while each has exactly one hasType - so both were unsatisfiable; the domain is their union, the one reading under which both classes' own restrictions hold
 - axiom removed: ObjectPropertyDomain(<http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#hasType> <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#ContextualizedRelation>) - replaced by the union above
+- header: dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> - https://raw.githubusercontent.com/HollyFerguson/Spatial-Graph-Adapter-Pattern/master/LICENSE
 Each change is listed under \"curated\" in the pattern's metadata.json in OntoBoard's pattern library."""@en .
 
 #################################################################
@@ -26,6 +28,11 @@ Each change is listed under \"curated\" in the pattern's metadata.json in OntoBo
 ###  http://purl.org/dc/terms/description
 dcterms:description rdf:type owl:AnnotationProperty ;
                     rdfs:label "Description (DC terms)"@en .
+
+
+###  http://purl.org/dc/terms/license
+dcterms:license rdf:type owl:AnnotationProperty ;
+                rdfs:label "License"@en .
 
 
 ###  http://purl.org/dc/terms/title

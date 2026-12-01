@@ -7,6 +7,7 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,7 +60,9 @@ public class FindTermsAction extends ProtegeOWLAction {
     static final int SHOWN = 500;
 
     private JDialog dialog;
-    private javax.swing.JComboBox<String> where;
+    /** The Ontology box, and the suggestions listed under it (J2). */
+    private JTextField whereField;
+    private JList<String> whereList;
     private JButton load;
     /** The load under way, which the Load button - then saying Stop - can end; null when none. */
     private WebOntology.Attempt loading;
@@ -149,38 +152,28 @@ public class FindTermsAction extends ProtegeOWLAction {
 
         suggested.clear();
         suggested.putAll(suggestions());
-        where = new javax.swing.JComboBox<String>(suggested.keySet().toArray(new String[0]));
-        where.setEditable(true);
-        where.setSelectedItem(startWith == null ? "" : startWith);
-        where.setPrototypeDisplayValue("https://example.org/a-longer-address/of/an/ontology.owl");
-        where.setRenderer(new javax.swing.DefaultListCellRenderer() {
-            private static final long serialVersionUID = 1L;
-
-            @Override
-            public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list,
-                    Object value, int index, boolean selected, boolean focused) {
-                String address = String.valueOf(value);
-                String what = suggested.get(address);
-                return super.getListCellRendererComponent(list, what == null || index < 0
-                        ? address : "<html>" + escape(address) + " &nbsp;<font color=gray>"
-                                + escape(what) + "</font></html>", index, selected, focused);
-            }
-        });
-        where.setToolTipText("<html>A web address - https://... - or the path of an ontology "
-                + "file.<br>The list has this project's imports and some widely used "
-                + "ontologies.<br>The address of a page about an ontology works too: its link "
-                + "to the ontology's file is followed.</html>");
-        ((javax.swing.JTextField) where.getEditor().getEditorComponent())
-                .addActionListener(e -> loadIt());
+        JPanel chooser = sourceChooser(
+                new SourceSuggestions(new LinkedHashMap<String, String>(suggested)), this::loadIt);
+        whereField.setText(startWith == null ? "" : startWith);
+        whereField.setToolTipText("<html>A web address - https://... - or the path of an ontology "
+                + "file.<br>The list under it has this project's imports and some widely used "
+                + "ontologies; typing narrows it.<br>The address of a page about an ontology works "
+                + "too: its link to the ontology's file is followed.</html>");
         JButton browse = new JButton("Browse...");
         browse.addActionListener(e -> browse());
         load = new JButton("Load");
         load.addActionListener(e -> loadIt());
-        JPanel source = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        source.add(new JLabel("Ontology:"));
-        source.add(where);
-        source.add(browse);
-        source.add(load);
+        JPanel besideTheBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        besideTheBox.add(browse);
+        besideTheBox.add(load);
+        JPanel buttonsAtTop = new JPanel(new BorderLayout());
+        buttonsAtTop.add(besideTheBox, BorderLayout.NORTH);
+        JPanel labelAtTop = new JPanel(new BorderLayout());
+        labelAtTop.add(new JLabel("Ontology:"), BorderLayout.NORTH);
+        JPanel source = new JPanel(new BorderLayout(6, 0));
+        source.add(labelAtTop, BorderLayout.WEST);
+        source.add(chooser, BorderLayout.CENTER);
+        source.add(buttonsAtTop, BorderLayout.EAST);
 
         status = new JLabel(targetImport == null ? "Nothing loaded yet."
                 : "Loading " + startWith + "...");
@@ -285,10 +278,137 @@ public class FindTermsAction extends ProtegeOWLAction {
         dialog.setSize(1180, 680);
         dialog.setLocationRelativeTo(getOWLWorkspace());
         dialog.setVisible(true);
-        where.requestFocusInWindow();
+        whereField.requestFocusInWindow();
         if (startWith != null && !startWith.trim().isEmpty()) {
             loadIt();
         }
+    }
+
+    /**
+     * The Ontology box with the suggested ontologies listed under it, narrowed as one types (J2).
+     *
+     * <p>A study participant typed BFO 2020's address by hand: it was the first suggestion of an
+     * editable combo box, behind its small arrow. Here the list is always in sight, six to eight
+     * rows, each with its name, what it is and its address in grey. Nothing in it is chosen for the
+     * person (N2): Enter and Load take the row they picked, or else what they typed. Up and Down
+     * move from the box through the list, and a double-click loads a row.
+     *
+     * @param load given the address or path to load
+     */
+    JPanel sourceChooser(SourceSuggestions suggestions, java.util.function.Consumer<String> load) {
+        DefaultListModel<String> shown = new DefaultListModel<String>();
+        for (String address : suggestions.filter("")) {
+            shown.addElement(address);
+        }
+        JList<String> list = new JList<String>(shown);
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setVisibleRowCount(8);
+        list.setCellRenderer(new javax.swing.DefaultListCellRenderer() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public java.awt.Component getListCellRendererComponent(JList<?> into, Object value,
+                    int index, boolean selected, boolean focused) {
+                String address = String.valueOf(value);
+                String what = suggestions.describe(address);
+                String name = SourceSuggestions.nameOf(what);
+                String rest = name.isEmpty() ? what : what.substring(what.indexOf(" - ") + 3);
+                return super.getListCellRendererComponent(into, "<html>"
+                        + (name.isEmpty() ? "" : "<b>" + escape(name) + "</b> - ") + escape(rest)
+                        + " &nbsp;<font color=gray>" + escape(address) + "</font></html>",
+                        index, selected, focused);
+            }
+        });
+        JTextField field = new JTextField(40);
+        field.getDocument().addDocumentListener(new DocumentListener() {
+            private void narrow() {
+                shown.clear();
+                for (String address : suggestions.filter(field.getText())) {
+                    shown.addElement(address);
+                }
+                list.clearSelection();
+            }
+
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                narrow();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                narrow();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                narrow();
+            }
+        });
+        field.addActionListener(e -> load.accept(pickedOrTyped(field, list)));
+        field.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0),
+                "next suggestion");
+        field.getActionMap().put("next suggestion", new javax.swing.AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (shown.isEmpty()) {
+                    return;
+                }
+                int next = Math.min(list.getSelectedIndex() + 1, shown.size() - 1);
+                list.setSelectedIndex(next);
+                list.ensureIndexIsVisible(next);
+            }
+        });
+        field.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0),
+                "previous suggestion");
+        field.getActionMap().put("previous suggestion", new javax.swing.AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                int previous = list.getSelectedIndex() - 1;
+                if (previous < 0) {
+                    // Back up into the box: nothing picked, so Enter loads what was typed.
+                    list.clearSelection();
+                } else {
+                    list.setSelectedIndex(previous);
+                    list.ensureIndexIsVisible(previous);
+                }
+            }
+        });
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent event) {
+                int row = list.locationToIndex(event.getPoint());
+                if (event.getClickCount() == 2 && row >= 0
+                        && list.getCellBounds(row, row).contains(event.getPoint())) {
+                    load.accept(shown.get(row));
+                }
+            }
+        });
+        list.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0),
+                "load suggestion");
+        list.getActionMap().put("load suggestion", new javax.swing.AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                load.accept(pickedOrTyped(field, list));
+            }
+        });
+        JPanel chooser = new JPanel(new BorderLayout(0, 2));
+        chooser.add(field, BorderLayout.NORTH);
+        chooser.add(new JScrollPane(list), BorderLayout.CENTER);
+        whereField = field;
+        whereList = list;
+        return chooser;
+    }
+
+    /** What Enter and Load load: the row the person picked, or else what they typed. */
+    private static String pickedOrTyped(JTextField field, JList<String> list) {
+        String picked = list.getSelectedValue();
+        return picked != null ? picked : field.getText().trim();
     }
 
     private static JPanel wrap(java.awt.Component component) {
@@ -301,14 +421,14 @@ public class FindTermsAction extends ProtegeOWLAction {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("An ontology to find terms in");
         if (chooser.showOpenDialog(dialog) == JFileChooser.APPROVE_OPTION) {
-            where.setSelectedItem(chooser.getSelectedFile().getAbsolutePath());
+            whereField.setText(chooser.getSelectedFile().getAbsolutePath());
+            whereList.clearSelection();
             loadIt();
         }
     }
 
     private String whereText() {
-        Object typed = where.getEditor().getItem();
-        return typed == null ? "" : typed.toString().trim();
+        return pickedOrTyped(whereField, whereList);
     }
 
     /**
@@ -443,12 +563,16 @@ public class FindTermsAction extends ProtegeOWLAction {
      * {@link WebOntology#SILENT_SECONDS}, and Stop ends it at once.
      */
     private void loadIt() {
+        loadIt(whereText());
+    }
+
+    /** Loads {@code text}, the address or path picked or typed; or stops the load under way. */
+    private void loadIt(final String text) {
         if (loading != null) {
             loading.stop();
             status.setText("Stopping...");
             return;
         }
-        final String text = whereText();
         if (text.isEmpty()) {
             status.setText("Give the ontology's web address, or the path of its file.");
             return;

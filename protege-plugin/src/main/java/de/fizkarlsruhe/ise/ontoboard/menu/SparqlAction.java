@@ -39,10 +39,35 @@ public class SparqlAction extends OntoBoardAction {
 
     private static final String OPTION_MODE = "mode";
     private static final String OPTION_QUERY = "query";
+    private static final String OPTION_ASK = "askAbout";
     private static final String OPTION_OUTPUT = "output";
 
-    private static final String MODE_QUERY = "Run a query I write";
-    private static final String MODE_CHECKS = "Run this project's checks (src/sparql)";
+    static final String MODE_QUERY = "Run a query I write";
+    static final String MODE_CHECKS = "Run this project's checks (src/sparql)";
+
+    /** What a query asks about. */
+    static final String ASK_ASSERTED = "What is asserted";
+    static final String ASK_INFERRED = "What is asserted and what the reasoner concludes";
+
+    /**
+     * Whether a run of this mode, asking about this, reasons first (E5, 1.156.0): a query the
+     * person writes, asked about what the reasoner concludes. Never the project's checks (N16):
+     * they ask what is asserted, as ODK runs them, so their answers stay ODK's.
+     */
+    static boolean reasons(String mode, String askAbout) {
+        return MODE_QUERY.equals(mode) && ASK_INFERRED.equals(askAbout);
+    }
+
+    /** What a query's run says it found, and over what: the reasoner's name, when it reasoned. */
+    static String summary(int rows, String reasoner, String writtenTo) {
+        return rows + (rows == 1 ? " row" : " rows")
+                + (reasoner == null ? ""
+                        : ", over what is asserted and what " + reasoner + " concludes")
+                + (writtenTo == null ? "" : ", written to " + writtenTo);
+    }
+
+    /** Whether the query runs over what the reasoner concludes as well. */
+    private volatile boolean askInferred;
 
     /** A table nobody can read is not more useful than a count; the check mode is unbounded. */
     private static final int MAX_ROWS = 500;
@@ -76,6 +101,17 @@ public class SparqlAction extends OntoBoardAction {
                                 .required()
                                 .help(checksHelp)
                                 .build(),
+                        Parameter.of(OPTION_ASK, "Ask about", Parameter.Kind.CHOICE)
+                                .choices(ASK_ASSERTED, ASK_INFERRED)
+                                .defaultValue(ASK_ASSERTED)
+                                .help("Used only in the first mode. What the reasoner concludes "
+                                        + "is asked over a copy of the ontology with its imports, "
+                                        + "reasoned with the reasoner Release would use: its "
+                                        + "subclasses, class and property assertions, indirect "
+                                        + "ones too - so ?x a C finds an individual of a subclass "
+                                        + "of C. The ontology is not changed.\n\nThe project's "
+                                        + "checks always ask what is asserted, as ODK runs them.")
+                                .build(),
                         Parameter.of(OPTION_QUERY, "Query", Parameter.Kind.MULTILINE)
                                 .defaultValue(SparqlQuery.exampleQuery())
                                 .help("Used only in the first mode. The example finds every class "
@@ -99,6 +135,7 @@ public class SparqlAction extends OntoBoardAction {
             return false;
         }
         runChecks = MODE_CHECKS.equals(chosen.get(OPTION_MODE));
+        askInferred = reasons(chosen.get(OPTION_MODE), chosen.get(OPTION_ASK));
         sparql = chosen.get(OPTION_QUERY);
         String path = chosen.get(OPTION_OUTPUT);
         output = path == null || path.trim().isEmpty() ? null : new File(path.trim());
@@ -111,8 +148,26 @@ public class SparqlAction extends OntoBoardAction {
     }
 
     private OperationResult runOneQuery(OWLOntology ontology) {
-        SparqlQuery.Answer answer = SparqlQuery.run(ontology, sparql);
         OperationResult.Builder result = OperationResult.of(operationName());
+        // E5 (1.156.0): over a reasoned copy, with the reasoner Release would use; in this
+        // background run, since a reasoner can take a while.
+        String reasoner = null;
+        OWLOntology asked = ontology;
+        if (askInferred) {
+            reasoner = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseReasoners.preselected(
+                    fileOf(ontology));
+            try {
+                asked = SparqlQuery.reasonedCopy(ontology,
+                        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseReasoners.factory(reasoner));
+            } catch (Exception cannotReason) {
+                return result.failed(reasoner + " could not reason the ontology, so the query "
+                        + "was not asked: " + cannotReason.getMessage()).build();
+            }
+            result.note("Asked over a copy of the ontology with its imports and what " + reasoner
+                    + " concludes - the reasoner Release would use: subclasses, class and "
+                    + "property assertions, indirect ones too. The ontology is not changed.");
+        }
+        SparqlQuery.Answer answer = SparqlQuery.run(asked, sparql);
 
         if (answer.getColumns().isEmpty()) {
             return result.summary("The query selected no columns.").build();
@@ -132,8 +187,8 @@ public class SparqlAction extends OntoBoardAction {
             SparqlQuery.writeTsv(answer, output);
             result.wrote(output);
         }
-        return result.summary(answer.size() + (answer.size() == 1 ? " row" : " rows")
-                + (output == null ? "" : ", written to " + output.getName())).build();
+        return result.summary(summary(answer.size(), reasoner,
+                output == null ? null : output.getName())).build();
     }
 
     private OperationResult runProjectChecks(OWLOntology ontology) {

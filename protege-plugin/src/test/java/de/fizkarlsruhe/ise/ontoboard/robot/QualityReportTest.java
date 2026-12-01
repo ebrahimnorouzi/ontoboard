@@ -16,7 +16,10 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 
 /**
  * The quality report, end to end against real ROBOT rules and a real ontology.
@@ -180,6 +183,79 @@ class QualityReportTest {
         options.put(QualityReport.OPTION_PROFILE, new File(dir, "nope.txt").getAbsolutePath());
         assertEquals(32, QualityReport.severitiesFor(options).size(),
                 "no usable project profile means ROBOT's 32 defaults, never an empty rule set");
+    }
+
+    /**
+     * A pizza project: its edit file, its configuration - a report that fails on warnings, shows
+     * IRIs and judges the project's own terms - and its profile, which runs missing_label alone.
+     */
+    private static File pizzaProject(File root) throws IOException {
+        File folder = new File(root, "src/ontology");
+        folder.mkdirs();
+        File edit = new File(folder, "pizza-edit.owl");
+        Files.write(edit.toPath(), "<rdf:RDF/>".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(folder, "pizza-odk.yaml").toPath(), ("id: pizza\n"
+                + "uribase: https://example.org\n"
+                + "robot_report:\n"
+                + "  fail_on: WARN\n"
+                + "  use_labels: False\n"
+                + "  use_base_iris: True\n").getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(folder, "profile.txt").toPath(),
+                "ERROR\tmissing_label\n".getBytes(StandardCharsets.UTF_8));
+        return edit;
+    }
+
+    /**
+     * A3 (1.156.0): Quality report in a release file's window - pizza.owl at a project's top, or
+     * under releases/1.0.0/ - read its options beside that file, where no configuration is:
+     * ROBOT's built-in profile and fail_on, labels, and every term judged. A release product
+     * takes all four from the project's edit file.
+     */
+    @Test
+    void aReleaseProductTakesItsOptionsFromTheEditFile(@TempDir File root) throws Exception {
+        File edit = pizzaProject(root);
+        File top = new File(root, "pizza.owl");
+        File kept = new File(root, "releases/1.0.0/pizza.owl");
+        kept.getParentFile().mkdirs();
+        for (File release : new File[] {top, kept}) {
+            Files.write(release.toPath(), "<rdf:RDF/>".getBytes(StandardCharsets.UTF_8));
+
+            Map<String, String> options =
+                    QualityReport.optionsFor(QualityReport.optionsFileFor(release));
+
+            assertEquals(new File(edit.getParentFile(), "profile.txt").getAbsolutePath(),
+                    options.get(QualityReport.OPTION_PROFILE), release.getPath());
+            assertEquals("warn", options.get(QualityReport.OPTION_FAIL_ON), release.getPath());
+            assertEquals("false", options.get(QualityReport.OPTION_LABELS), release.getPath());
+            assertEquals("https://example.org/PIZZA_ https://example.org/pizza",
+                    options.get(QualityReport.OPTION_BASE_IRI), release.getPath());
+        }
+        assertEquals(edit, QualityReport.optionsFileFor(edit), "the edit file is its own");
+    }
+
+    /** A release product's report judges the project's own terms, not BFO's or PROV's. */
+    @Test
+    void onlyTheProjectsOwnTermsAreCounted(@TempDir File root) throws Exception {
+        pizzaProject(root);
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology release = manager.createOntology(IRI.create("https://example.org/pizza.owl"));
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        for (String iri : new String[] {"https://example.org/PIZZA_0000001",
+                "http://purl.obolibrary.org/obo/BFO_0000030", "http://www.w3.org/ns/prov#Entity"}) {
+            manager.addAxiom(release, factory.getOWLDeclarationAxiom(
+                    factory.getOWLClass(IRI.create(iri))));
+            // ROBOT's missing_label asks for a statement besides the type: a comment is one.
+            manager.addAxiom(release, factory.getOWLAnnotationAssertionAxiom(
+                    factory.getRDFSComment(), IRI.create(iri), factory.getOWLLiteral("a class")));
+        }
+        File file = new File(root, "pizza.owl");
+        manager.saveOntology(release, IRI.create(file.toURI()));
+
+        List<QualityFinding> findings = QualityReport.run(release,
+                QualityReport.optionsFor(QualityReport.optionsFileFor(file)));
+
+        assertEquals(java.util.Collections.singletonList("https://example.org/PIZZA_0000001"),
+                subjectsFor(findings, "missing_label"));
     }
 
     /** {@code profile.txt} beside the edit file is what ODK projects ship, including ours. */

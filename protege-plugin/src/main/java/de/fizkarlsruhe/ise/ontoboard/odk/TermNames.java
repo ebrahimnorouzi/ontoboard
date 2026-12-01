@@ -1,6 +1,8 @@
 package de.fizkarlsruhe.ise.ontoboard.odk;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -32,7 +34,6 @@ public final class TermNames {
      *                                  is not spliced: with what to add to it by hand
      */
     public static String choose(String configText, boolean readable, String fileName) {
-        String newline = configText.contains("\r\n") ? "\r\n" : "\n";
         String text = configText.replace("\r\n", "\n");
         Map<String, String> values = valuesOf(text);
         String value = readable ? TermMinter.READABLE_NAMES : TermMinter.NUMBERED_NAMES;
@@ -57,7 +58,90 @@ public final class TermNames {
                 text = OdkYaml.appendTo(text, "namespaces", readableNamespace);
             }
         }
-        return text.replace("\n", newline);
+        return keepingEachEnding(configText, text);
+    }
+
+    /**
+     * {@code edited} - {@code original} with its line endings made {@code \n} and a few lines
+     * changed or added - with each line's own ending (A8, 1.156.0): a line kept, or changed in
+     * its place, ends as it did; a new line ends as the line before it. The file came back with
+     * every line CRLF where one of them was, every line changed for git.
+     */
+    static String keepingEachEnding(String original, String edited) {
+        List<String> oldText = new ArrayList<String>();
+        List<String> oldEnd = new ArrayList<String>();
+        split(original, oldText, oldEnd);
+        List<String> newText = new ArrayList<String>();
+        List<String> newEnd = new ArrayList<String>();
+        split(edited, newText, newEnd);
+        int n = oldText.size();
+        int m = newText.size();
+        // The longest common run of lines, kept: what is between two kept lines was changed.
+        int[][] common = new int[n + 1][m + 1];
+        for (int i = n - 1; i >= 0; i--) {
+            for (int j = m - 1; j >= 0; j--) {
+                common[i][j] = oldText.get(i).equals(newText.get(j)) ? common[i + 1][j + 1] + 1
+                        : Math.max(common[i + 1][j], common[i][j + 1]);
+            }
+        }
+        String[] ending = new String[m];
+        List<Integer> goneOld = new ArrayList<Integer>();
+        List<Integer> cameNew = new ArrayList<Integer>();
+        int i = 0;
+        int j = 0;
+        while (i < n || j < m) {
+            if (i < n && j < m && oldText.get(i).equals(newText.get(j))) {
+                inTheirPlaces(goneOld, cameNew, oldEnd, ending);
+                ending[j++] = oldEnd.get(i++);
+            } else if (j < m && (i == n || common[i][j + 1] >= common[i + 1][j])) {
+                cameNew.add(j++);
+            } else {
+                goneOld.add(i++);
+            }
+        }
+        inTheirPlaces(goneOld, cameNew, oldEnd, ending);
+        int crlf = 0;
+        for (String end : oldEnd) {
+            crlf += "\r\n".equals(end) ? 1 : "\n".equals(end) ? -1 : 0;
+        }
+        String last = crlf > 0 ? "\r\n" : "\n";
+        StringBuilder out = new StringBuilder(edited.length() + m);
+        for (int at = 0; at < m; at++) {
+            String end = "";
+            if (!newEnd.get(at).isEmpty()) {
+                end = ending[at] != null && !ending[at].isEmpty() ? ending[at] : last;
+                last = end;
+            }
+            out.append(newText.get(at)).append(end);
+        }
+        return out.toString();
+    }
+
+    /** Lines changed where they stood keep the endings of the lines they replace, in order. */
+    private static void inTheirPlaces(List<Integer> goneOld, List<Integer> cameNew,
+            List<String> oldEnd, String[] ending) {
+        for (int at = 0; at < Math.min(goneOld.size(), cameNew.size()); at++) {
+            ending[cameNew.get(at)] = oldEnd.get(goneOld.get(at));
+        }
+        goneOld.clear();
+        cameNew.clear();
+    }
+
+    /** The lines of a text, and each one's ending: {@code \r\n}, {@code \n}, or none. */
+    private static void split(String text, List<String> lines, List<String> endings) {
+        int from = 0;
+        while (from < text.length()) {
+            int newline = text.indexOf('\n', from);
+            if (newline < 0) {
+                lines.add(text.substring(from));
+                endings.add("");
+                return;
+            }
+            boolean crlf = newline > from && text.charAt(newline - 1) == '\r';
+            lines.add(text.substring(from, crlf ? newline - 1 : newline));
+            endings.add(crlf ? "\r\n" : "\n");
+            from = newline + 1;
+        }
     }
 
     /** Every value by its path: {@code uribase}, {@code namespaces[1]}. */

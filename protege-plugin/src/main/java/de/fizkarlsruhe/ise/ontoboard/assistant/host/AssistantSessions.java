@@ -28,7 +28,35 @@ public final class AssistantSessions {
     public static void unregister(Object editorKit) {
         if (editorKit != null) {
             VIEWS.remove(editorKit);
+            COLUMNS.remove(editorKit);
         }
+    }
+
+    /** An assistant column, as OntoBoard &gt; Assistant reaches it (H4, 1.156.0). */
+    public interface Column {
+        /** Its Settings, in front. */
+        void showSettings();
+
+        /**
+         * Its chat in front, the cursor in the question box, the selected term the question's
+         * first chip; false, said in the column, when no term is selected.
+         */
+        boolean askAboutSelected();
+    }
+
+    private static final Map<Object, Column> COLUMNS =
+            Collections.synchronizedMap(new WeakHashMap<Object, Column>());
+
+    /** Registers the window's column for the OntoBoard menu, beside the board's adder. */
+    public static void register(Object editorKit, Column column) {
+        if (editorKit != null && column != null) {
+            COLUMNS.put(editorKit, column);
+        }
+    }
+
+    /** The window's assistant column, or null where it has none open. */
+    public static Column columnOf(Object editorKit) {
+        return editorKit == null ? null : COLUMNS.get(editorKit);
     }
 
     /** Whether this window has an assistant column to add to, for enabling the menu item. */

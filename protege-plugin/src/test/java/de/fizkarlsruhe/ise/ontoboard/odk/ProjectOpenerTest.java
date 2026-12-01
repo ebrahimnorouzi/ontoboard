@@ -148,4 +148,69 @@ class ProjectOpenerTest {
             throw new AssertionError("asked");
         }));
     }
+
+    // ---------- a project whose ranges name others, and not you (E1, 1.156.0) ----------
+
+    /** A project made by OntoBoard 1.135.2: one range, its author's, FirstEditor's. */
+    private static File authorsProject(File root) throws Exception {
+        File edit = seededProject(root);
+        Files.copy(new File("src/test/resources/odk/migration/eggboil-1.135.2/src/ontology/"
+                + "eggboil-idranges.owl").toPath(), rangesFile(edit).toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        return edit;
+    }
+
+    private static File rangesFile(File editFile) {
+        return new File(editFile.getParentFile(), "eggboil-idranges.owl");
+    }
+
+    /**
+     * E1 (1.156.0): a ranges file that names its author and not you is not ODK's placeholders, so
+     * nothing was asked before the project opened, and Protégé asked on its own - "No Id Range
+     * Found For Current User". The opener offers your block first; yes writes it, as Project &gt;
+     * ID ranges... does, and the author's block stays.
+     */
+    @Test
+    void aRangesFileWithOnlyTheAuthorsBlockOffersAnAllocationBeforeOpening(@TempDir File root)
+            throws Exception {
+        File edit = authorsProject(root);
+        java.util.List<String> asked = new java.util.ArrayList<String>();
+
+        IdRanges.Range given = ProjectOpener.offerBeforeOpening(edit, "Ada Lovelace", question -> {
+            asked.add(question);
+            return true;
+        });
+
+        assertEquals(1, asked.size());
+        String question = asked.get(0);
+        assertTrue(question.contains("Ada Lovelace") && question.contains("FirstEditor")
+                && question.contains("9,000") && question.contains("Protege asks"), question);
+        assertEquals("Ada Lovelace", given.getAllocatedTo());
+        assertTrue(ranges(edit).contains("allocatedto: \"Ada Lovelace\""), ranges(edit));
+        assertTrue(ranges(edit).contains("allocatedto: \"FirstEditor\""), "the author's stays");
+    }
+
+    @Test
+    void noLeavesTheFileUntouched(@TempDir File root) throws Exception {
+        File edit = authorsProject(root);
+        byte[] before = Files.readAllBytes(rangesFile(edit).toPath());
+
+        assertNull(ProjectOpener.offerBeforeOpening(edit, "Ada Lovelace", question -> false));
+
+        org.junit.jupiter.api.Assertions.assertArrayEquals(before,
+                Files.readAllBytes(rangesFile(edit).toPath()));
+    }
+
+    /** Nobody with a range is asked, nor anybody in ODK's placeholders, which the claim asks. */
+    @Test
+    void anEditorWithARangeIsNotAsked(@TempDir File root) throws Exception {
+        File edit = authorsProject(new File(root, "authors"));
+        assertNull(ProjectOpener.offerBeforeOpening(edit, "FirstEditor", question -> {
+            throw new AssertionError("asked");
+        }));
+        File seeded = seededProject(new File(root, "seeded"));
+        assertNull(ProjectOpener.offerBeforeOpening(seeded, "Ada Lovelace", question -> {
+            throw new AssertionError("asked: the placeholders are the claim's question");
+        }));
+    }
 }

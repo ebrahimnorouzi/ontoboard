@@ -128,6 +128,20 @@ terms and rules off and on.
   without leaving the board.
 - **Keys**: **Tab** makes a subclass of the selected class, **Enter** a sibling; double-click empty
   board for a new class. *?* → *Keyboard shortcuts* lists them all.
+- **Relate two terms**: *Choose target*, and the property of *Create relation*, open a chooser. Type
+  to search the label, the identifier or the IRI; each term says where it comes from, and the tree
+  beside the list shows it under its parents. Nothing is chosen for you: *OK* asks until you
+  choose. *Show every class, not only the board's* offers the rest of the ontology, and a target
+  not on the board is put on it with the relation. Properties that fit the two terms come first.
+- **Sticky notes** are the board's, not the ontology's: they are kept in the board's file, which git
+  shares, and the note's menu says so. *Make it an editorial note…* writes the note as the editor
+  note (`IAO:0000116`) of a class you choose - those the note lies on come first - and takes it off
+  the board. *Edit → Undo* takes the editor note back; the board's own undo brings the note back.
+- **A picture of the board**: *More → Export image...* writes a PNG or an SVG of the whole board -
+  at any zoom, frames and notes included - of what is shown now, or of the selection, with a key of
+  the kinds, lines and namespaces in the picture and none other. Under *Show only this*, the frames
+  are those around what is shown. A PNG too large to make, over 16,384 pixels a side, is refused
+  with the resolution that fits.
 
 ## Good to know
 

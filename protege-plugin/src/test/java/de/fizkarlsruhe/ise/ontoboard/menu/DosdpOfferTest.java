@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.odk.DosdpTools;
 import java.util.Collections;
@@ -47,6 +48,18 @@ class DosdpOfferTest {
         assertNull(DosdpOffer.forBuild("Docker is not running, and OntoBoard's own engine "
                 + "does not run this project either: no Makefile.", refused));
         assertNull(DosdpOffer.forBuild(null, Collections.singletonMap("reason_test", WANTED)));
+    }
+
+    /**
+     * G1 (1.156.0): what is downloaded on first use is said with its licence, as the jar now says
+     * what it carries - DOSDP-Tools 0.19.3 is under the MIT License (its LICENSE at the tag).
+     */
+    @Test
+    void theOfferNamesDosdpToolsLicence() {
+        String asked = DosdpOffer.question(WANTED);
+
+        assertTrue(asked.startsWith(WANTED), asked);
+        assertTrue(asked.contains("MIT License"), asked);
     }
 
     @Test

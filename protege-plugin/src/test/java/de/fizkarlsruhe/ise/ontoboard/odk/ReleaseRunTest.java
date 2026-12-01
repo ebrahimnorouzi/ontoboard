@@ -80,6 +80,56 @@ class ReleaseRunTest {
                 VersionIriShape.of(VersionIriShape.Kind.ODK), EGG, true));
     }
 
+    // ------------------------------------------------------------------ D1: the runs of a release
+
+    /** What a version-only release hands ODK's make as its IRI. */
+    private static final String ONLY = "ANNOTATE_ONTOLOGY_VERSION=annotate -V "
+            + "https://example.org/eggboil/eggboil/1.0.0 --annotation owl:versionInfo 1.0.0";
+
+    /**
+     * D1 (1.155.0 study walk): ODK's import recipes read ANNOTATE_ONTOLOGY_VERSION too, so a
+     * version-only release stamped every refreshed module with the release's one IRI. The modules
+     * are refreshed in a run of their own, with ODK's own IRI for each; the release is then built
+     * from them with the release's IRI - prepare_release with IMP=false, which keeps what
+     * prepare_release does to patterns and components (ruling T10-R1).
+     */
+    @Test
+    void aVersionOnlyShapeRefreshesInARunOfItsOwn() {
+        assertEquals(Arrays.asList(
+                Arrays.asList("make", "refresh-imports", "VERSION=1.0.0"),
+                Arrays.asList("make", "prepare_release", "VERSION=1.0.0", "IMP=false", ONLY,
+                        "REASONER=HermiT")),
+                ReleaseRun.releaseRuns("1.0.0",
+                        VersionIriShape.of(VersionIriShape.Kind.VERSION_ONLY), EGG, true,
+                        "HermiT"));
+        assertEquals(2, ReleaseRun.releaseRuns("1.0.0",
+                VersionIriShape.custom("{ontbase}/v{version}"), EGG, true, null).size(),
+                "any shape without a file part");
+    }
+
+    /** With a file part every module has an IRI of its own: one run, as before. */
+    @Test
+    void odksShapeAndVersionAndFileStayOneRun() {
+        assertEquals(Collections.singletonList(Arrays.asList("make", "prepare_release",
+                "VERSION=1.0.0", "REASONER=ELK")),
+                ReleaseRun.releaseRuns("1.0.0", VersionIriShape.of(VersionIriShape.Kind.ODK),
+                        EGG, true, "ELK"));
+        assertEquals(Collections.singletonList(ReleaseRun.makeArguments("1.0.0",
+                VersionIriShape.of(VersionIriShape.Kind.VERSION_AND_FILE), EGG, true, null)),
+                ReleaseRun.releaseRuns("1.0.0",
+                        VersionIriShape.of(VersionIriShape.Kind.VERSION_AND_FILE), EGG, true,
+                        null));
+    }
+
+    /** Refresh unticked: the modules are not built, so one fast run with the release's IRI. */
+    @Test
+    void uncheckedRefreshIsOneFastRun() {
+        assertEquals(Collections.singletonList(Arrays.asList("make", "prepare_release_fast",
+                "VERSION=1.0.0", ONLY)),
+                ReleaseRun.releaseRuns("1.0.0",
+                        VersionIriShape.of(VersionIriShape.Kind.VERSION_ONLY), EGG, false, null));
+    }
+
     // ------------------------------------------------------------------ the project's own script
 
     @Test

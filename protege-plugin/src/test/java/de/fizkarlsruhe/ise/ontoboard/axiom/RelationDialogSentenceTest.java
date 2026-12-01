@@ -66,21 +66,9 @@ class RelationDialogSentenceTest {
     }
 
     @Test
-    void theSentenceNamesTheChosenPropertyAndFollowsIt() {
-        RelationDialog.Form form = RelationDialog.build(edit, boiling, boiled);
-        form.propertyBox.setSelectedItem("has specified output");
-        assertTrue(form.sentence.getText().contains(
-                "Every egg boiling <b>has specified output</b> some boiled egg."),
-                form.sentence.getText());
-        form.propertyBox.setSelectedItem("has specified input");
-        assertTrue(form.sentence.getText().contains("<b>has specified input</b>"),
-                form.sentence.getText());
-    }
-
-    @Test
     void aRelationThatDoesNotFitIsWarnedAboutBeforeOk() {
         RelationDialog.Form wrongWay = RelationDialog.build(edit, boiled, boiling);
-        wrongWay.propertyBox.setSelectedItem("has specified output");
+        RelationDialogTest.choose(wrongWay, "has specified output");
         assertTrue(wrongWay.warning.isVisible());
         assertTrue(wrongWay.warning.getText().contains("boiled egg is not under completely executed"
                 + " planned process, the domain of has specified output."), wrongWay.warning.getText());
@@ -88,7 +76,7 @@ class RelationDialogSentenceTest {
                 wrongWay.warning.getText());
 
         RelationDialog.Form right = RelationDialog.build(edit, boiling, boiled);
-        right.propertyBox.setSelectedItem("has specified output");
+        RelationDialogTest.choose(right, "has specified output");
         assertFalse(right.warning.isVisible(), right.warning.getText());
     }
 
@@ -96,11 +84,11 @@ class RelationDialogSentenceTest {
     @Test
     void theFieldsKeepTheirHeightWithAWarning() {
         RelationDialog.Form form = RelationDialog.build(edit, boiled, boiling);
-        form.propertyBox.setSelectedItem("has specified output");
+        RelationDialogTest.choose(form, "has specified output");
         form.panel.setSize(form.panel.getPreferredSize());
         layOut(form.panel);
-        assertTrue(form.propertyBox.getHeight() >= form.propertyBox.getPreferredSize().height,
-                "the property list is " + form.propertyBox.getHeight() + " px");
+        assertTrue(form.candidateBox.getHeight() >= form.candidateBox.getPreferredSize().height,
+                "the reading box is " + form.candidateBox.getHeight() + " px");
         assertTrue(form.warning.getHeight() >= form.warning.getPreferredSize().height,
                 "the warning is " + form.warning.getHeight() + " px");
     }

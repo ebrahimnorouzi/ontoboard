@@ -576,4 +576,78 @@ class OdkEngineTest {
         assertEquals(3, Collections.frequency(others, "check-rdfxml"), others.toString());
         assertTrue(outcome.getTranscript().contains("make copy_release_files"));
     }
+
+    /**
+     * update_patterns, run by the engine with OntoBoard's own wget, find and cp (E7, 1.156.0),
+     * held against ODK's own run of it in ODK's image (equivalence/update_patterns, recorded by
+     * generate.py update-patterns): ODK's test project with patterns, its external.txt listing two,
+     * run twice - the second time after one of them changed upstream. A server on this machine
+     * serves what the recording's server served; the files the runs leave are ODK's, byte for byte.
+     */
+    @Test
+    void updatePatternsRunsByTheEngine() throws Exception {
+        File project = new File(temp, "ptt");
+        for (Map.Entry<String, byte[]> file : Goldens.tree(new File(Goldens.root(),
+                "equivalence/dosdp/project")).entrySet()) {
+            File target = new File(project, file.getKey());
+            Files.createDirectories(target.getParentFile().toPath());
+            Files.write(target.toPath(), file.getValue());
+        }
+        sameAge(project);
+        File recorded = new File(Goldens.root(), "equivalence/update_patterns");
+        final Map<String, byte[]> served =
+                new java.util.concurrent.ConcurrentHashMap<String, byte[]>();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] body = served.get(exchange.getRequestURI().getPath().substring(1));
+            exchange.sendResponseHeaders(body == null ? 404 : 200, body == null ? -1 : body.length);
+            if (body != null) {
+                exchange.getResponseBody().write(body);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            String here = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+            String list = new String(Goldens.bytes(new File(recorded, "external.txt")),
+                    StandardCharsets.UTF_8);
+            Files.write(new File(project, "src/patterns/dosdp-patterns/external.txt").toPath(),
+                    list.replace("http://127.0.0.1:8000/", here).getBytes(StandardCharsets.UTF_8));
+            File ptt = new File(project, "src/ontology/ptt-edit.owl");
+            for (int run = 1; run <= 2; run++) {
+                served.clear();
+                served.putAll(Goldens.tree(new File(recorded, "served-" + run)));
+
+                OdkEngine.Outcome outcome = OdkEngine.run(ptt, "update_patterns",
+                        Goldens.makeFixedVariables(), () -> false);
+
+                assertTrue(outcome.isOk(), "run " + run + ": " + outcome.getFailure() + "\n"
+                        + String.join("\n", outcome.getTranscript()));
+                assertEquals(texts(Goldens.tree(new File(recorded,
+                        "after-" + run + "/dosdp-patterns"))), texts(Goldens.tree(
+                                new File(project, "src/patterns/dosdp-patterns")), here),
+                        "src/patterns/dosdp-patterns after run " + run);
+                assertEquals(texts(Goldens.tree(new File(recorded, "after-" + run
+                        + "/tmp-dosdp"))), texts(Goldens.tree(new File(project,
+                                "src/ontology/tmp/dosdp")), here),
+                        "src/ontology/tmp/dosdp after run " + run + ": no backup left");
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Files as text, for a diff that reads; this machine's server's address as the recording's. */
+    private static Map<String, String> texts(Map<String, byte[]> files, String... here) {
+        Map<String, String> texts = new java.util.TreeMap<String, String>();
+        for (Map.Entry<String, byte[]> file : files.entrySet()) {
+            String text = new String(file.getValue(), StandardCharsets.UTF_8);
+            for (String address : here) {
+                text = text.replace(address, "http://127.0.0.1:8000/");
+            }
+            texts.put(file.getKey(), text);
+        }
+        return texts;
+    }
 }

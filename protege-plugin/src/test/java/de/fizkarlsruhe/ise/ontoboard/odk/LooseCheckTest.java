@@ -131,9 +131,11 @@ class LooseCheckTest {
     /**
      * Found by hand in 1.154.0's release check: in a project with a PMDco pattern imported,
      * Check this ontology... failed its quality report on eight errors of PMDco's own terms,
-     * while Build, Quality report... and ODK's test - which ask with the project's profile and
-     * count only the project's own terms - passed the same project. In a project the report is
-     * asked as the project asks it; a file in no project is asked as before.
+     * while Build, Quality report... and ODK's test passed the same project. In a project the
+     * report is asked as the project asks it, with its profile and on what ODK's test reads: the
+     * edit file without its imports (D21, 1.156.0 - before that, the imports with the project's
+     * namespaces kept, which the egg's own robot_report does not ask for). A file in no project
+     * is asked as before.
      */
     @Test
     void inAProjectTheReportCountsTheProjectsOwnTermsWithItsProfile(
@@ -149,15 +151,19 @@ class LooseCheckTest {
         OWLOntology ontology = egg();
         OWLOntologyManager manager = ontology.getOWLOntologyManager();
         OWLDataFactory factory = manager.getOWLDataFactory();
-        // A term of another ontology, as an import brings it, with two labels: ROBOT's
-        // multiple_labels, an error - about a term that is not the project's.
+        // A term of another ontology, in a module the edit file imports, with two labels:
+        // ROBOT's multiple_labels, an error - about a term that is not the project's.
+        IRI moduleIri = IRI.create(EGG + "imports/pmdco_import.owl");
+        OWLOntology module = manager.createOntology(moduleIri);
         OWLClass imported = factory.getOWLClass(IRI.create("https://w3id.org/pmd/co/PMD_0000638"));
-        manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(imported));
+        manager.addAxiom(module, factory.getOWLDeclarationAxiom(imported));
         for (String label : Arrays.asList("fatigue testing process", "fatigue test")) {
-            manager.addAxiom(ontology, factory.getOWLAnnotationAssertionAxiom(
+            manager.addAxiom(module, factory.getOWLAnnotationAssertionAxiom(
                     factory.getRDFSLabel(), imported.getIRI(),
                     factory.getOWLLiteral(label, "en")));
         }
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(ontology,
+                factory.getOWLImportsDeclaration(moduleIri)));
 
         LooseCheck.Line asALooseFile = LooseCheck.run(ontology,
                 LooseCheck.Options.defaults().withoutSecondOpinion()).lines().get(1);
@@ -167,8 +173,9 @@ class LooseCheckTest {
         assertFalse(asALooseFile.passed(), asALooseFile.verdict());
         assertTrue(asALooseFile.verdict().contains("multiple_labels"), asALooseFile.verdict());
         assertTrue(inItsProject.passed(), inItsProject.verdict());
-        assertTrue(inItsProject.verdict().contains("profile.txt")
-                && inItsProject.verdict().contains("own terms"), inItsProject.verdict());
+        assertTrue(inItsProject.verdict().contains("profile.txt"), inItsProject.verdict());
+        assertTrue(inItsProject.details().toString().contains(
+                "the edit file without its imports"), inItsProject.details().toString());
     }
 
     // ------------------------------------------------------------------ the reasoner (1.155.0)

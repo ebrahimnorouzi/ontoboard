@@ -66,6 +66,7 @@ public class ImportsAction extends OntoBoardAction {
         int resolved = 0;
         int moved = 0;
         int untraceable = 0;
+        List<String> empty = new java.util.ArrayList<String>();
         List<String> provenanceNotes = new java.util.ArrayList<String>();
         for (OWLImportsDeclaration declaration : ontology.getImportsDeclarations()) {
             String iri = declaration.getIRI().toString();
@@ -75,16 +76,22 @@ public class ImportsAction extends OntoBoardAction {
             }
             resolved++;
             String mapped = catalogXml == null ? null : Catalog.entryFor(catalogXml, iri);
+            OWLOntology module = getOWLModelManager().getOWLOntologyManager()
+                    .getImportedOntology(declaration);
+            // D4 (1.156.0): a module that resolved with nothing in it is not "resolved" and
+            // left at that - ODK's filter without base IRIs builds one.
+            String state = stateOf(module);
+            if (!state.isEmpty()) {
+                empty.add(shortName(iri));
+            }
 
             // Which upstream release this module holds. The question nobody can answer about an
             // existing project, and the reason import modules go years without being regenerated:
             // regenerating one means guessing what it was cut from.
-            ImportProvenance.Report provenance = ImportProvenance.check(
-                    getOWLModelManager().getOWLOntologyManager()
-                            .getImportedOntology(declaration),
+            ImportProvenance.Report provenance = ImportProvenance.check(module,
                     getOWLModelManager().getOWLOntologyManager());
-            result.row(iri, mapped == null ? "fetched or already loaded" : mapped,
-                    describe(provenance));
+            result.row(iri, (mapped == null ? "fetched or already loaded" : mapped)
+                    + (state.isEmpty() ? "" : " (" + state + ")"), describe(provenance));
             if (provenance.getFreshness() == ImportProvenance.Freshness.MOVED) {
                 moved++;
             }
@@ -151,12 +158,7 @@ public class ImportsAction extends OntoBoardAction {
             }
         }
         if (untraceable > 0) {
-            result.note(untraceable + " import" + (untraceable == 1 ? " records" : "s record")
-                    + " nothing about which upstream release it holds. Modules made with "
-                    + "OntoBoard > Reuse > Find terms in another ontology... "
-                    + "or Reuse > Import terms from a list... record it; an older one has to be "
-                    + "re-extracted before anybody can say what is in it - "
-                    + "OntoBoard > Reuse > Imported terms... does that with Rebuild from the source.");
+            result.note(untraceableNote(untraceable));
         }
 
         if (!missing.isEmpty()) {
@@ -167,11 +169,39 @@ public class ImportsAction extends OntoBoardAction {
                     + ontology.getImportsDeclarations().size()
                     + " imports did not resolve." + notDeclared).build();
         }
-        return result.summary("All " + resolved + " imports resolved, bringing in " + axioms
-                + " axioms."
-                + (moved == 0 ? "" : " " + moved + " of them "
-                        + (moved == 1 ? "was" : "were") + " cut from a release older than the "
-                        + "copy you have open.") + notDeclared).build();
+        return result.summary(resolvedSummary(resolved, axioms, moved, empty, notDeclared))
+                .build();
+    }
+
+    /**
+     * What a module holds, when that is worth a word: "empty: no axioms" for one with nothing in
+     * it, as ODK's filter recipe builds without base IRIs (D4, 1.156.0); "" otherwise, and for
+     * one that is not loaded, which is said as NOT RESOLVED.
+     */
+    static String stateOf(OWLOntology module) {
+        return module != null && module.getAxiomCount() == 0 ? "empty: no axioms" : "";
+    }
+
+    /**
+     * The summary when every import resolved: how many, how many axioms they bring, and which of
+     * them are empty - "All 7 imports resolved" was said of seven with an empty one among them.
+     */
+    static String resolvedSummary(int resolved, int axioms, int moved, List<String> empty,
+            String notDeclared) {
+        String said;
+        if (empty.isEmpty()) {
+            said = "All " + resolved + " imports resolved, bringing in " + axioms + " axioms.";
+        } else if (empty.size() == 1) {
+            said = resolved + " imports resolved, bringing in " + axioms + " axioms - but "
+                    + empty.get(0) + " is empty: no axioms.";
+        } else {
+            said = resolved + " imports resolved, bringing in " + axioms + " axioms - but "
+                    + empty.size() + " of them are empty, with no axioms: "
+                    + String.join(", ", empty.subList(0, empty.size() - 1)) + " and "
+                    + empty.get(empty.size() - 1) + ".";
+        }
+        return said + (moved == 0 ? "" : " " + moved + " of them " + (moved == 1 ? "was" : "were")
+                + " cut from a release older than the copy you have open.") + notDeclared;
     }
 
     /**
@@ -291,4 +321,16 @@ public class ImportsAction extends OntoBoardAction {
     }
 
     /** The ontology's own file, or null when it has never been saved. */
+
+    /** "2 imports record nothing about which upstream release they hold..." (D11). */
+    static String untraceableNote(int untraceable) {
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(untraceable, "import", "imports") + " "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.word(untraceable, "records", "record")
+                + " nothing about which upstream release "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.word(untraceable, "it holds", "they hold") + ". Modules made with "
+                + "OntoBoard > Reuse > Find terms in another ontology... "
+                + "or Reuse > Import terms from a list... record it; an older one has to be "
+                + "re-extracted before anybody can say what is in it - "
+                + "OntoBoard > Reuse > Imported terms... does that with Rebuild from the source.";
+    }
 }

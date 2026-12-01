@@ -529,4 +529,70 @@ class OdkRobotReportTest {
                 "INFO b_rule https://example.org/e/Z", "INFO b_rule https://example.org/e/A"),
                 order);
     }
+
+    // ------------------------------------------------------------------ D21: the menu's count
+
+    /**
+     * D21 (1.156.0): Quality report in the menu counts what the release's report counts - ODK's,
+     * recorded from its own test_fast run on the egg project. ODK reports on $(SRCMERGED), the
+     * edit file without its imports merged with its components, and the egg's robot_report block
+     * does not ask for base IRIs: so the annotation properties ODK's template declares in every
+     * edit file - description, license, title - are reported, and no imported term is. The menu
+     * read the edit file with all its imports and kept the project's own namespaces: the pizzeria
+     * rehearsal's 5 against 8.
+     */
+    @Test
+    void theMenusReportCountsWhatTheReleasesCounts(@TempDir File top) throws Exception {
+        File ontology = EggFixture.write(top, false);
+        File editFile = new File(ontology, "eggboil-edit.owl");
+        OWLOntology edit = openWithItsImports(editFile);
+
+        List<QualityFinding> menu = de.fizkarlsruhe.ise.ontoboard.robot.QualityReport.run(
+                de.fizkarlsruhe.ise.ontoboard.robot.QualityReport.inputFor(edit, editFile),
+                de.fizkarlsruhe.ise.ontoboard.robot.QualityReport.optionsFor(editFile));
+
+        java.util.Map<String, Integer> menuCounts = new java.util.TreeMap<String, Integer>();
+        for (QualityFinding finding : menu) {
+            menuCounts.merge(finding.getSeverity().name() + " " + finding.getRule(), 1,
+                    Integer::sum);
+        }
+        java.util.Map<String, Integer> odkCounts = new java.util.TreeMap<String, Integer>();
+        for (String line : new String(de.fizkarlsruhe.ise.ontoboard.odk.seed.Goldens.equivalence(
+                "test_fast/files/src/ontology/reports/eggboil-edit.owl-obo-report.tsv"),
+                StandardCharsets.UTF_8).split("\r?\n")) {
+            if (line.isEmpty() || line.startsWith("Level\t")) {
+                continue;
+            }
+            String[] cells = line.split("\t");
+            odkCounts.merge(cells[0] + " " + cells[1], 1, Integer::sum);
+        }
+        assertEquals(odkCounts, menuCounts, "ODK's report, then the menu's");
+        assertEquals(3, de.fizkarlsruhe.ise.ontoboard.robot.QualityReport
+                .aboutOdksDeclaredProperties(menu).size(), "description, license and title");
+    }
+
+    /** The edit file as Protégé opens it: its imports through the project's catalog. */
+    private static OWLOntology openWithItsImports(File editFile) throws Exception {
+        File folder = editFile.getParentFile();
+        String xml = text(new File(folder, "catalog-v001.xml"));
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                OWLManager.createOWLOntologyManager();
+        List<org.semanticweb.owlapi.model.IRI> imports =
+                new ArrayList<org.semanticweb.owlapi.model.IRI>();
+        for (String iri : Catalog.mappedIris(xml)) {
+            String path = Catalog.entryFor(xml, iri);
+            File file = path == null ? null : new File(folder, path);
+            if (file != null && file.isFile()) {
+                manager.getIRIMappers().add(new org.semanticweb.owlapi.util.SimpleIRIMapper(
+                        org.semanticweb.owlapi.model.IRI.create(iri),
+                        org.semanticweb.owlapi.model.IRI.create(file.getCanonicalFile())));
+                imports.add(org.semanticweb.owlapi.model.IRI.create(iri));
+            }
+        }
+        for (org.semanticweb.owlapi.model.IRI each : imports) {
+            de.fizkarlsruhe.ise.ontoboard.robot.OntologySource.load(manager, each);
+        }
+        return de.fizkarlsruhe.ise.ontoboard.robot.OntologySource.load(manager,
+                org.semanticweb.owlapi.model.IRI.create(editFile));
+    }
 }

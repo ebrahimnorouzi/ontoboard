@@ -29,11 +29,53 @@ import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
+import org.semanticweb.owlapi.reasoner.OWLReasonerConfiguration;
+import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 class ReleaseHistoryTest {
 
     private static final String NS = "http://example.org/menu#";
     private static final OWLDataFactory DF = OWLManager.getOWLDataFactory();
+
+    /**
+     * D9 (1.156.0): History said 277 logical axioms for pizza 1.1.0 and its RELEASE.md 273. The
+     * four were SWRL rules RO brings, which the OWL API counts as logical axioms and ROBOT's
+     * metric does not. A release is now counted one way, ROBOT's - the rules said apart - by
+     * History, by the record and by Compare.
+     */
+    @Test
+    void historyAndTheRecordCountTheSameLogicalAxioms(@TempDir File root) throws Exception {
+        File release = new File(root, "demo.owl");
+        Files.write(release.toPath(), ("Prefix(:=<https://example.org/demo/>)\n"
+                + "Ontology(<https://example.org/demo.owl>\n"
+                + "Declaration(Class(:A))\nDeclaration(Class(:B))\n"
+                + "Declaration(ObjectProperty(:p))\nDeclaration(ObjectProperty(:q))\n"
+                + "SubClassOf(:A :B)\nObjectPropertyDomain(:p :A)\n"
+                + "DLSafeRule(Body(ClassAtom(:A Variable(<urn:swrl:var#x>)) ObjectPropertyAtom(:p "
+                + "Variable(<urn:swrl:var#y>) Variable(<urn:swrl:var#x>))) Head(ObjectPropertyAtom("
+                + ":q Variable(<urn:swrl:var#y>) Variable(<urn:swrl:var#x>))))\n)\n")
+                .getBytes(StandardCharsets.UTF_8));
+        org.semanticweb.owlapi.model.OWLOntology ontology =
+                OWLManager.createOWLOntologyManager().loadOntologyFromOntologyDocument(release);
+        String robot = null;
+        for (de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements.Measurement measured
+                : de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements.run(ontology,
+                        de.fizkarlsruhe.ise.ontoboard.robot.OntologyMeasurements.Depth.EXTENDED)) {
+            if (org.obolibrary.robot.metrics.MetricsLabels.LOGICAL_AXIOM_COUNT_INCL
+                    .equals(measured.getKey())) {
+                robot = measured.getValue();
+            }
+        }
+
+        assertEquals("2", robot, "ROBOT's own count: the rule is not one");
+        assertEquals(2, ReleaseHistory.countsOf(ontology).getLogicalAxioms());
+        assertEquals(1, ReleaseHistory.countsOf(ontology).getRules());
+        String record = ReleaseRecord.markdown(ReleaseRecord.collect(root, "demo", "1.0.0",
+                "2026-11-27", "a test", null, null, null));
+        assertTrue(record.contains("| Logical axioms, imports included | 2 |"), record);
+        assertTrue(record.contains("| SWRL rules, imports included | 1 |"), record);
+    }
 
     /**
      * Every release, newest first, with what each holds and what changed since the one before.
@@ -576,6 +618,213 @@ class ReleaseHistoryTest {
             copy.setWritable(true);
             copy.delete();
         }
+    }
+
+    /**
+     * A1 (1.156.0): History and Compare reasoned the working copy with ELK, while Release reasons
+     * with the project's reasoner, else HermiT. A parent only HermiT infers - here through q, the
+     * inverse of p, which ELK ignores - showed the working copy's class as moved since a release
+     * that holds it.
+     */
+    @Test
+    void aParentOnlyHermitInfersIsNoMoveWithTheProjectsReasoner(@TempDir File project)
+            throws Exception {
+        release(project, "1.0.0", declare("Dog"), declare("Animal"), declare("Bone"),
+                DF.getOWLSubClassOfAxiom(cls("Dog"), cls("Animal")));
+        OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
+        File edit = editFileReasonedWith(project, null);
+
+        ReleaseHistory.Version hermit = ReleaseHistory.of(
+                ReleaseHistory.releasesOf(project, "menu"), working, edit, null).get(0);
+        editFileReasonedWith(project, "ELK");
+        ReleaseHistory.Version elk = ReleaseHistory.of(
+                ReleaseHistory.releasesOf(project, "menu"), working, edit, null).get(0);
+
+        assertTrue(hermit.getSincePrevious().of(ReleaseDiff.Change.MOVED).isEmpty(),
+                String.valueOf(hermit.getSincePrevious().of(ReleaseDiff.Change.MOVED)));
+        assertFalse(elk.getSincePrevious().of(ReleaseDiff.Change.MOVED).isEmpty(),
+                "with ELK, today's behaviour, Dog moves");
+    }
+
+    /** The view says which reasoner the working copy was reasoned with. */
+    @Test
+    void theViewSaysWhichReasoner(@TempDir File project) throws Exception {
+        release(project, "1.0.0", declare("Dog"));
+        File edit = editFileReasonedWith(project, null);
+
+        ReleaseHistory.Version working = ReleaseHistory.of(
+                ReleaseHistory.releasesOf(project, "menu"), dogUnderAnimalOnlyThroughAnInverse(),
+                edit, null).get(0);
+
+        assertEquals("the working copy reasoned with HermiT, as Release would",
+                working.getReasoning());
+        assertNull(ReleaseHistory.of(ReleaseHistory.releasesOf(project, "menu"), null, null,
+                null).get(0).getReasoning(), "a release is not reasoned again");
+    }
+
+    /** An inconsistent working copy is compared unreasoned, and that is said, not kept quiet. */
+    @Test
+    void aWorkingCopyThatCannotBeReasonedIsSaid(@TempDir File project) throws Exception {
+        release(project, "1.0.0", declare("Dog"));
+        File edit = editFileReasonedWith(project, null);
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology inconsistent = manager.createOntology(IRI.create("http://example.org/menu.owl"));
+        manager.addAxiom(inconsistent, declare("Dog"));
+        manager.addAxiom(inconsistent, DF.getOWLSubClassOfAxiom(cls("Dog"),
+                DF.getOWLObjectComplementOf(cls("Dog"))));
+        manager.addAxiom(inconsistent, DF.getOWLClassAssertionAxiom(cls("Dog"),
+                DF.getOWLNamedIndividual(IRI.create(NS + "rex"))));
+
+        ReleaseHistory.Version working = ReleaseHistory.of(
+                ReleaseHistory.releasesOf(project, "menu"), inconsistent, edit, null).get(0);
+
+        assertEquals("the working copy compared without reasoning: HermiT finds it inconsistent",
+                working.getReasoning());
+    }
+
+    /**
+     * The 1.156.0 review: History reasoned the working copy with HermiT, Release's reasoner, but
+     * with no limit and no way to stop it - where ELK had taken seconds. A reasoner that does not
+     * finish within Release's limit is left, and the copy is compared without reasoning, said.
+     */
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aReasonerThatDoesNotFinishInTimeIsLeftAndSaid() throws Exception {
+        OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
+        NeverFinishes slow = new NeverFinishes();
+
+        ReleaseHistory.AsReleased done = ReleaseHistory.asReleased(working, "Slow", slow, 2000);
+
+        assertEquals("the working copy compared without reasoning: Slow did not finish within "
+                + "2 seconds", done.said());
+        assertEquals(ReleaseHistory.merged(working).getAxioms(), done.ontology().getAxioms(),
+                "the copy as it is, with its imports, and nothing the reasoner began");
+        assertTrue(slow.left.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                "and the reasoner is not left running");
+    }
+
+    /**
+     * An Error from the reasoner - a StackOverflowError, an OutOfMemoryError - failed the whole
+     * history: "Could not read the history", no release listed. Now the copy is compared without
+     * reasoning, and that is said.
+     */
+    @Test
+    void aReasonerThatFailsWithAnErrorLeavesTheCopyUnreasoned() throws Exception {
+        OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
+
+        ReleaseHistory.AsReleased done = ReleaseHistory.asReleased(working, "Broken",
+                new FailsWith(new StackOverflowError()), 60_000);
+
+        assertEquals("the working copy compared without reasoning: Broken could not reason it "
+                + "(StackOverflowError)", done.said());
+        assertEquals(ReleaseHistory.merged(working).getAxioms(), done.ontology().getAxioms());
+    }
+
+    /** A reasoner that does not answer until it is interrupted, and then says it was left. */
+    private static final class NeverFinishes implements OWLReasonerFactory {
+        final java.util.concurrent.CountDownLatch left = new java.util.concurrent.CountDownLatch(1);
+
+        @Override
+        public String getReasonerName() {
+            return "Slow";
+        }
+
+        private OWLReasoner waiting() {
+            try {
+                while (true) {
+                    Thread.sleep(20);
+                }
+            } catch (InterruptedException interrupted) {
+                left.countDown();
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted");
+            }
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology) {
+            return waiting();
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology) {
+            return waiting();
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology,
+                OWLReasonerConfiguration config) {
+            return waiting();
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology, OWLReasonerConfiguration config) {
+            return waiting();
+        }
+    }
+
+    /** A reasoner that cannot even be made: it throws the error it was given. */
+    private static final class FailsWith implements OWLReasonerFactory {
+        private final Error error;
+
+        FailsWith(Error error) {
+            this.error = error;
+        }
+
+        @Override
+        public String getReasonerName() {
+            return "Broken";
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology) {
+            throw error;
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology) {
+            throw error;
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology,
+                OWLReasonerConfiguration config) {
+            throw error;
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology, OWLReasonerConfiguration config) {
+            throw error;
+        }
+    }
+
+    /** Dog under Animal only through q, the inverse of p: HermiT sees it, ELK does not. */
+    private static OWLOntology dogUnderAnimalOnlyThroughAnInverse() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology working = manager.createOntology(IRI.create("http://example.org/menu.owl"));
+        org.semanticweb.owlapi.model.OWLObjectProperty p =
+                DF.getOWLObjectProperty(IRI.create(NS + "p"));
+        org.semanticweb.owlapi.model.OWLObjectProperty q =
+                DF.getOWLObjectProperty(IRI.create(NS + "q"));
+        for (String name : new String[] {"Dog", "Animal", "Bone"}) {
+            manager.addAxiom(working, declare(name));
+        }
+        manager.addAxiom(working, DF.getOWLInverseObjectPropertiesAxiom(p, q));
+        manager.addAxiom(working, DF.getOWLSubClassOfAxiom(cls("Dog"),
+                DF.getOWLObjectSomeValuesFrom(q, cls("Bone"))));
+        manager.addAxiom(working, DF.getOWLEquivalentClassesAxiom(cls("Animal"),
+                DF.getOWLObjectSomeValuesFrom(DF.getOWLObjectInverseOf(p), cls("Bone"))));
+        return working;
+    }
+
+    /** The project's edit file, its ODK configuration naming {@code reasoner}, or none. */
+    private static File editFileReasonedWith(File project, String reasoner) throws Exception {
+        File folder = new File(project, "src/ontology");
+        folder.mkdirs();
+        Files.write(new File(folder, "menu-odk.yaml").toPath(), ("id: menu\n"
+                + (reasoner == null ? "" : "reasoner: " + reasoner + "\n"))
+                .getBytes(StandardCharsets.UTF_8));
+        return new File(folder, "menu-edit.owl");
     }
 
     private static void release(File project, String version, OWLAxiom... axioms)

@@ -13,7 +13,7 @@
      xmlns:cpannotationschema="http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl#">
     <owl:Ontology rdf:about="http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_Property.owl">
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl"/>
-        <terms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</terms:description>
+        <terms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents the properties of the physical objects in a smart home: each smart home property is a property of some physical object, and an object is linked to its properties by has property.</terms:description>
         <terms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Smarthome Property Pattern</terms:title>
         <cpannotationschema:coversRequirements rdf:datatype="http://www.w3.org/2001/XMLSchema#string">What are the properties of a physical object in a smart home?</cpannotationschema:coversRequirements>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x8; term declared x3;

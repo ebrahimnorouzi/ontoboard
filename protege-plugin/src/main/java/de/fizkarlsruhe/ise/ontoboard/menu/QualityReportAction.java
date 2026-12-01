@@ -56,7 +56,9 @@ public class QualityReportAction extends OntoBoardAction {
 
     @Override
     protected boolean configure() {
-        File ontologyFile = ontologyFileOf(getOWLModelManager().getActiveOntology());
+        // A3 (1.156.0): a release product takes its project's options from the edit file.
+        File ontologyFile = QualityReport.optionsFileFor(
+                ontologyFileOf(getOWLModelManager().getActiveOntology()));
         File projectProfile = QualityReport.profileBeside(ontologyFile);
         Map<String, String> starting = QualityReport.optionsFor(ontologyFile);
 
@@ -134,7 +136,10 @@ public class QualityReportAction extends OntoBoardAction {
 
     @Override
     protected OperationResult run(OWLOntology ontology) {
-        List<QualityFinding> findings = QualityReport.run(ontology, options);
+        // D21 (1.156.0): in an ODK project, what ODK's report reads - the edit file without its
+        // imports, with its components - so this counts what the release's report counts.
+        OWLOntology read = QualityReport.inputFor(ontology, ontologyFileOf(ontology));
+        List<QualityFinding> findings = QualityReport.run(read, options);
 
         OperationResult.Builder result = OperationResult.of(operationName())
                 .columns("Severity", "Rule", "Subject", "Message");
@@ -142,14 +147,38 @@ public class QualityReportAction extends OntoBoardAction {
         // rules that produced it cannot be set beside another run.
         result.note("Profile: " + profileDescription);
         result.note("Failing at: " + options.get(QualityReport.OPTION_FAIL_ON));
+        if (read != ontology) {
+            result.note("Read as ODK's release reads it: the edit file without its imports, with"
+                    + " the project's components" + (QualityReport.baseIrisIn(options).isEmpty()
+                            ? ", every term in it judged, as the project's robot_report says."
+                            : ", the terms in the project's own namespaces judged."));
+        }
+        List<QualityFinding> declared = QualityReport.aboutOdksDeclaredProperties(findings);
+        if (!declared.isEmpty()) {
+            result.note(declared.size() + (declared.size() == 1 ? " finding is" : " findings are")
+                    + " about dcterms:description, dcterms:license or dcterms:title, which ODK's"
+                    + " template declares in every edit file. ODK's report counts them too.");
+        }
 
         boolean labels = !"false".equalsIgnoreCase(options.get(QualityReport.OPTION_LABELS));
+        // A3 (1.156.0): a release product's labels and options are its project's edit file's.
+        File openFile = ontologyFileOf(ontology);
+        String releaseFile = releaseFileNote(openFile);
+        if (releaseFile != null) {
+            result.note(releaseFile);
+        }
+        OWLOntology labelled = labels
+                ? labelSource(ontology, openFile, getOWLModelManager().getOntologies()) : ontology;
+        // The file's own labels first: an old release names a term as it was then.
+        List<OWLOntology> named = labelled == ontology
+                ? java.util.Collections.singletonList(ontology)
+                : java.util.Arrays.asList(ontology, labelled);
         int errors = 0;
         for (QualityFinding finding : findings) {
             // A click on the row shows its subject on the board (1.155.0).
             result.rowAbout(finding.getSubject(), finding.getSeverity().name(), finding.getRule(),
-                    subjectShown(ontology, finding.getSubject(), labels),
-                    messageShown(ontology, finding.getMessage(), labels));
+                    subjectShown(named, finding.getSubject(), labels),
+                    messageShown(named, finding.getMessage(), labels));
             if (finding.getSeverity() == QualityFinding.Severity.ERROR) {
                 errors++;
             }
@@ -177,6 +206,81 @@ public class QualityReportAction extends OntoBoardAction {
      * report, and {@code RuleRunner} took that report's place when it could not run inside an OSGi
      * bundle; a finding has been a bare IRI since, with the box ticked.
      */
+    /**
+     * The ontology a finding's labels are looked up in (A3, 1.156.0): for a release product, its
+     * project's edit file with its imports - a base product holds no label for what an import
+     * brings - Protégé's own copy when it has the edit file open, else read from disk through the
+     * project's catalog. Otherwise what is open.
+     */
+    static OWLOntology labelSource(OWLOntology open, File openFile,
+            java.util.Collection<OWLOntology> loaded) {
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts.Product product = openFile == null
+                ? null : de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts.of(openFile);
+        if (product == null || product.editFile() == null) {
+            return open;
+        }
+        File edit = product.editFile().getAbsoluteFile();
+        for (OWLOntology candidate : loaded) {
+            org.semanticweb.owlapi.model.IRI document =
+                    candidate.getOWLOntologyManager().getOntologyDocumentIRI(candidate);
+            if (document != null && "file".equalsIgnoreCase(document.getScheme())) {
+                try {
+                    if (new File(document.toURI()).getAbsoluteFile().equals(edit)) {
+                        return candidate;
+                    }
+                } catch (IllegalArgumentException notAFile) {
+                    // Not a file Protégé read; the next one may be.
+                }
+            }
+        }
+        try {
+            return withItsImports(edit);
+        } catch (Exception unreadable) {
+            return open;
+        }
+    }
+
+    /**
+     * The window's note on where a release file's options, labels and own terms come from (A3,
+     * 1.156.0), or {@code null} for any other file: without it, a report that differs from what
+     * the file's own folder would give has no stated reason.
+     */
+    static String releaseFileNote(File openFile) {
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts.Product product = openFile == null
+                ? null : de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts.of(openFile);
+        return product == null || product.editFile() == null ? null
+                : "A release file: the project's options, labels and own terms come from "
+                        + product.editFileShown() + ".";
+    }
+
+    /**
+     * The edit file with its imports, through the project's catalog. An import the catalog does
+     * not name is answered by nothing: a report's labels are no reason to ask the web.
+     */
+    private static OWLOntology withItsImports(File editFile) throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+        File catalogFile = new File(editFile.getParentFile(), "catalog-v001.xml");
+        final org.obolibrary.robot.CatalogXmlIRIMapper catalog = catalogFile.isFile()
+                ? new org.obolibrary.robot.CatalogXmlIRIMapper(catalogFile) : null;
+        final org.semanticweb.owlapi.model.IRI nowhere = org.semanticweb.owlapi.model.IRI.create(
+                new File(editFile.getParentFile(), ".ontoboard-no-such-import.owl").toURI());
+        manager.getIRIMappers().add(iri -> {
+            org.semanticweb.owlapi.model.IRI mapped = catalog == null ? null
+                    : catalog.getDocumentIRI(iri);
+            return mapped != null ? mapped : nowhere;
+        });
+        manager.setOntologyLoaderConfiguration(manager.getOntologyLoaderConfiguration()
+                .setMissingImportHandlingStrategy(
+                        org.semanticweb.owlapi.model.MissingImportHandlingStrategy.SILENT));
+        // From a stream this closes, so no handle is left on the file.
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(editFile.toPath())) {
+            return manager.loadOntologyFromOntologyDocument(
+                    new org.semanticweb.owlapi.io.StreamDocumentSource(in,
+                            org.semanticweb.owlapi.model.IRI.create(editFile.toURI())));
+        }
+    }
+
     static String subjectShown(OWLOntology ontology, String subject, boolean labels) {
         if (!labels || subject == null || subject.trim().isEmpty()) {
             return subject;
@@ -190,6 +294,45 @@ public class QualityReportAction extends OntoBoardAction {
                     : label + " (" + iri.getShortForm() + ")";
         }
         return subject;
+    }
+
+    /**
+     * As the one-ontology form, from the first of {@code sources} that names it (A3, 1.156.0): a
+     * release file's own label first, then its project's edit file with its imports.
+     */
+    static String subjectShown(List<OWLOntology> sources, String subject, boolean labels) {
+        for (OWLOntology source : sources) {
+            String shown = subjectShown(source, subject, labels);
+            if (shown == null || !shown.equals(subject)) {
+                return shown;
+            }
+        }
+        return subject;
+    }
+
+    /** As the one-ontology form, each term named by the first of {@code sources} that names it. */
+    static String messageShown(List<OWLOntology> sources, String message, boolean labels) {
+        if (!labels || message == null || !message.contains("://")) {
+            return message;
+        }
+        java.util.regex.Matcher iris = IRI_IN_MESSAGE.matcher(message);
+        StringBuffer shown = new StringBuffer();
+        while (iris.find()) {
+            String iri = iris.group();
+            String after = "";
+            String named = subjectShown(sources, iri, true);
+            // "property: value" puts a colon straight after the property's IRI.
+            while (named.equals(iri) && iri.length() > 1
+                    && ":;,.)".indexOf(iri.charAt(iri.length() - 1)) >= 0) {
+                after = iri.charAt(iri.length() - 1) + after;
+                iri = iri.substring(0, iri.length() - 1);
+                named = subjectShown(sources, iri, true);
+            }
+            iris.appendReplacement(shown, java.util.regex.Matcher.quoteReplacement(
+                    named.equals(iri) ? iris.group() : named + after));
+        }
+        iris.appendTail(shown);
+        return shown.toString();
     }
 
     /** An IRI in a finding's message, up to the space or end after it. */
@@ -206,27 +349,7 @@ public class QualityReportAction extends OntoBoardAction {
      * here - a web address inside a definition - is left as it is.
      */
     static String messageShown(OWLOntology ontology, String message, boolean labels) {
-        if (!labels || message == null || !message.contains("://")) {
-            return message;
-        }
-        java.util.regex.Matcher iris = IRI_IN_MESSAGE.matcher(message);
-        StringBuffer shown = new StringBuffer();
-        while (iris.find()) {
-            String iri = iris.group();
-            String after = "";
-            String named = subjectShown(ontology, iri, true);
-            // "property: value" puts a colon straight after the property's IRI.
-            while (named.equals(iri) && iri.length() > 1
-                    && ":;,.)".indexOf(iri.charAt(iri.length() - 1)) >= 0) {
-                after = iri.charAt(iri.length() - 1) + after;
-                iri = iri.substring(0, iri.length() - 1);
-                named = subjectShown(ontology, iri, true);
-            }
-            iris.appendReplacement(shown, java.util.regex.Matcher.quoteReplacement(
-                    named.equals(iri) ? iris.group() : named + after));
-        }
-        iris.appendTail(shown);
-        return shown.toString();
+        return messageShown(java.util.Collections.singletonList(ontology), message, labels);
     }
 
     private static int countAtOrAbove(List<QualityFinding> findings, String failOn) {

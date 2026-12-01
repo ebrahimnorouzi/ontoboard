@@ -232,6 +232,27 @@ class OdkBuildSettingsTest {
         assertTrue(OdkBuildSettings.reportBaseIris(new File(root, "nowhere")).isEmpty());
     }
 
+    /**
+     * D21 (1.156.0): ODK reads robot_report as a plain dict. A configuration without the block
+     * gets ReportConfig's defaults, use_base_iris among them; one with the block gets exactly the
+     * block, so its report has no --base-iri unless the block says use_base_iris - as the egg's
+     * and the pizzeria's do not, and their releases reported on everything in the edit file.
+     */
+    @Test
+    void aReportBlockThatDoesNotAskForBaseIrisHasNone(@TempDir File root) throws Exception {
+        File silent = projectWith(new File(root, "a"), "id: pizzabfo\n"
+                + "uribase: https://example.org/pizzabfo\n"
+                + "robot_report:\n  use_labels: TRUE\n  fail_on: ERROR\n");
+        File asking = projectWith(new File(root, "b"), "id: pizzabfo\n"
+                + "uribase: https://example.org/pizzabfo\n"
+                + "robot_report:\n  use_labels: TRUE\n  use_base_iris: TRUE\n");
+
+        assertTrue(OdkBuildSettings.reportBaseIris(silent).isEmpty(),
+                String.valueOf(OdkBuildSettings.reportBaseIris(silent)));
+        assertEquals(java.util.Arrays.asList("https://example.org/pizzabfo/PIZZABFO_",
+                "https://example.org/pizzabfo/pizzabfo"), OdkBuildSettings.reportBaseIris(asking));
+    }
+
     @Test
     void findingsAboutImportedTermsAreLeftOut() {
         java.util.List<de.fizkarlsruhe.ise.ontoboard.robot.QualityFinding> all =

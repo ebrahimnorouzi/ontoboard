@@ -1,0 +1,1152 @@
+OntoBoard - the third-party libraries in the plugin jar
+=======================================================
+
+The OntoBoard plugin jar embeds the 101 libraries listed below. Each remains under its own
+licence. Their licence texts are in the jar under META-INF/licenses/, named on each library's
+"Licence text" line, and OntoBoard's own licence and notice are META-INF/LICENSE and
+META-INF/NOTICE. This file is rendered from protege-plugin/licenses/third-party.tsv; change the
+table, not this file.
+
+By licence:
+   69  Apache-2.0
+   14  BSD-3-Clause
+    8  MIT
+    2  LGPL-2.1-or-later
+    2  LGPL-3.0-only AND LGPL-2.1-or-later
+    1  BSD-3-Clause AND Apache-2.0 AND LicenseRef-Sun-JAI-No-Nuclear
+    1  CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0
+    1  LGPL-2.0-or-later
+    1  LGPL-2.1-or-later AND LicenseRef-CERN-Colt
+    1  LGPL-3.0-or-later AND BSD-3-Clause
+    1  MIT AND BSD-3-Clause
+
+httpcore 4.4.5  (org.apache.httpcomponents:httpcore, httpcore-4.4.5.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/httpcore-4.4.5-NOTICE.txt
+  Source:       http://hc.apache.org/httpcomponents-core-ga
+  Licence read: the jar's META-INF/LICENSE
+
+commons-logging 1.2  (commons-logging:commons-logging, commons-logging-1.2.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-logging-1.2-NOTICE.txt
+  Source:       http://commons.apache.org/proper/commons-logging/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+slf4j-api 1.7.12  (org.slf4j:slf4j-api, slf4j-api-1.7.12.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/slf4j-api-MIT.txt
+  Source:       http://www.slf4j.org
+  Licence read: https://github.com/qos-ch/slf4j/blob/v_1.7.12/slf4j-api/LICENSE.txt
+
+jsr305 3.0.1  (com.google.code.findbugs:jsr305, jsr305-3.0.1.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       http://findbugs.sourceforge.net/
+  Licence read: the jar's pom.xml
+
+commons-io 2.4  (commons-io:commons-io, commons-io-2.4.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-io-2.4-NOTICE.txt
+  Source:       http://commons.apache.org/io/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+httpclient 4.3.6  (org.apache.httpcomponents:httpclient, httpclient-4.3.6.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/httpclient-4.3.6-NOTICE.txt
+  Source:       http://hc.apache.org/httpcomponents-client
+  Licence read: the jar's META-INF/LICENSE
+
+jgraphx 4.2.2  (jgraphx, jgraphx-4.2.2.jar)
+  Licence:      BSD-3-Clause AND Apache-2.0 AND LicenseRef-Sun-JAI-No-Nuclear
+  Licence text: META-INF/licenses/jgraphx-BSD-3-Clause.txt, META-INF/licenses/jgraphx-BSD-3-Clause-mxBase64.txt, META-INF/licenses/jgraphx-LicenseRef-Sun-JAI-No-Nuclear.txt, META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/vlsi/jgraphx-package
+  Licence read: https://github.com/jgraph/jgraphx/blob/v4.2.2/license.txt
+
+robot-core 1.9.8  (org.obolibrary.robot:robot-core, robot-core-1.9.8.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/robot-core-BSD-3-Clause.txt
+  Source:       https://github.com/ontodev/robot
+  Licence read: https://github.com/ontodev/robot/blob/v1.9.8/LICENSE.txt
+
+jena-arq 3.17.0  (org.apache.jena:jena-arq, jena-arq-3.17.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jena-arq-3.17.0-NOTICE.txt
+  Source:       https://jena.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+jena-core 3.17.0  (org.apache.jena:jena-core, jena-core-3.17.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jena-core-3.17.0-NOTICE.txt
+  Source:       https://jena.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+jena-base 3.17.0  (org.apache.jena:jena-base, jena-base-3.17.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jena-base-3.17.0-NOTICE.txt
+  Source:       https://jena.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+jena-shaded-guava 3.17.0  (org.apache.jena:jena-shaded-guava, jena-shaded-guava-3.17.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jena-shaded-guava-3.17.0-NOTICE.txt
+  Source:       https://jena.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+commons-csv 1.8  (org.apache.commons:commons-csv, commons-csv-1.8.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-csv-1.8-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-csv/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+collection 0.7  (collection, collection-0.7.jar)
+  Licence:      MIT AND BSD-3-Clause
+  Licence text: META-INF/licenses/collection-MIT.txt, META-INF/licenses/collection-BSD-3-Clause.txt
+  Source:       https://github.com/andrewoma/dexx
+  Licence read: https://github.com/andrewoma/dexx/blob/0.7/LICENSE.txt
+
+jena-iri 3.17.0  (org.apache.jena:jena-iri, jena-iri-3.17.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jena-iri-3.17.0-NOTICE.txt
+  Source:       https://jena.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+jackson-databind 2.11.3  (com.fasterxml.jackson.core:jackson-databind, jackson-databind-2.11.3.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jackson-databind-2.11.3-NOTICE.txt
+  Source:       http://github.com/FasterXML/jackson
+  Licence read: the jar's pom.xml
+
+httpclient-cache 4.5.13  (org.apache.httpcomponents:httpclient-cache, httpclient-cache-4.5.13.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/httpclient-cache-4.5.13-NOTICE.txt
+  Source:       http://hc.apache.org/httpcomponents-client
+  Licence read: the jar's META-INF/LICENSE
+
+libthrift 0.13.0  (libthrift, libthrift-0.13.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/libthrift-0.13.0-NOTICE.txt
+  Source:       http://thrift.apache.org
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+javax.annotation-api 1.3.2  (javax.annotation:javax.annotation-api, javax.annotation-api-1.3.2.jar)
+  Licence:      CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0
+  Licence text: META-INF/licenses/javax.annotation-api-1.3.2-LICENSE.txt
+  Source:       http://jcp.org/en/jsr/detail?id=250
+  Licence read: https://github.com/javaee/javax.annotation/blob/1.3.2/LICENSE
+
+commons-lang3 3.11  (org.apache.commons:commons-lang3, commons-lang3-3.11.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-lang3-3.11-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-lang/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+jena-tdb 3.17.0  (org.apache.jena:jena-tdb, jena-tdb-3.17.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jena-tdb-3.17.0-NOTICE.txt
+  Source:       https://jena.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+poi 5.4.1  (poi, poi-5.4.1.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/poi-5.4.1-NOTICE.txt
+  Source:       https://poi.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+commons-codec 1.18.0  (commons-codec:commons-codec, commons-codec-1.18.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-codec-1.18.0-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-codec/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+commons-collections4 4.4  (org.apache.commons:commons-collections4, commons-collections4-4.4.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-collections4-4.4-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-collections/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+commons-math3 3.6.1  (org.apache.commons:commons-math3, commons-math3-3.6.1.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-math3-3.6.1-NOTICE.txt
+  Source:       http://commons.apache.org/proper/commons-math/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+SparseBitSet 1.3  (com.zaxxer:SparseBitSet, SparseBitSet-1.3.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/brettwooldridge/SparseBitSet
+  Licence read: the jar's pom.xml
+
+poi-ooxml 5.4.1  (poi-ooxml, poi-ooxml-5.4.1.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/poi-ooxml-5.4.1-NOTICE.txt
+  Source:       https://poi.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+poi-ooxml-lite 5.4.1  (poi-ooxml-lite, poi-ooxml-lite-5.4.1.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/poi-ooxml-lite-5.4.1-NOTICE.txt
+  Source:       https://poi.apache.org/
+  Licence read: the jar's META-INF/LICENSE
+
+xmlbeans 5.3.0  (xmlbeans, xmlbeans-5.3.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/xmlbeans-5.3.0-NOTICE.txt
+  Source:       https://xmlbeans.apache.org/
+  Licence read: the jar's pom.xml
+
+commons-compress 1.27.1  (org.apache.commons:commons-compress, commons-compress-1.27.1.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-compress-1.27.1-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-compress/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+curvesapi 1.08  (com.github.virtuald:curvesapi, curvesapi-1.08.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/curvesapi-BSD-3-Clause.txt
+  Source:       https://github.com/virtuald/curvesapi
+  Licence read: https://github.com/virtuald/curvesapi/blob/1.08/license.txt
+
+jsonld-java 0.13.2  (com.github.jsonld-java:jsonld-java, jsonld-java-0.13.2.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/jsonld-java-BSD-3-Clause.txt
+  Source:       https://github.com/jsonld-java/jsonld-java
+  Licence read: https://github.com/jsonld-java/jsonld-java/blob/v0.13.2/LICENCE
+
+snakeyaml 1.31  (org.yaml:snakeyaml, snakeyaml-1.31.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://bitbucket.org/snakeyaml/snakeyaml
+  Licence read: the jar's pom.xml
+
+opencsv 5.3  (com.opencsv:opencsv, opencsv-5.3.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       http://opencsv.sf.net
+  Licence read: the jar's pom.xml
+
+commons-text 1.9  (org.apache.commons:commons-text, commons-text-1.9.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-text-1.9-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-text
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+commons-beanutils 1.9.4  (commons-beanutils:commons-beanutils, commons-beanutils-1.9.4.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-beanutils-1.9.4-NOTICE.txt
+  Source:       https://commons.apache.org/proper/commons-beanutils/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+commons-collections 3.2.2  (commons-collections:commons-collections, commons-collections-3.2.2.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-collections-3.2.2-NOTICE.txt
+  Source:       http://commons.apache.org/collections/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+expression-materializing-reasoner 0.1.3  (org.geneontology:expression-materializing-reasoner, expression-materializing-reasoner-0.1.3.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/BSD-3-Clause.txt
+  Source:       https://github.com/owlcollab/expression-materializing-reasoner
+  Licence read: https://repo1.maven.org/maven2/org/geneontology/expression-materializing-reasoner/0.1.3/expression-materializing-reasoner-0.1.3.pom
+
+obographs-owlapi 0.3.1  (org.geneontology.obographs:obographs-owlapi, obographs-owlapi-0.3.1.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/BSD-3-Clause.txt
+  Source:       https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom
+  Licence read: https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom
+
+obographs-core 0.3.1  (org.geneontology.obographs:obographs-core, obographs-core-0.3.1.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/BSD-3-Clause.txt
+  Source:       https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom
+  Licence read: https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom
+
+jackson-module-jsonSchema 2.12.7  (com.fasterxml.jackson.module:jackson-module-jsonSchema, jackson-module-jsonSchema-2.12.7.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/FasterXML/jackson-module-jsonSchema
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+validation-api 1.1.0.Final  (javax.validation:validation-api, validation-api-1.1.0.Final.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       http://beanvalidation.org
+  Licence read: the jar's pom.xml
+
+jcommander 1.48  (com.beust:jcommander, jcommander-1.48.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       http://beust.com/jcommander
+  Licence read: the jar's pom.xml
+
+jackson-jsonld 0.0.5  (com.io-informatics.oss:jackson-jsonld, jackson-jsonld-0.0.5.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/jackson-jsonld-MIT.txt
+  Source:       https://github.com/io-informatics/jackson-jsonld
+  Licence read: https://github.com/io-informatics/jackson-jsonld/blob/jackson-jsonld-0.0.5/LICENSE
+
+commons-lang 2.6  (commons-lang:commons-lang, commons-lang-2.6.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-lang-2.6-NOTICE.txt
+  Source:       http://commons.apache.org/lang/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+jackson-core 2.12.2  (com.fasterxml.jackson.core:jackson-core, jackson-core-2.12.2.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jackson-core-2.12.2-NOTICE.txt
+  Source:       https://github.com/FasterXML/jackson-core
+  Licence read: the jar's pom.xml
+
+jackson-dataformat-yaml 2.12.2  (com.fasterxml.jackson.dataformat:jackson-dataformat-yaml, jackson-dataformat-yaml-2.12.2.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/jackson-dataformat-yaml-2.12.2-NOTICE.txt
+  Source:       https://github.com/FasterXML/jackson-dataformats-text
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+jackson-annotations 2.12.2  (com.fasterxml.jackson.core:jackson-annotations, jackson-annotations-2.12.2.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       http://github.com/FasterXML/jackson
+  Licence read: the jar's pom.xml
+
+owlexplanation 2.0.0  (net.sourceforge.owlapi:owlexplanation, owlexplanation-2.0.0.jar)
+  Licence:      LGPL-3.0-only AND LGPL-2.1-or-later
+  Licence text: META-INF/licenses/LGPL-2.1.txt, META-INF/licenses/LGPL-3.0.txt, META-INF/licenses/GPL-3.0.txt
+  Source:       https://github.com/matthewhorridge/owlexplanation
+  Licence read: https://github.com/matthewhorridge/owlexplanation/blob/owlexplanation-2.0.0/LICENSE
+
+telemetry 2.0.0  (net.sourceforge.owlapi:telemetry, telemetry-2.0.0.jar)
+  Licence:      LGPL-3.0-only AND LGPL-2.1-or-later
+  Licence text: META-INF/licenses/LGPL-2.1.txt, META-INF/licenses/LGPL-3.0.txt, META-INF/licenses/GPL-3.0.txt
+  Source:       https://github.com/matthewhorridge/telemetry
+  Licence read: https://github.com/matthewhorridge/telemetry/blob/telemetry-2.0.0/LICENSE
+
+explanation-workbench 3.0.0  (edu.stanford.protege:explanation-workbench, explanation-workbench-3.0.0.jar)
+  Licence:      LGPL-2.1-or-later
+  Licence text: META-INF/licenses/LGPL-2.1.txt
+  Source:       http://owl.cs.manchester.ac.uk/explanation
+  Licence read: https://github.com/protegeproject/explanation-workbench/blob/explanation-workbench-3.0.0/src/main/java/uk/ac/manchester/cs/owl/explanation/AxiomSelectionListener.java
+
+owl-diff_2.13 1.3.0  (owl-diff_2.13, owl-diff_2.13-1.3.0.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/owl-diff_2.13-BSD-3-Clause.txt
+  Source:       https://github.com/balhoff/owl-diff
+  Licence read: https://github.com/balhoff/owl-diff/blob/v1.3.0/LICENSE.txt
+
+scala-library 2.13.15  (scala-library, scala-library-2.13.15.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/scala-library-2.13.15-NOTICE.txt
+  Source:       https://github.com/scala/scala
+  Licence read: https://github.com/scala/scala/blob/v2.13.15/LICENSE
+
+whelk-owlapi_2.13 1.2.1  (whelk-owlapi_2.13, whelk-owlapi_2.13-1.2.1.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/whelk-owlapi_2.13-BSD-3-Clause.txt
+  Source:       https://github.com/balhoff/whelk
+  Licence read: https://github.com/balhoff/whelk/blob/v1.2.1/LICENSE.txt
+
+whelk_2.13 1.2.1  (whelk_2.13, whelk_2.13-1.2.1.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/whelk_2.13-BSD-3-Clause.txt
+  Source:       https://github.com/balhoff/whelk
+  Licence read: https://github.com/balhoff/whelk/blob/v1.2.1/LICENSE.txt
+
+archimedes_2.13 0.1.1  (archimedes_2.13, archimedes_2.13-0.1.1.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/archimedes_2.13-BSD-3-Clause.txt
+  Source:       https://github.com/balhoff/archimedes
+  Licence read: https://github.com/balhoff/archimedes/blob/v0.1.1/LICENSE.txt
+
+fastparse_2.13 2.3.1  (fastparse_2.13, fastparse_2.13-2.3.1.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/fastparse_2.13-MIT.txt
+  Source:       https://github.com/com-lihaoyi/fastparse
+  Licence read: https://github.com/com-lihaoyi/fastparse/blob/2.3.1/README.md
+
+sourcecode_2.13 0.2.3  (sourcecode_2.13, sourcecode_2.13-0.2.3.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/sourcecode_2.13-MIT.txt
+  Source:       https://github.com/com-lihaoyi/sourcecode
+  Licence read: https://github.com/com-lihaoyi/sourcecode/blob/0.2.3/LICENSE
+
+geny_2.13 0.6.5  (geny_2.13, geny_2.13-0.6.5.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/geny_2.13-MIT.txt
+  Source:       https://github.com/com-lihaoyi/geny
+  Licence read: https://github.com/com-lihaoyi/geny/blob/0.6.5/LICENSE
+
+scowl_2.13 1.4.1  (scowl_2.13, scowl_2.13-1.4.1.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/scowl_2.13-MIT.txt
+  Source:       https://github.com/phenoscape/scowl
+  Licence read: https://github.com/phenoscape/scowl/blob/v1.4.1/LICENSE
+
+gson 2.8.9  (com.google.code.gson:gson, gson-2.8.9.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/google/gson/gson
+  Licence read: the jar's pom.xml
+
+py4j 0.10.9.2  (net.sf.py4j:py4j, py4j-0.10.9.2.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/py4j-BSD-3-Clause.txt
+  Source:       https://github.com/py4j/py4j
+  Licence read: https://github.com/py4j/py4j/blob/0.10.9.2/py4j-java/LICENSE.txt
+
+relation-graph_2.13 2.3.2  (relation-graph_2.13, relation-graph_2.13-2.3.2.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/relation-graph_2.13-MIT.txt
+  Source:       https://github.com/INCATools/relation-graph
+  Licence read: https://github.com/INCATools/relation-graph/blob/v2.3.2/LICENSE
+
+zio_2.13 2.0.19  (zio_2.13, zio_2.13-2.0.19.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/zio/zio
+  Licence read: https://github.com/zio/zio/blob/v2.0.19/LICENSE
+
+zio-internal-macros_2.13 2.0.19  (zio-internal-macros_2.13, zio-internal-macros_2.13-2.0.19.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/zio/zio
+  Licence read: https://github.com/zio/zio/blob/v2.0.19/LICENSE
+
+zio-stacktracer_2.13 2.0.19  (zio-stacktracer_2.13, zio-stacktracer_2.13-2.0.19.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/zio/zio
+  Licence read: https://github.com/zio/zio/blob/v2.0.19/LICENSE
+
+izumi-reflect_2.13 2.3.8  (izumi-reflect_2.13, izumi-reflect_2.13-2.3.8.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/zio/izumi-reflect
+  Licence read: https://github.com/zio/izumi-reflect/blob/v2.3.8/LICENSE
+
+izumi-reflect-thirdparty-boopickle-shaded_2.13 2.3.8  (izumi-reflect-thirdparty-boopickle-shaded_2.13, izumi-reflect-thirdparty-boopickle-shaded_2.13-2.3.8.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/zio/izumi-reflect
+  Licence read: https://github.com/zio/izumi-reflect/blob/v2.3.8/LICENSE
+
+zio-streams_2.13 2.0.19  (zio-streams_2.13, zio-streams_2.13-2.0.19.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/zio/zio
+  Licence read: https://github.com/zio/zio/blob/v2.0.19/LICENSE
+
+scala-logging_2.13 3.9.5  (scala-logging_2.13, scala-logging_2.13-3.9.5.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/lightbend/scala-logging
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+scala-reflect 2.13.8  (scala-reflect, scala-reflect-2.13.8.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/scala-reflect-2.13.8-NOTICE.txt
+  Source:       https://github.com/scala/scala
+  Licence read: https://github.com/scala/scala/blob/v2.13.8/LICENSE
+
+log4j-over-slf4j 2.0.13  (org.slf4j:log4j-over-slf4j, log4j-over-slf4j-2.0.13.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/log4j-over-slf4j-MIT.txt, META-INF/licenses/Apache-2.0.txt
+  Source:       http://www.slf4j.org
+  Licence read: https://github.com/qos-ch/slf4j/blob/v_2.0.13/log4j-over-slf4j/LICENSE.txt
+
+elk-owlapi 0.6.0  (io.github.liveontologies:elk-owlapi, elk-owlapi-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-owlapi/LICENSE.txt
+
+puli 0.1.0  (org.liveontologies:puli, puli-0.1.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/${project.artifactId}
+  Licence read: the jar's pom.xml
+
+owlapi-proof 0.1.0  (org.liveontologies:owlapi-proof, owlapi-proof-0.1.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/${project.artifactId}
+  Licence read: the jar's pom.xml
+
+elk-owl-model 0.6.0  (io.github.liveontologies:elk-owl-model, elk-owl-model-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-owl-parent/elk-owl-model/LICENSE.txt
+
+elk-util-hashing 0.6.0  (io.github.liveontologies:elk-util-hashing, elk-util-hashing-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-hashing/LICENSE.txt
+
+elk-reasoner 0.6.0  (io.github.liveontologies:elk-reasoner, elk-reasoner-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-reasoner/LICENSE.txt
+
+elk-owl-implementation 0.6.0  (io.github.liveontologies:elk-owl-implementation, elk-owl-implementation-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-owl-parent/elk-owl-implementation/LICENSE.txt
+
+elk-util-collections 0.6.0  (io.github.liveontologies:elk-util-collections, elk-util-collections-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-collections/LICENSE.txt
+
+elk-proofs 0.6.0  (io.github.liveontologies:elk-proofs, elk-proofs-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-proofs/LICENSE.txt
+
+elk-util-common 0.6.0  (io.github.liveontologies:elk-util-common, elk-util-common-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-common/LICENSE.txt
+
+elk-util-io 0.6.0  (io.github.liveontologies:elk-util-io, elk-util-io-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-io/LICENSE.txt
+
+elk-util-concurrent 0.6.0  (io.github.liveontologies:elk-util-concurrent, elk-util-concurrent-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-concurrent/LICENSE.txt
+
+elk-util-logging 0.6.0  (io.github.liveontologies:elk-util-logging, elk-util-logging-0.6.0.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/liveontologies/elk-reasoner
+  Licence read: https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-logging/LICENSE.txt
+
+org.semanticweb.hermit 1.4.5.456  (net.sourceforge.owlapi:org.semanticweb.hermit, org.semanticweb.hermit-1.4.5.456.jar)
+  Licence:      LGPL-3.0-or-later AND BSD-3-Clause
+  Licence text: META-INF/licenses/org.semanticweb.hermit-BSD-3-Clause.txt, META-INF/licenses/LGPL-3.0.txt, META-INF/licenses/GPL-3.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-logging-1.1.3-NOTICE.txt
+  Source:       http://hermit-reasoner.com/
+  Licence read: https://repo1.maven.org/maven2/net/sourceforge/owlapi/org.semanticweb.hermit/1.4.5.456/org.semanticweb.hermit-1.4.5.456-sources.jar (entry org/semanticweb/HermiT/EntailmentChecker.java)
+
+axiom-api 1.2.14  (org.apache.ws.commons.axiom:axiom-api, axiom-api-1.2.14.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/axiom-api-1.2.14-NOTICE.txt
+  Source:       http://ws.apache.org/axiom/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+apache-mime4j-core 0.7.2  (org.apache.james:apache-mime4j-core, apache-mime4j-core-0.7.2.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/apache-mime4j-core-0.7.2-NOTICE.txt
+  Source:       http://www.apache.org/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+axiom-c14n 1.2.14  (org.apache.ws.commons.axiom:axiom-c14n, axiom-c14n-1.2.14.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/axiom-c14n-1.2.14-NOTICE.txt
+  Source:       http://ws.apache.org/axiom/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+axiom-impl 1.2.14  (org.apache.ws.commons.axiom:axiom-impl, axiom-impl-1.2.14.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/axiom-impl-1.2.14-NOTICE.txt
+  Source:       http://ws.apache.org/axiom/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+axiom-dom 1.2.14  (org.apache.ws.commons.axiom:axiom-dom, axiom-dom-1.2.14.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/axiom-dom-1.2.14-NOTICE.txt
+  Source:       http://ws.apache.org/axiom/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+automaton 1.11-8  (automaton, automaton-1.11-8.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/automaton-BSD-3-Clause.txt
+  Source:       https://github.com/cs-au-dk/dk.brics.automaton
+  Licence read: https://github.com/cs-au-dk/dk.brics.automaton/blob/v1.11-8/COPYING
+
+java-getopt 1.0.13  (java-getopt, java-getopt-1.0.13.jar)
+  Licence:      LGPL-2.0-or-later
+  Licence text: META-INF/licenses/LGPL-2.0.txt
+  Source:       https://repo1.maven.org/maven2/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar (entry gnu/getopt/Getopt.java)
+  Licence read: https://repo1.maven.org/maven2/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar (entry gnu/getopt/Getopt.java)
+
+jfact 4.0.4  (net.sourceforge.owlapi:jfact, jfact-4.0.4.jar)
+  Licence:      LGPL-2.1-or-later
+  Licence text: META-INF/licenses/LGPL-2.1.txt
+  Source:       http://jfact.sourceforge.net
+  Licence read: https://repo1.maven.org/maven2/net/sourceforge/owlapi/jfact/4.0.4/jfact-4.0.4-sources.jar (entry conformance/Original.java)
+
+trove4j 3.0.3  (trove4j, trove4j-3.0.3.jar)
+  Licence:      LGPL-2.1-or-later AND LicenseRef-CERN-Colt
+  Licence text: META-INF/licenses/trove4j-LicenseRef-CERN-Colt.txt, META-INF/licenses/LGPL-2.1.txt
+  Source:       https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/trove4j-3.0.3-sources.jar (entry gnu/trove/Version.java)
+  Licence read: https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/trove4j-3.0.3-sources.jar (entry gnu/trove/Version.java)
+
+joda-time 2.3  (joda-time:joda-time, joda-time-2.3.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/joda-time-2.3-NOTICE.txt
+  Source:       http://www.joda.org/joda-time/
+  Licence read: the jar's pom.xml
+
+RoaringBitmap 0.4.9  (org.roaringbitmap:RoaringBitmap, RoaringBitmap-0.4.9.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  Source:       https://github.com/lemire/RoaringBitmap
+  Licence read: the jar's pom.xml
+
+robot-command 1.9.8  (org.obolibrary.robot:robot-command, robot-command-1.9.8.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/robot-command-BSD-3-Clause.txt
+  Source:       https://github.com/ontodev/robot
+  Licence read: https://github.com/ontodev/robot/blob/v1.9.8/LICENSE.txt
+
+commons-cli 1.4  (commons-cli:commons-cli, commons-cli-1.4.jar)
+  Licence:      Apache-2.0
+  Licence text: META-INF/licenses/Apache-2.0.txt
+  NOTICE:       META-INF/licenses/notices/commons-cli-1.4-NOTICE.txt
+  Source:       http://commons.apache.org/proper/commons-cli/
+  Licence read: the jar's MANIFEST.MF (Bundle-License)
+
+odk-robot-plugin 0.3.1  (org.incenp:odk-robot-plugin, odk-robot-plugin-0.3.1.jar)
+  Licence:      BSD-3-Clause
+  Licence text: META-INF/licenses/odk-robot-plugin-BSD-3-Clause.txt
+  Source:       https://incatools.github.io/odk-robot-plugin
+  Licence read: https://github.com/INCATools/odk-robot-plugin/blob/odk-robot-plugin-0.3.1/COPYING
+
+Java-WebSocket 1.5.7  (org.java-websocket:Java-WebSocket, Java-WebSocket-1.5.7.jar)
+  Licence:      MIT
+  Licence text: META-INF/licenses/Java-WebSocket-MIT.txt
+  Source:       https://github.com/TooTallNate/Java-WebSocket
+  Licence read: https://github.com/TooTallNate/Java-WebSocket/blob/v1.5.7/LICENSE
+
+NOTICE files passed on (Apache License 2.0, section 4(d))
+--------------------------------------------------------
+
+== httpcore 4.4.5 (notices/httpcore-4.4.5-NOTICE.txt) ==
+
+Apache HttpCore
+Copyright 2005-2016 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+
+This project contains annotations derived from JCIP-ANNOTATIONS
+Copyright (c) 2005 Brian Goetz and Tim Peierls. See http://www.jcip.net
+
+== commons-logging 1.2 (notices/commons-logging-1.2-NOTICE.txt) ==
+Apache Commons Logging
+Copyright 2003-2014 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== commons-io 2.4 (notices/commons-io-2.4-NOTICE.txt) ==
+Apache Commons IO
+Copyright 2002-2012 The Apache Software Foundation
+
+This product includes software developed by
+The Apache Software Foundation (http://www.apache.org/).
+
+== httpclient 4.3.6 (notices/httpclient-4.3.6-NOTICE.txt) ==
+
+Apache HttpClient
+Copyright 1999-2014 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== jena-arq 3.17.0 (notices/jena-arq-3.17.0-NOTICE.txt) ==
+
+Apache Jena - ARQ (SPARQL 1.1 Query Engine)
+Copyright 2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== jena-core 3.17.0 (notices/jena-core-3.17.0-NOTICE.txt) ==
+
+Apache Jena - Core
+Copyright 2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== jena-base 3.17.0 (notices/jena-base-3.17.0-NOTICE.txt) ==
+
+Apache Jena - Base Common Environment
+Copyright 2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== jena-shaded-guava 3.17.0 (notices/jena-shaded-guava-3.17.0-NOTICE.txt) ==
+
+Apache Jena - Shadowed external libraries
+Copyright 2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== commons-csv 1.8 (notices/commons-csv-1.8-NOTICE.txt) ==
+Apache Commons CSV
+Copyright 2005-2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+== jena-iri 3.17.0 (notices/jena-iri-3.17.0-NOTICE.txt) ==
+
+Apache Jena - IRI
+Copyright 2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== jackson-databind 2.11.3 (notices/jackson-databind-2.11.3-NOTICE.txt) ==
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers, as well as supported
+commercially by FasterXML.com.
+
+## Licensing
+
+Jackson core and extension components may be licensed under different licenses.
+To find the details that apply to this artifact see the accompanying LICENSE file.
+For more information, including possible other licensing options, contact
+FasterXML.com (http://fasterxml.com).
+
+## Credits
+
+A list of contributors may be found from CREDITS file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+
+== httpclient-cache 4.5.13 (notices/httpclient-cache-4.5.13-NOTICE.txt) ==
+
+Apache HttpClient Cache
+Copyright 2010-2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== libthrift 0.13.0 (notices/libthrift-0.13.0-NOTICE.txt) ==
+Apache Thrift
+Copyright (C) 2006 - 2019, The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== commons-lang3 3.11 (notices/commons-lang3-3.11-NOTICE.txt) ==
+Apache Commons Lang
+Copyright 2001-2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+== jena-tdb 3.17.0 (notices/jena-tdb-3.17.0-NOTICE.txt) ==
+
+Apache Jena - TDB1 (Native Triple Store)
+Copyright 2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== poi 5.4.1 (notices/poi-5.4.1-NOTICE.txt) ==
+Apache POI
+Copyright 2003-2025 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+This product contains parts that were originally based on software from BEA.
+Copyright (c) 2000-2003, BEA Systems, <http://www.bea.com/> (dead link),
+which was acquired by Oracle Corporation in 2008.
+<http://www.oracle.com/us/corporate/Acquisitions/bea/index.html>
+<https://en.wikipedia.org/wiki/BEA_Systems>
+Note: The ASF Secretary has on hand a Software Grant Agreement (SGA) from
+BEA Systems, Inc. dated 9 Sep 2003 for XMLBeans signed by their EVP/CFO.
+
+This product contains W3C XML Schema documents. Copyright 2001-2003 (c)
+World Wide Web Consortium (Massachusetts Institute of Technology, European
+Research Consortium for Informatics and Mathematics, Keio University)
+
+This product contains the chunks_parse_cmds.tbl file from the vsdump program.
+Copyright (C) 2006-2007 Valek Filippov (frob@df.ru)
+
+This product contains parts of the eID Applet project
+<http://eid-applet.googlecode.com> and <https://github.com/e-Contract/eid-applet>.
+Copyright (c) 2009-2018
+FedICT (federal ICT department of Belgium), e-Contract.be BVBA (https://www.e-contract.be),
+Bart Hanssens from FedICT
+
+ExceptionUtils is derived from `scala.util.control.NonFatal` in scala-library
+which was released under the Apache 2.0 license.
+
+Copyright (c) 2002-2023 EPFL
+Copyright (c) 2011-2023 Lightbend, Inc.
+
+Scala includes software developed at
+LAMP/EPFL (https://lamp.epfl.ch/) and
+Lightbend, Inc. (https://www.lightbend.com/).
+
+== commons-codec 1.18.0 (notices/commons-codec-1.18.0-NOTICE.txt) ==
+Apache Commons Codec
+Copyright 2002-2025 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+== commons-collections4 4.4 (notices/commons-collections4-4.4-NOTICE.txt) ==
+Apache Commons Collections
+Copyright 2001-2019 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== commons-math3 3.6.1 (notices/commons-math3-3.6.1-NOTICE.txt) ==
+Apache Commons Math
+Copyright 2001-2016 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+This product includes software developed for Orekit by
+CS Systèmes d'Information (http://www.c-s.fr/)
+Copyright 2010-2012 CS Systèmes d'Information
+
+== poi-ooxml 5.4.1 (notices/poi-ooxml-5.4.1-NOTICE.txt) ==
+Apache POI
+Copyright 2003-2025 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+This product contains parts that were originally based on software from BEA.
+Copyright (c) 2000-2003, BEA Systems, <http://www.bea.com/> (dead link),
+which was acquired by Oracle Corporation in 2008.
+<http://www.oracle.com/us/corporate/Acquisitions/bea/index.html>
+<https://en.wikipedia.org/wiki/BEA_Systems>
+Note: The ASF Secretary has on hand a Software Grant Agreement (SGA) from
+BEA Systems, Inc. dated 9 Sep 2003 for XMLBeans signed by their EVP/CFO.
+
+This product contains W3C XML Schema documents. Copyright 2001-2003 (c)
+World Wide Web Consortium (Massachusetts Institute of Technology, European
+Research Consortium for Informatics and Mathematics, Keio University)
+
+This product contains the chunks_parse_cmds.tbl file from the vsdump program.
+Copyright (C) 2006-2007 Valek Filippov (frob@df.ru)
+
+This product contains parts of the eID Applet project
+<http://eid-applet.googlecode.com> and <https://github.com/e-Contract/eid-applet>.
+Copyright (c) 2009-2018
+FedICT (federal ICT department of Belgium), e-Contract.be BVBA (https://www.e-contract.be),
+Bart Hanssens from FedICT
+
+ExceptionUtils is derived from `scala.util.control.NonFatal` in scala-library
+which was released under the Apache 2.0 license.
+
+Copyright (c) 2002-2023 EPFL
+Copyright (c) 2011-2023 Lightbend, Inc.
+
+Scala includes software developed at
+LAMP/EPFL (https://lamp.epfl.ch/) and
+Lightbend, Inc. (https://www.lightbend.com/).
+
+== poi-ooxml-lite 5.4.1 (notices/poi-ooxml-lite-5.4.1-NOTICE.txt) ==
+Apache POI
+Copyright 2003-2025 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+This product contains parts that were originally based on software from BEA.
+Copyright (c) 2000-2003, BEA Systems, <http://www.bea.com/> (dead link),
+which was acquired by Oracle Corporation in 2008.
+<http://www.oracle.com/us/corporate/Acquisitions/bea/index.html>
+<https://en.wikipedia.org/wiki/BEA_Systems>
+Note: The ASF Secretary has on hand a Software Grant Agreement (SGA) from
+BEA Systems, Inc. dated 9 Sep 2003 for XMLBeans signed by their EVP/CFO.
+
+This product contains W3C XML Schema documents. Copyright 2001-2003 (c)
+World Wide Web Consortium (Massachusetts Institute of Technology, European
+Research Consortium for Informatics and Mathematics, Keio University)
+
+This product contains the chunks_parse_cmds.tbl file from the vsdump program.
+Copyright (C) 2006-2007 Valek Filippov (frob@df.ru)
+
+This product contains parts of the eID Applet project
+<http://eid-applet.googlecode.com> and <https://github.com/e-Contract/eid-applet>.
+Copyright (c) 2009-2018
+FedICT (federal ICT department of Belgium), e-Contract.be BVBA (https://www.e-contract.be),
+Bart Hanssens from FedICT
+
+ExceptionUtils is derived from `scala.util.control.NonFatal` in scala-library
+which was released under the Apache 2.0 license.
+
+Copyright (c) 2002-2023 EPFL
+Copyright (c) 2011-2023 Lightbend, Inc.
+
+Scala includes software developed at
+LAMP/EPFL (https://lamp.epfl.ch/) and
+Lightbend, Inc. (https://www.lightbend.com/).
+
+== xmlbeans 5.3.0 (notices/xmlbeans-5.3.0-NOTICE.txt) ==
+   =========================================================================
+   ==  NOTICE file corresponding to section 4(d) of the Apache License,   ==
+   ==  Version 2.0, in this case for the Apache XmlBeans distribution.    ==
+   =========================================================================
+
+   This product includes software developed at
+   The Apache Software Foundation (http://www.apache.org/).
+
+   Portions of this software were originally based on the following:
+     - software copyright (c) 2000-2003, BEA Systems, <http://www.bea.com/>.
+   Note: The ASF Secretary has on hand a Software Grant Agreement (SGA) from
+   BEA Systems, Inc. dated 9 Sep 2003 for XMLBeans signed by their EVP/CFO.
+
+   Aside from contributions to the Apache XMLBeans project, this
+   software also includes:
+
+    - one or more source files from the Apache Xerces-J and Apache Axis
+      products, Copyright (c) 1999-2003 Apache Software Foundation
+
+    - W3C XML Schema documents Copyright 2001-2003 (c) World Wide Web
+      Consortium (Massachusetts Institute of Technology, European Research
+      Consortium for Informatics and Mathematics, Keio University)
+
+    - resolver.jar from Apache Xml Commons project,
+      Copyright (c) 2001-2003 Apache Software Foundation
+
+ExceptionUtils is derived from `scala.util.control.NonFatal` in scala-library
+which was released under the Apache 2.0 license.
+
+Copyright (c) 2002-2023 EPFL
+Copyright (c) 2011-2023 Lightbend, Inc.
+
+Scala includes software developed at
+LAMP/EPFL (https://lamp.epfl.ch/) and
+Lightbend, Inc. (https://www.lightbend.com/).
+
+== commons-compress 1.27.1 (notices/commons-compress-1.27.1-NOTICE.txt) ==
+Apache Commons Compress
+Copyright 2002-2024 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+== commons-text 1.9 (notices/commons-text-1.9-NOTICE.txt) ==
+Apache Commons Text
+Copyright 2014-2020 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+== commons-beanutils 1.9.4 (notices/commons-beanutils-1.9.4-NOTICE.txt) ==
+Apache Commons BeanUtils
+Copyright 2000-2019 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== commons-collections 3.2.2 (notices/commons-collections-3.2.2-NOTICE.txt) ==
+Apache Commons Collections
+Copyright 2001-2015 The Apache Software Foundation
+
+This product includes software developed by
+The Apache Software Foundation (http://www.apache.org/).
+
+== commons-lang 2.6 (notices/commons-lang-2.6-NOTICE.txt) ==
+Apache Commons Lang
+Copyright 2001-2011 The Apache Software Foundation
+
+This product includes software developed by
+The Apache Software Foundation (http://www.apache.org/).
+
+== jackson-core 2.12.2 (notices/jackson-core-2.12.2-NOTICE.txt) ==
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers.
+
+## Licensing
+
+Jackson 2.x core and extension components are licensed under Apache License 2.0
+To find the details that apply to this artifact see the accompanying LICENSE file.
+
+## Credits
+
+A list of contributors may be found from CREDITS(-2.x) file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+
+== jackson-dataformat-yaml 2.12.2 (notices/jackson-dataformat-yaml-2.12.2-NOTICE.txt) ==
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers, as well as supported
+commercially by FasterXML.com.
+
+## Licensing
+
+Jackson core and extension components may be licensed under different licenses.
+To find the details that apply to this artifact see the accompanying LICENSE file.
+For more information, including possible other licensing options, contact
+FasterXML.com (http://fasterxml.com).
+
+## Credits
+
+A list of contributors may be found from CREDITS file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+
+== scala-library 2.13.15 (notices/scala-library-2.13.15-NOTICE.txt) ==
+Scala
+Copyright (c) 2002-2024 EPFL
+Copyright (c) 2011-2024 Lightbend, Inc.
+
+Scala includes software developed at
+LAMP/EPFL (https://lamp.epfl.ch/) and
+Lightbend, Inc. (https://www.lightbend.com/).
+
+Licensed under the Apache License, Version 2.0 (the "License").
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+This software includes projects with other licenses -- see `doc/LICENSE.md`.
+
+== scala-reflect 2.13.8 (notices/scala-reflect-2.13.8-NOTICE.txt) ==
+Scala
+Copyright (c) 2002-2021 EPFL
+Copyright (c) 2011-2021 Lightbend, Inc.
+
+Scala includes software developed at
+LAMP/EPFL (https://lamp.epfl.ch/) and
+Lightbend, Inc. (https://www.lightbend.com/).
+
+Licensed under the Apache License, Version 2.0 (the "License").
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+This software includes projects with other licenses -- see `doc/LICENSE.md`.
+
+== org.semanticweb.hermit 1.4.5.456 (notices/commons-logging-1.1.3-NOTICE.txt) ==
+Apache Commons Logging
+Copyright 2003-2013 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== axiom-api 1.2.14 (notices/axiom-api-1.2.14-NOTICE.txt) ==
+
+Axiom API
+Copyright 2004-2012 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== apache-mime4j-core 0.7.2 (notices/apache-mime4j-core-0.7.2-NOTICE.txt) ==
+
+Apache JAMES Mime4j (Core)
+Copyright 2004-2012 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== axiom-c14n 1.2.14 (notices/axiom-c14n-1.2.14-NOTICE.txt) ==
+
+Axiom C14N
+Copyright 2004-2012 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== axiom-impl 1.2.14 (notices/axiom-impl-1.2.14-NOTICE.txt) ==
+
+Axiom Impl
+Copyright 2004-2012 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== axiom-dom 1.2.14 (notices/axiom-dom-1.2.14-NOTICE.txt) ==
+
+Axiom DOM
+Copyright 2004-2012 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+== joda-time 2.3 (notices/joda-time-2.3-NOTICE.txt) ==
+=============================================================================
+= NOTICE file corresponding to section 4d of the Apache License Version 2.0 =
+=============================================================================
+This product includes software developed by
+Joda.org (http://www.joda.org/).
+
+== commons-cli 1.4 (notices/commons-cli-1.4-NOTICE.txt) ==
+Apache Commons CLI
+Copyright 2001-2017 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+

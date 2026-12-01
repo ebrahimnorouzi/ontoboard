@@ -1,7 +1,7 @@
 {
   "id": "communities",
   "name": "Communities Pattern",
-  "description": "Diagram (this article has no graphical representation)",
+  "description": "Represents a community as a collection whose members are agents, such as the nursing staff of a hospital or the fans of a music style, so that who belongs to which community can be stated and asked.",
   "category": "information",
   "domain": "general",
   "scenarios": "",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:Communities",
   "class_count": 3,
   "property_count": 1,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "competency_questions_source": "derived from the pattern's own axioms during the OntoBoard review and checked against them; the upstream submission states none",
   "curated": [
     "label rewritten: <http://www.ontologydesignpatterns.org/cp/owl/communities.owl#Community> \"Community {@en}\" is now \"Community\"@en",

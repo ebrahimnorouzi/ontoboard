@@ -298,4 +298,86 @@ class PatternLibraryTest {
         assertTrue(PatternLibrary.matching("organization aardvark").isEmpty(),
                 "every word must match, so an absent one finds nothing");
     }
+
+    /**
+     * D17 (1.156.0): reading a pattern asks no website for its imports. A probe of the first New
+     * subclass... found the board's first arrangement, on the Swing thread, connecting to a
+     * pattern's imported ontology: {@code load} said it did not chase imports over the network,
+     * but SILENT only keeps a failed import quiet - the OWL API still asks for every one.
+     */
+    @Test
+    void readingAPatternAsksNoWebsiteForItsImports(@TempDir File root) throws Exception {
+        try (ImportServer server = new ImportServer()) {
+            File file = server.patternImportingIt(root);
+            DesignPattern own = new DesignPattern("own", "Own", "yours", "me", "", "", "", "",
+                    "", "", file);
+
+            PatternLibrary.Contents contents = PatternLibrary.contentsOf(own);
+
+            assertEquals(0, server.asked.get(), "no request for the import");
+            assertEquals(1, contents.getClasses().size(), "the pattern's own class");
+            assertEquals(java.util.Arrays.asList(IRI.create(server.url())),
+                    contents.getImports(), "and the import is still reported");
+        }
+    }
+
+    /**
+     * The same for a pattern of the person's own as the library lists it: {@code PatternIndex}
+     * read it with SILENT alone too, under the same comment, "Not over the network".
+     */
+    @Test
+    void listingAPatternOfOnesOwnAsksNoWebsiteForItsImports(@TempDir File root)
+            throws Exception {
+        try (ImportServer server = new ImportServer()) {
+            File file = server.patternImportingIt(root);
+
+            org.semanticweb.owlapi.model.OWLOntology read = PatternIndex.load(file);
+
+            assertEquals(0, server.asked.get(), "no request for the import");
+            assertEquals(1, read.getClassesInSignature().size(), "the pattern's own class");
+        }
+    }
+
+    /** A website on this machine that counts the requests for the ontology it serves. */
+    private static final class ImportServer implements AutoCloseable {
+        final java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        private final com.sun.net.httpserver.HttpServer server;
+
+        ImportServer() throws IOException {
+            server = com.sun.net.httpserver.HttpServer.create(
+                    new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                asked.incrementAndGet();
+                byte[] body = ("Prefix(:=<http://example.org/imported#>)\n"
+                        + "Ontology(<http://example.org/imported>\n"
+                        + "Declaration(Class(:Elsewhere)))\n")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.start();
+        }
+
+        String url() {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + "/imported.owl";
+        }
+
+        /** A pattern of one class that imports what this website serves. */
+        File patternImportingIt(File root) throws IOException {
+            File file = new File(root, "own.owl");
+            java.nio.file.Files.write(file.toPath(), ("Prefix(:=<http://example.org/own#>)\n"
+                    + "Ontology(<http://example.org/own>\n"
+                    + "Import(<" + url() + ">)\n"
+                    + "Declaration(Class(:Part)))\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return file;
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+        }
+    }
 }

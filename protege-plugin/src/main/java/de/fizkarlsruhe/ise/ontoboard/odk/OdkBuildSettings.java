@@ -75,7 +75,8 @@ public final class OdkBuildSettings {
      * {@code --base-iri} values. The {@code namespaces} the configuration lists, or else
      * {@code <uribase>/<ID>_} and {@code <uribase>/<id>}, as ODK's own Makefile has them. Empty -
      * report on everything - when the project turns this off ({@code robot_report.use_base_iris:
-     * false}) or has no configuration to say.
+     * false}), has a {@code robot_report} block that does not ask for it (ODK's own reading,
+     * {@link #reportUsesBaseIris}), or has no configuration to say.
      *
      * <p>Without it the report judged imported terms too. Measured on a project built on BFO
      * 2020, which writes its definitions as {@code skos:definition}: every build listed 33 BFO
@@ -85,7 +86,7 @@ public final class OdkBuildSettings {
      */
     public static java.util.List<String> reportBaseIris(File ontologyDirectory) {
         java.util.List<String> bases = new java.util.ArrayList<String>();
-        if (Boolean.FALSE.equals(flagAt(ontologyDirectory, "robot_report.use_base_iris"))) {
+        if (!reportUsesBaseIris(ontologyDirectory)) {
             return bases;
         }
         for (int at = 0; ; at++) {
@@ -109,6 +110,72 @@ public final class OdkBuildSettings {
         bases.add(base + "/" + id.trim().toUpperCase(Locale.ROOT) + "_");
         bases.add(base + "/" + id.trim());
         return bases;
+    }
+
+    /**
+     * Whether ODK's report recipe passes {@code --base-iri}: {@code robot_report.use_base_iris},
+     * read as ODK reads it (D21, 1.156.0). ODK takes {@code robot_report} as a plain dict: a
+     * configuration without the block gets every one of ReportConfig's defaults, use_base_iris
+     * TRUE among them; one with the block gets exactly the block, so the template's
+     * {@code if project.robot_report.use_base_iris} is false unless the block says it - as the
+     * egg's and the pizzeria's do not, and their releases reported on all of the edit file.
+     */
+    static boolean reportUsesBaseIris(File ontologyDirectory) {
+        Boolean said = flagAt(ontologyDirectory, "robot_report.use_base_iris");
+        if (said != null) {
+            return said.booleanValue();
+        }
+        return !hasEntry(ontologyDirectory, "robot_report");
+    }
+
+    /**
+     * ODK's {@code $(OTHER_SRC)}: with {@code use_dosdps}, {@code ../patterns/definitions.owl},
+     * then each declared component's {@code components/<filename>} - what {@code $(SRCMERGED)}
+     * merges with the edit file, and so what ODK's report reads besides it (D21, 1.156.0). Only the
+     * files that exist.
+     */
+    public static java.util.List<File> otherSources(File ontologyDirectory) {
+        java.util.List<File> found = new java.util.ArrayList<File>();
+        if (Boolean.TRUE.equals(flagAt(ontologyDirectory, "use_dosdps"))) {
+            File definitions = new File(ontologyDirectory, "../patterns/definitions.owl");
+            if (definitions.isFile()) {
+                found.add(definitions);
+            }
+        }
+        for (int at = 0; hasEntry(ontologyDirectory, "components.products[" + at + "]"); at++) {
+            String filename = scalarAt(ontologyDirectory,
+                    "components.products[" + at + "].filename");
+            File component = filename == null || filename.trim().isEmpty() ? null
+                    : new File(new File(ontologyDirectory, "components"), filename.trim());
+            if (component != null && component.isFile()) {
+                found.add(component);
+            }
+        }
+        return found;
+    }
+
+    /** Whether the configuration has anything at this path. False on every failure, as above. */
+    static boolean hasEntry(File ontologyDirectory, String path) {
+        if (ontologyDirectory == null || !ontologyDirectory.isDirectory()) {
+            return false;
+        }
+        File yaml = yamlIn(ontologyDirectory);
+        if (yaml == null) {
+            return false;
+        }
+        try {
+            String text = new String(Files.readAllBytes(yaml.toPath()), StandardCharsets.UTF_8);
+            for (OdkYaml.Entry entry : OdkYaml.entriesIn(text)) {
+                if (path.equals(entry.getPath())) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException unreadable) {
+            return false;
+        } catch (RuntimeException notYaml) {
+            return false;
+        }
     }
 
     /** Whether the project declares it ships its own report profile. */

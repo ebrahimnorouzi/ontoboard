@@ -1,7 +1,7 @@
 {
   "id": "smarthome-sensing",
   "name": "Smarthome Sensing Pattern",
-  "description": "Diagram (this article has no graphical representation)",
+  "description": "Represents sensing in a smart home: a sensing process implemented by a smart home sensor, which is part of a device and produces output observable at a time interval, with a minimum and a maximum value. The process describes a feature of interest, and a sensor configuration, the setting of the process and of the sensor, gives the observation type and the frequency.",
   "category": "behavioral",
   "domain": "iot",
   "scenarios": "",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:SmartHome_Sensing",
   "class_count": 13,
   "property_count": 17,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "curated": [
     "header: dcterms:title \"Smarthome Sensing Pattern\" - the library's name for the pattern",
     "header: dcterms:description - the library's description of the pattern",

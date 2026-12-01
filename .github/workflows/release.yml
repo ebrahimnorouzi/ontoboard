@@ -1,34 +1,56 @@
-# Publishes a downloadable release when a version tag is pushed.
+# Checks a release once it is published: what it offers must be the jar the smoke ran.
 #
-# Why a tag rather than a button: the jar a user downloads has to be the jar that was tested, and
-# the only way to guarantee that is to build it from the tagged commit in a clean checkout. A jar
-# uploaded by hand from a laptop is a jar nobody can reproduce - and this project has already
-# shipped one release (v1.0.0) that never loaded in Protege at all.
+# Why the release carries the smoked jar rather than one built here: the jar a user downloads has
+# to be the jar that was tested. Until 1.155.0 this workflow built its own from the tagged commit,
+# after the smoke had loaded another - the one built on Windows for the receipt. Two builds of one
+# commit are not the same bytes: javac's output differs between JDK 11, where the receipt's jar is
+# built, and JDK 25 on the runner, even with --release 8. So the jar published was not the jar
+# loaded in a Protege. From 1.156.0 (D19) the publish block in the release's RUNBOOK creates the
+# release with `gh release create` and the jar the smoke ran, and this workflow builds nothing: it
+# downloads what the release offers and compares the jar's sha256 with the hash the receipt names.
 #
-# That release was unpublished in 1.84.0, after being measured rather than assumed: its jar fails
-# OSGi resolution on Protege 5.6.9 for a missing ch.qos.logback.core.joran.sanity, and fails to
-# install at all on 5.5.0. The tag stays - it is the first plugin commit - but nobody should be
-# able to download a plugin that cannot start. The smoke receipt gate below exists so that this
+# This project has already shipped one release (v1.0.0) that never loaded in Protege at all. That
+# release was unpublished in 1.84.0, after being measured rather than assumed: its jar fails OSGi
+# resolution on Protege 5.6.9 for a missing ch.qos.logback.core.joran.sanity, and fails to install
+# at all on 5.5.0. The tag stays - it is the first plugin commit - but nobody should be able to
+# download a plugin that cannot start. The receipt gate and the hash below exist so that this
 # cannot happen again.
 #
-# To publish a version:
+# To publish a version (the release's RUNBOOK has the whole block, with the paths):
 #
-#     git tag -a v1.75.0 -m "OntoBoard 1.75.0"
-#     git push origin v1.75.0
+#     git tag -a v1.156.0 -m "OntoBoard 1.156.0"
+#     git push origin v1.156.0
+#     gh release create v1.156.0 --verify-tag --draft --title "OntoBoard 1.156.0" \
+#         --notes-file protege-plugin/tools/smoke-receipt/1.156.0.txt \
+#         <the jar the smoke ran> <its copy named ontoboard.jar> \
+#         protege-plugin/licenses/THIRD-PARTY-NOTICES.txt
+#     gh release edit v1.156.0 --draft=false
+#
+# Made a draft first, so that the release is published - and this workflow starts - only once all
+# three files are uploaded.
 #
 # Every tag keeps its own release and its own jar, so older versions stay downloadable. The
 # release page lists them all, newest first, and /releases/latest always resolves to the newest.
 #
 # Each release also carries an unversioned copy of the jar, so that
 # /releases/latest/download/ontoboard.jar is a permanent one-click download of the current build -
-# which is what the documentation links to. See the step near the bottom for why the versioned name
-# cannot serve that purpose.
+# which is what the documentation links to. GitHub's /releases/latest/download/<asset> redirect
+# needs the asset NAME to be stable, and ontoboard-1.93.0.jar is not - a documented link would pin
+# whichever version was current the day somebody wrote the sentence, and go on serving it after
+# twenty releases. The versioned jar is still published beside it, because a user reporting a bug
+# has to be able to say which build they ran and to fetch that exact one again. The copy is
+# uploaded with the release rather than added here, so that the link never meets a newest release
+# without it; and it is checked against the same hash, so it cannot serve something that was not
+# smoked.
+#
+# A release that fails a check goes back to a draft, so that nobody downloads it and
+# /releases/latest resolves to the version before it again. Mend what the check names, then
+# publish the draft again: `gh release edit v<version> --draft=false` runs every check once more.
 name: release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -36,14 +58,12 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-          cache: maven
 
       # The tag and the pom must agree, or the release page offers a jar whose version is not the
       # one on the tin - and the plugin reports its own version from the bundle manifest, so the
@@ -53,13 +73,13 @@ jobs:
         working-directory: protege-plugin
         run: |
           pom=$(grep -m1 '^  <version>' pom.xml | sed 's/.*<version>\(.*\)<\/version>.*/\1/')
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${TAG#v}"
           if [ "$pom" != "$tag" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME says $tag, pom.xml says $pom."
+            echo "::error::Tag $TAG says $tag, pom.xml says $pom."
             exit 1
           fi
           echo "version=$pom" >> "$GITHUB_OUTPUT"
-          echo "Releasing $pom"
+          echo "Checking the release of $pom"
 
       # The release title carries the date as well as the version, because the two audiences ask
       # different questions. A semantic version answers "is this newer than what I have"; a date
@@ -77,8 +97,10 @@ jobs:
           echo "date=$(git log -1 --format=%cd --date=short)" >> "$GITHUB_OUTPUT"
 
       # The same gate the ordinary build applies. A release is the one moment it matters most:
-      # versions 1.20.0 to 1.24.0 shipped without ever being loaded in a Protege.
-      - name: Require a host smoke receipt for this version
+      # versions 1.20.0 to 1.24.0 shipped without ever being loaded in a Protege. The receipt also
+      # names the jar the smoke ran, by its sha256: "The jar: sha256 <64 hex digits>, <bytes>".
+      - name: Require a host smoke receipt for this version, and the jar it names
+        id: receipt
         working-directory: protege-plugin
         run: |
           receipt="tools/smoke-receipt/${{ steps.version.outputs.version }}.txt"
@@ -86,49 +108,76 @@ jobs:
             echo "::error::No host smoke receipt at protege-plugin/$receipt."
             exit 1
           fi
+          sha=$(grep -m1 -oE 'The jar: sha256 [0-9a-f]{64}' "$receipt" | grep -oE '[0-9a-f]{64}' || true)
+          if [ -z "$sha" ]; then
+            echo "::error::protege-plugin/$receipt names no jar: it has no line 'The jar: sha256 <64 hex digits>'."
+            exit 1
+          fi
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "The receipt names the jar with sha256 $sha"
 
-      - name: Test
-        working-directory: protege-plugin
-        # Under a virtual display, as build.yml runs the same suite: the canvas component cannot be
-        # built without one - mxGraphHandler constructs a java.awt.dnd.DragSource, which throws
-        # HeadlessException. Run plainly here, the v1.135.1 release stopped on FrameInsidePansTest
-        # with that exception after the pull request's checks had passed under xvfb.
-        run: xvfb-run -a mvn -B clean test
+      - name: Download what the release offers
+        run: |
+          mkdir release-files
+          gh release download "$TAG" --dir release-files \
+            --pattern "ontoboard-${{ steps.version.outputs.version }}.jar" \
+            --pattern ontoboard.jar \
+            --pattern THIRD-PARTY-NOTICES.txt
+          ls -l release-files
 
-      - name: Package
-        working-directory: protege-plugin
-        run: mvn -B -DskipTests package
+      # Both jars, the versioned one and its stable copy, must be the bytes the smoke loaded.
+      - name: The release's jars are the jar the smoke ran
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          want="${{ steps.receipt.outputs.sha256 }}"
+          bad=0
+          for f in "ontoboard-$version.jar" ontoboard.jar; do
+            if [ ! -f "release-files/$f" ]; then
+              echo "::error::The release offers no $f."
+              bad=1
+              continue
+            fi
+            got=$(sha256sum "release-files/$f" | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "::error::The release's $f has sha256 $got; the receipt names $want, the jar the smoke ran."
+              bad=1
+            else
+              echo "$f: sha256 $got, the jar the receipt names"
+            fi
+          done
+          exit $bad
 
       - name: Check the jar is not truncated
-        working-directory: protege-plugin
-        run: unzip -t target/ontoboard-*.jar > /dev/null && echo "valid archive"
+        run: unzip -t "release-files/ontoboard-${{ steps.version.outputs.version }}.jar" > /dev/null && echo "valid archive"
 
-      # A second copy under a name that never changes, so one URL always fetches the newest jar:
-      #
-      #     https://github.com/ebrahimnorouzi/ontoboard/releases/latest/download/ontoboard.jar
-      #
-      # GitHub's /releases/latest/download/<asset> redirect needs the asset NAME to be stable, and
-      # ontoboard-1.93.0.jar is not - a documented link would pin whichever version was current the
-      # day somebody wrote the sentence, and go on serving it after twenty releases. The versioned
-      # jar is still published beside it, because a user reporting a bug has to be able to say
-      # which build they ran and to fetch that exact one again.
-      #
-      # Copied rather than renamed: both names point at the same bytes from the same build, so
-      # there is no question of the stable link serving something that was not smoked.
-      - name: A stable filename for the latest-download link
-        working-directory: protege-plugin
+      # G1 (1.156.0): the licences of what the jar embeds, beside the jar as well as in it - the
+      # tagged commit's file. A Windows checkout uploads it with CRLF line endings, so they are not
+      # compared.
+      - name: The release's licences are the tagged commit's
         run: |
-          cp "target/ontoboard-${{ steps.version.outputs.version }}.jar" target/ontoboard.jar
-          ls -l target/ontoboard.jar
+          if [ ! -f release-files/THIRD-PARTY-NOTICES.txt ]; then
+            echo "::error::The release offers no THIRD-PARTY-NOTICES.txt."
+            exit 1
+          fi
+          if ! cmp -s <(tr -d '\r' < release-files/THIRD-PARTY-NOTICES.txt) \
+                      <(tr -d '\r' < protege-plugin/licenses/THIRD-PARTY-NOTICES.txt); then
+            echo "::error::The release's THIRD-PARTY-NOTICES.txt is not protege-plugin/licenses/THIRD-PARTY-NOTICES.txt at $TAG."
+            exit 1
+          fi
+          echo "THIRD-PARTY-NOTICES.txt: the tagged commit's"
 
       # The receipt is the release note. It records what was verified in a real Protege, on which
-      # hosts, and - as importantly - what was not.
-      - name: Publish
-        uses: softprops/action-gh-release@v2
-        with:
-          name: OntoBoard ${{ steps.version.outputs.version }} (${{ steps.when.outputs.date }})
-          body_path: protege-plugin/tools/smoke-receipt/${{ steps.version.outputs.version }}.txt
-          files: |
-            protege-plugin/target/ontoboard-${{ steps.version.outputs.version }}.jar
-            protege-plugin/target/ontoboard.jar
-          fail_on_unmatched_files: true
+      # hosts, and - as importantly - what was not. Set here from the tagged commit, whatever the
+      # publish block gave, so the title and the text are the same for every release.
+      - name: The release's title and text
+        working-directory: protege-plugin
+        run: |
+          gh release edit "$TAG" \
+            --title "OntoBoard ${{ steps.version.outputs.version }} (${{ steps.when.outputs.date }})" \
+            --notes-file "tools/smoke-receipt/${{ steps.version.outputs.version }}.txt"
+
+      - name: A release that fails a check goes back to a draft
+        if: failure()
+        run: |
+          gh release edit "$TAG" --draft=true
+          echo "::error::$TAG is a draft again, so nobody downloads it. Mend what the failed step names, then publish it again: gh release edit $TAG --draft=false"

@@ -145,7 +145,7 @@ class RealProjectsDevelopmentLiveTest {
                 Release.ontologyIdFrom(edit));
         assertFalse(releases.isEmpty(), name + "'s releases are its tags");
         ReleaseDiff since = ReleaseDiff.between(releases.get(0).load(),
-                ReleaseHistory.asReleased(again));
+                ReleaseHistory.asReleasedFor(again, edit).ontology());
         List<String> ownChanges = new ArrayList<String>();
         String own = ranges.getIdPrefix().substring(0, Math.max(
                 ranges.getIdPrefix().lastIndexOf('/'), ranges.getIdPrefix().lastIndexOf('#')) + 1);

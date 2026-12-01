@@ -215,8 +215,10 @@ if (-not $versionMatch.Success) {
 # The self-check. This is the assertion that makes a release receipt worth having: the plugin runs
 # ROBOT's report over a small ontology inside the bundle and says so. Protege 5.x opens an empty
 # ontology at startup, which builds an OWLEditorKit, which is what invokes the hook - so an absent
-# verdict means the hook did not run, and that is itself a defect worth failing on.
-$verdict = [regex]::Match($slice, 'OntoBoard self-check: (PASS|FAIL) (\d+)/(\d+)')
+# verdict means the hook did not run, and that is itself a defect worth failing on. [0-9] rather
+# than \d: tools/smoke.sh waits for the same line, word for word, and bash has no \d
+# (SmokeScriptsAgreeTest).
+$verdict = [regex]::Match($slice, 'OntoBoard self-check: (PASS|FAIL) ([0-9]+)/([0-9]+)')
 if (-not $verdict.Success) {
     $problems += ('OntoBoard never logged a self-check verdict. The EditorKitHook ' +
         '(OntoBoardStartup) did not run, so nothing confirms ROBOT works inside the bundle.')

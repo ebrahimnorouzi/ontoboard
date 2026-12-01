@@ -17,7 +17,7 @@
     <owl:Ontology rdf:about="http://www.ontologydesignpatterns.org/cp/owl/planconditions.owl">
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/basicplan.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/sequence.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents the conditions of a plan: the situations that have to hold before it can be carried out, its preconditions, and the ones it is meant to bring about, its postconditions; and, for each execution of the plan, the precondition it followed and the postcondition it preceded.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Planconditions Pattern</dcterms:title>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x7; term declared x2;
 - header: dcterms:title &quot;Planconditions Pattern&quot; - the library&apos;s name for the pattern

@@ -227,4 +227,18 @@ class TemplateSaysWhatCheckSheetsListsTest {
         String other = String.join("\n", another.summary("done").build().getLog());
         assertFalse(other.contains("^^"), "not a word about a sheet it does not build: " + other);
     }
+
+    /** D11 (1.156.0): "1 sheets" in Check sheets... and in Build from sheets...' log. */
+    @Test
+    void oneSheet() {
+        assertEquals("Nothing to report in 1 sheet.", SheetCheckAction.nothingToReport(1));
+        assertEquals("1 finding across 1 sheet, 1 of them with an obvious correction. Nothing was "
+                + "changed.", SheetCheckAction.findingsSummary(1, 1, 1));
+        assertEquals("1 sheet, 1 row of terms; every sheet could name the rows of every other.",
+                TemplateAction.sheetsNote(1, 1));
+        assertEquals("Added 1 axiom from 1 of 1 sheet. 1 row was only partly read - see the table.",
+                TemplateAction.addedSummary(1, 1, 1, 1));
+        assertEquals("Added 2,400 axioms from 2 of 3 sheets.", TemplateAction.addedSummary(2400,
+                2, 3, 0));
+    }
 }

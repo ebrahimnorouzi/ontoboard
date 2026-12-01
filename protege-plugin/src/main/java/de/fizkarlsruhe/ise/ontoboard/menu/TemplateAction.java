@@ -2,7 +2,10 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import de.fizkarlsruhe.ise.ontoboard.prov.Provenance;
 import de.fizkarlsruhe.ise.ontoboard.prov.ProvenanceSettings;
+import de.fizkarlsruhe.ise.ontoboard.Counted;
+import de.fizkarlsruhe.ise.ontoboard.robot.Explanations;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet;
+import de.fizkarlsruhe.ise.ontoboard.sheet.BuildRecord;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import java.io.File;
@@ -11,15 +14,21 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.semanticweb.owlapi.model.AddAxiom;
 import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChange;
+import org.semanticweb.owlapi.model.RemoveAxiom;
 
 /**
  * ROBOT &gt; Template - a spreadsheet of terms, turned into axioms.
@@ -85,7 +94,7 @@ public class TemplateAction extends OntoBoardAction {
 
     @Override
     protected boolean configure() {
-        Map<String, String> chosen = ParameterDialog.show(getOWLWorkspace(), "Template",
+        Map<String, String> chosen = ParameterDialog.show(getOWLWorkspace(), "Build from sheets",
                 "A ROBOT template is a table whose first row is your own column headings, whose "
                         + "second row says what each column means, and whose remaining rows are "
                         + "terms - one per row. TSV or CSV.",
@@ -159,8 +168,9 @@ public class TemplateAction extends OntoBoardAction {
         // the sheet editor offers them and Check sheets... accepts them.
         TemplateSheet.Names names = TemplateSheet.namesOf(sheets, ontology, prefixesOf(ontology),
                 file.getName());
-        TemplateSheet.Result sheet = TemplateSheet.run(file.getName(),
-                TemplateSheet.read(file), ontology, prefixesOf(ontology),
+        List<List<String>> rows = TemplateSheet.read(file);
+        TemplateSheet.Result sheet = TemplateSheet.run(file.getName(), rows, ontology,
+                prefixesOf(ontology),
                 IRI.create("http://www.ontoboard.org/template/" + file.getName()), names);
 
         result.note("Template: " + file.getAbsolutePath());
@@ -180,11 +190,7 @@ public class TemplateAction extends OntoBoardAction {
         if (outcome == Outcome.CHECK) {
             return result.summary(describe(sheet) + " Nothing was changed.").build();
         }
-        if (sheet.getAxiomCount() == 0) {
-            return result.failed("The template produced no axioms, so there is nothing to add.")
-                    .build();
-        }
-        return add(ontology, sheet, result);
+        return add(ontology, sheet, rows, result);
     }
 
     /** Every problem, with its row and column, so the whole sheet can be fixed in one pass. */
@@ -213,38 +219,49 @@ public class TemplateAction extends OntoBoardAction {
         }
     }
 
-    /** Merges the generated axioms in, through the model manager so undo works. */
+    /**
+     * Builds the sheet into the ontology, through the model manager so that undo works, and
+     * replacing what its earlier builds added that it no longer says (E6, 1.156.0).
+     */
     private OperationResult add(OWLOntology ontology, TemplateSheet.Result sheet,
-            OperationResult.Builder result) {
-        List<OWLOntologyChange> changes = changesFor(ontology,
-                java.util.Collections.singletonList(sheet.getOntology()));
-        if (changes.isEmpty()) {
+            List<List<String>> rows, OperationResult.Builder result) {
+        File graphFile = fileOf(ontology);
+        String key = sheetKey(graphFile, file);
+        Plan plan = buildInto(ontology, graphFile,
+                Collections.singletonMap(key, sheet.getOntology()),
+                Collections.singletonMap(key, SheetRows.of(rows, prefixesOf(ontology), sheet)),
+                ProvenanceSettings.load(), askedInDialogs(), throughProtege(), result);
+        if (plan == null) {
+            return result.build();
+        }
+        if (plan.changes().isEmpty()) {
+            if (sheet.getAxiomCount() == 0) {
+                return result.failed("The template produced no axioms, so there is nothing to "
+                        + "add.").build();
+            }
             return result.summary("Nothing to add - this ontology already has every axiom the "
                     + "template produces.").build();
         }
-        if (BackgroundRun.abandoned()) {
-            return result.failed("Stopped before anything was changed.").build();
-        }
-        applyOnEventThread(changes);
-
-        result.note("Edit > Undo removes all of them in one step.");
-        return result.summary("Added " + changes.size() + " axioms from " + sheet.getDataRows()
-                + " rows." + (sheet.getProblems().isEmpty() ? ""
-                        : " " + sheet.getProblems().size() + " row"
-                                + (sheet.getProblems().size() == 1 ? " was" : "s were")
-                                + " only partly read - see the table.")).build();
+        result.note(UNDO_NOTE);
+        return result.summary(builtFromRows(plan.added(), plan.removals().size(),
+                sheet.getDataRows(), sheet.getProblems().size())).build();
     }
 
-    /**
-     * What adding these generated ontologies changes: their axioms the ontology lacks, and who
-     * added the terms that are new.
-     */
-    private static List<OWLOntologyChange> changesFor(OWLOntology ontology,
-            List<OWLOntology> generated) {
-        return changesFor(ontology, generated, ProvenanceSettings.load());
+    /** What a build's log says of Undo: it takes back what was taken away as well. */
+    static final String UNDO_NOTE = "Edit > Undo takes the whole build back in one step.";
+
+    /** "Added 2 axioms and took away 1 from 3 rows." (E6, 1.156.0). */
+    static String builtFromRows(int added, int removed, int rows, int problems) {
+        return "Added " + Counted.of(added, "axiom", "axioms")
+                + (removed == 0 ? "" : " and took away " + removed) + " from "
+                + Counted.of(rows, "row", "rows") + "."
+                + (problems == 0 ? "" : " " + Counted.of(problems, "row", "rows") + " "
+                        + Counted.word(problems, "was", "were")
+                        + " only partly read - see the table.");
     }
 
-    /** As {@link #changesFor(OWLOntology, List)}, with the provenance settings given. */
+    /** What adding these generated ontologies changes: their axioms the ontology lacks, and who
+     * added the terms that are new - with the provenance settings given. */
     static List<OWLOntologyChange> changesFor(OWLOntology ontology, List<OWLOntology> generated,
             ProvenanceSettings settings) {
         List<OWLOntologyChange> changes = new ArrayList<OWLOntologyChange>();
@@ -285,6 +302,852 @@ public class TemplateAction extends OntoBoardAction {
             }
         }
         return changes;
+    }
+
+    // ==================================================== building a sheet again (E6, 1.156.0, N17)
+    //
+    // A build only ever added: a label corrected in a sheet gave the individual a second label,
+    // and nothing told which of the two the sheet had built (guide B, B-S6). Each build now keeps
+    // a record beside the graph of what each sheet added, and the next build of a sheet takes away
+    // what the sheet no longer says - in the same change as what it adds, so that one Undo takes
+    // the build back.
+
+    /** At most this many of a build's changes are listed in its log, each kind. */
+    private static final int MAX_CHANGES_LISTED = 50;
+
+    /** The preview's first column. */
+    static final String TAKES_AWAY = "Takes away";
+    static final String ADDS = "Adds";
+
+    /** What a build asks the person: the action asks in dialogs, a test answers. */
+    interface Questions {
+
+        /**
+         * Whether the axioms the sheets produce, which a graph without a record already has, are
+         * taken as theirs - so that a later build takes one away when its sheet stops saying it.
+         */
+        boolean takeAsTheirs(int axioms);
+
+        /** Whether to apply a plan that takes axioms away; the plan is the preview. */
+        boolean apply(Plan plan);
+    }
+
+    /** One axiom a build adds or takes away: the sheet it is the record of, and its row. */
+    static final class Change {
+        private final String sheet;
+        private final int row;
+        private final OWLAxiom axiom;
+
+        Change(String sheet, int row, OWLAxiom axiom) {
+            this.sheet = sheet;
+            this.row = row;
+            this.axiom = axiom;
+        }
+
+        String getSheet() {
+            return sheet;
+        }
+
+        /**
+         * The row whose identifier the axiom is about, numbered as the spreadsheet numbers it;
+         * 0 when no row of the sheet is - a row that is gone, say.
+         */
+        int getRow() {
+            return row;
+        }
+
+        OWLAxiom getAxiom() {
+            return axiom;
+        }
+
+        /** "templates/01_cities.tsv, row 3", or the sheet alone. */
+        String where() {
+            return row > 0 ? sheet + ", row " + row : sheet;
+        }
+
+        @Override
+        public String toString() {
+            return where() + ": " + axiom;
+        }
+    }
+
+    /** What building the sheets changes in the graph, and what the record holds after it. */
+    static final class Plan {
+        private final List<Change> additions;
+        private final List<Change> removals;
+        private final List<Change> changedByHand;
+        private final List<OWLOntologyChange> changes;
+        private final BuildRecord recordAfter;
+
+        Plan(List<Change> additions, List<Change> removals, List<Change> changedByHand,
+                List<OWLOntologyChange> changes, BuildRecord recordAfter) {
+            this.additions = Collections.unmodifiableList(additions);
+            this.removals = Collections.unmodifiableList(removals);
+            this.changedByHand = Collections.unmodifiableList(changedByHand);
+            this.changes = Collections.unmodifiableList(changes);
+            this.recordAfter = recordAfter;
+        }
+
+        /** What the sheets add, each with its sheet and row. */
+        List<Change> additions() {
+            return additions;
+        }
+
+        /** What the sheets no longer say, taken away: each with its sheet and row. */
+        List<Change> removals() {
+            return removals;
+        }
+
+        /**
+         * What the sheets' builds added, no longer say, and the graph no longer has: changed by
+         * hand, reported and not touched.
+         */
+        List<Change> changedByHand() {
+            return changedByHand;
+        }
+
+        /** Everything, as one list: the removals and the additions, for one Undo. */
+        List<OWLOntologyChange> changes() {
+            return changes;
+        }
+
+        /** How many axioms the changes add, the provenance properties' declarations included. */
+        int added() {
+            int added = 0;
+            for (OWLOntologyChange change : changes) {
+                if (change.isAddAxiom()) {
+                    added++;
+                }
+            }
+            return added;
+        }
+
+        /** What the record holds once the changes are applied. */
+        BuildRecord recordAfter() {
+            return recordAfter;
+        }
+    }
+
+    /** Where a sheet's rows are: each identifier's row, and the rows ROBOT could not read. */
+    static final class SheetRows {
+        static final SheetRows NONE = new SheetRows(Collections.<IRI, Integer>emptyMap(),
+                Collections.<Integer>emptySet());
+
+        private final Map<IRI, Integer> rowOf;
+        private final Set<Integer> partlyRead;
+
+        private SheetRows(Map<IRI, Integer> rowOf, Set<Integer> partlyRead) {
+            this.rowOf = rowOf;
+            this.partlyRead = partlyRead;
+        }
+
+        /** The rows of a sheet as the build read it, with the problems its build found. */
+        static SheetRows of(List<List<String>> rows, Map<String, String> prefixes,
+                TemplateSheet.Result built) {
+            Set<Integer> partly = new HashSet<Integer>();
+            if (built != null) {
+                for (TemplateSheet.Problem problem : built.getProblems()) {
+                    partly.add(problem.getRow());
+                }
+            }
+            return new SheetRows(TemplateSheet.rowsByIri(rows, prefixes), partly);
+        }
+
+        /** The row the axiom is about: its subject's, or failing that a term's; 0 for none. */
+        int rowOf(OWLAxiom axiom) {
+            IRI subject = subjectOf(axiom);
+            if (subject != null && rowOf.containsKey(subject)) {
+                return rowOf.get(subject);
+            }
+            List<IRI> terms = new ArrayList<IRI>();
+            for (OWLEntity entity : axiom.getSignature()) {
+                terms.add(entity.getIRI());
+            }
+            Collections.sort(terms);
+            for (IRI term : terms) {
+                if (rowOf.containsKey(term)) {
+                    return rowOf.get(term);
+                }
+            }
+            return 0;
+        }
+
+        /** Whether ROBOT could not read the row in full: one of its cells is a problem. */
+        boolean wasPartlyRead(int row) {
+            return row > 0 && partlyRead.contains(row);
+        }
+    }
+
+    /**
+     * Builds the sheets' output into the graph: plans the change against the record beside the
+     * graph, asks where the person decides, applies the plan as one change - one Undo - and
+     * records what each sheet holds after it.
+     *
+     * <p>A graph without a record - built before 1.156.0 - is asked once whether what the sheets
+     * produce, which it already has, is theirs. A plan that takes something away is shown first,
+     * and nothing is applied before the person agrees. A record that cannot be read is left as it
+     * is: the build then adds, as before, and takes nothing away.
+     *
+     * @param graphFile the graph's file; null when it has never been saved, and no record is kept
+     * @param builtBySheet what each sheet built, by {@link #sheetKey}; a sheet that could not be
+     *                     built is not among them, and keeps what its record holds
+     * @param apply applies a list of changes as one; the action's goes through Protégé, for Undo
+     * @return the plan applied; an empty one when there was nothing to change; null when nothing
+     *         was applied, because the person said no or the run was stopped
+     */
+    static Plan buildInto(OWLOntology graph, File graphFile, Map<String, OWLOntology> builtBySheet,
+            Map<String, SheetRows> rowsBySheet, ProvenanceSettings settings, Questions questions,
+            java.util.function.Consumer<List<OWLOntologyChange>> apply,
+            OperationResult.Builder result) {
+        Map<String, OWLOntology> built = new LinkedHashMap<String, OWLOntology>();
+        for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
+            if (sheet.getValue() != null) {
+                built.put(sheet.getKey(), sheet.getValue());
+            }
+        }
+        File recordFile = graphFile == null ? null : BuildRecord.fileFor(graphFile);
+        BuildRecord record = BuildRecord.none();
+        boolean keep = recordFile != null;
+        if (keep) {
+            try {
+                record = BuildRecord.read(recordFile);
+            } catch (IOException unreadable) {
+                keep = false;
+                result.warn("Nothing the sheets no longer say is taken away, and what this build "
+                        + "adds is not recorded: " + said(unreadable) + ". The file was left as "
+                        + "it is: put it right, or take it from the project's history, before "
+                        + "the sheets are built again.");
+            }
+        }
+        boolean asked = false;
+        if (keep && !record.exists()) {
+            int already = alreadyInTheGraph(graph, built);
+            if (already > 0) {
+                asked = true;
+                if (questions.takeAsTheirs(already)) {
+                    record = adopted(graph, built, record);
+                    result.note(Counted.of(already, "axiom", "axioms") + " the sheets produce, "
+                            + "which the graph already had, are recorded as theirs: a build takes "
+                            + "one away when its sheet stops saying it.");
+                } else {
+                    result.note("The axioms the sheets produce, which the graph already had, stay "
+                            + "as they are, whatever the sheets say later; what this build adds is "
+                            + "recorded.");
+                }
+            }
+        }
+        Plan plan = planFor(graph, built, rowsBySheet, record, settings);
+        if (!plan.changes().isEmpty()) {
+            if (!plan.removals().isEmpty() && !questions.apply(plan)) {
+                result.summary("Nothing was changed.");
+                return null;
+            }
+            if (BackgroundRun.abandoned()) {
+                result.failed("Stopped before anything was changed.");
+                return null;
+            }
+            apply.accept(plan.changes());
+        }
+        // Written when it changed: what a build took away is let go by the first build that finds
+        // it gone, which changes nothing else.
+        if (keep && (asked || !plan.changes().isEmpty() || !plan.changedByHand().isEmpty()
+                || !plan.recordAfter().sameAs(record))) {
+            writeRecord(recordFile, plan.recordAfter(), result);
+        } else if (recordFile == null && !plan.changes().isEmpty()) {
+            result.note("What each sheet added is not recorded: the graph has not been saved to "
+                    + "a file. Save it, and the next build keeps a record beside it.");
+        }
+        listIn(result, "Taken away, as the sheets no longer say "
+                + (plan.removals().size() == 1 ? "it" : "them"), plan.removals(), graph);
+        listIn(result, Counted.of(plan.changedByHand().size(), "axiom", "axioms")
+                + " the sheets built before, and no longer say, had been changed by hand - "
+                + (plan.changedByHand().size() == 1 ? "it is" : "they are") + " no longer in "
+                + "the graph - and " + Counted.word(plan.changedByHand().size(), "was", "were")
+                + " left as " + (plan.changedByHand().size() == 1 ? "it is" : "they are"),
+                plan.changedByHand(), graph);
+        return plan;
+    }
+
+    /**
+     * What building the sheets changes in the graph, against the record of what their earlier
+     * builds added.
+     *
+     * <ul>
+     * <li>What the sheets say and the graph lacks is added, with the stamps of the terms that are
+     * new, as before 1.156.0.</li>
+     * <li>An axiom a built sheet's record holds, which the sheet no longer says and the graph
+     * still has, is taken away - unless another sheet has a claim on it: one built now that says
+     * it, or one not built now whose record holds it.</li>
+     * <li>One the graph no longer has was changed by hand: it is reported, and not touched.</li>
+     * <li>One an earlier build took away, which the graph has again - the build undone, or the
+     * graph closed unsaved - is taken away again, unless a sheet says it now; the record keeps it
+     * until a build finds it gone.</li>
+     * <li>One about a row ROBOT could not read in full stays: a typo in a cell is not a change
+     * anybody meant.</li>
+     * </ul>
+     */
+    static Plan planFor(OWLOntology graph, Map<String, OWLOntology> builtBySheet,
+            Map<String, SheetRows> rowsBySheet, BuildRecord record, ProvenanceSettings settings) {
+        Map<String, OWLOntology> built = new LinkedHashMap<String, OWLOntology>();
+        for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
+            if (sheet.getValue() != null) {
+                built.put(sheet.getKey(), sheet.getValue());
+            }
+        }
+        List<OWLOntologyChange> additions = changesFor(graph,
+                new ArrayList<OWLOntology>(built.values()), settings);
+        Map<String, Set<OWLAxiom>> addedBy = addedBySheet(built, additions);
+        Set<OWLAxiom> added = new HashSet<OWLAxiom>();
+        for (OWLOntologyChange change : additions) {
+            if (change.isAddAxiom()) {
+                added.add(change.getAxiom());
+            }
+        }
+
+        // What the sheets no longer say.
+        List<Change> removals = new ArrayList<Change>();
+        List<Change> byHand = new ArrayList<Change>();
+        Set<OWLAxiom> removed = new HashSet<OWLAxiom>();
+        Set<OWLAxiom> reported = new HashSet<OWLAxiom>();
+        for (String sheet : built.keySet()) {
+            SheetRows rows = rowsOf(rowsBySheet, sheet);
+            for (OWLAxiom axiom : record.addedBy(sheet)) {
+                if (says(sheet, axiom, built)) {
+                    continue;
+                }
+                int row = rows.rowOf(axiom);
+                if (!graph.containsAxiom(axiom)) {
+                    if (reported.add(axiom)) {
+                        byHand.add(new Change(sheet, row, axiom));
+                    }
+                } else if (!rows.wasPartlyRead(row)
+                        && !claimedElsewhere(sheet, axiom, built, record) && removed.add(axiom)) {
+                    removals.add(new Change(sheet, row, axiom));
+                }
+            }
+            // What an earlier build took away and the graph has again - the build undone, or the
+            // graph closed unsaved: it goes again, unless a sheet says it now (the 1.156.0 review).
+            for (OWLAxiom axiom : record.takenAwayBy(sheet)) {
+                if (!graph.containsAxiom(axiom) || says(sheet, axiom, built)) {
+                    continue;
+                }
+                int row = rows.rowOf(axiom);
+                if (!rows.wasPartlyRead(row)
+                        && !claimedElsewhere(sheet, axiom, built, record) && removed.add(axiom)) {
+                    removals.add(new Change(sheet, row, axiom));
+                }
+            }
+        }
+
+        // What each built sheet holds after the build.
+        BuildRecord after = record.copy();
+        for (String sheet : built.keySet()) {
+            SheetRows rows = rowsOf(rowsBySheet, sheet);
+            Set<OWLAxiom> kept = new LinkedHashSet<OWLAxiom>();
+            for (OWLAxiom axiom : record.addedBy(sheet)) {
+                boolean stays = (graph.containsAxiom(axiom) && !removed.contains(axiom))
+                        || added.contains(axiom);
+                if (stays && (says(sheet, axiom, built)
+                        || rows.wasPartlyRead(rows.rowOf(axiom)))) {
+                    kept.add(axiom);
+                }
+            }
+            // What it took away, the graph has again and it says again is its own once more.
+            for (OWLAxiom axiom : record.takenAwayBy(sheet)) {
+                if (graph.containsAxiom(axiom) && !removed.contains(axiom)
+                        && says(sheet, axiom, built)) {
+                    kept.add(axiom);
+                }
+            }
+            kept.addAll(addedBy.get(sheet));
+            // What it says that another sheet's record holds is its too, so that the other one
+            // dropping it does not take it away.
+            Set<String> others = new LinkedHashSet<String>(record.sheets());
+            others.addAll(record.sheetsThatTookAway());
+            for (String other : others) {
+                if (other.equals(sheet)) {
+                    continue;
+                }
+                Set<OWLAxiom> theirs = new LinkedHashSet<OWLAxiom>(record.addedBy(other));
+                theirs.addAll(record.takenAwayBy(other));
+                for (OWLAxiom axiom : theirs) {
+                    if (graph.containsAxiom(axiom) && !removed.contains(axiom)
+                            && says(sheet, axiom, built)) {
+                        kept.add(axiom);
+                    }
+                }
+            }
+            after.setAddedBy(sheet, kept);
+            // What it took away is kept until a later build finds it gone from the graph; one
+            // whose row was read in part waits, as what that row built does.
+            Set<OWLAxiom> gone = new LinkedHashSet<OWLAxiom>();
+            for (Change removal : removals) {
+                if (removal.getSheet().equals(sheet)) {
+                    gone.add(removal.getAxiom());
+                }
+            }
+            for (OWLAxiom axiom : record.takenAwayBy(sheet)) {
+                if (graph.containsAxiom(axiom) && !removed.contains(axiom)
+                        && !kept.contains(axiom) && rows.wasPartlyRead(rows.rowOf(axiom))) {
+                    gone.add(axiom);
+                }
+            }
+            after.setTakenAwayBy(sheet, gone);
+        }
+
+        sortByRow(removals);
+        sortByRow(byHand);
+        List<OWLOntologyChange> changes = new ArrayList<OWLOntologyChange>();
+        for (Change removal : removals) {
+            changes.add(new RemoveAxiom(graph, removal.getAxiom()));
+        }
+        changes.addAll(additions);
+        List<Change> listed = new ArrayList<Change>();
+        for (OWLOntologyChange change : additions) {
+            if (!change.isAddAxiom()) {
+                continue;
+            }
+            for (Map.Entry<String, Set<OWLAxiom>> sheet : addedBy.entrySet()) {
+                if (sheet.getValue().contains(change.getAxiom())) {
+                    listed.add(new Change(sheet.getKey(), rowsOf(rowsBySheet, sheet.getKey())
+                            .rowOf(change.getAxiom()), change.getAxiom()));
+                    break;
+                }
+            }
+        }
+        sortByRow(listed);
+        return new Plan(listed, removals, byHand, changes, after);
+    }
+
+    /** How many of the axioms the sheets produce the graph already has. */
+    static int alreadyInTheGraph(OWLOntology graph, Map<String, OWLOntology> builtBySheet) {
+        Set<OWLAxiom> already = new HashSet<OWLAxiom>();
+        for (OWLOntology output : builtBySheet.values()) {
+            if (output == null) {
+                continue;
+            }
+            for (OWLAxiom axiom : output.getAxioms()) {
+                if (graph.containsAxiom(axiom)) {
+                    already.add(axiom);
+                }
+            }
+        }
+        return already.size();
+    }
+
+    /**
+     * The record with what the sheets produce, which the graph already has, as theirs: the
+     * adoption question's Yes, for a graph built before 1.156.0. The stamps stay nobody's: who
+     * added a term may be a hand edit's to keep.
+     */
+    static BuildRecord adopted(OWLOntology graph, Map<String, OWLOntology> builtBySheet,
+            BuildRecord record) {
+        BuildRecord adopted = record.copy();
+        for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
+            if (sheet.getValue() == null) {
+                continue;
+            }
+            Set<OWLAxiom> theirs = new LinkedHashSet<OWLAxiom>(record.addedBy(sheet.getKey()));
+            for (OWLAxiom axiom : sheet.getValue().getAxioms()) {
+                if (graph.containsAxiom(axiom)) {
+                    theirs.add(axiom);
+                }
+            }
+            adopted.setAddedBy(sheet.getKey(), theirs);
+        }
+        return adopted;
+    }
+
+    /** The question a graph without a record is asked, once. */
+    static String adoptionQuestion(int axioms) {
+        return "Take the axioms these sheets produce, which the graph already has, as theirs?\n\n"
+                + "The graph has no record of what its sheets added: it was built before "
+                + "OntoBoard 1.156.0, or never by OntoBoard. "
+                + Counted.of(axioms, "axiom", "axioms") + " the sheets produce "
+                + Counted.word(axioms, "is", "are") + " in it already.\n\n"
+                + "Taken as the sheets': when a sheet stops saying one, a later build takes it "
+                + "away - a corrected label replaces the old one.\n"
+                + "Left as they are: they stay, whatever the sheets say, as before 1.156.0; what "
+                + "this build adds is the sheets'.";
+    }
+
+    /** The preview's rows: what is taken away first, each with its row, then what is added. */
+    static List<String[]> previewRows(Plan plan,
+            java.util.function.Function<OWLAxiom, String> render) {
+        List<String[]> rows = new ArrayList<String[]>();
+        for (Change removal : plan.removals()) {
+            rows.add(new String[] {TAKES_AWAY, removal.where(), render.apply(removal.getAxiom())});
+        }
+        for (Change addition : plan.additions()) {
+            rows.add(new String[] {ADDS, addition.where(), render.apply(addition.getAxiom())});
+        }
+        return rows;
+    }
+
+    /** What the preview says above its list. */
+    static String previewSummary(Plan plan) {
+        return "Building the sheets again takes away "
+                + Counted.of(plan.removals().size(), "axiom", "axioms")
+                + " the sheets no longer say, and adds " + plan.added() + ". What goes is listed "
+                + "first, with the row it is about."
+                + (plan.changedByHand().isEmpty() ? ""
+                        : " " + Counted.of(plan.changedByHand().size(), "axiom", "axioms")
+                                + " the sheets built had been changed by hand, and "
+                                + Counted.word(plan.changedByHand().size(), "is", "are")
+                                + " left as " + (plan.changedByHand().size() == 1 ? "it is."
+                                        : "they are."));
+    }
+
+    /** Whether a built sheet says the axiom: its output holds it, or it stamps the sheet's term. */
+    private static boolean says(String sheet, OWLAxiom axiom,
+            Map<String, OWLOntology> builtBySheet) {
+        OWLOntology output = builtBySheet.get(sheet);
+        if (output == null) {
+            return false;
+        }
+        if (output.containsAxiom(axiom)) {
+            return true;
+        }
+        IRI term = stampedTerm(axiom);
+        return term != null && ownersOf(term, builtBySheet).contains(sheet);
+    }
+
+    /**
+     * Whether another sheet has a claim on the axiom: one built now that says it, or one not built
+     * now whose record holds it - it may well still say it.
+     */
+    private static boolean claimedElsewhere(String sheet, OWLAxiom axiom,
+            Map<String, OWLOntology> builtBySheet, BuildRecord record) {
+        for (String other : builtBySheet.keySet()) {
+            if (!other.equals(sheet) && says(other, axiom, builtBySheet)) {
+                return true;
+            }
+        }
+        for (String other : record.sheets()) {
+            if (!other.equals(sheet) && !builtBySheet.containsKey(other)
+                    && record.addedBy(other).contains(axiom)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static SheetRows rowsOf(Map<String, SheetRows> rowsBySheet, String sheet) {
+        SheetRows rows = rowsBySheet == null ? null : rowsBySheet.get(sheet);
+        return rows == null ? SheetRows.NONE : rows;
+    }
+
+    /** By sheet, then by row - the rows that are gone last - keeping the record's order. */
+    private static void sortByRow(List<Change> changes) {
+        Collections.sort(changes, new java.util.Comparator<Change>() {
+            @Override
+            public int compare(Change one, Change other) {
+                int bySheet = one.getSheet().compareTo(other.getSheet());
+                return bySheet != 0 ? bySheet : Integer.compare(rank(one), rank(other));
+            }
+
+            private int rank(Change change) {
+                return change.getRow() == 0 ? Integer.MAX_VALUE : change.getRow();
+            }
+        });
+    }
+
+    /** The changes of one kind in the build's log, each with where it is and what it says. */
+    private static void listIn(OperationResult.Builder result, String heading,
+            List<Change> changes, OWLOntology graph) {
+        if (changes.isEmpty()) {
+            return;
+        }
+        result.note(heading + ":");
+        int listed = 0;
+        for (Change change : changes) {
+            if (listed++ >= MAX_CHANGES_LISTED) {
+                result.note("... and " + (changes.size() - MAX_CHANGES_LISTED) + " more.");
+                break;
+            }
+            result.note("- " + change.where() + ": " + rendered(graph, change.getAxiom()));
+        }
+    }
+
+    /**
+     * The axiom as the build's log says it: as the explanations write it, with labels - and an
+     * annotation's subject by its label too, which the Manchester renderer writes as a whole IRI,
+     * and its literal as written.
+     */
+    static String rendered(OWLOntology graph, OWLAxiom axiom) {
+        if (!(axiom instanceof OWLAnnotationAssertionAxiom)) {
+            return Explanations.render(graph, axiom);
+        }
+        OWLAnnotationAssertionAxiom assertion = (OWLAnnotationAssertionAxiom) axiom;
+        return named(graph, assertion.getSubject()) + " "
+                + Explanations.render(graph, assertion.getProperty()) + " "
+                + named(graph, assertion.getValue());
+    }
+
+    /** A term by its label, quoted where it has a space; a literal as written. */
+    private static String named(OWLOntology graph, org.semanticweb.owlapi.model.OWLObject value) {
+        if (value instanceof IRI) {
+            for (OWLEntity entity : graph.getEntitiesInSignature((IRI) value,
+                    org.semanticweb.owlapi.model.parameters.Imports.INCLUDED)) {
+                String label = de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels.forEntity(graph,
+                        entity);
+                return label.contains(" ") ? "'" + label + "'" : label;
+            }
+            return "<" + value + ">";
+        }
+        if (value instanceof org.semanticweb.owlapi.model.OWLLiteral) {
+            org.semanticweb.owlapi.model.OWLLiteral literal =
+                    (org.semanticweb.owlapi.model.OWLLiteral) value;
+            String text = "\"" + literal.getLiteral() + "\"";
+            if (literal.hasLang()) {
+                return text + "@" + literal.getLang();
+            }
+            return literal.isRDFPlainLiteral() || literal.getDatatype().isString() ? text
+                    : text + "^^" + de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels.forEntity(
+                            graph, literal.getDatatype());
+        }
+        return Explanations.render(graph, value);
+    }
+
+    /** Writes the record beside the graph and says where; one that cannot be written is said. */
+    private static void writeRecord(File recordFile, BuildRecord record,
+            OperationResult.Builder result) {
+        try {
+            record.write(recordFile);
+        } catch (IOException | RuntimeException cannotWrite) {
+            result.warn("What each sheet added could not be recorded in "
+                    + recordFile.getAbsolutePath() + ": " + said(cannotWrite) + ".");
+            return;
+        }
+        result.wrote(recordFile);
+        result.note("What each sheet added is recorded in " + recordFile.getName()
+                + ", beside the graph. Commit it with the project.");
+    }
+
+    /**
+     * What each sheet added, of the changes a build applied: the axioms its output holds, and the
+     * provenance stamps of the terms it {@link #ownersOf owns}. An axiom two sheets produce is
+     * each one's, so that one sheet dropping it does not take it from the other. The declarations
+     * of the provenance properties are no sheet's: every stamp in the graph uses them, a hand
+     * edit's too.
+     */
+    static Map<String, Set<OWLAxiom>> addedBySheet(Map<String, OWLOntology> builtBySheet,
+            List<OWLOntologyChange> applied) {
+        Set<OWLAxiom> added = new HashSet<OWLAxiom>();
+        for (OWLOntologyChange change : applied) {
+            if (change.isAddAxiom()) {
+                added.add(change.getAxiom());
+            }
+        }
+        Map<String, Set<OWLAxiom>> bySheet = new LinkedHashMap<String, Set<OWLAxiom>>();
+        for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
+            Set<OWLAxiom> its = new LinkedHashSet<OWLAxiom>();
+            if (sheet.getValue() != null) {
+                for (OWLAxiom axiom : sheet.getValue().getAxioms()) {
+                    if (added.contains(axiom)) {
+                        its.add(axiom);
+                    }
+                }
+            }
+            bySheet.put(sheet.getKey(), its);
+        }
+        for (OWLAxiom axiom : added) {
+            IRI term = stampedTerm(axiom);
+            if (term == null) {
+                continue;
+            }
+            for (String owner : ownersOf(term, builtBySheet)) {
+                bySheet.get(owner).add(axiom);
+            }
+        }
+        return bySheet;
+    }
+
+    /**
+     * The sheets a term's stamps belong to: those whose rows declare it - ROBOT declares each
+     * row's own term and no other - or, where none of them does, those that name it.
+     */
+    private static List<String> ownersOf(IRI term, Map<String, OWLOntology> builtBySheet) {
+        List<String> declaring = new ArrayList<String>();
+        List<String> naming = new ArrayList<String>();
+        for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
+            OWLOntology built = sheet.getValue();
+            if (built == null) {
+                continue;
+            }
+            if (declares(built, term)) {
+                declaring.add(sheet.getKey());
+            } else if (built.containsEntityInSignature(term)) {
+                naming.add(sheet.getKey());
+            }
+        }
+        return declaring.isEmpty() ? naming : declaring;
+    }
+
+    /** The term a provenance stamp is about - who added it, or when - or null. */
+    private static IRI stampedTerm(OWLAxiom axiom) {
+        if (!(axiom instanceof OWLAnnotationAssertionAxiom)) {
+            return null;
+        }
+        OWLAnnotationAssertionAxiom assertion = (OWLAnnotationAssertionAxiom) axiom;
+        IRI property = assertion.getProperty().getIRI();
+        if (!Provenance.CONTRIBUTOR.equals(property) && !Provenance.CREATED.equals(property)) {
+            return null;
+        }
+        return assertion.getSubject() instanceof IRI ? (IRI) assertion.getSubject() : null;
+    }
+
+    private static boolean declares(OWLOntology built, IRI term) {
+        for (OWLEntity entity : built.getEntitiesInSignature(term)) {
+            if (!built.getDeclarationAxioms(entity).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What an axiom is about, as a row is about its identifier; null when no one term. */
+    private static IRI subjectOf(OWLAxiom axiom) {
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLDeclarationAxiom) {
+            return ((org.semanticweb.owlapi.model.OWLDeclarationAxiom) axiom).getEntity()
+                    .getIRI();
+        }
+        if (axiom instanceof OWLAnnotationAssertionAxiom) {
+            org.semanticweb.owlapi.model.OWLAnnotationSubject subject =
+                    ((OWLAnnotationAssertionAxiom) axiom).getSubject();
+            return subject instanceof IRI ? (IRI) subject : null;
+        }
+        org.semanticweb.owlapi.model.OWLIndividual individual = null;
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLClassAssertionAxiom) {
+            individual = ((org.semanticweb.owlapi.model.OWLClassAssertionAxiom) axiom)
+                    .getIndividual();
+        } else if (axiom instanceof org.semanticweb.owlapi.model.OWLPropertyAssertionAxiom) {
+            individual = ((org.semanticweb.owlapi.model.OWLPropertyAssertionAxiom<?, ?>) axiom)
+                    .getSubject();
+        } else if (axiom instanceof org.semanticweb.owlapi.model.OWLSubClassOfAxiom) {
+            org.semanticweb.owlapi.model.OWLClassExpression sub =
+                    ((org.semanticweb.owlapi.model.OWLSubClassOfAxiom) axiom).getSubClass();
+            return sub.isAnonymous() ? null : sub.asOWLClass().getIRI();
+        }
+        return individual != null && individual.isNamed()
+                ? individual.asOWLNamedIndividual().getIRI() : null;
+    }
+
+    /**
+     * How the record knows a sheet: its path from the graph's folder, with forward slashes -
+     * {@code templates/01_cities.tsv} for {@code kg/pizzabfo-kg.ttl} - the same on every machine
+     * the project is checked out on. A sheet the graph's folder has no path to, on another drive,
+     * by its whole path.
+     */
+    static String sheetKey(File graphFile, File sheet) {
+        File folder = graphFile == null ? null : graphFile.getAbsoluteFile().getParentFile();
+        if (folder == null) {
+            return sheet.getName();
+        }
+        java.nio.file.Path to = sheet.getAbsoluteFile().toPath().normalize();
+        try {
+            return folder.toPath().normalize().relativize(to).toString()
+                    .replace(File.separatorChar, '/');
+        } catch (IllegalArgumentException otherDrive) {
+            return to.toString().replace(File.separatorChar, '/');
+        }
+    }
+
+    /** The person's answers, asked in dialogs over Protégé's window. */
+    private Questions askedInDialogs() {
+        return new Questions() {
+            @Override
+            public boolean takeAsTheirs(final int axioms) {
+                final boolean[] yes = new boolean[1];
+                String failed = onDispatchThread(new Step() {
+                    @Override
+                    public void take() {
+                        Object[] options = {"Take them as the sheets'", "Leave them as they are"};
+                        yes[0] = javax.swing.JOptionPane.showOptionDialog(front(),
+                                ReleaseAction.wrapped(adoptionQuestion(axioms)),
+                                "Build from sheets", javax.swing.JOptionPane.YES_NO_OPTION,
+                                javax.swing.JOptionPane.QUESTION_MESSAGE, null, options,
+                                options[0]) == 0;
+                    }
+                });
+                return failed == null && yes[0];
+            }
+
+            @Override
+            public boolean apply(final Plan plan) {
+                final boolean[] yes = new boolean[1];
+                String failed = onDispatchThread(new Step() {
+                    @Override
+                    public void take() {
+                        yes[0] = showPreview(plan);
+                    }
+                });
+                return failed == null && yes[0] && !BackgroundRun.abandoned();
+            }
+        };
+    }
+
+    /**
+     * The preview of a build that takes axioms away: what goes first, each with its row, then what
+     * is added. Nothing is applied before the person agrees.
+     */
+    private boolean showPreview(Plan plan) {
+        List<String[]> rows = previewRows(plan,
+                new java.util.function.Function<OWLAxiom, String>() {
+                    @Override
+                    public String apply(OWLAxiom axiom) {
+                        return getOWLModelManager().getRendering(axiom);
+                    }
+                });
+        javax.swing.table.DefaultTableModel model = new javax.swing.table.DefaultTableModel(
+                rows.toArray(new Object[0][]), new Object[] {"", "Where", "Axiom"}) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        javax.swing.JTable table = new javax.swing.JTable(model);
+        table.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_LAST_COLUMN);
+        table.getColumnModel().getColumn(0).setPreferredWidth(80);
+        table.getColumnModel().getColumn(1).setPreferredWidth(200);
+        table.getColumnModel().getColumn(2).setPreferredWidth(440);
+        javax.swing.JScrollPane list = new javax.swing.JScrollPane(table);
+        list.setPreferredSize(new java.awt.Dimension(720, 260));
+        javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.BorderLayout(0, 8));
+        panel.add(ReleaseAction.wrapped(previewSummary(plan)), java.awt.BorderLayout.NORTH);
+        panel.add(list, java.awt.BorderLayout.CENTER);
+        panel.add(new javax.swing.JLabel(UNDO_NOTE), java.awt.BorderLayout.SOUTH);
+        return javax.swing.JOptionPane.showOptionDialog(front(), panel, "Build from sheets",
+                javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,
+                null, PREVIEW_CHOICES, PREVIEW_CHOICES[PREVIEW_STARTS_ON]) == 0;
+    }
+
+    /** The preview's buttons: Build, which applies the plan, and Cancel. */
+    static final Object[] PREVIEW_CHOICES = {"Build", "Cancel"};
+
+    /**
+     * The button the preview starts on, which Enter presses: Cancel, as every other question
+     * that takes something away or publishes it starts on the safe answer (the 1.156.0 review).
+     */
+    static final int PREVIEW_STARTS_ON = 1;
+
+    /** The window a question goes over: the one in front, or Protégé's. */
+    private java.awt.Component front() {
+        java.awt.Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                .getActiveWindow();
+        return active != null ? active : getOWLWorkspace();
+    }
+
+    /** Applies a build's changes through Protégé, as one change: one Undo. */
+    private java.util.function.Consumer<List<OWLOntologyChange>> throughProtege() {
+        return new java.util.function.Consumer<List<OWLOntologyChange>>() {
+            @Override
+            public void accept(List<OWLOntologyChange> changes) {
+                applyOnEventThread(changes);
+            }
+        };
     }
 
     /**
@@ -478,8 +1341,7 @@ public class TemplateAction extends OntoBoardAction {
             result.warn("Nothing was built from " + String.join(", ", unusable) + ": the row "
                     + "saying what the columns mean could not be read.");
         }
-        result.note(sheets.size() + " sheets, " + rows + " rows of terms; every sheet could "
-                + "name the rows of every other.");
+        result.note(sheetsNote(sheets.size(), rows));
 
         int usable = 0;
         for (OWLOntology each : generated) {
@@ -487,24 +1349,34 @@ public class TemplateAction extends OntoBoardAction {
                 usable++;
             }
         }
-        if (usable == 0) {
-            return result.failed("No sheet in the folder produced anything to add - see the "
-                    + "problems listed.").build();
+        File graphFile = fileOf(ontology);
+        Map<String, OWLOntology> bySheet = new LinkedHashMap<String, OWLOntology>();
+        Map<String, SheetRows> rowsBySheet = new LinkedHashMap<String, SheetRows>();
+        for (Map.Entry<String, TemplateSheet.Result> sheet : built.entrySet()) {
+            if (sheet.getValue().isTemplateUnusable()) {
+                continue;
+            }
+            String key = sheetKey(graphFile, new File(directory, sheet.getKey()));
+            bySheet.put(key, sheet.getValue().getOntology());
+            rowsBySheet.put(key, SheetRows.of(sheets.get(sheet.getKey()), prefixesOf(ontology),
+                    sheet.getValue()));
         }
-        List<OWLOntologyChange> changes = changesFor(ontology, generated);
-        if (changes.isEmpty()) {
+        Plan plan = buildInto(ontology, graphFile, bySheet, rowsBySheet, ProvenanceSettings.load(),
+                askedInDialogs(), throughProtege(), result);
+        if (plan == null) {
+            return result.build();
+        }
+        if (plan.changes().isEmpty()) {
+            if (usable == 0) {
+                return result.failed("No sheet in the folder produced anything to add - see the "
+                        + "problems listed.").build();
+            }
             return result.summary("Nothing to add - this ontology already has every axiom the "
                     + "sheets produce.").build();
         }
-        if (BackgroundRun.abandoned()) {
-            return result.failed("Stopped before anything was changed.").build();
-        }
-        applyOnEventThread(changes);
-        result.note("Edit > Undo removes all of them in one step.");
-        return result.summary("Added " + changes.size() + " axioms from " + usable + " of "
-                + sheets.size() + " sheets." + (problems == 0 ? ""
-                        : " " + problems + " row" + (problems == 1 ? " was" : "s were")
-                                + " only partly read - see the table.")).build();
+        result.note(UNDO_NOTE);
+        return result.summary(builtSummary(plan.added(), plan.removals().size(), usable,
+                sheets.size(), problems)).build();
     }
 
     /**
@@ -759,5 +1631,36 @@ public class TemplateAction extends OntoBoardAction {
         return sheet.getProblems().size() + " problem"
                 + (sheet.getProblems().size() == 1 ? "" : "s") + " in " + sheet.getDataRows()
                 + " rows.";
+    }
+
+    /** "1 sheet, 3 rows of terms; ..." in the build's log (D11, 1.156.0). */
+    static String sheetsNote(int sheets, int rows) {
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(sheets, "sheet", "sheets") + ", "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.of(rows, "row", "rows")
+                + " of terms; every sheet could name the rows of every other.";
+    }
+
+    /**
+     * {@link #addedSummary}, or with what was taken away: "Added 3 axioms and took away 1 from 2
+     * of 2 sheets." (E6, 1.156.0).
+     */
+    static String builtSummary(int added, int removed, int usable, int sheets, int problems) {
+        if (removed == 0) {
+            return addedSummary(added, usable, sheets, problems);
+        }
+        return "Added " + Counted.of(added, "axiom", "axioms") + " and took away " + removed
+                + " from " + usable + " of " + Counted.of(sheets, "sheet", "sheets") + "."
+                + (problems == 0 ? "" : " " + Counted.of(problems, "row", "rows") + " "
+                        + Counted.word(problems, "was", "were")
+                        + " only partly read - see the table.");
+    }
+
+    /** "Added 1 axiom from 1 of 1 sheet." (D11, 1.156.0). */
+    static String addedSummary(int axioms, int usable, int sheets, int problems) {
+        return "Added " + de.fizkarlsruhe.ise.ontoboard.Counted.of(axioms, "axiom", "axioms") + " from " + usable
+                + " of " + de.fizkarlsruhe.ise.ontoboard.Counted.of(sheets, "sheet", "sheets") + "."
+                + (problems == 0 ? "" : " " + de.fizkarlsruhe.ise.ontoboard.Counted.of(problems, "row", "rows") + " "
+                        + de.fizkarlsruhe.ise.ontoboard.Counted.word(problems, "was", "were")
+                        + " only partly read - see the table.");
     }
 }

@@ -509,9 +509,9 @@ public final class PatternLibrary {
         return stream;
     }
 
-    /** Loads the pattern, without chasing its imports over the network. */
+    /** Loads the pattern, its imports answered by nothing: no website is asked for them. */
     public static OWLOntology load(DesignPattern pattern) throws IOException {
-        return read(pattern, baseFor(pattern), false);
+        return read(pattern, baseFor(pattern));
     }
 
     /**
@@ -524,23 +524,23 @@ public final class PatternLibrary {
      * the pattern calls itself, and it is asked while somebody waits for a dialog.
      */
     public static OWLOntology loadAs(DesignPattern pattern, IRI documentIri) throws IOException {
-        return read(pattern, documentIri, true);
+        return read(pattern, documentIri);
     }
 
-    private static OWLOntology read(DesignPattern pattern, IRI documentIri,
-            boolean importsNowhere) throws IOException {
+    private static OWLOntology read(DesignPattern pattern, IRI documentIri) throws IOException {
         InputStream stream = openStream(pattern);
         try {
             OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
             // SILENT, and the import list is reported separately instead. 101 of the 123 declare
             // imports; resolving them would make opening a pattern depend on thirteen websites,
-            // and would pull DUL in behind the four that import it.
+            // and would pull DUL in behind the four that import it. SILENT alone does not stop
+            // the asking: the OWL API still asks for every import and only keeps a failure quiet,
+            // which the board's first arrangement after a change did on the Swing thread (D17,
+            // 1.156.0). So every import is answered by a file that is not there.
             manager.setOntologyLoaderConfiguration(manager.getOntologyLoaderConfiguration()
                     .setMissingImportHandlingStrategy(MissingImportHandlingStrategy.SILENT));
-            if (importsNowhere) {
-                final IRI nowhere = IRI.create("file:/" + DIRECTORY + "no-such-import.owl");
-                manager.getIRIMappers().add(iri -> nowhere);
-            }
+            final IRI nowhere = IRI.create("file:/" + DIRECTORY + "no-such-import.owl");
+            manager.getIRIMappers().add(iri -> nowhere);
             return manager.loadOntologyFromOntologyDocument(
                     new org.semanticweb.owlapi.io.StreamDocumentSource(stream, documentIri));
         } catch (Exception broken) {

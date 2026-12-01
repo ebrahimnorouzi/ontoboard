@@ -15,9 +15,18 @@ sentence of yours, and the repair of a reasoner problem. Each suggestion is a ca
 conversation. **Nothing changes until you press Accept**, and an accepted change is one
 *Edit → Undo* to take back.
 
+*OntoBoard → Assistant* has it from anywhere in Protégé:
+
+- **Show the assistant** brings the OntoBoard tab forward with its Assistant column. Where the
+  column was closed, Protégé lets you place it again.
+- **Set up a model...** opens the assistant's Settings at the model.
+- **Ask about the selected term...** opens the question box with the term selected on the board,
+  or in a hierarchy, as the question's first chip.
+
 ## Setting up a model
 
-Open the **Settings** tab beside the **Assistant** tab.
+Open the **Settings** tab beside the **Assistant** tab, or
+*OntoBoard → Assistant → Set up a model...*.
 
 ### Ollama on your own machine
 

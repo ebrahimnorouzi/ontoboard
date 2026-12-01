@@ -15,7 +15,7 @@
     <owl:Ontology rdf:about="http://www.ontologydesignpatterns.org/cp/owl/countingas.owl">
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/classification.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/cp/owl/situation.owl"/>
-        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</dcterms:description>
+        <dcterms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents the counts-as relation of John Searle as a situation: the setting in which an entity is classified by a concept, so that the same thing can count as different things in different settings.</dcterms:description>
         <dcterms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Countingas Pattern</dcterms:title>
         <rdfs:comment xml:lang="en">Curated by OntoBoard 1.155.0, so that the pattern passes ODK&apos;s quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x6; term declared x2;
 - header: dcterms:title &quot;Countingas Pattern&quot; - the library&apos;s name for the pattern

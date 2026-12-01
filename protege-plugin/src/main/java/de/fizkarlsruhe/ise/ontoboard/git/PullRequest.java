@@ -380,8 +380,7 @@ public final class PullRequest {
      */
     public static String whyUnavailable(int exitCode, List<String> output) {
         String said = output == null ? "" : join(output).toLowerCase(Locale.ROOT);
-        if (exitCode < 0 || said.contains("cannot run program")
-                || said.contains("is not recognized") || said.contains("command not found")) {
+        if (isGhMissing(exitCode, output)) {
             return "The GitHub CLI (gh) is not on this machine's PATH. OntoBoard runs gh rather "
                     + "than asking you for a token, so that your GitHub credentials stay where "
                     + "you already keep them. Install it from cli.github.com and run "
@@ -393,6 +392,17 @@ public final class PullRequest {
                     + "browser link below works without it.";
         }
         return null;
+    }
+
+    /**
+     * Whether {@code gh auth status} said there is no {@code gh} on this machine: it could not be
+     * started. Otherwise, {@link #whyUnavailable} not null means it is signed out. Shared with
+     * the engine's {@code gh release create} (E7, 1.156.0), which says the same in its own words.
+     */
+    public static boolean isGhMissing(int exitCode, List<String> output) {
+        String said = output == null ? "" : join(output).toLowerCase(Locale.ROOT);
+        return exitCode < 0 || said.contains("cannot run program")
+                || said.contains("is not recognized") || said.contains("command not found");
     }
 
     /**

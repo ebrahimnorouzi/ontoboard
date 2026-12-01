@@ -443,7 +443,8 @@ public class ReleaseAction extends OntoBoardAction {
         return OdkReleaseForm.run(operationName(), start, odkChosen, odk,
                 ProcessRunner.real(), odkAsks(staging -> askToCommit(staging,
                         start.facts().root()), BackgroundRun::abandoned,
-                        this::goOnWithoutVerdict), routeNote, protegeReadsAgain());
+                        this::goOnWithoutVerdict, this::putBack), routeNote,
+                protegeReadsAgain());
     }
 
     /**
@@ -905,7 +906,24 @@ public class ReleaseAction extends OntoBoardAction {
             final java.util.function.BooleanSupplier stopped,
             final java.util.function.Predicate<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict>
                     goOn) {
+        return odkAsks(commit, stopped, goOn, (changed, why) -> false);
+    }
+
+    /**
+     * The same, and whether to put back what a stopped release's run changed (D6, 1.156.0).
+     */
+    static de.fizkarlsruhe.ise.ontoboard.odk.OdkRelease.Asks odkAsks(
+            final java.util.function.Predicate<ReleaseRun.Staging> commit,
+            final java.util.function.BooleanSupplier stopped,
+            final java.util.function.Predicate<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict>
+                    goOn,
+            final java.util.function.BiPredicate<List<File>, String> putBack) {
         return new de.fizkarlsruhe.ise.ontoboard.odk.OdkRelease.Asks() {
+            @Override
+            public boolean putBack(List<File> changed, String why) {
+                return putBack.test(changed, why);
+            }
+
             @Override
             public boolean commit(ReleaseRun.Staging staging) {
                 return commit.test(staging);
@@ -922,6 +940,37 @@ public class ReleaseAction extends OntoBoardAction {
                 return goOn.test(verdict);
             }
         };
+    }
+
+    /**
+     * Asked on the Swing thread when a release stopped after its run changed files (D6, 1.156.0):
+     * the stop and every file it changed, with Put them back - which returns the project to where
+     * it was - as the button the question starts on, and Keep them.
+     */
+    private boolean putBack(final List<File> changed, final String why) {
+        final boolean[] back = {false};
+        Runnable ask = () -> {
+            Object[] options = {"Put them back", "Keep them"};
+            back[0] = javax.swing.JOptionPane.showOptionDialog(inFront(),
+                    wrapped(why + " Put " + (changed.size() == 1 ? "it" : "them") + " back as "
+                            + (changed.size() == 1 ? "it was" : "they were")
+                            + " before the release?"),
+                    "The release stopped", javax.swing.JOptionPane.YES_NO_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE, null, options, options[0]) == 0;
+        };
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            ask.run();
+        } else {
+            try {
+                javax.swing.SwingUtilities.invokeAndWait(ask);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (java.lang.reflect.InvocationTargetException failed) {
+                return false;
+            }
+        }
+        return back[0];
     }
 
     /** Asked on the Swing thread when the reasoner did not finish in time. */

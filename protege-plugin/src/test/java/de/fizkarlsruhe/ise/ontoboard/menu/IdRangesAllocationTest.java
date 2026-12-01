@@ -202,4 +202,34 @@ class IdRangesAllocationTest {
         assertEquals(de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator.editorName(),
                 IdRangesAction.defaultEditorName());
     }
+
+    /**
+     * E1 (1.156.0): Project > ID ranges... and the project's opening allocate a block with one
+     * function, so the two write the same file, and refuse alike.
+     */
+    @Test
+    void allocationIsTheSameFunctionInBothPlaces(@TempDir File directory) throws Exception {
+        File byTheMenu = new File(directory, "menu/mwo-idranges.owl");
+        File byTheOpener = new File(directory, "opener/mwo-idranges.owl");
+        for (File copy : new File[] {byTheMenu, byTheOpener}) {
+            assertTrue(copy.getParentFile().mkdirs());
+            Files.copy(realRangesFile().toPath(), copy.toPath());
+        }
+
+        OperationResult said = IdRangesAction.allocate("ID ranges", parse(byTheMenu), byTheMenu,
+                "newcomer@example.org", 1000);
+        de.fizkarlsruhe.ise.ontoboard.odk.RangeAllocation.allocate(byTheOpener,
+                "newcomer@example.org", 1000);
+
+        assertTrue(said.isSuccess(), said.getSummary());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(Files.readAllBytes(byTheMenu.toPath()),
+                Files.readAllBytes(byTheOpener.toPath()));
+        IllegalArgumentException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class, () -> de.fizkarlsruhe.ise.ontoboard.odk
+                        .RangeAllocation.allocate(byTheOpener, "newcomer@example.org", 1000));
+        OperationResult again = IdRangesAction.allocate("ID ranges", parse(byTheMenu), byTheMenu,
+                "newcomer@example.org", 1000);
+        assertTrue(!again.isSuccess() && again.getSummary().contains(refused.getMessage()),
+                again.getSummary() + " | " + refused.getMessage());
+    }
 }

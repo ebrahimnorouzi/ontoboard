@@ -1128,6 +1128,39 @@ public class SchemaGraph extends mxGraph {
         return signature.toString();
     }
 
+    /**
+     * The router's input for the board as it stands, gathered as {@link #routeEdges(long)} gathers
+     * it: the boxes and frames into the two lists, the lines into {@code links}, in the board's
+     * order, each with its label's size (1.156.0). Returns each line's cell, in the same order.
+     *
+     * <p>A test writes it out, so that a board drawn on another system - in other fonts, so with
+     * other boxes and labels - can be routed again here; 1.156.0's first macOS run found two boards
+     * that Helvetica Neue's sizes route worse. That test also routes it again and compares, so this
+     * and routeEdges cannot drift apart unnoticed.
+     */
+    java.util.List<Object> routerInput(java.util.List<EdgeRouter.Box> boxes,
+            java.util.List<EdgeRouter.Box> frames, java.util.List<EdgeRouter.Link> links) {
+        boxesOnTheBoard(boxes, frames);
+        java.util.List<Object> cells = new java.util.ArrayList<Object>();
+        Object parent = getDefaultParent();
+        java.awt.FontMetrics label = labelMetrics();
+        for (int i = 0; i < getModel().getChildCount(parent); i++) {
+            Object cell = getModel().getChildAt(parent, i);
+            String id = getIdForCell(cell);
+            if (id == null || !getModel().isEdge(cell) || getModel().getTerminal(cell, true) == null
+                    || getModel().getTerminal(cell, false) == null || waitsForFocus(cell)) {
+                continue;
+            }
+            boolean hierarchy = isHierarchyLine(baseStyleOf(cell));
+            if (dense && !hierarchy) {
+                continue;
+            }
+            links.add(lineOf(cell, id, hierarchy, label));
+            cells.add(cell);
+        }
+        return cells;
+    }
+
     /** How an arrow's label is measured: in the font an arrow's label is drawn in. */
     private java.awt.FontMetrics labelMetrics() {
         return mxUtils.getFontMetrics(mxUtils.getFont(getStylesheet().getCellStyle(
@@ -1274,6 +1307,11 @@ public class SchemaGraph extends mxGraph {
      */
     @Override
     public void drawCell(com.mxgraph.canvas.mxICanvas canvas, Object cell) {
+        if (drawnOnly != null && getModel().getParent(cell) == getDefaultParent()
+                && !drawnOnly.contains(cell)) {
+            // A picture of part of the board (H5, 1.156.0).
+            return;
+        }
         if (cell != getDefaultParent() || !isKeepEdgesInBackground()) {
             super.drawCell(canvas, cell);
             return;
@@ -1284,9 +1322,28 @@ public class SchemaGraph extends mxGraph {
             for (int i = 0; i < count; i++) {
                 Object child = getModel().getChildAt(cell, i);
                 if (getModel().isEdge(child) == (pass == 0)) {
-                    super.drawCell(canvas, child);
+                    drawCell(canvas, child);
                 }
             }
+        }
+    }
+
+    /**
+     * The board's cells a picture draws while it is drawn, or null for all (H5, 1.156.0). The
+     * states are worked out for every cell, as for the whole board; only the drawing leaves the
+     * rest out, so a line is drawn between its ends as the board draws it.
+     */
+    private java.util.Set<Object> drawnOnly;
+
+    /** What {@code paint} gives, drawn with only these cells of the board. */
+    public <T> T drawingOnly(java.util.Collection<Object> cells,
+            java.util.function.Supplier<T> paint) {
+        java.util.Set<Object> was = drawnOnly;
+        drawnOnly = cells == null ? null : new java.util.HashSet<Object>(cells);
+        try {
+            return paint.get();
+        } finally {
+            drawnOnly = was;
         }
     }
 
@@ -1465,6 +1522,20 @@ public class SchemaGraph extends mxGraph {
     /** The terms drawn with a note, in the order they were drawn. */
     public java.util.Set<String> getNotedIds() {
         return java.util.Collections.unmodifiableSet(notedIds);
+    }
+
+    /**
+     * Whether the board shows a part of itself: Show only this and its neighbours, where the
+     * frames stay as the whole board has them and a frame may hold no box shown (D18, 1.156.0).
+     */
+    private boolean showingPart;
+
+    public void setShowingPart(boolean part) {
+        showingPart = part;
+    }
+
+    public boolean isShowingPart() {
+        return showingPart;
     }
 
     public Object getCellForId(String id) {

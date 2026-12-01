@@ -590,6 +590,28 @@ class PatternCurationTest {
         assertEquals("Homogeneous fragment", library.get(EX + "H").text);
     }
 
+    /**
+     * G4 (1.156.0): a pattern the ODP portal lists and its publisher publishes elsewhere has the
+     * publisher's licence - the row for its own IRI - and not the portal's "none found", however
+     * long either prefix is. Without a row for its IRI, the row for its source stands.
+     */
+    @Test
+    void thePatternsOwnIriDecidesItsLicenceBeforeThePageThatListsIt() {
+        List<String[]> rows = new ArrayList<String[]>();
+        rows.add(new String[] {"https://ontologydesignpatterns.org/", "",
+            "https://ontologydesignpatterns.org/wiki/"});
+        rows.add(new String[] {"https://w3id.org/MON/", CC_BY,
+            "https://raw.githubusercontent.com/luigi-asprino/MON/main/README.md"});
+        PatternCuration.Licences licences = new PatternCuration.Licences(rows);
+
+        assertEquals(CC_BY, licences.forPattern(
+                "https://ontologydesignpatterns.org/wiki/Submissions:Affordance",
+                "https://w3id.org/MON/affordance.owl")[1]);
+        assertEquals("", licences.forPattern(
+                "https://ontologydesignpatterns.org/wiki/Submissions:Componency",
+                "http://www.ontologydesignpatterns.org/cp/owl/componency.owl")[1]);
+    }
+
     // --- helpers --------------------------------------------------------------------------------
 
     private PatternCuration curation(Map<String, PatternCuration.Given> library,

@@ -157,3 +157,13 @@ Built:        2026-03-10T13:03:31.608100545Z
 odk.py:       /tools/odk.py, SHA-256 (LF) 34925e44e57825cb27ce2c4acd3a5f7d7cbed91511b3503179102f8ed8b43200
 Made on:      2026-11-17
 Command:      python3 -I -c schema_goldens.SCRIPT <odk.py>: the docstring under each field of odk.py's dataclasses, flattened to a configuration's dotted keys from OntologyProject down -> src/main/odk/v1.6.1/schema/descriptions.tsv
+
+## update-patterns
+Image:        obolibrary/odkfull:latest
+Image id:     sha256:731aaa3c781f365f6b96704e0336e000dfe4c8f11868f0cb22cb48a3deb25181
+Repo digests: obolibrary/odkfull@sha256:73364755375f2adc69f5a6df0f55ffb8bc444fcb6bb044785493d2d543d3c3a7
+Built:        2026-03-10T13:03:31.608100545Z
+ODK_VERSION=v1.6.1
+GNU Wget 1.21.4 built on linux-gnu.
+Made on:      2026-11-28
+Command:      docker run --network none; equivalence/dosdp/project with equivalence/update_patterns/external.txt, in /tmp/ptt/src/ontology: make update_patterns twice, a server on the container's loopback serving served-1/, then served-2/

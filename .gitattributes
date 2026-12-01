@@ -13,3 +13,7 @@ protege-plugin/src/test/resources/odk/** -text
 # The ODK ROBOT plugin's jar, kept in the repository as a Maven artifact because Maven Central
 # does not carry it. It is the jar the ODK image holds, and a test checks its checksum.
 protege-plugin/local-repo/** -text
+
+# The smoke for Linux and macOS is a bash script, and bash stops at the first carriage return: LF
+# in every checkout, a Windows one too (B1, 1.156.0).
+protege-plugin/tools/*.sh text eol=lf

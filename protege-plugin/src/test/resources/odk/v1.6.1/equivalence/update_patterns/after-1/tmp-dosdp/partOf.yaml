@@ -1,0 +1,27 @@
+pattern_name: partOf
+pattern_iri: http://purl.obolibrary.org/obo/ptt/patterns/partOf.yaml
+description: "Anything that is part of a whole: OntoBoard's own second pattern."
+
+classes:
+  thing: owl:Thing
+
+relations:
+  part_of: BFO:0000050
+
+vars:
+  place: "'thing'"
+
+name:
+  text: "part of %s"
+  vars:
+    - place
+
+def:
+  text: "Anything that is part of a %s."
+  vars:
+    - place
+
+subClassOf:
+  text: "'part_of' some %s"
+  vars:
+    - place

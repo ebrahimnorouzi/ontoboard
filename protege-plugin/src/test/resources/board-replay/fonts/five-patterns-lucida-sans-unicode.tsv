@@ -1,0 +1,345 @@
+board	pmdco-measurement-and-setpoint + nfdi-dataset-description + pmdco-scalar-value-specification + pmdco-fundamental-property + nfdi-process-role-realization
+system	Windows 11	11.0.19	Lucida Sans Unicode 13	Lucida Sans Unicode 12
+fullyrouted	true	140 ms of the router's time
+box	http://purl.obolibrary.org/obo/BFO_0000001	420.0	840.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000002	460.0	940.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000003	460.0	1120.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000004	100.0	140.0	220.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000006	840.0	1900.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000008	1240.0	1540.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000015	800.0	1980.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000017	2300.0	240.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000019	1940.0	420.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000020	1900.0	140.0	300.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000023	2340.0	420.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000030	180.0	340.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000031	500.0	1040.0	300.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000035	1140.0	1800.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000040	140.0	240.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/BFO_0000141	800.0	1800.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/COB_0000035	1380.0	240.0	320.0	60.0
+box	http://purl.obolibrary.org/obo/COB_0000082	1340.0	140.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000003	1280.0	940.0	220.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000009	1240.0	840.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000027	540.0	240.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000030	500.0	140.0	240.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000033	540.0	420.0	240.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000104	580.0	520.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000109	580.0	340.0	200.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000300	920.0	840.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0000444	840.0	2080.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/IAO_0001000	100.0	840.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/OBI_0000067	2380.0	520.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/OBI_0000070	1420.0	340.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/OBI_0000245	140.0	1900.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/OBI_0000260	2340.0	340.0	180.0	60.0
+box	http://purl.obolibrary.org/obo/OBI_0001931	940.0	380.0	280.0	100.0
+box	http://purl.obolibrary.org/obo/OBI_0001933	900.0	240.0	240.0	100.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	100.0	1800.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114	480.0	1980.0	180.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118	480.0	2060.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193	480.0	2140.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228	1140.0	1880.0	200.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	440.0	1800.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	100.0	920.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032	140.0	1020.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033	140.0	1100.0	160.0	60.0
+box	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058	480.0	1900.0	200.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000000	880.0	1360.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000068	1660.0	1360.0	280.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000597	140.0	1460.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000638	1500.0	540.0	220.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000639	920.0	1460.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000773	1940.0	240.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000789	1980.0	340.0	200.0	60.0
+box	https://w3id.org/pmd/co/PMD_0000849	1460.0	440.0	320.0	60.0
+box	https://w3id.org/pmd/co/PMD_0020026	1280.0	1460.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0020096	960.0	1560.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0020133	520.0	1460.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0020140	1240.0	1360.0	300.0	60.0
+box	https://w3id.org/pmd/co/PMD_0020170	480.0	1540.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0020176	220.0	440.0	160.0	60.0
+box	https://w3id.org/pmd/co/PMD_0023000	480.0	1360.0	280.0	60.0
+box	https://w3id.org/pmd/co/PMD_0023043	100.0	1360.0	260.0	60.0
+box	https://w3id.org/pmd/co/PMD_0060009	580.0	600.0	200.0	60.0
+box	exp|79d47478c8fb	2920.0	40.0	320.0	60.0
+frame	ontoboard-frame-pmdco-measurement-and-setpoint	60.0	60.0	2540.0	640.0
+frame	ontoboard-frame-nfdi-dataset-description	60.0	760.0	1080.0	460.0
+frame	ontoboard-frame-pmdco-scalar-value-specification	1200.0	760.0	340.0	280.0
+frame	ontoboard-frame-pmdco-fundamental-property	60.0	1280.0	1920.0	380.0
+frame	ontoboard-frame-nfdi-process-role-realization	60.0	1720.0	1320.0	520.0
+link	sub|https://w3id.org/pmd/co/PMD_0000638|https://w3id.org/pmd/co/PMD_0000849	https://w3id.org/pmd/co/PMD_0000638	https://w3id.org/pmd/co/PMD_0000849	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000597|https://w3id.org/pmd/co/PMD_0023043	https://w3id.org/pmd/co/PMD_0000597	https://w3id.org/pmd/co/PMD_0023043	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000002|http://purl.obolibrary.org/obo/BFO_0000001	http://purl.obolibrary.org/obo/BFO_0000002	http://purl.obolibrary.org/obo/BFO_0000001	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/COB_0000035|http://purl.obolibrary.org/obo/COB_0000082	http://purl.obolibrary.org/obo/COB_0000035	http://purl.obolibrary.org/obo/COB_0000082	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000030|http://purl.obolibrary.org/obo/BFO_0000040	http://purl.obolibrary.org/obo/BFO_0000030	http://purl.obolibrary.org/obo/BFO_0000040	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000019|http://purl.obolibrary.org/obo/BFO_0000020	http://purl.obolibrary.org/obo/BFO_0000019	http://purl.obolibrary.org/obo/BFO_0000020	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000141|http://purl.obolibrary.org/obo/BFO_0000004	http://purl.obolibrary.org/obo/BFO_0000141	http://purl.obolibrary.org/obo/BFO_0000004	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000033|http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/IAO_0000033	http://purl.obolibrary.org/obo/IAO_0000030	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228|http://purl.obolibrary.org/obo/BFO_0000023	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228	http://purl.obolibrary.org/obo/BFO_0000023	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000017|http://purl.obolibrary.org/obo/BFO_0000020	http://purl.obolibrary.org/obo/BFO_0000017	http://purl.obolibrary.org/obo/BFO_0000020	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0001933|http://purl.obolibrary.org/obo/BFO_0000002	http://purl.obolibrary.org/obo/OBI_0001933	http://purl.obolibrary.org/obo/BFO_0000002	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0001931|http://purl.obolibrary.org/obo/OBI_0001933	http://purl.obolibrary.org/obo/OBI_0001931	http://purl.obolibrary.org/obo/OBI_0001933	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000444|http://purl.obolibrary.org/obo/BFO_0000015	http://purl.obolibrary.org/obo/IAO_0000444	http://purl.obolibrary.org/obo/BFO_0000015	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000031|http://purl.obolibrary.org/obo/BFO_0000002	http://purl.obolibrary.org/obo/BFO_0000031	http://purl.obolibrary.org/obo/BFO_0000002	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102|http://purl.obolibrary.org/obo/BFO_0000004	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	http://purl.obolibrary.org/obo/BFO_0000004	true	0.0	26.0
+link	rest|some|http://purl.obolibrary.org/obo/IAO_0000030|http://purl.obolibrary.org/obo/IAO_0000136|http://purl.obolibrary.org/obo/BFO_0000001	http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/BFO_0000001	false	64.0	26.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/COB_0000035	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/COB_0000035	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000023|http://purl.obolibrary.org/obo/BFO_0000017	http://purl.obolibrary.org/obo/BFO_0000023	http://purl.obolibrary.org/obo/BFO_0000017	true	0.0	26.0
+link	rest|some|https://w3id.org/pmd/co/PMD_0000000|http://purl.obolibrary.org/obo/RO_0000086|http://purl.obolibrary.org/obo/BFO_0000019	https://w3id.org/pmd/co/PMD_0000000	http://purl.obolibrary.org/obo/BFO_0000019	false	80.0	26.0
+link	rest|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/BFO_0000055|http://purl.obolibrary.org/obo/OBI_0000067	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/OBI_0000067	false	63.0	26.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0000245|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	http://purl.obolibrary.org/obo/OBI_0000245	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0020170|http://purl.obolibrary.org/obo/BFO_0000030	https://w3id.org/pmd/co/PMD_0020170	http://purl.obolibrary.org/obo/BFO_0000030	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000027|http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/IAO_0000027	http://purl.obolibrary.org/obo/IAO_0000030	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000004|http://purl.obolibrary.org/obo/BFO_0000002	http://purl.obolibrary.org/obo/BFO_0000004	http://purl.obolibrary.org/obo/BFO_0000002	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0001000|http://purl.obolibrary.org/obo/IAO_0000027	http://purl.obolibrary.org/obo/IAO_0001000	http://purl.obolibrary.org/obo/IAO_0000027	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000773|http://purl.obolibrary.org/obo/BFO_0000020	https://w3id.org/pmd/co/PMD_0000773	http://purl.obolibrary.org/obo/BFO_0000020	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000035|http://purl.obolibrary.org/obo/BFO_0000003	http://purl.obolibrary.org/obo/BFO_0000035	http://purl.obolibrary.org/obo/BFO_0000003	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000068|http://purl.obolibrary.org/obo/BFO_0000004	https://w3id.org/pmd/co/PMD_0000068	http://purl.obolibrary.org/obo/BFO_0000004	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000030|http://purl.obolibrary.org/obo/BFO_0000031	http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/BFO_0000031	true	0.0	26.0
+link	rest|some|http://purl.obolibrary.org/obo/IAO_0000109|http://purl.obolibrary.org/obo/OBI_0001938|http://purl.obolibrary.org/obo/OBI_0001933	http://purl.obolibrary.org/obo/IAO_0000109	http://purl.obolibrary.org/obo/OBI_0001933	false	77.0	46.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0001933|http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/OBI_0001933	http://purl.obolibrary.org/obo/IAO_0000030	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0023043|http://purl.obolibrary.org/obo/BFO_0000019	https://w3id.org/pmd/co/PMD_0023043	http://purl.obolibrary.org/obo/BFO_0000019	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0020176|http://purl.obolibrary.org/obo/BFO_0000030	https://w3id.org/pmd/co/PMD_0020176	http://purl.obolibrary.org/obo/BFO_0000030	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000109|http://purl.obolibrary.org/obo/IAO_0000027	http://purl.obolibrary.org/obo/IAO_0000109	http://purl.obolibrary.org/obo/IAO_0000027	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000104|http://purl.obolibrary.org/obo/IAO_0000033	http://purl.obolibrary.org/obo/IAO_0000104	http://purl.obolibrary.org/obo/IAO_0000033	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000849|http://purl.obolibrary.org/obo/OBI_0000070	https://w3id.org/pmd/co/PMD_0000849	http://purl.obolibrary.org/obo/OBI_0000070	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000008|http://purl.obolibrary.org/obo/BFO_0000003	http://purl.obolibrary.org/obo/BFO_0000008	http://purl.obolibrary.org/obo/BFO_0000003	true	0.0	26.0
+link	pe|subin|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/OBI_0000293|http://purl.obolibrary.org/obo/BFO_0000040	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/BFO_0000040	false	94.0	46.0
+link	pe|subin|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/OBI_0000299|http://purl.obolibrary.org/obo/IAO_0000027	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/IAO_0000027	false	94.0	46.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0000067|http://purl.obolibrary.org/obo/BFO_0000023	http://purl.obolibrary.org/obo/OBI_0000067	http://purl.obolibrary.org/obo/BFO_0000023	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000003|http://purl.obolibrary.org/obo/BFO_0000001	http://purl.obolibrary.org/obo/BFO_0000003	http://purl.obolibrary.org/obo/BFO_0000001	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000789|https://w3id.org/pmd/co/PMD_0000773	https://w3id.org/pmd/co/PMD_0000789	https://w3id.org/pmd/co/PMD_0000773	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0020140|http://purl.obolibrary.org/obo/BFO_0000040	https://w3id.org/pmd/co/PMD_0020140	http://purl.obolibrary.org/obo/BFO_0000040	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0020096|https://w3id.org/pmd/co/PMD_0000639	https://w3id.org/pmd/co/PMD_0020096	https://w3id.org/pmd/co/PMD_0000639	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0020133|https://w3id.org/pmd/co/PMD_0023000	https://w3id.org/pmd/co/PMD_0020133	https://w3id.org/pmd/co/PMD_0023000	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229|http://purl.obolibrary.org/obo/BFO_0000023	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	http://purl.obolibrary.org/obo/BFO_0000023	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	0.0	26.0
+link	pe|subin|some|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193|http://purl.obolibrary.org/obo/BFO_0000054|http://purl.obolibrary.org/obo/IAO_0000444	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193	http://purl.obolibrary.org/obo/IAO_0000444	false	102.0	26.0
+link	rest|some|http://purl.obolibrary.org/obo/IAO_0000033|http://purl.obolibrary.org/obo/IAO_0000136|http://purl.obolibrary.org/obo/BFO_0000017	http://purl.obolibrary.org/obo/IAO_0000033	http://purl.obolibrary.org/obo/BFO_0000017	false	64.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0020026|https://w3id.org/pmd/co/PMD_0020140	https://w3id.org/pmd/co/PMD_0020026	https://w3id.org/pmd/co/PMD_0020140	true	0.0	26.0
+link	rest|some|https://w3id.org/pmd/co/PMD_0000639|http://purl.obolibrary.org/obo/BFO_0000051|https://w3id.org/pmd/co/PMD_0020026	https://w3id.org/pmd/co/PMD_0000639	https://w3id.org/pmd/co/PMD_0020026	false	66.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029|http://purl.obolibrary.org/obo/IAO_0000030	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	http://purl.obolibrary.org/obo/IAO_0000030	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000003|http://purl.obolibrary.org/obo/IAO_0000009	http://purl.obolibrary.org/obo/IAO_0000003	http://purl.obolibrary.org/obo/IAO_0000009	true	0.0	26.0
+link	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000015|http://purl.obolibrary.org/obo/BFO_0000003	http://purl.obolibrary.org/obo/BFO_0000015	http://purl.obolibrary.org/obo/BFO_0000003	true	0.0	26.0
+link	rest|some|http://purl.obolibrary.org/obo/OBI_0000260|http://purl.obolibrary.org/obo/RO_0000059|http://purl.obolibrary.org/obo/IAO_0000104	http://purl.obolibrary.org/obo/OBI_0000260	http://purl.obolibrary.org/obo/IAO_0000104	false	83.0	26.0
+link	sub|http://purl.obolibrary.org/obo/OBI_0000260|http://purl.obolibrary.org/obo/BFO_0000017	http://purl.obolibrary.org/obo/OBI_0000260	http://purl.obolibrary.org/obo/BFO_0000017	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000009|http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/IAO_0000009	http://purl.obolibrary.org/obo/IAO_0000030	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000000|http://purl.obolibrary.org/obo/BFO_0000040	https://w3id.org/pmd/co/PMD_0000000	http://purl.obolibrary.org/obo/BFO_0000040	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0023000|http://purl.obolibrary.org/obo/BFO_0000019	https://w3id.org/pmd/co/PMD_0023000	http://purl.obolibrary.org/obo/BFO_0000019	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000006|http://purl.obolibrary.org/obo/BFO_0000141	http://purl.obolibrary.org/obo/BFO_0000006	http://purl.obolibrary.org/obo/BFO_0000141	true	0.0	26.0
+link	rest|some|http://purl.obolibrary.org/obo/COB_0000035|http://purl.obolibrary.org/obo/BFO_0000055|http://purl.obolibrary.org/obo/OBI_0000260	http://purl.obolibrary.org/obo/COB_0000035	http://purl.obolibrary.org/obo/OBI_0000260	false	63.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000040|http://purl.obolibrary.org/obo/BFO_0000004	http://purl.obolibrary.org/obo/BFO_0000040	http://purl.obolibrary.org/obo/BFO_0000004	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/IAO_0000300|http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/IAO_0000300	http://purl.obolibrary.org/obo/IAO_0000030	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0000639|https://w3id.org/pmd/co/PMD_0000000	https://w3id.org/pmd/co/PMD_0000639	https://w3id.org/pmd/co/PMD_0000000	true	0.0	26.0
+link	sub|https://w3id.org/pmd/co/PMD_0060009|http://purl.obolibrary.org/obo/IAO_0000033	https://w3id.org/pmd/co/PMD_0060009	http://purl.obolibrary.org/obo/IAO_0000033	true	0.0	26.0
+link	sub|http://purl.obolibrary.org/obo/BFO_0000020|http://purl.obolibrary.org/obo/BFO_0000002	http://purl.obolibrary.org/obo/BFO_0000020	http://purl.obolibrary.org/obo/BFO_0000002	true	0.0	26.0
+route	sub|https://w3id.org/pmd/co/PMD_0000638|https://w3id.org/pmd/co/PMD_0000849	1480.0,570.0;1480.0,508.0
+route	sub|https://w3id.org/pmd/co/PMD_0000597|https://w3id.org/pmd/co/PMD_0023043	120.0,1490.0;120.0,1428.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000002|http://purl.obolibrary.org/obo/BFO_0000001	440.0,970.0;440.0,908.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	460.0,2090.0;460.0,1868.0
+route	sub|http://purl.obolibrary.org/obo/COB_0000035|http://purl.obolibrary.org/obo/COB_0000082	1360.0,270.0;1360.0,208.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000030|http://purl.obolibrary.org/obo/BFO_0000040	160.0,370.0;160.0,308.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000019|http://purl.obolibrary.org/obo/BFO_0000020	1920.0,450.0;1920.0,208.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000141|http://purl.obolibrary.org/obo/BFO_0000004	810.0,1780.0;50.0,1780.0;50.0,1330.0;30.0,1330.0;30.0,220.0;120.0,220.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000033|http://purl.obolibrary.org/obo/IAO_0000030	520.0,450.0;520.0,208.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228|http://purl.obolibrary.org/obo/BFO_0000023	1360.0,1890.0;2360.0,1890.0;2360.0,500.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000017|http://purl.obolibrary.org/obo/BFO_0000020	2280.0,270.0;2280.0,220.0;1920.0,220.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0001933|http://purl.obolibrary.org/obo/BFO_0000002	880.0,330.0;810.0,330.0;810.0,750.0;660.0,750.0;660.0,950.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0001931|http://purl.obolibrary.org/obo/OBI_0001933	920.0,430.0;920.0,348.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000444|http://purl.obolibrary.org/obo/BFO_0000015	820.0,2110.0;820.0,2048.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	460.0,1930.0;460.0,1868.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000031|http://purl.obolibrary.org/obo/BFO_0000002	480.0,1070.0;480.0,1008.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102|http://purl.obolibrary.org/obo/BFO_0000004	80.0,1810.0;50.0,1810.0;50.0,1330.0;30.0,1330.0;30.0,220.0;120.0,220.0
+route	rest|some|http://purl.obolibrary.org/obo/IAO_0000030|http://purl.obolibrary.org/obo/IAO_0000136|http://purl.obolibrary.org/obo/BFO_0000001	480.0,150.0;380.0,150.0;380.0,430.0;440.0,430.0;440.0,750.0;430.0,750.0;430.0,820.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/COB_0000035	1400.0,370.0;1400.0,308.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	460.0,2010.0;460.0,1868.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000023|http://purl.obolibrary.org/obo/BFO_0000017	2320.0,450.0;2320.0,308.0
+route	rest|some|https://w3id.org/pmd/co/PMD_0000000|http://purl.obolibrary.org/obo/RO_0000086|http://purl.obolibrary.org/obo/BFO_0000019	1060.0,1390.0;1230.0,1390.0;1230.0,1050.0;1920.0,1050.0;1920.0,470.0
+route	rest|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/BFO_0000055|http://purl.obolibrary.org/obo/OBI_0000067	1620.0,390.0;1900.0,390.0;1900.0,530.0;2340.0,530.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0000245|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	120.0,1930.0;120.0,1868.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	120.0,1130.0;120.0,988.0
+route	sub|https://w3id.org/pmd/co/PMD_0020170|http://purl.obolibrary.org/obo/BFO_0000030	460.0,1550.0;380.0,1550.0;380.0,1320.0;50.0,1320.0;50.0,420.0;200.0,420.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000027|http://purl.obolibrary.org/obo/IAO_0000030	520.0,270.0;520.0,208.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000004|http://purl.obolibrary.org/obo/BFO_0000002	340.0,190.0;420.0,190.0;420.0,750.0;390.0,750.0;390.0,950.0;420.0,950.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0001000|http://purl.obolibrary.org/obo/IAO_0000027	270.0,820.0;270.0,800.0;530.0,800.0;530.0,470.0;500.0,470.0;500.0,290.0
+route	sub|https://w3id.org/pmd/co/PMD_0000773|http://purl.obolibrary.org/obo/BFO_0000020	1920.0,270.0;1920.0,208.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000035|http://purl.obolibrary.org/obo/BFO_0000003	1150.0,1780.0;1150.0,1760.0;770.0,1760.0;770.0,1150.0;660.0,1150.0
+route	sub|https://w3id.org/pmd/co/PMD_0000068|http://purl.obolibrary.org/obo/BFO_0000004	1640.0,1370.0;1550.0,1370.0;1550.0,1340.0;1170.0,1340.0;1170.0,880.0;1190.0,880.0;1190.0,530.0;870.0,530.0;870.0,410.0;440.0,410.0;440.0,170.0;340.0,170.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000030|http://purl.obolibrary.org/obo/BFO_0000031	480.0,190.0;460.0,190.0;460.0,830.0;410.0,830.0;410.0,1050.0;460.0,1050.0
+route	rest|some|http://purl.obolibrary.org/obo/IAO_0000109|http://purl.obolibrary.org/obo/OBI_0001938|http://purl.obolibrary.org/obo/OBI_0001933	770.0,320.0;770.0,270.0;860.0,270.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0001933|http://purl.obolibrary.org/obo/IAO_0000030	880.0,290.0;880.0,220.0;520.0,220.0
+route	sub|https://w3id.org/pmd/co/PMD_0023043|http://purl.obolibrary.org/obo/BFO_0000019	380.0,1370.0;470.0,1370.0;470.0,1230.0;1960.0,1230.0;1960.0,500.0
+route	sub|https://w3id.org/pmd/co/PMD_0020176|http://purl.obolibrary.org/obo/BFO_0000030	200.0,470.0;200.0,408.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000109|http://purl.obolibrary.org/obo/IAO_0000027	560.0,370.0;560.0,308.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000104|http://purl.obolibrary.org/obo/IAO_0000033	560.0,550.0;560.0,488.0
+route	sub|https://w3id.org/pmd/co/PMD_0000849|http://purl.obolibrary.org/obo/OBI_0000070	1440.0,470.0;1440.0,408.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000008|http://purl.obolibrary.org/obo/BFO_0000003	1220.0,1550.0;770.0,1550.0;770.0,1320.0;660.0,1320.0;660.0,1170.0
+route	pe|subin|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/OBI_0000293|http://purl.obolibrary.org/obo/BFO_0000040	1400.0,390.0;1250.0,390.0;1250.0,180.0;850.0,180.0;850.0,130.0;360.0,130.0;360.0,250.0;340.0,250.0
+route	pe|subin|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/OBI_0000299|http://purl.obolibrary.org/obo/IAO_0000027	1380.0,350.0;850.0,350.0;850.0,300.0;740.0,300.0;740.0,290.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0000067|http://purl.obolibrary.org/obo/BFO_0000023	2360.0,550.0;2360.0,488.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000003|http://purl.obolibrary.org/obo/BFO_0000001	440.0,1150.0;440.0,908.0
+route	sub|https://w3id.org/pmd/co/PMD_0000789|https://w3id.org/pmd/co/PMD_0000773	1960.0,370.0;1960.0,308.0
+route	sub|https://w3id.org/pmd/co/PMD_0020140|http://purl.obolibrary.org/obo/BFO_0000040	1220.0,1370.0;1150.0,1370.0;1150.0,870.0;1170.0,870.0;1170.0,510.0;480.0,510.0;480.0,290.0;340.0,290.0
+route	sub|https://w3id.org/pmd/co/PMD_0020096|https://w3id.org/pmd/co/PMD_0000639	940.0,1590.0;940.0,1528.0
+route	sub|https://w3id.org/pmd/co/PMD_0020133|https://w3id.org/pmd/co/PMD_0023000	500.0,1490.0;500.0,1428.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229|http://purl.obolibrary.org/obo/BFO_0000023	590.0,1780.0;590.0,1670.0;2360.0,1670.0;2360.0,500.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	460.0,2170.0;460.0,1868.0
+route	pe|subin|some|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193|http://purl.obolibrary.org/obo/BFO_0000054|http://purl.obolibrary.org/obo/IAO_0000444	660.0,2150.0;820.0,2150.0;820.0,2130.0
+route	rest|some|http://purl.obolibrary.org/obo/IAO_0000033|http://purl.obolibrary.org/obo/IAO_0000136|http://purl.obolibrary.org/obo/BFO_0000017	800.0,470.0;930.0,470.0;930.0,550.0;1420.0,550.0;1420.0,430.0;1880.0,430.0;1880.0,410.0;2280.0,410.0;2280.0,290.0
+route	sub|https://w3id.org/pmd/co/PMD_0020026|https://w3id.org/pmd/co/PMD_0020140	1260.0,1490.0;1260.0,1428.0
+route	rest|some|https://w3id.org/pmd/co/PMD_0000639|http://purl.obolibrary.org/obo/BFO_0000051|https://w3id.org/pmd/co/PMD_0020026	1100.0,1470.0;1240.0,1470.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029|http://purl.obolibrary.org/obo/IAO_0000030	280.0,930.0;370.0,930.0;370.0,510.0;400.0,510.0;400.0,220.0;520.0,220.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000003|http://purl.obolibrary.org/obo/IAO_0000009	1260.0,970.0;1260.0,908.0
+route	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	120.0,1050.0;120.0,988.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000015|http://purl.obolibrary.org/obo/BFO_0000003	780.0,1990.0;770.0,1990.0;770.0,1200.0;630.0,1200.0
+route	rest|some|http://purl.obolibrary.org/obo/OBI_0000260|http://purl.obolibrary.org/obo/RO_0000059|http://purl.obolibrary.org/obo/IAO_0000104	2300.0,390.0;2190.0,390.0;2190.0,510.0;2030.0,510.0;2030.0,550.0;1730.0,550.0;1730.0,530.0;1210.0,530.0;1210.0,570.0;780.0,570.0
+route	sub|http://purl.obolibrary.org/obo/OBI_0000260|http://purl.obolibrary.org/obo/BFO_0000017	2320.0,370.0;2320.0,308.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000009|http://purl.obolibrary.org/obo/IAO_0000030	1220.0,850.0;1150.0,850.0;1150.0,490.0;830.0,490.0;830.0,170.0;760.0,170.0
+route	sub|https://w3id.org/pmd/co/PMD_0000000|http://purl.obolibrary.org/obo/BFO_0000040	860.0,1370.0;790.0,1370.0;790.0,1350.0;10.0,1350.0;10.0,320.0;160.0,320.0
+route	sub|https://w3id.org/pmd/co/PMD_0023000|http://purl.obolibrary.org/obo/BFO_0000019	780.0,1390.0;870.0,1390.0;870.0,1320.0;1960.0,1320.0;1960.0,500.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000006|http://purl.obolibrary.org/obo/BFO_0000141	820.0,1930.0;820.0,1868.0
+route	rest|some|http://purl.obolibrary.org/obo/COB_0000035|http://purl.obolibrary.org/obo/BFO_0000055|http://purl.obolibrary.org/obo/OBI_0000260	1720.0,290.0;1900.0,290.0;1900.0,330.0;2300.0,330.0;2300.0,350.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000040|http://purl.obolibrary.org/obo/BFO_0000004	120.0,270.0;120.0,208.0
+route	sub|http://purl.obolibrary.org/obo/IAO_0000300|http://purl.obolibrary.org/obo/IAO_0000030	900.0,850.0;790.0,850.0;790.0,190.0;760.0,190.0
+route	sub|https://w3id.org/pmd/co/PMD_0000639|https://w3id.org/pmd/co/PMD_0000000	900.0,1490.0;900.0,1428.0
+route	sub|https://w3id.org/pmd/co/PMD_0060009|http://purl.obolibrary.org/obo/IAO_0000033	560.0,630.0;560.0,488.0
+route	sub|http://purl.obolibrary.org/obo/BFO_0000020|http://purl.obolibrary.org/obo/BFO_0000002	1880.0,190.0;1530.0,190.0;1530.0,230.0;1150.0,230.0;1150.0,370.0;850.0,370.0;850.0,750.0;660.0,750.0;660.0,970.0
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000001	420.0	840.0	180.0	60.0	entity
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000002	460.0	940.0	180.0	60.0	continuant
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000003	460.0	1120.0	180.0	60.0	occurrent
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000004	100.0	140.0	220.0	60.0	independent continuant
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000006	840.0	1900.0	180.0	60.0	spatial region
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000008	1240.0	1540.0	180.0	60.0	temporal region
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000015	800.0	1980.0	180.0	60.0	process
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000017	2300.0	240.0	180.0	60.0	realizable entity
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000019	1940.0	420.0	180.0	60.0	quality
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000020	1900.0	140.0	300.0	60.0	specifically dependent continuant
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000023	2340.0	420.0	180.0	60.0	role
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000030	180.0	340.0	180.0	60.0	object
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000031	500.0	1040.0	300.0	60.0	generically dependent continuant
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000035	1140.0	1800.0	180.0	60.0	process boundary
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000040	140.0	240.0	180.0	60.0	material entity
+drawnbox	http://purl.obolibrary.org/obo/BFO_0000141	800.0	1800.0	180.0	60.0	immaterial entity
+drawnbox	http://purl.obolibrary.org/obo/COB_0000035	1380.0	240.0	320.0	60.0	completely executed planned process
+drawnbox	http://purl.obolibrary.org/obo/COB_0000082	1340.0	140.0	180.0	60.0	planned process
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000003	1280.0	940.0	220.0	60.0	measurement unit label
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000009	1240.0	840.0	180.0	60.0	datum label
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000027	540.0	240.0	180.0	60.0	data entity
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000030	500.0	140.0	240.0	60.0	information content entity
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000033	540.0	420.0	240.0	60.0	directive information entity
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000104	580.0	520.0	180.0	60.0	plan specification
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000109	580.0	340.0	200.0	60.0	measurement datum
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000300	920.0	840.0	180.0	60.0	textual entity
+drawnbox	http://purl.obolibrary.org/obo/IAO_0000444	840.0	2080.0	180.0	60.0	publishing process
+drawnbox	http://purl.obolibrary.org/obo/IAO_0001000	100.0	840.0	180.0	60.0	data collection
+drawnbox	http://purl.obolibrary.org/obo/OBI_0000067	2380.0	520.0	180.0	60.0	evaluant role
+drawnbox	http://purl.obolibrary.org/obo/OBI_0000070	1420.0	340.0	180.0	60.0	assay
+drawnbox	http://purl.obolibrary.org/obo/OBI_0000245	140.0	1900.0	180.0	60.0	organization
+drawnbox	http://purl.obolibrary.org/obo/OBI_0000260	2340.0	340.0	180.0	60.0	plan
+drawnbox	http://purl.obolibrary.org/obo/OBI_0001931	940.0	380.0	280.0	100.0	scalar value specification
+drawnbox	http://purl.obolibrary.org/obo/OBI_0001933	900.0	240.0	240.0	100.0	value specification
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	100.0	1800.0	160.0	60.0	agent
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114	480.0	1980.0	180.0	60.0	contact point role
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118	480.0	2060.0	160.0	60.0	contributor role
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193	480.0	2140.0	160.0	60.0	publisher role
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228	1140.0	1880.0	200.0	60.0	service product role
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	440.0	1800.0	160.0	60.0	agent role
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	100.0	920.0	160.0	60.0	document part
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032	140.0	1020.0	160.0	60.0	creator list
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033	140.0	1100.0	160.0	60.0	institution list
+drawnbox	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058	480.0	1900.0	200.0	60.0	co spokesperson role
+drawnbox	https://w3id.org/pmd/co/PMD_0000000	880.0	1360.0	160.0	60.0	material
+drawnbox	https://w3id.org/pmd/co/PMD_0000068	1660.0	1360.0	280.0	60.0	temporally qualified continuant
+drawnbox	https://w3id.org/pmd/co/PMD_0000597	140.0	1460.0	160.0	60.0	mass density
+drawnbox	https://w3id.org/pmd/co/PMD_0000638	1500.0	540.0	220.0	60.0	fatigue testing process
+drawnbox	https://w3id.org/pmd/co/PMD_0000639	920.0	1460.0	160.0	60.0	ferrous metal
+drawnbox	https://w3id.org/pmd/co/PMD_0000773	1940.0	240.0	160.0	60.0	hardness
+drawnbox	https://w3id.org/pmd/co/PMD_0000789	1980.0	340.0	200.0	60.0	indentation hardness
+drawnbox	https://w3id.org/pmd/co/PMD_0000849	1460.0	440.0	320.0	60.0	mechanical property analyzing process
+drawnbox	https://w3id.org/pmd/co/PMD_0020026	1280.0	1460.0	160.0	60.0	portion of iron
+drawnbox	https://w3id.org/pmd/co/PMD_0020096	960.0	1560.0	160.0	60.0	steel
+drawnbox	https://w3id.org/pmd/co/PMD_0020133	520.0	1460.0	160.0	60.0	mass
+drawnbox	https://w3id.org/pmd/co/PMD_0020140	1240.0	1360.0	300.0	60.0	portion of pure chemical element
+drawnbox	https://w3id.org/pmd/co/PMD_0020170	480.0	1540.0	160.0	60.0	ingot
+drawnbox	https://w3id.org/pmd/co/PMD_0020176	220.0	440.0	160.0	60.0	plate
+drawnbox	https://w3id.org/pmd/co/PMD_0023000	480.0	1360.0	280.0	60.0	fundamental quality of system
+drawnbox	https://w3id.org/pmd/co/PMD_0023043	100.0	1360.0	260.0	60.0	fundamental quality of matter
+drawnbox	https://w3id.org/pmd/co/PMD_0060009	580.0	600.0	200.0	60.0	specification datum
+drawnbox	exp|79d47478c8fb	2920.0	40.0	320.0	60.0	rule: quality(?d) ∧ has characteristic(?e, ?d) → has quality(?e, ?d)
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000638|https://w3id.org/pmd/co/PMD_0000849	true	https://w3id.org/pmd/co/PMD_0000638	https://w3id.org/pmd/co/PMD_0000849	1500.0,570.0;1480.0,570.0;1480.0,508.0;1480.0,503.0		is-a fatigue testing process -> mechanical property analyzing process
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000597|https://w3id.org/pmd/co/PMD_0023043	true	https://w3id.org/pmd/co/PMD_0000597	https://w3id.org/pmd/co/PMD_0023043	140.0,1490.0;120.0,1490.0;120.0,1428.0;120.0,1423.0		is-a mass density -> fundamental quality of matter
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000002|http://purl.obolibrary.org/obo/BFO_0000001	true	http://purl.obolibrary.org/obo/BFO_0000002	http://purl.obolibrary.org/obo/BFO_0000001	460.0,970.0;440.0,970.0;440.0,908.0;440.0,903.0		is-a continuant -> entity
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000118	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	480.0,2090.0;460.0,2090.0;460.0,1868.0;460.0,1863.0		is-a contributor role -> agent role
+drawnline	sub|http://purl.obolibrary.org/obo/COB_0000035|http://purl.obolibrary.org/obo/COB_0000082	true	http://purl.obolibrary.org/obo/COB_0000035	http://purl.obolibrary.org/obo/COB_0000082	1380.0,270.0;1360.0,270.0;1360.0,208.0;1360.0,203.0		is-a completely executed planned process -> planned process
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000030|http://purl.obolibrary.org/obo/BFO_0000040	true	http://purl.obolibrary.org/obo/BFO_0000030	http://purl.obolibrary.org/obo/BFO_0000040	180.0,370.0;160.0,370.0;160.0,308.0;160.0,303.0		is-a object -> material entity
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000019|http://purl.obolibrary.org/obo/BFO_0000020	true	http://purl.obolibrary.org/obo/BFO_0000019	http://purl.obolibrary.org/obo/BFO_0000020	1940.0,450.0;1920.0,450.0;1920.0,208.0;1920.0,203.0		is-a quality -> specifically dependent continuant
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000141|http://purl.obolibrary.org/obo/BFO_0000004	true	http://purl.obolibrary.org/obo/BFO_0000141	http://purl.obolibrary.org/obo/BFO_0000004	810.0,1800.0;810.0,1780.0;50.0,1780.0;50.0,1330.0;30.0,1330.0;30.0,220.0;120.0,220.0;120.0,203.0		is-a immaterial entity -> independent continuant
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000033|http://purl.obolibrary.org/obo/IAO_0000030	true	http://purl.obolibrary.org/obo/IAO_0000033	http://purl.obolibrary.org/obo/IAO_0000030	540.0,450.0;520.0,450.0;520.0,208.0;520.0,203.0		is-a directive information entity -> information content entity
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228|http://purl.obolibrary.org/obo/BFO_0000023	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000228	http://purl.obolibrary.org/obo/BFO_0000023	1340.0,1890.0;1360.0,1890.0;2360.0,1890.0;2360.0,500.0;2360.0,483.0		is-a service product role -> role
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000017|http://purl.obolibrary.org/obo/BFO_0000020	true	http://purl.obolibrary.org/obo/BFO_0000017	http://purl.obolibrary.org/obo/BFO_0000020	2300.0,270.0;2280.0,270.0;2280.0,220.0;1920.0,220.0;1920.0,203.0		is-a realizable entity -> specifically dependent continuant
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0001933|http://purl.obolibrary.org/obo/BFO_0000002	true	http://purl.obolibrary.org/obo/OBI_0001933	http://purl.obolibrary.org/obo/BFO_0000002	900.0,330.0;880.0,330.0;810.0,330.0;810.0,750.0;660.0,750.0;660.0,950.0;643.0,950.0		is-a value specification -> continuant
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0001931|http://purl.obolibrary.org/obo/OBI_0001933	true	http://purl.obolibrary.org/obo/OBI_0001931	http://purl.obolibrary.org/obo/OBI_0001933	940.0,430.0;920.0,430.0;920.0,348.0;920.0,343.0		is-a scalar value specification -> value specification
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000444|http://purl.obolibrary.org/obo/BFO_0000015	true	http://purl.obolibrary.org/obo/IAO_0000444	http://purl.obolibrary.org/obo/BFO_0000015	840.0,2110.0;820.0,2110.0;820.0,2048.0;820.0,2043.0		is-a publishing process -> process
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001058	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	480.0,1930.0;460.0,1930.0;460.0,1868.0;460.0,1863.0		is-a co spokesperson role -> agent role
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000031|http://purl.obolibrary.org/obo/BFO_0000002	true	http://purl.obolibrary.org/obo/BFO_0000031	http://purl.obolibrary.org/obo/BFO_0000002	500.0,1070.0;480.0,1070.0;480.0,1008.0;480.0,1003.0		is-a generically dependent continuant -> continuant
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102|http://purl.obolibrary.org/obo/BFO_0000004	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	http://purl.obolibrary.org/obo/BFO_0000004	100.0,1810.0;80.0,1810.0;50.0,1810.0;50.0,1330.0;30.0,1330.0;30.0,220.0;120.0,220.0;120.0,203.0		is-a agent -> independent continuant
+drawnline	rest|some|http://purl.obolibrary.org/obo/IAO_0000030|http://purl.obolibrary.org/obo/IAO_0000136|http://purl.obolibrary.org/obo/BFO_0000001	false	http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/BFO_0000001	500.0,150.0;480.0,150.0;380.0,150.0;380.0,430.0;440.0,430.0;440.0,750.0;430.0,750.0;430.0,820.0;430.0,837.0	383.0,137.7802734375,64.0,24.439453125	∃ is about information content entity -> entity
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/COB_0000035	true	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/COB_0000035	1420.0,370.0;1400.0,370.0;1400.0,308.0;1400.0,303.0		is-a assay -> completely executed planned process
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000114	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	480.0,2010.0;460.0,2010.0;460.0,1868.0;460.0,1863.0		is-a contact point role -> agent role
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000023|http://purl.obolibrary.org/obo/BFO_0000017	true	http://purl.obolibrary.org/obo/BFO_0000023	http://purl.obolibrary.org/obo/BFO_0000017	2340.0,450.0;2320.0,450.0;2320.0,308.0;2320.0,303.0		is-a role -> realizable entity
+drawnline	rest|some|https://w3id.org/pmd/co/PMD_0000000|http://purl.obolibrary.org/obo/RO_0000086|http://purl.obolibrary.org/obo/BFO_0000019	false	https://w3id.org/pmd/co/PMD_0000000	http://purl.obolibrary.org/obo/BFO_0000019	1040.0,1390.0;1060.0,1390.0;1230.0,1390.0;1230.0,1050.0;1920.0,1050.0;1920.0,470.0;1937.0,470.0	1570.0,1037.7802734375,80.0,24.439453125	∃ has quality material -> quality
+drawnline	rest|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/BFO_0000055|http://purl.obolibrary.org/obo/OBI_0000067	false	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/OBI_0000067	1600.0,390.0;1620.0,390.0;1900.0,390.0;1900.0,530.0;2340.0,530.0;2377.0,530.0	1963.5,517.7802734375,63.0,24.439453125	∃ realizes assay -> evaluant role
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0000245|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	true	http://purl.obolibrary.org/obo/OBI_0000245	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000102	140.0,1930.0;120.0,1930.0;120.0,1868.0;120.0,1863.0		is-a organization -> agent
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001033	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	140.0,1130.0;120.0,1130.0;120.0,988.0;120.0,983.0		is-a institution list -> document part
+drawnline	sub|https://w3id.org/pmd/co/PMD_0020170|http://purl.obolibrary.org/obo/BFO_0000030	true	https://w3id.org/pmd/co/PMD_0020170	http://purl.obolibrary.org/obo/BFO_0000030	480.0,1550.0;460.0,1550.0;380.0,1550.0;380.0,1320.0;50.0,1320.0;50.0,420.0;200.0,420.0;200.0,403.0		is-a ingot -> object
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000027|http://purl.obolibrary.org/obo/IAO_0000030	true	http://purl.obolibrary.org/obo/IAO_0000027	http://purl.obolibrary.org/obo/IAO_0000030	540.0,270.0;520.0,270.0;520.0,208.0;520.0,203.0		is-a data entity -> information content entity
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000004|http://purl.obolibrary.org/obo/BFO_0000002	true	http://purl.obolibrary.org/obo/BFO_0000004	http://purl.obolibrary.org/obo/BFO_0000002	320.0,190.0;340.0,190.0;420.0,190.0;420.0,750.0;390.0,750.0;390.0,950.0;420.0,950.0;457.0,950.0		is-a independent continuant -> continuant
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0001000|http://purl.obolibrary.org/obo/IAO_0000027	true	http://purl.obolibrary.org/obo/IAO_0001000	http://purl.obolibrary.org/obo/IAO_0000027	270.0,840.0;270.0,820.0;270.0,800.0;530.0,800.0;530.0,470.0;500.0,470.0;500.0,290.0;537.0,290.0		is-a data collection -> data entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000773|http://purl.obolibrary.org/obo/BFO_0000020	true	https://w3id.org/pmd/co/PMD_0000773	http://purl.obolibrary.org/obo/BFO_0000020	1940.0,270.0;1920.0,270.0;1920.0,208.0;1920.0,203.0		is-a hardness -> specifically dependent continuant
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000035|http://purl.obolibrary.org/obo/BFO_0000003	true	http://purl.obolibrary.org/obo/BFO_0000035	http://purl.obolibrary.org/obo/BFO_0000003	1150.0,1800.0;1150.0,1780.0;1150.0,1760.0;770.0,1760.0;770.0,1150.0;660.0,1150.0;643.0,1150.0		is-a process boundary -> occurrent
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000068|http://purl.obolibrary.org/obo/BFO_0000004	true	https://w3id.org/pmd/co/PMD_0000068	http://purl.obolibrary.org/obo/BFO_0000004	1660.0,1370.0;1640.0,1370.0;1550.0,1370.0;1550.0,1340.0;1170.0,1340.0;1170.0,880.0;1190.0,880.0;1190.0,530.0;870.0,530.0;870.0,410.0;440.0,410.0;440.0,170.0;340.0,170.0;323.0,170.0		is-a temporally qualified continuant -> independent continuant
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000030|http://purl.obolibrary.org/obo/BFO_0000031	true	http://purl.obolibrary.org/obo/IAO_0000030	http://purl.obolibrary.org/obo/BFO_0000031	500.0,190.0;480.0,190.0;460.0,190.0;460.0,830.0;410.0,830.0;410.0,1050.0;460.0,1050.0;497.0,1050.0		is-a information content entity -> generically dependent continuant
+drawnline	rest|some|http://purl.obolibrary.org/obo/IAO_0000109|http://purl.obolibrary.org/obo/OBI_0001938|http://purl.obolibrary.org/obo/OBI_0001933	false	http://purl.obolibrary.org/obo/IAO_0000109	http://purl.obolibrary.org/obo/OBI_0001933	770.0,340.0;770.0,320.0;770.0,270.0;860.0,270.0;897.0,270.0	746.5,247.7802734375,77.0,44.439453125	∃ has value specification measurement datum -> value specification
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0001933|http://purl.obolibrary.org/obo/IAO_0000030	true	http://purl.obolibrary.org/obo/OBI_0001933	http://purl.obolibrary.org/obo/IAO_0000030	900.0,290.0;880.0,290.0;880.0,220.0;520.0,220.0;520.0,203.0		is-a value specification -> information content entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0023043|http://purl.obolibrary.org/obo/BFO_0000019	true	https://w3id.org/pmd/co/PMD_0023043	http://purl.obolibrary.org/obo/BFO_0000019	360.0,1370.0;380.0,1370.0;470.0,1370.0;470.0,1230.0;1960.0,1230.0;1960.0,500.0;1960.0,483.0		is-a fundamental quality of matter -> quality
+drawnline	sub|https://w3id.org/pmd/co/PMD_0020176|http://purl.obolibrary.org/obo/BFO_0000030	true	https://w3id.org/pmd/co/PMD_0020176	http://purl.obolibrary.org/obo/BFO_0000030	220.0,470.0;200.0,470.0;200.0,408.0;200.0,403.0		is-a plate -> object
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000109|http://purl.obolibrary.org/obo/IAO_0000027	true	http://purl.obolibrary.org/obo/IAO_0000109	http://purl.obolibrary.org/obo/IAO_0000027	580.0,370.0;560.0,370.0;560.0,308.0;560.0,303.0		is-a measurement datum -> data entity
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000104|http://purl.obolibrary.org/obo/IAO_0000033	true	http://purl.obolibrary.org/obo/IAO_0000104	http://purl.obolibrary.org/obo/IAO_0000033	580.0,550.0;560.0,550.0;560.0,488.0;560.0,483.0		is-a plan specification -> directive information entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000849|http://purl.obolibrary.org/obo/OBI_0000070	true	https://w3id.org/pmd/co/PMD_0000849	http://purl.obolibrary.org/obo/OBI_0000070	1460.0,470.0;1440.0,470.0;1440.0,408.0;1440.0,403.0		is-a mechanical property analyzing process -> assay
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000008|http://purl.obolibrary.org/obo/BFO_0000003	true	http://purl.obolibrary.org/obo/BFO_0000008	http://purl.obolibrary.org/obo/BFO_0000003	1240.0,1550.0;1220.0,1550.0;770.0,1550.0;770.0,1320.0;660.0,1320.0;660.0,1170.0;643.0,1170.0		is-a temporal region -> occurrent
+drawnline	pe|subin|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/OBI_0000293|http://purl.obolibrary.org/obo/BFO_0000040	false	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/BFO_0000040	1420.0,390.0;1400.0,390.0;1250.0,390.0;1250.0,180.0;850.0,180.0;850.0,130.0;360.0,130.0;360.0,250.0;340.0,250.0;323.0,250.0	853.0,157.7802734375,94.0,44.439453125	∃ has specified input assay -> material entity
+drawnline	pe|subin|some|http://purl.obolibrary.org/obo/OBI_0000070|http://purl.obolibrary.org/obo/OBI_0000299|http://purl.obolibrary.org/obo/IAO_0000027	false	http://purl.obolibrary.org/obo/OBI_0000070	http://purl.obolibrary.org/obo/IAO_0000027	1420.0,350.0;1380.0,350.0;850.0,350.0;850.0,300.0;740.0,300.0;740.0,290.0;723.0,290.0	1153.0,327.7802734375,94.0,44.439453125	∃ has specified output assay -> data entity
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0000067|http://purl.obolibrary.org/obo/BFO_0000023	true	http://purl.obolibrary.org/obo/OBI_0000067	http://purl.obolibrary.org/obo/BFO_0000023	2380.0,550.0;2360.0,550.0;2360.0,488.0;2360.0,483.0		is-a evaluant role -> role
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000003|http://purl.obolibrary.org/obo/BFO_0000001	true	http://purl.obolibrary.org/obo/BFO_0000003	http://purl.obolibrary.org/obo/BFO_0000001	460.0,1150.0;440.0,1150.0;440.0,908.0;440.0,903.0		is-a occurrent -> entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000789|https://w3id.org/pmd/co/PMD_0000773	true	https://w3id.org/pmd/co/PMD_0000789	https://w3id.org/pmd/co/PMD_0000773	1980.0,370.0;1960.0,370.0;1960.0,308.0;1960.0,303.0		is-a indentation hardness -> hardness
+drawnline	sub|https://w3id.org/pmd/co/PMD_0020140|http://purl.obolibrary.org/obo/BFO_0000040	true	https://w3id.org/pmd/co/PMD_0020140	http://purl.obolibrary.org/obo/BFO_0000040	1240.0,1370.0;1220.0,1370.0;1150.0,1370.0;1150.0,870.0;1170.0,870.0;1170.0,510.0;480.0,510.0;480.0,290.0;340.0,290.0;323.0,290.0		is-a portion of pure chemical element -> material entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0020096|https://w3id.org/pmd/co/PMD_0000639	true	https://w3id.org/pmd/co/PMD_0020096	https://w3id.org/pmd/co/PMD_0000639	960.0,1590.0;940.0,1590.0;940.0,1528.0;940.0,1523.0		is-a steel -> ferrous metal
+drawnline	sub|https://w3id.org/pmd/co/PMD_0020133|https://w3id.org/pmd/co/PMD_0023000	true	https://w3id.org/pmd/co/PMD_0020133	https://w3id.org/pmd/co/PMD_0023000	520.0,1490.0;500.0,1490.0;500.0,1428.0;500.0,1423.0		is-a mass -> fundamental quality of system
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229|http://purl.obolibrary.org/obo/BFO_0000023	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	http://purl.obolibrary.org/obo/BFO_0000023	590.0,1800.0;590.0,1780.0;590.0,1670.0;2360.0,1670.0;2360.0,500.0;2360.0,483.0		is-a agent role -> role
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000229	480.0,2170.0;460.0,2170.0;460.0,1868.0;460.0,1863.0		is-a publisher role -> agent role
+drawnline	pe|subin|some|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193|http://purl.obolibrary.org/obo/BFO_0000054|http://purl.obolibrary.org/obo/IAO_0000444	false	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0000193	http://purl.obolibrary.org/obo/IAO_0000444	640.0,2150.0;660.0,2150.0;820.0,2150.0;820.0,2130.0;837.0,2130.0	699.0,2137.7802734375,102.0,24.439453125	∃ has realization publisher role -> publishing process
+drawnline	rest|some|http://purl.obolibrary.org/obo/IAO_0000033|http://purl.obolibrary.org/obo/IAO_0000136|http://purl.obolibrary.org/obo/BFO_0000017	false	http://purl.obolibrary.org/obo/IAO_0000033	http://purl.obolibrary.org/obo/BFO_0000017	780.0,470.0;800.0,470.0;930.0,470.0;930.0,550.0;1420.0,550.0;1420.0,430.0;1880.0,430.0;1880.0,410.0;2280.0,410.0;2280.0,290.0;2297.0,290.0	1353.0,537.7802734375,64.0,24.439453125	∃ is about directive information entity -> realizable entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0020026|https://w3id.org/pmd/co/PMD_0020140	true	https://w3id.org/pmd/co/PMD_0020026	https://w3id.org/pmd/co/PMD_0020140	1280.0,1490.0;1260.0,1490.0;1260.0,1428.0;1260.0,1423.0		is-a portion of iron -> portion of pure chemical element
+drawnline	rest|some|https://w3id.org/pmd/co/PMD_0000639|http://purl.obolibrary.org/obo/BFO_0000051|https://w3id.org/pmd/co/PMD_0020026	false	https://w3id.org/pmd/co/PMD_0000639	https://w3id.org/pmd/co/PMD_0020026	1080.0,1470.0;1100.0,1470.0;1240.0,1470.0;1277.0,1470.0	1147.0,1457.7802734375,66.0,24.439453125	∃ has part ferrous metal -> portion of iron
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029|http://purl.obolibrary.org/obo/IAO_0000030	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	http://purl.obolibrary.org/obo/IAO_0000030	260.0,930.0;280.0,930.0;370.0,930.0;370.0,510.0;400.0,510.0;400.0,220.0;520.0,220.0;520.0,203.0		is-a document part -> information content entity
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000003|http://purl.obolibrary.org/obo/IAO_0000009	true	http://purl.obolibrary.org/obo/IAO_0000003	http://purl.obolibrary.org/obo/IAO_0000009	1280.0,970.0;1260.0,970.0;1260.0,908.0;1260.0,903.0		is-a measurement unit label -> datum label
+drawnline	sub|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032|https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	true	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001032	https://nfdi.fiz-karlsruhe.de/ontology/NFDI_0001029	140.0,1050.0;120.0,1050.0;120.0,988.0;120.0,983.0		is-a creator list -> document part
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000015|http://purl.obolibrary.org/obo/BFO_0000003	true	http://purl.obolibrary.org/obo/BFO_0000015	http://purl.obolibrary.org/obo/BFO_0000003	800.0,1990.0;780.0,1990.0;770.0,1990.0;770.0,1200.0;630.0,1200.0;630.0,1183.0		is-a process -> occurrent
+drawnline	rest|some|http://purl.obolibrary.org/obo/OBI_0000260|http://purl.obolibrary.org/obo/RO_0000059|http://purl.obolibrary.org/obo/IAO_0000104	false	http://purl.obolibrary.org/obo/OBI_0000260	http://purl.obolibrary.org/obo/IAO_0000104	2340.0,390.0;2300.0,390.0;2190.0,390.0;2190.0,510.0;2030.0,510.0;2030.0,550.0;1730.0,550.0;1730.0,530.0;1210.0,530.0;1210.0,570.0;780.0,570.0;763.0,570.0	1733.5,537.7802734375,83.0,24.439453125	∃ concretizes plan -> plan specification
+drawnline	sub|http://purl.obolibrary.org/obo/OBI_0000260|http://purl.obolibrary.org/obo/BFO_0000017	true	http://purl.obolibrary.org/obo/OBI_0000260	http://purl.obolibrary.org/obo/BFO_0000017	2340.0,370.0;2320.0,370.0;2320.0,308.0;2320.0,303.0		is-a plan -> realizable entity
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000009|http://purl.obolibrary.org/obo/IAO_0000030	true	http://purl.obolibrary.org/obo/IAO_0000009	http://purl.obolibrary.org/obo/IAO_0000030	1240.0,850.0;1220.0,850.0;1150.0,850.0;1150.0,490.0;830.0,490.0;830.0,170.0;760.0,170.0;743.0,170.0		is-a datum label -> information content entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000000|http://purl.obolibrary.org/obo/BFO_0000040	true	https://w3id.org/pmd/co/PMD_0000000	http://purl.obolibrary.org/obo/BFO_0000040	880.0,1370.0;860.0,1370.0;790.0,1370.0;790.0,1350.0;10.0,1350.0;10.0,320.0;160.0,320.0;160.0,303.0		is-a material -> material entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0023000|http://purl.obolibrary.org/obo/BFO_0000019	true	https://w3id.org/pmd/co/PMD_0023000	http://purl.obolibrary.org/obo/BFO_0000019	760.0,1390.0;780.0,1390.0;870.0,1390.0;870.0,1320.0;1960.0,1320.0;1960.0,500.0;1960.0,483.0		is-a fundamental quality of system -> quality
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000006|http://purl.obolibrary.org/obo/BFO_0000141	true	http://purl.obolibrary.org/obo/BFO_0000006	http://purl.obolibrary.org/obo/BFO_0000141	840.0,1930.0;820.0,1930.0;820.0,1868.0;820.0,1863.0		is-a spatial region -> immaterial entity
+drawnline	rest|some|http://purl.obolibrary.org/obo/COB_0000035|http://purl.obolibrary.org/obo/BFO_0000055|http://purl.obolibrary.org/obo/OBI_0000260	false	http://purl.obolibrary.org/obo/COB_0000035	http://purl.obolibrary.org/obo/OBI_0000260	1700.0,290.0;1720.0,290.0;1900.0,290.0;1900.0,330.0;2300.0,330.0;2300.0,350.0;2337.0,350.0	1833.5,277.7802734375,63.0,24.439453125	∃ realizes completely executed planned process -> plan
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000040|http://purl.obolibrary.org/obo/BFO_0000004	true	http://purl.obolibrary.org/obo/BFO_0000040	http://purl.obolibrary.org/obo/BFO_0000004	140.0,270.0;120.0,270.0;120.0,208.0;120.0,203.0		is-a material entity -> independent continuant
+drawnline	sub|http://purl.obolibrary.org/obo/IAO_0000300|http://purl.obolibrary.org/obo/IAO_0000030	true	http://purl.obolibrary.org/obo/IAO_0000300	http://purl.obolibrary.org/obo/IAO_0000030	920.0,850.0;900.0,850.0;790.0,850.0;790.0,190.0;760.0,190.0;743.0,190.0		is-a textual entity -> information content entity
+drawnline	sub|https://w3id.org/pmd/co/PMD_0000639|https://w3id.org/pmd/co/PMD_0000000	true	https://w3id.org/pmd/co/PMD_0000639	https://w3id.org/pmd/co/PMD_0000000	920.0,1490.0;900.0,1490.0;900.0,1428.0;900.0,1423.0		is-a ferrous metal -> material
+drawnline	sub|https://w3id.org/pmd/co/PMD_0060009|http://purl.obolibrary.org/obo/IAO_0000033	true	https://w3id.org/pmd/co/PMD_0060009	http://purl.obolibrary.org/obo/IAO_0000033	580.0,630.0;560.0,630.0;560.0,488.0;560.0,483.0		is-a specification datum -> directive information entity
+drawnline	sub|http://purl.obolibrary.org/obo/BFO_0000020|http://purl.obolibrary.org/obo/BFO_0000002	true	http://purl.obolibrary.org/obo/BFO_0000020	http://purl.obolibrary.org/obo/BFO_0000002	1900.0,190.0;1880.0,190.0;1530.0,190.0;1530.0,230.0;1150.0,230.0;1150.0,370.0;850.0,370.0;850.0,750.0;660.0,750.0;660.0,970.0;643.0,970.0		is-a specifically dependent continuant -> continuant

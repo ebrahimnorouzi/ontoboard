@@ -14,7 +14,7 @@
     <owl:Ontology rdf:about="http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_Sensing.owl">
         <owl:imports rdf:resource="http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_FeatureOfInterest.owl"/>
         <owl:imports rdf:resource="http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl"/>
-        <terms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Diagram (this article has no graphical representation)</terms:description>
+        <terms:description rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Represents sensing in a smart home: a sensing process implemented by a smart home sensor, which is part of a device and produces output observable at a time interval, with a minimum and a maximum value. The process describes a feature of interest, and a sensor configuration, the setting of the process and of the sensor, gives the observation type and the frequency.</terms:description>
         <terms:title rdf:datatype="http://www.w3.org/2001/XMLSchema#string">Smarthome Sensing Pattern</terms:title>
         <cpannotationschema:coversRequirements rdf:datatype="http://www.w3.org/2001/XMLSchema#string">What is the output of the sensing process?</cpannotationschema:coversRequirements>
         <cpannotationschema:coversRequirements rdf:datatype="http://www.w3.org/2001/XMLSchema#string">What sensors are involved (implement) the sensing process?</cpannotationschema:coversRequirements>

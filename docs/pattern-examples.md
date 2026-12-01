@@ -47,18 +47,22 @@ characteristic, asserts both directions of an inverse pair, or is not connected.
 4. Run `python -I tools/check-pattern-examples.py --only <id>`.
 
 Every example in the library is curated. `template-instance` (no classes or properties) and
-`spatial-graph-adapter-sga` (inconsistent itself) have none.
+`spatial-graph-adapter-sga` have none.
 
 ## Known issues
 
 - **39 patterns declare no object property with both a domain and a range** - lists of classes
   rather than shapes; their graphs are unconnected dots.
-- **Curated in 1.155.0**: every pattern passes ODK's quality report with its default profile
-  - but for a licence, where its source states none (119, from the ODP portal) - names every term
-  with a label, and is consistent and coherent; its `.owl` and `.ttl` say the same. Each pattern
-  says what was changed in an `rdfs:comment` ("Curated by OntoBoard 1.155.0 ... Changes: ...");
-  `patterns/licences.tsv` holds each source's licence, quoted from the source. A pattern's import
-  module carries the licence (`dcterms:license`) and that the pattern was curated.
+- **Curated in 1.155.0**: every pattern passes ODK's quality report with its default profile -
+  but for a licence, where none was found (115: the ODP portal's own, and 31 it lists for other
+  publishers) - names every term with a label, and is consistent and coherent; its `.owl` and
+  `.ttl` say the same.
+  - Each pattern says what was changed in an `rdfs:comment` ("Curated by OntoBoard 1.155.0 ...
+    Changes: ...", or 1.156.0 for the four whose licence 1.156.0 wrote into their header).
+  - `patterns/licences.tsv` holds each licence, quoted from where its publisher states it, and
+    where none was found.
+  - A pattern's import module carries its licence (`dcterms:license`), where it has one, and that
+    the pattern was curated.
 - **`metadata.json` names the source a pattern was harvested from**, which is not always the
   ontology it mostly uses (8 attributed to MWO, one built mostly from MWO terms).
 - Harvest damage that was repaired: `Error1`…`Error6` placeholder classes in `airline`,

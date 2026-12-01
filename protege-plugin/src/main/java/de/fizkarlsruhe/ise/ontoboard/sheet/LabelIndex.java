@@ -305,8 +305,11 @@ public final class LabelIndex {
      * <p>Case and punctuation are dropped because somebody typing "nims" or "fraunhofer
      * gesellschaft" should be offered "National Institute for Materials Science (NIMS)" and
      * "Fraunhofer-Gesellschaft". Resolution does not use this, because ROBOT does not.
+     *
+     * <p>Public since 1.156.0: the terms chooser (F1, {@code axiom.TermChoices}) folds what is
+     * typed the same way.
      */
-    private static String loosen(String text) {
+    public static String loosen(String text) {
         StringBuilder out = new StringBuilder(text.length());
         for (int at = 0; at < text.length(); at++) {
             char character = text.charAt(at);

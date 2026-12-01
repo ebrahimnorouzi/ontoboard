@@ -111,6 +111,9 @@ class OdkExtrasTest {
         String numbered = pages("https://example.org/eggboil/eggboil.owl").get("docs/editing.md");
 
         assertTrue(named.contains("named from what is typed"), named);
+        // D12 (1.156.0): a new project has no labels yet, so its example is neutral, not the egg's.
+        assertTrue(named.contains("\"new term\" a class"), named);
+        assertFalse(named.contains("boiled egg"), named);
         assertFalse(named.contains("New terms are numbered"), named);
         assertTrue(numbered.contains("New terms are numbered"), numbered);
         for (String page : new String[] {named, numbered}) {

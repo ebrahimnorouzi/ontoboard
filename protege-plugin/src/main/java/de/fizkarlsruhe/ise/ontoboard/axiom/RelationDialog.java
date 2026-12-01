@@ -4,28 +4,27 @@ import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.GridLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Window;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.DefaultComboBoxModel;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
-import org.semanticweb.owlapi.model.parameters.Imports;
 
 /**
  * Asks which property an edge uses and how it should be read in OWL.
@@ -43,6 +42,11 @@ import org.semanticweb.owlapi.model.parameters.Imports;
  * through without a word, to fail a build several tasks later. The form is built apart from
  * showing it, so a test can read it; the decisions it collects are applied by
  * {@link EdgeAxioms}.
+ *
+ * <p>The property is chosen in the terms chooser (D5, F1, 1.156.0): a list chose the first
+ * property in the alphabet for the person, and OK without a look related the two terms by it.
+ * Nothing is chosen at the start, the properties that fit come first, OK without one asks for
+ * one, and New property... makes one named what the search holds.
  */
 public final class RelationDialog {
 
@@ -74,37 +78,39 @@ public final class RelationDialog {
         }
     }
 
-    private static final String CREATE_NEW = "➕  new property…";
-
     /** Dark orange: read as a warning, and 4.5:1 or better on the dialog's background. */
     private static final Color WARNING = new Color(0xA0, 0x40, 0x00);
 
     /** The dialog's form, apart from showing it. */
     static final class Form {
         final JPanel panel;
-        final JComboBox<String> propertyBox;
-        final JTextField newName;
+        final TermChooserPanel chooser;
+        final JButton newProperty;
         final JComboBox<EdgeAxioms.Candidate> candidateBox;
         final JLabel sentence;
         final JLabel warning;
-        final List<OWLObjectProperty> properties;
+        private final OWLDataFactory factory;
+        /** Set when New property... closed the form: the new property is named in the search. */
+        boolean newPropertyAsked;
+        /** How New property... closes the form; the dialog that shows it sets it. */
+        Runnable closeForNewProperty = () -> { };
 
-        Form(JPanel panel, JComboBox<String> propertyBox, JTextField newName,
+        Form(JPanel panel, TermChooserPanel chooser, JButton newProperty,
                 JComboBox<EdgeAxioms.Candidate> candidateBox, JLabel sentence, JLabel warning,
-                List<OWLObjectProperty> properties) {
+                OWLDataFactory factory) {
             this.panel = panel;
-            this.propertyBox = propertyBox;
-            this.newName = newName;
+            this.chooser = chooser;
+            this.newProperty = newProperty;
             this.candidateBox = candidateBox;
             this.sentence = sentence;
             this.warning = warning;
-            this.properties = properties;
+            this.factory = factory;
         }
 
-        /** The existing property picked, or null for a new one. */
+        /** The existing property a person chose, or null while none is. */
         OWLObjectProperty chosen() {
-            int index = propertyBox.getSelectedIndex();
-            return index <= 0 ? null : properties.get(index - 1);
+            TermChoices.Entry entry = chooser.chosen();
+            return entry == null ? null : factory.getOWLObjectProperty(entry.iri());
         }
     }
 
@@ -122,8 +128,8 @@ public final class RelationDialog {
 
     /** What the dialog shows a person, apart from showing it: so that a test can answer. */
     interface Dialogs {
-        /** The form; true for OK. */
-        boolean form(JPanel form);
+        /** The form; true for OK, or for New property.... */
+        boolean form(Form form);
 
         /** Something said, with OK to close it. */
         void tell(String title, String message);
@@ -132,14 +138,26 @@ public final class RelationDialog {
         boolean ask(String title, String question);
     }
 
-    /** The dialogs, shown. */
+    /** The dialogs, shown: Enter on the search's one match is OK, and so is New property.... */
     private static Dialogs swing(final Component parent) {
         return new Dialogs() {
             @Override
-            public boolean form(JPanel form) {
-                return JOptionPane.showConfirmDialog(parent, form, "Create relation",
-                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                        == JOptionPane.OK_OPTION;
+            public boolean form(final Form form) {
+                final JOptionPane pane = new JOptionPane(form.panel, JOptionPane.PLAIN_MESSAGE,
+                        JOptionPane.OK_CANCEL_OPTION);
+                JDialog dialog = pane.createDialog(parent, "Create relation");
+                dialog.setResizable(true);
+                form.chooser.onEnterWithOnlyMatch(() -> pane.setValue(JOptionPane.OK_OPTION));
+                form.closeForNewProperty = () -> pane.setValue(JOptionPane.OK_OPTION);
+                dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+                    @Override
+                    public void windowOpened(java.awt.event.WindowEvent event) {
+                        form.chooser.searchField().requestFocusInWindow();
+                    }
+                });
+                dialog.setVisible(true);
+                dialog.dispose();
+                return Integer.valueOf(JOptionPane.OK_OPTION).equals(pane.getValue());
             }
 
             @Override
@@ -160,70 +178,66 @@ public final class RelationDialog {
     /**
      * The relation chosen on the form, as a person answers the dialogs; null for Cancel.
      *
-     * <p>A new property's name is checked as the board checks a class's (F7,
-     * {@link EntityFactory#checkName}): a blank one is refused with a sentence - OK used to do
-     * nothing at all - and one another term already has is asked about. Either way the form
-     * comes back with everything chosen in it.
+     * <p>OK with no property chosen says to choose one and the form comes back (D5). A new
+     * property's name - what the search holds when New property... is pressed - is checked as the
+     * board checks a class's (F7, {@link EntityFactory#checkName}): a blank one is refused with a
+     * sentence, and one another term already has is asked about. Either way the form comes back
+     * with everything chosen in it.
      */
     static Choice ask(Form form, OWLOntology ontology, Dialogs dialogs) {
-        while (dialogs.form(form.panel)) {
+        while (true) {
+            form.newPropertyAsked = false;
+            if (!dialogs.form(form)) {
+                return null;
+            }
             EdgeAxioms.Candidate candidate =
                     (EdgeAxioms.Candidate) form.candidateBox.getSelectedItem();
-            if (!CREATE_NEW.equals(form.propertyBox.getSelectedItem())) {
-                return new Choice(form.chosen(), null, candidate);
+            if (form.newPropertyAsked) {
+                EntityFactory.NameCheck check = EntityFactory.checkName(ontology,
+                        form.chooser.searchText(), "property");
+                if (check.verdict() == EntityFactory.NameCheck.Verdict.REFUSED) {
+                    dialogs.tell("No name", check.sentence());
+                } else if (check.verdict() == EntityFactory.NameCheck.Verdict.GOES
+                        || dialogs.ask("Name already used", check.sentence())) {
+                    return new Choice(null, check.name(), candidate);
+                }
+                continue;
             }
-            EntityFactory.NameCheck check = EntityFactory.checkName(ontology,
-                    form.newName.getText(), "property");
-            if (check.verdict() == EntityFactory.NameCheck.Verdict.REFUSED) {
-                dialogs.tell("No name", check.sentence());
-            } else if (check.verdict() == EntityFactory.NameCheck.Verdict.GOES
-                    || dialogs.ask("Name already used", check.sentence())) {
-                return new Choice(null, check.name(), candidate);
+            OWLObjectProperty chosen = form.chosen();
+            if (chosen != null) {
+                return new Choice(chosen, null, candidate);
             }
+            dialogs.tell("No property", "Choose a property first: click it in the list or the "
+                    + "tree, or type until only one is left and press Enter - or type a new one's "
+                    + "name and press New property... to make it.");
         }
-        return null;
     }
 
     /** The form for a relation from {@code source} to {@code target}. */
     static Form build(final OWLOntology ontology, final OWLClass source, final OWLClass target) {
         final String sourceLabel = DisplayLabels.forEntity(ontology, source);
         final String targetLabel = DisplayLabels.forEntity(ontology, target);
-        List<OWLObjectProperty> properties = propertiesOffered(ontology);
-
-        List<String> propertyChoices = new ArrayList<String>();
-        propertyChoices.add(CREATE_NEW);
-        for (OWLObjectProperty property : properties) {
-            propertyChoices.add(DisplayLabels.forEntity(ontology, property));
-        }
-        JComboBox<String> propertyBox = new JComboBox<String>(
-                new DefaultComboBoxModel<String>(
-                        propertyChoices.toArray(new String[propertyChoices.size()])));
-        if (properties.size() > 0) {
-            propertyBox.setSelectedIndex(1);
-        }
-        JTextField newName = new JTextField();
-        newName.setEnabled(properties.isEmpty());
+        TermChooserPanel chooser = new TermChooserPanel(
+                TermChoices.objectProperties(ontology, source, target), "a property");
+        chooser.setPreferredSize(new Dimension(560, 300));
+        JButton newProperty = new JButton("New property...");
+        newProperty.setToolTipText("Makes a new property, named what the search holds.");
         JComboBox<EdgeAxioms.Candidate> candidateBox =
                 new JComboBox<EdgeAxioms.Candidate>(EdgeAxioms.Candidate.values());
         candidateBox.setSelectedItem(EdgeAxioms.DEFAULT);
 
-        JPanel fields = new JPanel(new GridLayout(0, 2, 6, 6));
-        JLabel propertyCaption = new JLabel("Property:");
-        propertyCaption.setLabelFor(propertyBox);
-        fields.add(propertyCaption);
-        fields.add(propertyBox);
-        JLabel nameCaption = new JLabel("New property name:");
-        nameCaption.setLabelFor(newName);
-        fields.add(nameCaption);
-        fields.add(newName);
-        JLabel readingCaption = new JLabel("Read this edge as:");
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        row.add(newProperty);
+        row.add(Box.createHorizontalStrut(18));
+        JLabel readingCaption = new JLabel("Read this edge as:  ");
         readingCaption.setLabelFor(candidateBox);
-        fields.add(readingCaption);
-        fields.add(candidateBox);
+        row.add(readingCaption);
+        row.add(candidateBox);
 
         JPanel top = new JPanel(new BorderLayout(0, 6));
         top.add(new JLabel(sourceLabel + "  →  " + targetLabel), BorderLayout.NORTH);
-        top.add(fields, BorderLayout.CENTER);
+        top.add(chooser, BorderLayout.CENTER);
+        top.add(row, BorderLayout.SOUTH);
 
         // Below the fields, and as tall as they need: a sentence pinned into a fixed panel took its
         // height from the fields, as the ODK form's message did.
@@ -244,27 +258,29 @@ public final class RelationDialog {
         panel.add(top, BorderLayout.NORTH);
         panel.add(said, BorderLayout.CENTER);
 
-        final Form form = new Form(panel, propertyBox, newName, candidateBox, sentence, warning,
-                properties);
+        final Form form = new Form(panel, chooser, newProperty, candidateBox, sentence, warning,
+                ontology.getOWLOntologyManager().getOWLDataFactory());
         Runnable refresh = () -> refresh(form, ontology, source, target, sourceLabel, targetLabel);
-        propertyBox.addActionListener(e -> {
-            newName.setEnabled(CREATE_NEW.equals(propertyBox.getSelectedItem()));
-            refresh.run();
+        newProperty.addActionListener(event -> {
+            form.newPropertyAsked = true;
+            form.closeForNewProperty.run();
         });
-        candidateBox.addActionListener(e -> refresh.run());
-        newName.getDocument().addDocumentListener(new DocumentListener() {
+        chooser.onChosen(entry -> refresh.run());
+        candidateBox.addActionListener(event -> refresh.run());
+        // A search that leaves the chosen property out drops the choice: the sentence follows.
+        chooser.searchField().getDocument().addDocumentListener(new DocumentListener() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void insertUpdate(DocumentEvent event) {
                 refresh.run();
             }
 
             @Override
-            public void removeUpdate(DocumentEvent e) {
+            public void removeUpdate(DocumentEvent event) {
                 refresh.run();
             }
 
             @Override
-            public void changedUpdate(DocumentEvent e) {
+            public void changedUpdate(DocumentEvent event) {
                 refresh.run();
             }
         });
@@ -282,8 +298,7 @@ public final class RelationDialog {
             return;
         }
         OWLObjectProperty property = form.chosen();
-        String propertyLabel = property != null ? DisplayLabels.forEntity(ontology, property)
-                : form.newName.getText() == null ? "" : form.newName.getText().trim();
+        String propertyLabel = property != null ? DisplayLabels.forEntity(ontology, property) : "";
         // Named placeholders, substituted once: replacing every capital A and B once mangled three
         // of the six sentences ("American Hotnything that relates...").
         form.sentence.setText("<html><body style='width:340px'><i>" + candidate.explainedFor(
@@ -302,35 +317,20 @@ public final class RelationDialog {
                 + escape(String.join(" ", notes)) + "</body></html>");
         form.warning.setVisible(!notes.isEmpty());
         form.panel.revalidate();
-        // The dialog grows with the text: a warning added after it was laid out had no room at all.
+        // The dialog grows with the text: a warning added after it was laid out had no room at
+        // all. It never shrinks, so a size the person chose stays.
         Window window = SwingUtilities.getWindowAncestor(form.panel);
         if (window != null) {
-            window.pack();
+            Dimension wanted = window.getPreferredSize();
+            if (window.getWidth() < wanted.width || window.getHeight() < wanted.height) {
+                window.setSize(Math.max(window.getWidth(), wanted.width),
+                        Math.max(window.getHeight(), wanted.height));
+            }
         }
     }
 
     private static String escape(String text) {
         return text == null ? "" : text.replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;");
-    }
-
-    /**
-     * Every object property the edge could use, the imported ones among them: extending a pattern
-     * means reusing its properties, and offering only the ontology's own sent people off to mint a
-     * copy of a property they had just imported.
-     */
-    static List<OWLObjectProperty> propertiesOffered(OWLOntology ontology) {
-        List<OWLObjectProperty> properties = new ArrayList<OWLObjectProperty>(
-                ontology.getObjectPropertiesInSignature(Imports.INCLUDED));
-        // Sorted so the list does not reshuffle between invocations; OWL API returns an
-        // unordered set.
-        Collections.sort(properties, new Comparator<OWLObjectProperty>() {
-            @Override
-            public int compare(OWLObjectProperty a, OWLObjectProperty b) {
-                return DisplayLabels.forEntity(ontology, a)
-                        .compareToIgnoreCase(DisplayLabels.forEntity(ontology, b));
-            }
-        });
-        return properties;
     }
 }

@@ -1,0 +1,107 @@
+# Every library the OntoBoard plugin jar embeds, with its licence (Part G, 1.156.0).
+# texts: files in licenses/texts/, carried in the jar under META-INF/licenses/;
+# notice: the library's own NOTICE file, passed on as Apache-2.0 section 4(d) asks.
+# known_from: where the licence was read. THIRD-PARTY-NOTICES.txt is rendered from this
+# table by ThirdPartyNoticesTest (-Dthirdparty.write=true rewrites it).
+jar	artifact	version	spdx	text	notice	source	known_from
+httpcore-4.4.5.jar	org.apache.httpcomponents:httpcore	4.4.5	Apache-2.0	Apache-2.0.txt	notices/httpcore-4.4.5-NOTICE.txt	http://hc.apache.org/httpcomponents-core-ga	the jar's META-INF/LICENSE
+commons-logging-1.2.jar	commons-logging:commons-logging	1.2	Apache-2.0	Apache-2.0.txt	notices/commons-logging-1.2-NOTICE.txt	http://commons.apache.org/proper/commons-logging/	the jar's MANIFEST.MF (Bundle-License)
+slf4j-api-1.7.12.jar	org.slf4j:slf4j-api	1.7.12	MIT	slf4j-api-MIT.txt		http://www.slf4j.org	https://github.com/qos-ch/slf4j/blob/v_1.7.12/slf4j-api/LICENSE.txt
+jsr305-3.0.1.jar	com.google.code.findbugs:jsr305	3.0.1	Apache-2.0	Apache-2.0.txt		http://findbugs.sourceforge.net/	the jar's pom.xml
+commons-io-2.4.jar	commons-io:commons-io	2.4	Apache-2.0	Apache-2.0.txt	notices/commons-io-2.4-NOTICE.txt	http://commons.apache.org/io/	the jar's MANIFEST.MF (Bundle-License)
+httpclient-4.3.6.jar	org.apache.httpcomponents:httpclient	4.3.6	Apache-2.0	Apache-2.0.txt	notices/httpclient-4.3.6-NOTICE.txt	http://hc.apache.org/httpcomponents-client	the jar's META-INF/LICENSE
+jgraphx-4.2.2.jar	jgraphx	4.2.2	BSD-3-Clause AND Apache-2.0 AND LicenseRef-Sun-JAI-No-Nuclear	jgraphx-BSD-3-Clause.txt; jgraphx-BSD-3-Clause-mxBase64.txt; jgraphx-LicenseRef-Sun-JAI-No-Nuclear.txt; Apache-2.0.txt		https://github.com/vlsi/jgraphx-package	https://github.com/jgraph/jgraphx/blob/v4.2.2/license.txt
+robot-core-1.9.8.jar	org.obolibrary.robot:robot-core	1.9.8	BSD-3-Clause	robot-core-BSD-3-Clause.txt		https://github.com/ontodev/robot	https://github.com/ontodev/robot/blob/v1.9.8/LICENSE.txt
+jena-arq-3.17.0.jar	org.apache.jena:jena-arq	3.17.0	Apache-2.0	Apache-2.0.txt	notices/jena-arq-3.17.0-NOTICE.txt	https://jena.apache.org/	the jar's META-INF/LICENSE
+jena-core-3.17.0.jar	org.apache.jena:jena-core	3.17.0	Apache-2.0	Apache-2.0.txt	notices/jena-core-3.17.0-NOTICE.txt	https://jena.apache.org/	the jar's META-INF/LICENSE
+jena-base-3.17.0.jar	org.apache.jena:jena-base	3.17.0	Apache-2.0	Apache-2.0.txt	notices/jena-base-3.17.0-NOTICE.txt	https://jena.apache.org/	the jar's META-INF/LICENSE
+jena-shaded-guava-3.17.0.jar	org.apache.jena:jena-shaded-guava	3.17.0	Apache-2.0	Apache-2.0.txt	notices/jena-shaded-guava-3.17.0-NOTICE.txt	https://jena.apache.org/	the jar's META-INF/LICENSE
+commons-csv-1.8.jar	org.apache.commons:commons-csv	1.8	Apache-2.0	Apache-2.0.txt	notices/commons-csv-1.8-NOTICE.txt	https://commons.apache.org/proper/commons-csv/	the jar's MANIFEST.MF (Bundle-License)
+collection-0.7.jar	collection	0.7	MIT AND BSD-3-Clause	collection-MIT.txt; collection-BSD-3-Clause.txt		https://github.com/andrewoma/dexx	https://github.com/andrewoma/dexx/blob/0.7/LICENSE.txt
+jena-iri-3.17.0.jar	org.apache.jena:jena-iri	3.17.0	Apache-2.0	Apache-2.0.txt	notices/jena-iri-3.17.0-NOTICE.txt	https://jena.apache.org/	the jar's META-INF/LICENSE
+jackson-databind-2.11.3.jar	com.fasterxml.jackson.core:jackson-databind	2.11.3	Apache-2.0	Apache-2.0.txt	notices/jackson-databind-2.11.3-NOTICE.txt	http://github.com/FasterXML/jackson	the jar's pom.xml
+httpclient-cache-4.5.13.jar	org.apache.httpcomponents:httpclient-cache	4.5.13	Apache-2.0	Apache-2.0.txt	notices/httpclient-cache-4.5.13-NOTICE.txt	http://hc.apache.org/httpcomponents-client	the jar's META-INF/LICENSE
+libthrift-0.13.0.jar	libthrift	0.13.0	Apache-2.0	Apache-2.0.txt	notices/libthrift-0.13.0-NOTICE.txt	http://thrift.apache.org	the jar's MANIFEST.MF (Bundle-License)
+javax.annotation-api-1.3.2.jar	javax.annotation:javax.annotation-api	1.3.2	CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0	javax.annotation-api-1.3.2-LICENSE.txt		http://jcp.org/en/jsr/detail?id=250	https://github.com/javaee/javax.annotation/blob/1.3.2/LICENSE
+commons-lang3-3.11.jar	org.apache.commons:commons-lang3	3.11	Apache-2.0	Apache-2.0.txt	notices/commons-lang3-3.11-NOTICE.txt	https://commons.apache.org/proper/commons-lang/	the jar's MANIFEST.MF (Bundle-License)
+jena-tdb-3.17.0.jar	org.apache.jena:jena-tdb	3.17.0	Apache-2.0	Apache-2.0.txt	notices/jena-tdb-3.17.0-NOTICE.txt	https://jena.apache.org/	the jar's META-INF/LICENSE
+poi-5.4.1.jar	poi	5.4.1	Apache-2.0	Apache-2.0.txt	notices/poi-5.4.1-NOTICE.txt	https://poi.apache.org/	the jar's META-INF/LICENSE
+commons-codec-1.18.0.jar	commons-codec:commons-codec	1.18.0	Apache-2.0	Apache-2.0.txt	notices/commons-codec-1.18.0-NOTICE.txt	https://commons.apache.org/proper/commons-codec/	the jar's MANIFEST.MF (Bundle-License)
+commons-collections4-4.4.jar	org.apache.commons:commons-collections4	4.4	Apache-2.0	Apache-2.0.txt	notices/commons-collections4-4.4-NOTICE.txt	https://commons.apache.org/proper/commons-collections/	the jar's MANIFEST.MF (Bundle-License)
+commons-math3-3.6.1.jar	org.apache.commons:commons-math3	3.6.1	Apache-2.0	Apache-2.0.txt	notices/commons-math3-3.6.1-NOTICE.txt	http://commons.apache.org/proper/commons-math/	the jar's MANIFEST.MF (Bundle-License)
+SparseBitSet-1.3.jar	com.zaxxer:SparseBitSet	1.3	Apache-2.0	Apache-2.0.txt		https://github.com/brettwooldridge/SparseBitSet	the jar's pom.xml
+poi-ooxml-5.4.1.jar	poi-ooxml	5.4.1	Apache-2.0	Apache-2.0.txt	notices/poi-ooxml-5.4.1-NOTICE.txt	https://poi.apache.org/	the jar's META-INF/LICENSE
+poi-ooxml-lite-5.4.1.jar	poi-ooxml-lite	5.4.1	Apache-2.0	Apache-2.0.txt	notices/poi-ooxml-lite-5.4.1-NOTICE.txt	https://poi.apache.org/	the jar's META-INF/LICENSE
+xmlbeans-5.3.0.jar	xmlbeans	5.3.0	Apache-2.0	Apache-2.0.txt	notices/xmlbeans-5.3.0-NOTICE.txt	https://xmlbeans.apache.org/	the jar's pom.xml
+commons-compress-1.27.1.jar	org.apache.commons:commons-compress	1.27.1	Apache-2.0	Apache-2.0.txt	notices/commons-compress-1.27.1-NOTICE.txt	https://commons.apache.org/proper/commons-compress/	the jar's MANIFEST.MF (Bundle-License)
+curvesapi-1.08.jar	com.github.virtuald:curvesapi	1.08	BSD-3-Clause	curvesapi-BSD-3-Clause.txt		https://github.com/virtuald/curvesapi	https://github.com/virtuald/curvesapi/blob/1.08/license.txt
+jsonld-java-0.13.2.jar	com.github.jsonld-java:jsonld-java	0.13.2	BSD-3-Clause	jsonld-java-BSD-3-Clause.txt		https://github.com/jsonld-java/jsonld-java	https://github.com/jsonld-java/jsonld-java/blob/v0.13.2/LICENCE
+snakeyaml-1.31.jar	org.yaml:snakeyaml	1.31	Apache-2.0	Apache-2.0.txt		https://bitbucket.org/snakeyaml/snakeyaml	the jar's pom.xml
+opencsv-5.3.jar	com.opencsv:opencsv	5.3	Apache-2.0	Apache-2.0.txt		http://opencsv.sf.net	the jar's pom.xml
+commons-text-1.9.jar	org.apache.commons:commons-text	1.9	Apache-2.0	Apache-2.0.txt	notices/commons-text-1.9-NOTICE.txt	https://commons.apache.org/proper/commons-text	the jar's MANIFEST.MF (Bundle-License)
+commons-beanutils-1.9.4.jar	commons-beanutils:commons-beanutils	1.9.4	Apache-2.0	Apache-2.0.txt	notices/commons-beanutils-1.9.4-NOTICE.txt	https://commons.apache.org/proper/commons-beanutils/	the jar's MANIFEST.MF (Bundle-License)
+commons-collections-3.2.2.jar	commons-collections:commons-collections	3.2.2	Apache-2.0	Apache-2.0.txt	notices/commons-collections-3.2.2-NOTICE.txt	http://commons.apache.org/collections/	the jar's MANIFEST.MF (Bundle-License)
+expression-materializing-reasoner-0.1.3.jar	org.geneontology:expression-materializing-reasoner	0.1.3	BSD-3-Clause	BSD-3-Clause.txt		https://github.com/owlcollab/expression-materializing-reasoner	https://repo1.maven.org/maven2/org/geneontology/expression-materializing-reasoner/0.1.3/expression-materializing-reasoner-0.1.3.pom
+obographs-owlapi-0.3.1.jar	org.geneontology.obographs:obographs-owlapi	0.3.1	BSD-3-Clause	BSD-3-Clause.txt		https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom	https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom
+obographs-core-0.3.1.jar	org.geneontology.obographs:obographs-core	0.3.1	BSD-3-Clause	BSD-3-Clause.txt		https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom	https://repo1.maven.org/maven2/org/geneontology/obographs/obographs/0.3.1/obographs-0.3.1.pom
+jackson-module-jsonSchema-2.12.7.jar	com.fasterxml.jackson.module:jackson-module-jsonSchema	2.12.7	Apache-2.0	Apache-2.0.txt		https://github.com/FasterXML/jackson-module-jsonSchema	the jar's MANIFEST.MF (Bundle-License)
+validation-api-1.1.0.Final.jar	javax.validation:validation-api	1.1.0.Final	Apache-2.0	Apache-2.0.txt		http://beanvalidation.org	the jar's pom.xml
+jcommander-1.48.jar	com.beust:jcommander	1.48	Apache-2.0	Apache-2.0.txt		http://beust.com/jcommander	the jar's pom.xml
+jackson-jsonld-0.0.5.jar	com.io-informatics.oss:jackson-jsonld	0.0.5	MIT	jackson-jsonld-MIT.txt		https://github.com/io-informatics/jackson-jsonld	https://github.com/io-informatics/jackson-jsonld/blob/jackson-jsonld-0.0.5/LICENSE
+commons-lang-2.6.jar	commons-lang:commons-lang	2.6	Apache-2.0	Apache-2.0.txt	notices/commons-lang-2.6-NOTICE.txt	http://commons.apache.org/lang/	the jar's MANIFEST.MF (Bundle-License)
+jackson-core-2.12.2.jar	com.fasterxml.jackson.core:jackson-core	2.12.2	Apache-2.0	Apache-2.0.txt	notices/jackson-core-2.12.2-NOTICE.txt	https://github.com/FasterXML/jackson-core	the jar's pom.xml
+jackson-dataformat-yaml-2.12.2.jar	com.fasterxml.jackson.dataformat:jackson-dataformat-yaml	2.12.2	Apache-2.0	Apache-2.0.txt	notices/jackson-dataformat-yaml-2.12.2-NOTICE.txt	https://github.com/FasterXML/jackson-dataformats-text	the jar's MANIFEST.MF (Bundle-License)
+jackson-annotations-2.12.2.jar	com.fasterxml.jackson.core:jackson-annotations	2.12.2	Apache-2.0	Apache-2.0.txt		http://github.com/FasterXML/jackson	the jar's pom.xml
+owlexplanation-2.0.0.jar	net.sourceforge.owlapi:owlexplanation	2.0.0	LGPL-3.0-only AND LGPL-2.1-or-later	LGPL-2.1.txt; LGPL-3.0.txt; GPL-3.0.txt		https://github.com/matthewhorridge/owlexplanation	https://github.com/matthewhorridge/owlexplanation/blob/owlexplanation-2.0.0/LICENSE
+telemetry-2.0.0.jar	net.sourceforge.owlapi:telemetry	2.0.0	LGPL-3.0-only AND LGPL-2.1-or-later	LGPL-2.1.txt; LGPL-3.0.txt; GPL-3.0.txt		https://github.com/matthewhorridge/telemetry	https://github.com/matthewhorridge/telemetry/blob/telemetry-2.0.0/LICENSE
+explanation-workbench-3.0.0.jar	edu.stanford.protege:explanation-workbench	3.0.0	LGPL-2.1-or-later	LGPL-2.1.txt		http://owl.cs.manchester.ac.uk/explanation	https://github.com/protegeproject/explanation-workbench/blob/explanation-workbench-3.0.0/src/main/java/uk/ac/manchester/cs/owl/explanation/AxiomSelectionListener.java
+owl-diff_2.13-1.3.0.jar	owl-diff_2.13	1.3.0	BSD-3-Clause	owl-diff_2.13-BSD-3-Clause.txt		https://github.com/balhoff/owl-diff	https://github.com/balhoff/owl-diff/blob/v1.3.0/LICENSE.txt
+scala-library-2.13.15.jar	scala-library	2.13.15	Apache-2.0	Apache-2.0.txt	notices/scala-library-2.13.15-NOTICE.txt	https://github.com/scala/scala	https://github.com/scala/scala/blob/v2.13.15/LICENSE
+whelk-owlapi_2.13-1.2.1.jar	whelk-owlapi_2.13	1.2.1	BSD-3-Clause	whelk-owlapi_2.13-BSD-3-Clause.txt		https://github.com/balhoff/whelk	https://github.com/balhoff/whelk/blob/v1.2.1/LICENSE.txt
+whelk_2.13-1.2.1.jar	whelk_2.13	1.2.1	BSD-3-Clause	whelk_2.13-BSD-3-Clause.txt		https://github.com/balhoff/whelk	https://github.com/balhoff/whelk/blob/v1.2.1/LICENSE.txt
+archimedes_2.13-0.1.1.jar	archimedes_2.13	0.1.1	BSD-3-Clause	archimedes_2.13-BSD-3-Clause.txt		https://github.com/balhoff/archimedes	https://github.com/balhoff/archimedes/blob/v0.1.1/LICENSE.txt
+fastparse_2.13-2.3.1.jar	fastparse_2.13	2.3.1	MIT	fastparse_2.13-MIT.txt		https://github.com/com-lihaoyi/fastparse	https://github.com/com-lihaoyi/fastparse/blob/2.3.1/README.md
+sourcecode_2.13-0.2.3.jar	sourcecode_2.13	0.2.3	MIT	sourcecode_2.13-MIT.txt		https://github.com/com-lihaoyi/sourcecode	https://github.com/com-lihaoyi/sourcecode/blob/0.2.3/LICENSE
+geny_2.13-0.6.5.jar	geny_2.13	0.6.5	MIT	geny_2.13-MIT.txt		https://github.com/com-lihaoyi/geny	https://github.com/com-lihaoyi/geny/blob/0.6.5/LICENSE
+scowl_2.13-1.4.1.jar	scowl_2.13	1.4.1	MIT	scowl_2.13-MIT.txt		https://github.com/phenoscape/scowl	https://github.com/phenoscape/scowl/blob/v1.4.1/LICENSE
+gson-2.8.9.jar	com.google.code.gson:gson	2.8.9	Apache-2.0	Apache-2.0.txt		https://github.com/google/gson/gson	the jar's pom.xml
+py4j-0.10.9.2.jar	net.sf.py4j:py4j	0.10.9.2	BSD-3-Clause	py4j-BSD-3-Clause.txt		https://github.com/py4j/py4j	https://github.com/py4j/py4j/blob/0.10.9.2/py4j-java/LICENSE.txt
+relation-graph_2.13-2.3.2.jar	relation-graph_2.13	2.3.2	MIT	relation-graph_2.13-MIT.txt		https://github.com/INCATools/relation-graph	https://github.com/INCATools/relation-graph/blob/v2.3.2/LICENSE
+zio_2.13-2.0.19.jar	zio_2.13	2.0.19	Apache-2.0	Apache-2.0.txt		https://github.com/zio/zio	https://github.com/zio/zio/blob/v2.0.19/LICENSE
+zio-internal-macros_2.13-2.0.19.jar	zio-internal-macros_2.13	2.0.19	Apache-2.0	Apache-2.0.txt		https://github.com/zio/zio	https://github.com/zio/zio/blob/v2.0.19/LICENSE
+zio-stacktracer_2.13-2.0.19.jar	zio-stacktracer_2.13	2.0.19	Apache-2.0	Apache-2.0.txt		https://github.com/zio/zio	https://github.com/zio/zio/blob/v2.0.19/LICENSE
+izumi-reflect_2.13-2.3.8.jar	izumi-reflect_2.13	2.3.8	Apache-2.0	Apache-2.0.txt		https://github.com/zio/izumi-reflect	https://github.com/zio/izumi-reflect/blob/v2.3.8/LICENSE
+izumi-reflect-thirdparty-boopickle-shaded_2.13-2.3.8.jar	izumi-reflect-thirdparty-boopickle-shaded_2.13	2.3.8	Apache-2.0	Apache-2.0.txt		https://github.com/zio/izumi-reflect	https://github.com/zio/izumi-reflect/blob/v2.3.8/LICENSE
+zio-streams_2.13-2.0.19.jar	zio-streams_2.13	2.0.19	Apache-2.0	Apache-2.0.txt		https://github.com/zio/zio	https://github.com/zio/zio/blob/v2.0.19/LICENSE
+scala-logging_2.13-3.9.5.jar	scala-logging_2.13	3.9.5	Apache-2.0	Apache-2.0.txt		https://github.com/lightbend/scala-logging	the jar's MANIFEST.MF (Bundle-License)
+scala-reflect-2.13.8.jar	scala-reflect	2.13.8	Apache-2.0	Apache-2.0.txt	notices/scala-reflect-2.13.8-NOTICE.txt	https://github.com/scala/scala	https://github.com/scala/scala/blob/v2.13.8/LICENSE
+log4j-over-slf4j-2.0.13.jar	org.slf4j:log4j-over-slf4j	2.0.13	Apache-2.0	log4j-over-slf4j-MIT.txt; Apache-2.0.txt		http://www.slf4j.org	https://github.com/qos-ch/slf4j/blob/v_2.0.13/log4j-over-slf4j/LICENSE.txt
+elk-owlapi-0.6.0.jar	io.github.liveontologies:elk-owlapi	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-owlapi/LICENSE.txt
+puli-0.1.0.jar	org.liveontologies:puli	0.1.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/${project.artifactId}	the jar's pom.xml
+owlapi-proof-0.1.0.jar	org.liveontologies:owlapi-proof	0.1.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/${project.artifactId}	the jar's pom.xml
+elk-owl-model-0.6.0.jar	io.github.liveontologies:elk-owl-model	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-owl-parent/elk-owl-model/LICENSE.txt
+elk-util-hashing-0.6.0.jar	io.github.liveontologies:elk-util-hashing	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-hashing/LICENSE.txt
+elk-reasoner-0.6.0.jar	io.github.liveontologies:elk-reasoner	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-reasoner/LICENSE.txt
+elk-owl-implementation-0.6.0.jar	io.github.liveontologies:elk-owl-implementation	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-owl-parent/elk-owl-implementation/LICENSE.txt
+elk-util-collections-0.6.0.jar	io.github.liveontologies:elk-util-collections	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-collections/LICENSE.txt
+elk-proofs-0.6.0.jar	io.github.liveontologies:elk-proofs	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-proofs/LICENSE.txt
+elk-util-common-0.6.0.jar	io.github.liveontologies:elk-util-common	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-common/LICENSE.txt
+elk-util-io-0.6.0.jar	io.github.liveontologies:elk-util-io	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-io/LICENSE.txt
+elk-util-concurrent-0.6.0.jar	io.github.liveontologies:elk-util-concurrent	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-concurrent/LICENSE.txt
+elk-util-logging-0.6.0.jar	io.github.liveontologies:elk-util-logging	0.6.0	Apache-2.0	Apache-2.0.txt		https://github.com/liveontologies/elk-reasoner	https://github.com/liveontologies/elk-reasoner/blob/v0.6.0/elk-util-parent/elk-util-logging/LICENSE.txt
+org.semanticweb.hermit-1.4.5.456.jar	net.sourceforge.owlapi:org.semanticweb.hermit	1.4.5.456	LGPL-3.0-or-later AND BSD-3-Clause	org.semanticweb.hermit-BSD-3-Clause.txt; LGPL-3.0.txt; GPL-3.0.txt	notices/commons-logging-1.1.3-NOTICE.txt	http://hermit-reasoner.com/	https://repo1.maven.org/maven2/net/sourceforge/owlapi/org.semanticweb.hermit/1.4.5.456/org.semanticweb.hermit-1.4.5.456-sources.jar (entry org/semanticweb/HermiT/EntailmentChecker.java)
+axiom-api-1.2.14.jar	org.apache.ws.commons.axiom:axiom-api	1.2.14	Apache-2.0	Apache-2.0.txt	notices/axiom-api-1.2.14-NOTICE.txt	http://ws.apache.org/axiom/	the jar's MANIFEST.MF (Bundle-License)
+apache-mime4j-core-0.7.2.jar	org.apache.james:apache-mime4j-core	0.7.2	Apache-2.0	Apache-2.0.txt	notices/apache-mime4j-core-0.7.2-NOTICE.txt	http://www.apache.org/	the jar's MANIFEST.MF (Bundle-License)
+axiom-c14n-1.2.14.jar	org.apache.ws.commons.axiom:axiom-c14n	1.2.14	Apache-2.0	Apache-2.0.txt	notices/axiom-c14n-1.2.14-NOTICE.txt	http://ws.apache.org/axiom/	the jar's MANIFEST.MF (Bundle-License)
+axiom-impl-1.2.14.jar	org.apache.ws.commons.axiom:axiom-impl	1.2.14	Apache-2.0	Apache-2.0.txt	notices/axiom-impl-1.2.14-NOTICE.txt	http://ws.apache.org/axiom/	the jar's MANIFEST.MF (Bundle-License)
+axiom-dom-1.2.14.jar	org.apache.ws.commons.axiom:axiom-dom	1.2.14	Apache-2.0	Apache-2.0.txt	notices/axiom-dom-1.2.14-NOTICE.txt	http://ws.apache.org/axiom/	the jar's MANIFEST.MF (Bundle-License)
+automaton-1.11-8.jar	automaton	1.11-8	BSD-3-Clause	automaton-BSD-3-Clause.txt		https://github.com/cs-au-dk/dk.brics.automaton	https://github.com/cs-au-dk/dk.brics.automaton/blob/v1.11-8/COPYING
+java-getopt-1.0.13.jar	java-getopt	1.0.13	LGPL-2.0-or-later	LGPL-2.0.txt		https://repo1.maven.org/maven2/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar (entry gnu/getopt/Getopt.java)	https://repo1.maven.org/maven2/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar (entry gnu/getopt/Getopt.java)
+jfact-4.0.4.jar	net.sourceforge.owlapi:jfact	4.0.4	LGPL-2.1-or-later	LGPL-2.1.txt		http://jfact.sourceforge.net	https://repo1.maven.org/maven2/net/sourceforge/owlapi/jfact/4.0.4/jfact-4.0.4-sources.jar (entry conformance/Original.java)
+trove4j-3.0.3.jar	trove4j	3.0.3	LGPL-2.1-or-later AND LicenseRef-CERN-Colt	trove4j-LicenseRef-CERN-Colt.txt; LGPL-2.1.txt		https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/trove4j-3.0.3-sources.jar (entry gnu/trove/Version.java)	https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/trove4j-3.0.3-sources.jar (entry gnu/trove/Version.java)
+joda-time-2.3.jar	joda-time:joda-time	2.3	Apache-2.0	Apache-2.0.txt	notices/joda-time-2.3-NOTICE.txt	http://www.joda.org/joda-time/	the jar's pom.xml
+RoaringBitmap-0.4.9.jar	org.roaringbitmap:RoaringBitmap	0.4.9	Apache-2.0	Apache-2.0.txt		https://github.com/lemire/RoaringBitmap	the jar's pom.xml
+robot-command-1.9.8.jar	org.obolibrary.robot:robot-command	1.9.8	BSD-3-Clause	robot-command-BSD-3-Clause.txt		https://github.com/ontodev/robot	https://github.com/ontodev/robot/blob/v1.9.8/LICENSE.txt
+commons-cli-1.4.jar	commons-cli:commons-cli	1.4	Apache-2.0	Apache-2.0.txt	notices/commons-cli-1.4-NOTICE.txt	http://commons.apache.org/proper/commons-cli/	the jar's MANIFEST.MF (Bundle-License)
+odk-robot-plugin-0.3.1.jar	org.incenp:odk-robot-plugin	0.3.1	BSD-3-Clause	odk-robot-plugin-BSD-3-Clause.txt		https://incatools.github.io/odk-robot-plugin	https://github.com/INCATools/odk-robot-plugin/blob/odk-robot-plugin-0.3.1/COPYING
+Java-WebSocket-1.5.7.jar	org.java-websocket:Java-WebSocket	1.5.7	MIT	Java-WebSocket-MIT.txt		https://github.com/TooTallNate/Java-WebSocket	https://github.com/TooTallNate/Java-WebSocket/blob/v1.5.7/LICENSE

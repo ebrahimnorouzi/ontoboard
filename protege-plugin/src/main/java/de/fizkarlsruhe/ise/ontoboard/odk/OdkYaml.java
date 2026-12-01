@@ -384,8 +384,8 @@ public final class OdkYaml {
      *
      * <p>So the item's own text is what is measured: its first line, then every following line
      * indented deeper than the dash. A line at the dash's own indent is the next item, a shallower
-     * one closes the list, and a blank line ends the item - which is also what keeps the blank
-     * line a file may have before its next key.
+     * one closes the list, and a blank line ends the item unless the item's own keys go on after
+     * it - which is also what keeps the blank line a file may have before its next key.
      */
     private static int endOfItemAt(String text, int start, String indent) {
         int at = text.indexOf('\n', start);
@@ -400,18 +400,54 @@ public final class OdkYaml {
             }
             String line = text.substring(lineStart, lineEnd);
             if (line.trim().isEmpty()) {
-                return at;
+                // Inside the item when the item's own keys go on after it - YAML allows a blank
+                // line in a mapping - and the end of it otherwise, keeping the blank line before
+                // the next key (the 1.156.0 review: the keys after a blank line were left behind,
+                // and became the item before's).
+                int after = nextLineWithText(text, lineEnd);
+                if (after < 0 || depthOf(text, after) <= indent.length()) {
+                    return at;
+                }
+                at = lineEnd;
+                continue;
             }
-            int deep = 0;
-            while (deep < line.length() && (line.charAt(deep) == ' ' || line.charAt(deep) == '\t')) {
-                deep++;
-            }
+            int deep = depthOf(text, lineStart);
             if (deep <= indent.length()) {
                 return at;
             }
             at = lineEnd;
         }
         return at;
+    }
+
+    /** Where the first line after {@code from} with anything on it starts; -1 for none. */
+    private static int nextLineWithText(String text, int from) {
+        int at = from;
+        while (at < text.length()) {
+            int start = at + 1;
+            if (start > text.length()) {
+                return -1;
+            }
+            int end = text.indexOf('\n', start);
+            if (end < 0) {
+                end = text.length();
+            }
+            if (!text.substring(start, end).trim().isEmpty()) {
+                return start;
+            }
+            at = end;
+        }
+        return -1;
+    }
+
+    /** How far the line starting at {@code lineStart} is indented, in spaces and tabs. */
+    private static int depthOf(String text, int lineStart) {
+        int deep = 0;
+        while (lineStart + deep < text.length()
+                && (text.charAt(lineStart + deep) == ' ' || text.charAt(lineStart + deep) == '\t')) {
+            deep++;
+        }
+        return deep;
     }
 
     /**
@@ -485,7 +521,12 @@ public final class OdkYaml {
             int nextStart = clamp(text, next.getStartMark().getIndex());
             lineEnd = text.lastIndexOf('\n', Math.max(0, nextStart - 1));
         } else {
-            lineEnd = text.indexOf('\n', clamp(text, node.getEndMark().getIndex()));
+            // The last item: its own lines, the first and every line indented deeper than its dash.
+            // Not snakeyaml's end mark either: a mapping item ends where the next key begins, so
+            // cutting to the end of that line took the next key's line too - Remove entry on the
+            // last import product deleted ontoboard_term_names after it (D3, 1.156.0).
+            int end = endOfItemAt(text, start, indentOfLineAt(text, start));
+            lineEnd = end >= text.length() ? -1 : end;
         }
         if (lineEnd < 0) {
             // The last line of the file: take the newline before it instead, so the file does not
@@ -493,6 +534,57 @@ public final class OdkYaml {
             return text.substring(0, Math.max(0, lineStart - 1));
         }
         return text.substring(0, lineStart) + text.substring(lineEnd + 1);
+    }
+
+    /**
+     * {@code text} without one item of a list, whichever way the list is written (D20, 1.156.0).
+     * A block list loses the item's lines, as {@link #removeFrom} takes them. A flow list on one
+     * line - {@code annotation_properties: ["rdfs:label", "skos:definition"]}, as OntoBoard
+     * writes it - is written again without the item, the other items exactly as they were. A list
+     * left with nothing is written {@code []}: an empty key reads as null, which ODK refuses for a
+     * list.
+     *
+     * @param path the list: {@code import_group.products[1].annotation_properties}
+     * @throws UnreadableException if the path names no list, or no such item
+     */
+    public static String withoutItem(String text, String path, int index) {
+        Node node = resolve(rootOf(text), path);
+        if (!(node instanceof SequenceNode)) {
+            throw new UnreadableException("'" + path + "' is not a list.");
+        }
+        List<Node> items = ((SequenceNode) node).getValue();
+        if (index < 0 || index >= items.size()) {
+            throw new UnreadableException("'" + path + "' has no item " + index + ".");
+        }
+        int from = clamp(text, node.getStartMark().getIndex());
+        // Told from the text: the node's own flow style is typed differently across the
+        // snakeyaml versions a Protégé may hold.
+        if (from < text.length() && text.charAt(from) == '[') {
+            int to = clamp(text, node.getEndMark().getIndex());
+            StringBuilder kept = new StringBuilder("[");
+            for (int at = 0; at < items.size(); at++) {
+                if (at == index) {
+                    continue;
+                }
+                Node item = items.get(at);
+                kept.append(kept.length() > 1 ? ", " : "").append(text,
+                        clamp(text, item.getStartMark().getIndex()),
+                        clamp(text, item.getEndMark().getIndex()));
+            }
+            return text.substring(0, from) + kept.append(']') + text.substring(to);
+        }
+        String shorter = removeFrom(text, path + "[" + index + "]");
+        if (items.size() > 1) {
+            return shorter;
+        }
+        Node empty = resolve(rootOf(shorter), path);
+        if (!(empty instanceof ScalarNode) || !((ScalarNode) empty).getValue().isEmpty()) {
+            return shorter;
+        }
+        int at = clamp(shorter, empty.getStartMark().getIndex());
+        String gap = at > 0 && (shorter.charAt(at - 1) == ' ' || shorter.charAt(at - 1) == '\t')
+                ? "" : " ";
+        return shorter.substring(0, at) + gap + "[]" + shorter.substring(at);
     }
 
     /** The item after the one this path names, or null when it is the last. */

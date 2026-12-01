@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.odk;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +39,19 @@ class VersionIriShapeTest {
         assertEquals("https://example.org/eggboil/eggboil/v1.0.0/eggboil-full.owl",
                 VersionIriShape.custom("{ontbase}/v{version}/{file}")
                         .iriFor(EGG, "1.0.0", "eggboil-full.owl"));
+    }
+
+    /**
+     * D1: only a shape with a {file} part gives every file of a release, its import modules among
+     * them, an IRI of its own; the others give every file the release's one IRI.
+     */
+    @Test
+    void onlyShapesWithAFilePartHaveOne() {
+        assertTrue(VersionIriShape.of(VersionIriShape.Kind.ODK).hasFilePart());
+        assertTrue(VersionIriShape.of(VersionIriShape.Kind.VERSION_AND_FILE).hasFilePart());
+        assertTrue(VersionIriShape.custom("{ontbase}/v{version}/{file}").hasFilePart());
+        assertFalse(VersionIriShape.of(VersionIriShape.Kind.VERSION_ONLY).hasFilePart());
+        assertFalse(VersionIriShape.custom("{ontbase}/v{version}").hasFilePart());
     }
 
     /** What the Makefile ODK seeds says by default is the ODK shape, to the letter. */

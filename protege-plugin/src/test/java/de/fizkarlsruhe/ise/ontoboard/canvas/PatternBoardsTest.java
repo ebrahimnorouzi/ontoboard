@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.mxgraph.util.mxPoint;
 import com.mxgraph.view.mxCellState;
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
+import de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter;
 import de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup;
+import de.fizkarlsruhe.ise.ontoboard.layout.RouterReplay;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
 import de.fizkarlsruhe.ise.ontoboard.model.Curies;
 import de.fizkarlsruhe.ise.ontoboard.model.OntologyProjection;
@@ -75,11 +77,16 @@ class PatternBoardsTest {
         /** How long routing the board took, in milliseconds. */
         long millis;
 
+        /** The same, on the router's own clock - see {@link EdgeRouter#now()} - in nanoseconds. */
+        long routerTime;
+
         /** Routes the board as drawn, then takes stock of its boxes and of the lines to be seen. */
         Drawn routed(Projection projection, CanvasLayout layout) {
             graph.render(projection, layout);
             long started = System.nanoTime();
+            long clock = EdgeRouter.now();
             graph.routeEdges();
+            routerTime = EdgeRouter.now() - clock;
             millis = (System.nanoTime() - started) / 1_000_000;
             graph.getView().validate();
             Object parent = graph.getDefaultParent();
@@ -317,7 +324,14 @@ class PatternBoardsTest {
      * subclasses to five classes, and {@code chessgame} 17 lines at one class in a column of others
      * 20px apart. Every line is routed on both, and some run together.
      */
-    private static final List<String> FULL = Arrays.asList("notepattern", "chessgame");
+    static final List<String> FULL = Arrays.asList("notepattern", "chessgame");
+
+    /**
+     * Two lines share a stub of 20px at a box with no point left free, and run closer than 12px for
+     * up to 60px with the bend: no more, on a board of one pattern.
+     */
+    static final double MOST_SHARED = 20.5;
+    static final double MOST_CLOSE = 60.5;
 
     /**
      * Lines of any kind on top of each other, or closer than {@link BoardMeasures#APART} side by
@@ -346,8 +360,8 @@ class PatternBoardsTest {
             shared += measured.shared;
             close += measured.close;
             length += measured.length;
-            if (!FULL.contains(drawn.pattern) && (measured.longestShared > 20.5
-                    || measured.longestClose > 60.5)) {
+            if (!FULL.contains(drawn.pattern) && (measured.longestShared > MOST_SHARED
+                    || measured.longestClose > MOST_CLOSE)) {
                 found.add(details(measured));
             }
         }
@@ -470,6 +484,116 @@ class PatternBoardsTest {
             }
         }
         return text.toString();
+    }
+
+    /**
+     * Every board here written out as the router was given it, with the routes it gave and what was
+     * drawn, to {@code target/surefire-reports/board-replay/}, which CI keeps (1.156.0). The router
+     * takes boxes, frames and lines with their labels' sizes, and those sizes are what this system's
+     * fonts made of the names: 1.156.0's first macOS run found two boards Helvetica Neue's sizes
+     * route worse, and no font on Windows or Linux draws them so. Written out there, they are routed
+     * again here, line for line.
+     *
+     * <p>Only if what is written routes as the board did - every line, to the last bend - since the
+     * router is the same everywhere and decides nothing by the clock unless it runs out of time.
+     * Compared on every board routed in full with at least half its time to spare: notepattern, 140
+     * lines in 2 to 3.5 seconds of the router's time, is stopped by the clock somewhere different
+     * each time it is routed, and comes out a few bends otherwise.
+     */
+    @Test
+    void everyBoardIsWrittenOutAsTheRouterWasGivenItAndRoutesAgainAsItDid() throws Exception {
+        File folder = new File("target/surefire-reports/board-replay");
+        assertTrue(folder.isDirectory() || folder.mkdirs(), folder.getAbsolutePath());
+        List<Drawn> all = new ArrayList<Drawn>(BOARDS);
+        for (String[] ids : TOGETHER) {
+            all.add(drawnTogether(ids));
+        }
+        all.add(drawnMadeUp(6, 20, 30, 1351L));
+        List<String> otherwise = new ArrayList<String>();
+        int compared = 0;
+        for (int b = 0; b < all.size(); b++) {
+            Drawn drawn = all.get(b);
+            List<EdgeRouter.Box> boxes = new ArrayList<EdgeRouter.Box>();
+            List<EdgeRouter.Box> frames = new ArrayList<EdgeRouter.Box>();
+            List<EdgeRouter.Link> links = new ArrayList<EdgeRouter.Link>();
+            List<Object> cells = drawn.graph.routerInput(boxes, frames, links);
+            Map<String, List<double[]>> bends = new HashMap<String, List<double[]>>();
+            for (Object cell : cells) {
+                List<double[]> route = drawn.graph.routeOf(cell);
+                if (route != null) {
+                    bends.put(drawn.graph.getIdForCell(cell), route);
+                }
+            }
+            java.awt.Font boxFont = com.mxgraph.util.mxUtils.getFont(drawn.graph.getStylesheet()
+                    .getCellStyle(SchemaStyles.CLASS,
+                            drawn.graph.getStylesheet().getDefaultVertexStyle()));
+            java.awt.Font labelFont = com.mxgraph.util.mxUtils.getFont(drawn.graph.getStylesheet()
+                    .getCellStyle(SchemaStyles.OBJECT_PROPERTY,
+                            drawn.graph.getStylesheet().getDefaultEdgeStyle()));
+            String text = "board\t" + drawn.pattern + "\nsystem\t" + System.getProperty("os.name")
+                    + "\t" + System.getProperty("java.version") + "\t" + boxFont.getFamily() + " "
+                    + boxFont.getSize() + "\t" + labelFont.getFamily() + " " + labelFont.getSize()
+                    + "\nfullyrouted\t" + drawn.graph.isFullyRouted() + "\t"
+                    + drawn.routerTime / 1_000_000 + " ms of the router's time\n"
+                    + RouterReplay.write(boxes, frames, links, bends)
+                    + drawn.measured().drawnRecords();
+            String name = String.format("%03d-%s", b, drawn.pattern.replaceAll("[^A-Za-z0-9.-]+",
+                    "_"));
+            Files.write(new File(folder, name.substring(0, Math.min(name.length(), 120)) + ".tsv")
+                    .toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!drawn.graph.isFullyRouted() || drawn.routerTime > EdgeRouter.MOST_TIME / 2) {
+                continue;
+            }
+            compared++;
+            RouterReplay replay = RouterReplay.read(Arrays.asList(text.split("\n")));
+            Map<String, EdgeRouter.Route> again = EdgeRouter.route(replay.boxes, replay.frames,
+                    replay.links);
+            for (EdgeRouter.Link link : replay.links) {
+                String id = RouterReplay.idOf(link);
+                List<double[]> was = replay.routed.get(id);
+                EdgeRouter.Route now = again.get(id);
+                String before = was == null ? "none" : RouterReplay.points(was);
+                String after = now == null ? "none" : RouterReplay.points(now.bends);
+                if (!before.equals(after)) {
+                    otherwise.add(drawn.pattern + ": " + id + " was " + before + ", again "
+                            + after);
+                }
+            }
+            // And what is drawn of a route is rebuilt from it to the pixel, so the lines of a board
+            // written elsewhere are measured here as they were drawn there.
+            ReplayedBoard written = ReplayedBoard.of(Arrays.asList(text.split("\n")));
+            Map<String, double[][]> rebuilt = written.rebuiltAsWritten();
+            for (String[] line : written.drawnLines) {
+                double[][] rebuiltLine = rebuilt.get(line[0]);
+                String rebuiltPoints = rebuiltLine == null ? "none"
+                        : RouterReplay.points(Arrays.asList(rebuiltLine));
+                if (!rebuiltPoints.equals(line[4])) {
+                    otherwise.add(drawn.pattern + ": " + line[0] + " drawn " + line[4]
+                            + ", rebuilt " + rebuiltPoints);
+                }
+            }
+            BoardMeasures there = drawn.measured();
+            BoardMeasures fromTheFile = written.asDrawn();
+            for (List<String>[] pair : linesMeasured(there, fromTheFile)) {
+                if (!pair[0].equals(pair[1])) {
+                    otherwise.add(drawn.pattern + ": measured " + pair[0] + ", from the file "
+                            + pair[1]);
+                }
+            }
+        }
+        System.out.println(all.size() + " boards written to " + folder.getAbsolutePath() + "; "
+                + compared + " routed in full with time to spare, and routed again from what was "
+                + "written");
+        assertTrue(compared > all.size() / 2, compared + " of " + all.size());
+        assertEquals(new ArrayList<String>(), otherwise);
+    }
+
+    /** What two measures say of the lines alone, side by side. */
+    @SuppressWarnings("unchecked")
+    private static List<List<String>[]> linesMeasured(BoardMeasures one, BoardMeasures other) {
+        return Arrays.asList(new List[] {one.sharing, other.sharing},
+                new List[] {one.beside, other.beside}, new List[] {one.through, other.through},
+                new List[] {one.throughArrowheads, other.throughArrowheads});
     }
 
     /** Several patterns on one board, framed as the board frames them: in one row, then wrapped. */

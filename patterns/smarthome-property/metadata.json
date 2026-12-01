@@ -1,7 +1,7 @@
 {
   "id": "smarthome-property",
   "name": "Smarthome Property Pattern",
-  "description": "Diagram (this article has no graphical representation)",
+  "description": "Represents the properties of the physical objects in a smart home: each smart home property is a property of some physical object, and an object is linked to its properties by has property.",
   "category": "information",
   "domain": "iot",
   "scenarios": "",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:SmartHome_Property",
   "class_count": 3,
   "property_count": 2,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "curated": [
     "header: dcterms:title \"Smarthome Property Pattern\" - the library's name for the pattern",
     "header: dcterms:description - the library's description of the pattern",

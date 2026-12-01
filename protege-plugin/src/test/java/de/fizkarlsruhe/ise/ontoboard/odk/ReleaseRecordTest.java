@@ -55,6 +55,30 @@ class ReleaseRecordTest {
         assertEquals(golden, ReleaseRecord.markdown(eggboil()));
     }
 
+    /**
+     * D8 (1.156.0): the record keeps whether the release refreshed its imports, so the next
+     * release's form starts from that choice; a record made before it says nothing of one.
+     */
+    @Test
+    void theRecordKeepsTheRefreshChoice(@TempDir File folder) throws Exception {
+        File record = new File(folder, "RELEASE.md");
+
+        Files.write(record.toPath(), ReleaseRecord.markdown(eggboil().importsRefreshed(false))
+                .getBytes(StandardCharsets.UTF_8));
+        assertEquals(Boolean.FALSE, ReleaseRecord.importsRefreshedIn(record));
+
+        Files.write(record.toPath(), ReleaseRecord.markdown(eggboil().importsRefreshed(true))
+                .getBytes(StandardCharsets.UTF_8));
+        assertEquals(Boolean.TRUE, ReleaseRecord.importsRefreshedIn(record));
+
+        Files.write(record.toPath(), ReleaseRecord.markdown(eggboil())
+                .getBytes(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertNull(ReleaseRecord.importsRefreshedIn(record),
+                "a record from before 1.156.0");
+        org.junit.jupiter.api.Assertions.assertNull(
+                ReleaseRecord.importsRefreshedIn(new File(folder, "none.md")));
+    }
+
     /** Where ODK wrote no report, the record says so - it does not leave the line out. */
     @Test
     void aMissingReportIsSaidNotSkipped(@TempDir File root) throws Exception {

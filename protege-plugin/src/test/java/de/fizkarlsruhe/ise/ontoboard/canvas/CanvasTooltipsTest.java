@@ -344,4 +344,45 @@ class CanvasTooltipsTest {
         assertNull(CanvasTooltips.forNode(null));
         assertNull(CanvasTooltips.forEdge(null, labels()));
     }
+
+    // ===================================================================== width (J3)
+
+    /**
+     * J3 (1.155.0 study, T4): "the blocks disappear sometimes when hovering". An imported term's
+     * tooltip ran to one line of 108 characters - about 700 pixels on Linux - and covered the boxes
+     * beside and below the one hovered. Every line now wraps at the width notes already wrapped at.
+     */
+    @Test
+    void everyLineOfAnImportedTermsTooltipFitsTheWrapWidth() {
+        String tooltip = CanvasTooltips.forNode(
+                new CanvasNode(PIZZA, NodeKind.CLASS, "pizza").asImported().asUnsatisfiable());
+
+        assertLinesFit(tooltip);
+        assertTrue(String.join(" ", CanvasTooltips.toLines(tooltip))
+                .contains("editing it here writes into your file, not the import"), tooltip);
+    }
+
+    /** The same for the long sentences of an inferred edge, a frame and a sticky note. */
+    @Test
+    void everyLineOfAnEdgeAFrameAndANoteFitsTheWrapWidth() {
+        assertLinesFit(CanvasTooltips.forEdge(new CanvasEdge("e", PIZZA, TOPPING, "",
+                CanvasEdge.Kind.INFERRED_SUBCLASS), labels()));
+        assertLinesFit(CanvasTooltips.forFrame("Toppings"));
+        assertLinesFit(CanvasTooltips.forNote("check the base with Bob"));
+    }
+
+    /** A line is never broken inside a tag: the note's small print keeps its font. */
+    @Test
+    void aLineIsNeverBrokenInsideATag() {
+        String tooltip = CanvasTooltips.forNote("check the base with Bob");
+
+        assertTrue(tooltip.contains("<font size=\"-2\">"), tooltip);
+        assertFalse(tooltip.contains("<font<br>"), tooltip);
+    }
+
+    private static void assertLinesFit(String tooltip) {
+        for (String line : CanvasTooltips.toLines(tooltip)) {
+            assertTrue(line.length() <= 64, "a line of " + line.length() + ": " + line);
+        }
+    }
 }

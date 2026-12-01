@@ -1,7 +1,7 @@
 {
   "id": "countingas",
   "name": "Countingas Pattern",
-  "description": "Diagram (this article has no graphical representation)",
+  "description": "Represents the counts-as relation of John Searle as a situation: the setting in which an entity is classified by a concept, so that the same thing can count as different things in different settings.",
   "category": "information",
   "domain": "general",
   "scenarios": "",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:CountingAs",
   "class_count": 4,
   "property_count": 2,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "competency_questions_source": "derived from the pattern's own axioms during the OntoBoard review and checked against them; the upstream submission states none",
   "curated": [
     "header: dcterms:title \"Countingas Pattern\" - the library's name for the pattern",

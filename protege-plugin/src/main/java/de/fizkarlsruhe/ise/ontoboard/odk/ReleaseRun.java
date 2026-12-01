@@ -84,6 +84,40 @@ public final class ReleaseRun {
         return arguments;
     }
 
+    /**
+     * The make runs of a release, after {@link #cleanArguments}: one, or two (D1, 1.156.0).
+     *
+     * <p>ODK's import recipes read {@code ANNOTATE_ONTOLOGY_VERSION} as the release files' recipes
+     * do, so a shape without a {@code {file}} part stamped every refreshed import module with the
+     * release's one IRI. With such a shape, refreshing is its own run - {@code make
+     * refresh-imports}, each module with ODK's own IRI - and the release is then built from those
+     * modules with the release's IRI: {@code prepare_release} with {@code IMP=false}, which does
+     * to patterns and components what {@code prepare_release} does ({@code prepare_release_fast}
+     * would leave them as they are). Any other release is the one run {@link #makeArguments}
+     * gives.
+     *
+     * @param reasoner the reasoner's name as ROBOT takes it, or null for the project's own
+     */
+    public static List<List<String>> releaseRuns(String version, VersionIriShape shape,
+            String ontbase, boolean refreshImports, String reasoner) {
+        List<String> one = makeArguments(version, shape, ontbase, refreshImports, reasoner);
+        if (!refreshImports || shape.hasFilePart()) {
+            return Collections.singletonList(one);
+        }
+        List<String> refresh = new ArrayList<String>(Arrays.asList("make", "refresh-imports",
+                "VERSION=" + version));
+        List<String> release = new ArrayList<String>(Arrays.asList("make", "prepare_release",
+                "VERSION=" + version, "IMP=false"));
+        String annotate = shape.annotateArgument(ontbase, version);
+        if (annotate != null) {
+            release.add("ANNOTATE_ONTOLOGY_VERSION=" + annotate);
+        }
+        if (reasoner != null && !reasoner.trim().isEmpty()) {
+            release.add("REASONER=" + reasoner.trim());
+        }
+        return Arrays.asList(refresh, release);
+    }
+
     private static List<String> plainMakeArguments(String version, VersionIriShape shape,
             String ontbase, boolean refreshImports) {
         if (version == null || OntologyVersion.parseOrNull(version) == null) {

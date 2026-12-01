@@ -36,12 +36,18 @@ public final class ReleaseRecord {
         {MetricsLabels.DATAPROPERTY_COUNT_INCL, "Data properties"},
         {MetricsLabels.ANNOTATION_PROP_COUNT_INCL, "Annotation properties"},
         {MetricsLabels.INDIVIDUAL_COUNT_INCL, "Individuals"},
-        {MetricsLabels.LOGICAL_AXIOM_COUNT_INCL, "Logical axioms"},
+        {MetricsLabels.LOGICAL_AXIOM_COUNT_INCL, "Logical axioms, imports included"},
         {MetricsLabels.EXPRESSIVITY_INCL, "Expressivity"},
         {MetricsLabels.BOOL_PROFILE_OWL2_DL, "In OWL 2 DL"}};
 
     /** How a record's reasoner line starts: {@link #markdown} writes it, {@link #verdictIn} reads it. */
     static final String REASONER_LINE = "- **Reasoner:** ";
+
+    /**
+     * How a record's refresh line starts (D8, 1.156.0): {@link #markdown} writes it,
+     * {@link #importsRefreshedIn} reads it, and the next release's form starts from it.
+     */
+    static final String REFRESHED_LINE = "- **Imports refreshed:** ";
 
     private ReleaseRecord() {
     }
@@ -64,6 +70,39 @@ public final class ReleaseRecord {
         return null;
     }
 
+    /**
+     * Whether a record says its release refreshed the imports first - its "Imports refreshed:"
+     * line - or null when it says nothing of it (a record made before 1.156.0), or there is no
+     * record.
+     */
+    public static Boolean importsRefreshedIn(String record) {
+        if (record == null) {
+            return null;
+        }
+        for (String line : record.split("\r?\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith(REFRESHED_LINE.trim())) {
+                String said = trimmed.substring(REFRESHED_LINE.trim().length()).trim();
+                return said.startsWith("yes") ? Boolean.TRUE
+                        : said.startsWith("no") ? Boolean.FALSE : null;
+            }
+        }
+        return null;
+    }
+
+    /** The same, of a record file: {@code releases/<version>/RELEASE.md}. */
+    public static Boolean importsRefreshedIn(File record) {
+        if (record == null || !record.isFile()) {
+            return null;
+        }
+        try {
+            return importsRefreshedIn(new String(Files.readAllBytes(record.toPath()),
+                    StandardCharsets.UTF_8));
+        } catch (IOException unreadable) {
+            return null;
+        }
+    }
+
     /** What is recorded of one release. */
     public static final class Facts {
         private final String id;
@@ -84,6 +123,14 @@ public final class ReleaseRecord {
         private boolean alone;
         /** What OntoBoard's own quality report found for it, or how it was not run. */
         private String reportSaid;
+        /** Whether the release refreshed its imports first; null when nobody said (D8, 1.156.0). */
+        private Boolean importsRefreshed;
+
+        /** The same facts, with whether the release refreshed its imports first. */
+        public Facts importsRefreshed(boolean refreshed) {
+            this.importsRefreshed = refreshed;
+            return this;
+        }
 
         /**
          * @param madeBy     what built it, with its versions: "OntoBoard's own engine (ROBOT
@@ -228,7 +275,16 @@ public final class ReleaseRecord {
             }
             for (String[] one : MEASURES) {
                 String value = byKey.get(one[0]);
-                if (value != null) {
+                if (one[0].equals(MetricsLabels.LOGICAL_AXIOM_COUNT_INCL)) {
+                    // D9 (1.156.0): the one count History and Compare show too; the rules,
+                    // which it leaves out, said beside it.
+                    measures.put(one[1], String.valueOf(
+                            OntologyMeasurements.logicalAxiomsIncludingImports(released)));
+                    int rules = OntologyMeasurements.rulesIncludingImports(released);
+                    if (rules > 0) {
+                        measures.put("SWRL rules, imports included", String.valueOf(rules));
+                    }
+                } else if (value != null) {
                     measures.put(one[1], one[0].equals(MetricsLabels.BOOL_PROFILE_OWL2_DL)
                             ? ("true".equalsIgnoreCase(value) ? "yes" : "no") : value);
                 }
@@ -359,6 +415,11 @@ public final class ReleaseRecord {
         }
 
         md.append("## What it imports\n\n");
+        if (facts.importsRefreshed != null) {
+            md.append(REFRESHED_LINE).append(facts.importsRefreshed
+                    ? "yes - fetched again and the modules rebuilt before the release was built."
+                    : "no - the modules as they were.").append("\n\n");
+        }
         if (facts.imports.isEmpty()) {
             md.append("Nothing, or what it imports could not be read.\n");
         } else {
@@ -372,6 +433,6 @@ public final class ReleaseRecord {
     }
 
     private static String counted(int count, String one, String many) {
-        return count + " " + (count == 1 ? one : many);
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(count, one, many);
     }
 }

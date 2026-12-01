@@ -1596,27 +1596,133 @@ final class RecipeShell {
             }
         });
         tools.put("cp", new Tool() {
+            /**
+             * cp of one file to a file or into a folder; and with -r, as update_patterns copies
+             * the patterns a download brought (E7, 1.156.0), of several - files or folders -
+             * into a folder. Without -r a pattern that matched more than one is refused: cp
+             * would take the last as the folder to copy into.
+             */
             @Override
             public String whyNot(List<String> arguments) {
-                if (arguments.size() != 2 || !options(arguments).isEmpty()) {
-                    return "'cp " + String.join(" ", arguments) + "' is not read here: only "
-                            + "cp <file> <file>";
+                List<String> names = names(arguments);
+                boolean known = true;
+                for (String option : options(arguments)) {
+                    known &= isRecursive(option);
                 }
-                return whyNotWritten(arguments.get(1));
+                if (!known || names.size() < 2 || (!recursive(arguments) && names.size() != 2)) {
+                    return "'cp " + String.join(" ", arguments) + "' is not read here: only "
+                            + "cp <file> <file>, or cp -r <files> <folder>";
+                }
+                return whyNotWritten(names.get(names.size() - 1));
             }
 
             @Override
             public int run(Call call) throws IOException {
-                File from = call.file(call.arguments().get(0));
-                File to = call.file(call.arguments().get(1));
-                if (!from.isFile()) {
-                    call.complain("cp: cannot stat '" + call.arguments().get(0) + "': No such "
-                            + "file or directory");
+                List<String> names = names(call.arguments());
+                String last = names.get(names.size() - 1);
+                File to = call.file(last);
+                List<String> sources = names.subList(0, names.size() - 1);
+                if (sources.size() > 1 && !to.isDirectory()) {
+                    call.complain("cp: target '" + last + "' is not a directory");
                     return 1;
                 }
-                Files.copy(from.toPath(), (to.isDirectory() ? new File(to, from.getName()) : to)
-                        .toPath(), StandardCopyOption.REPLACE_EXISTING);
-                return 0;
+                int status = 0;
+                for (String source : sources) {
+                    File from = call.file(source);
+                    File into = to.isDirectory() ? new File(to, from.getName()) : to;
+                    if (from.isDirectory()) {
+                        if (!recursive(call.arguments())) {
+                            call.complain("cp: -r not specified; omitting directory '" + source
+                                    + "'");
+                            status = 1;
+                            continue;
+                        }
+                        copyTree(from, into);
+                    } else if (from.isFile()) {
+                        Files.copy(from.toPath(), into.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING);
+                    } else {
+                        call.complain("cp: cannot stat '" + source + "': No such file or "
+                                + "directory");
+                        status = 1;
+                    }
+                }
+                return status;
+            }
+        });
+        tools.put("ls", new Tool() {
+            /**
+             * ls, as public_release lists the release's files before gh is given them
+             * ({@code ls -alt <files>}, E7, 1.156.0): what is there, the newest first with -t,
+             * a line each with its size and time with -l; nothing is changed. A file that is
+             * not there is said, and the line fails, so gh is never handed it.
+             */
+            @Override
+            public String whyNot(List<String> arguments) {
+                for (String option : options(arguments)) {
+                    if (!option.matches("-[alt1]+")) {
+                        return "'ls " + String.join(" ", arguments) + "' is not read here: of "
+                                + "ls's options OntoBoard's own engine reads -a, -l, -t and -1, "
+                                + "and '" + option + "' is not among them";
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            public int run(Call call) throws IOException {
+                String flags = String.join("", options(call.arguments()));
+                List<String> names = names(call.arguments());
+                if (names.isEmpty()) {
+                    names = Collections.singletonList(".");
+                }
+                int status = 0;
+                List<String> files = new ArrayList<String>();
+                List<String> folders = new ArrayList<String>();
+                for (String name : names) {
+                    File file = call.file(name);
+                    if (!file.exists()) {
+                        call.complain("ls: cannot access '" + name + "': No such file or "
+                                + "directory");
+                        status = 2;
+                    } else if (file.isDirectory()) {
+                        folders.add(name);
+                    } else {
+                        files.add(name);
+                    }
+                }
+                listed(call, files, null, flags);
+                for (String folder : folders) {
+                    if (names.size() > 1) {
+                        call.say("");
+                        call.say(folder + ":");
+                    }
+                    String[] inside = call.file(folder).list();
+                    List<String> entries = new ArrayList<String>();
+                    for (String entry : inside == null ? new String[0] : inside) {
+                        if (flags.contains("a") || !entry.startsWith(".")) {
+                            entries.add(entry);
+                        }
+                    }
+                    listed(call, entries, call.file(folder), flags);
+                }
+                return status;
+            }
+        });
+        tools.put("find", new Tool() {
+            @Override
+            public String whyNot(List<String> arguments) {
+                try {
+                    Find.of(arguments);
+                    return null;
+                } catch (IllegalArgumentException notRead) {
+                    return notRead.getMessage();
+                }
+            }
+
+            @Override
+            public int run(Call call) throws IOException {
+                return Find.of(call.arguments()).run(call);
             }
         });
         tools.put("ln", new Tool() {
@@ -1825,6 +1931,227 @@ final class RecipeShell {
                 return status;
             }
         };
+    }
+
+    /**
+     * ls's lines for these names - in a folder, or as given when the folder is null: by name in
+     * the order of their bytes, or the newest first with -t; with -l, each with its kind, size
+     * and time.
+     */
+    private static void listed(Call call, List<String> names, final File in, String flags) {
+        final Map<String, File> files = new LinkedHashMap<String, File>();
+        for (String name : names) {
+            files.put(name, in == null ? call.file(name) : new File(in, name));
+        }
+        List<String> order = new ArrayList<String>(files.keySet());
+        Collections.sort(order, BYTES);
+        if (flags.contains("t")) {
+            Collections.sort(order, new Comparator<String>() {
+                @Override
+                public int compare(String one, String other) {
+                    return Long.compare(files.get(other).lastModified(),
+                            files.get(one).lastModified());
+                }
+            });
+        }
+        java.text.SimpleDateFormat time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",
+                java.util.Locale.ROOT);
+        for (String name : order) {
+            File file = files.get(name);
+            call.say(!flags.contains("l") ? name : String.format(java.util.Locale.ROOT,
+                    "%s %10d %s %s", file.isDirectory() ? "d" : "-", file.length(),
+                    time.format(new java.util.Date(file.lastModified())), name));
+        }
+    }
+
+    private static boolean isRecursive(String option) {
+        return option.equals("-r") || option.equals("-R") || option.equals("--recursive");
+    }
+
+    private static boolean recursive(List<String> arguments) {
+        for (String option : options(arguments)) {
+            if (isRecursive(option)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** cp -r of a folder: the folder is made, and what is in it copied in; links not gone into. */
+    private static void copyTree(File from, File into) throws IOException {
+        Files.createDirectories(into.toPath());
+        String[] children = from.list();
+        for (String child : children == null ? new String[0] : children) {
+            File source = new File(from, child);
+            BasicFileAttributes is = Files.readAttributes(source.toPath(),
+                    BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (is.isDirectory() && !is.isOther() && !is.isSymbolicLink()) {
+                copyTree(source, new File(into, child));
+            } else {
+                Files.copy(source.toPath(), new File(into, child).toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    /**
+     * find, as ODK's recipes ask it (E7, 1.156.0): {@code find <folders> [-type f|d]
+     * [-path <pattern>] [-name <pattern>]}, every test to hold. What is found is listed as find
+     * lists it: from the folder as it was given, the folder itself first, then what is in it, a
+     * folder's names in the order of their bytes. A link is not gone into.
+     */
+    private static final class Find {
+        private final List<String> starts = new ArrayList<String>();
+        private String type;
+        private final List<Pattern> paths = new ArrayList<Pattern>();
+        private final List<Pattern> names = new ArrayList<Pattern>();
+
+        static Find of(List<String> arguments) {
+            Find find = new Find();
+            String line = "'find " + String.join(" ", arguments) + "'";
+            int at = 0;
+            while (at < arguments.size() && !arguments.get(at).startsWith("-")) {
+                find.starts.add(arguments.get(at++));
+            }
+            if (find.starts.isEmpty()) {
+                find.starts.add(".");
+            }
+            for (; at < arguments.size(); at++) {
+                String test = arguments.get(at);
+                if (test.equals("-print")) {
+                    continue;
+                }
+                if (!test.equals("-type") && !test.equals("-path") && !test.equals("-name")) {
+                    throw new IllegalArgumentException(line + " is not read here: of find's "
+                            + "tests OntoBoard's own engine reads -type f or d, -path and -name, "
+                            + "and '" + test + "' is not among them");
+                }
+                if (at + 1 >= arguments.size()) {
+                    throw new IllegalArgumentException(line + " gives '" + test + "' nothing");
+                }
+                String value = arguments.get(++at);
+                if (test.equals("-type")) {
+                    if (!value.equals("f") && !value.equals("d")) {
+                        throw new IllegalArgumentException(line + " is not read here: of -type, "
+                                + "f (a file) and d (a folder) are read, and '" + value
+                                + "' is not");
+                    }
+                    find.type = value;
+                } else {
+                    (test.equals("-path") ? find.paths : find.names).add(fnmatch(value, line));
+                }
+            }
+            return find;
+        }
+
+        int run(Call call) throws IOException {
+            int status = 0;
+            for (String start : starts) {
+                File root = call.file(start);
+                if (!root.exists()) {
+                    call.complain("find: '" + start + "': No such file or directory");
+                    status = 1;
+                    continue;
+                }
+                String trimmed = start.replaceAll("/+$", "");
+                visit(call, root, start,
+                        trimmed.isEmpty() ? start : trimmed.substring(trimmed.lastIndexOf('/') + 1));
+            }
+            return status;
+        }
+
+        private void visit(Call call, File file, String shown, String name) throws IOException {
+            BasicFileAttributes is = Files.readAttributes(file.toPath(),
+                    BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            boolean folder = is.isDirectory() && !is.isOther() && !is.isSymbolicLink();
+            if (holds(is, folder, shown, name)) {
+                call.say(shown);
+            }
+            if (!folder) {
+                return;
+            }
+            String[] children = file.list();
+            List<String> sorted = new ArrayList<String>(Arrays.asList(
+                    children == null ? new String[0] : children));
+            Collections.sort(sorted, BYTES);
+            for (String child : sorted) {
+                visit(call, new File(file, child), shown.endsWith("/") ? shown + child
+                        : shown + "/" + child, child);
+            }
+        }
+
+        private boolean holds(BasicFileAttributes is, boolean folder, String shown,
+                String name) {
+            if (("f".equals(type) && !is.isRegularFile()) || ("d".equals(type) && !folder)) {
+                return false;
+            }
+            for (Pattern path : paths) {
+                if (!path.matcher(shown).matches()) {
+                    return false;
+                }
+            }
+            for (Pattern pattern : names) {
+                if (!pattern.matcher(name).matches()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /**
+     * find's own pattern - fnmatch with none of its flags: a star and a question mark stand for
+     * a slash too, {@code [...]} for one of a set ({@code [!...]} none of it), a backslash for the
+     * character after it.
+     */
+    static Pattern fnmatch(String glob, String line) {
+        StringBuilder regex = new StringBuilder("(?s)");
+        StringBuilder literal = new StringBuilder();
+        for (int i = 0; i < glob.length(); i++) {
+            char c = glob.charAt(i);
+            String piece = null;
+            if (c == '\\' && i + 1 < glob.length()) {
+                literal.append(glob.charAt(++i));
+                continue;
+            }
+            if (c == '*') {
+                piece = ".*";
+            } else if (c == '?') {
+                piece = ".";
+            } else if (c == '[') {
+                int from = i + 1 < glob.length() && (glob.charAt(i + 1) == '!'
+                        || glob.charAt(i + 1) == '^') ? i + 2 : i + 1;
+                // A ] straight after [ or [! is one of the set.
+                int close = glob.indexOf(']', from + 1);
+                if (close > 0) {
+                    StringBuilder set = new StringBuilder(from > i + 1 ? "[^" : "[");
+                    for (char member : glob.substring(from, close).toCharArray()) {
+                        set.append(member == '-' ? "-" : Character.isLetterOrDigit(member)
+                                ? String.valueOf(member) : "\\" + member);
+                    }
+                    piece = set.append(']').toString();
+                    i = close;
+                }
+            }
+            if (piece == null) {
+                literal.append(c);
+            } else {
+                if (literal.length() > 0) {
+                    regex.append(Pattern.quote(literal.toString()));
+                    literal.setLength(0);
+                }
+                regex.append(piece);
+            }
+        }
+        if (literal.length() > 0) {
+            regex.append(Pattern.quote(literal.toString()));
+        }
+        try {
+            return Pattern.compile(regex.toString());
+        } catch (java.util.regex.PatternSyntaxException unread) {
+            throw new IllegalArgumentException(line + " is not read here: the pattern '" + glob
+                    + "' is not one OntoBoard's own engine reads");
+        }
     }
 
     /** The arguments that are options: they start with a dash and are more than the dash. */

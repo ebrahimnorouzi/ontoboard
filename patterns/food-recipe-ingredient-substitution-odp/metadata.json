@@ -1,7 +1,7 @@
 {
   "id": "food-recipe-ingredient-substitution-odp",
   "name": "Food Recipe Ingredient Substitution ODP Pattern",
-  "description": "Diagram (this article has no graphical representation)",
+  "description": "Represents the substitution of ingredients in a food recipe as a plan specification: the recipe it applies to, how it changes the recipe's ingredient set and instruction set, the condition it has to satisfy - dietary, cultural or technological - and the objective it serves. An ingredient is specified as an amount, with its quantity and unit, of a food item whose dietary, tastiness and technological qualities can be recorded.",
   "category": "information",
   "domain": "food-science",
   "scenarios": "",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:Food_Recipe_Ingredient_Substitution_ODP",
   "class_count": 24,
   "property_count": 8,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "competency_questions_source": "derived from the pattern's own axioms during the OntoBoard review and checked against them; the upstream submission states none",
   "curated": [
     "header: dcterms:title \"Food Recipe Ingredient Substitution ODP Pattern\" - the library's name for the pattern",

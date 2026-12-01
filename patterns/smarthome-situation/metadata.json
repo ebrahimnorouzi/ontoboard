@@ -1,7 +1,7 @@
 {
   "id": "smarthome-situation",
   "name": "Smarthome Situation Pattern",
-  "description": "Diagram (this article has no graphical representation) | Competency Questions: | <li> What is the state of the feature of interest in the smart home?</li><li> What are the equivalent situations of the given one (which situation is proxy of another one). It is possible to find two different situations equivalent from the observation process's perspective. Fo...",
+  "description": "Represents the situation of an object in a smart home, expressed by a state and by a feature of interest. One situation can be a proxy for another, as when a fan above an oven is seen to be on from its electric current or from the light of its lamp.",
   "category": "behavioral",
   "domain": "iot",
   "scenarios": "",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:SmartHome_Situation",
   "class_count": 4,
   "property_count": 3,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "curated": [
     "header: dcterms:title \"Smarthome Situation Pattern\" - the library's name for the pattern",
     "header: dcterms:description - the library's description of the pattern",

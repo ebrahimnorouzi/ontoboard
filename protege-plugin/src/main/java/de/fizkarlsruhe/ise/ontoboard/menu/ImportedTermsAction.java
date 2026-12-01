@@ -81,6 +81,9 @@ public class ImportedTermsAction extends ProtegeOWLAction {
     private JButton rebuild;
     private JButton showIt;
     private JButton stop;
+    /** D20: shown while the imports give some classes two definitions in the release. */
+    private JButton keepOne;
+    private ImportedTerms.TwoDefinitions twoDefinitions;
     private WebOntology.Attempt working;
     private File projectRoot;
     private File ontologyDirectory;
@@ -194,41 +197,56 @@ public class ImportedTermsAction extends ProtegeOWLAction {
                     return null;
                 }
                 ImportedTerms.Term term = terms.at(convertRowIndexToModel(row));
+                int column = columnAtPoint(event.getPoint());
+                if (column >= 0 && convertColumnIndexToModel(column) == USED) {
+                    // I2 (1.156.0): what the number counts, and a 0 explained.
+                    return usedCellTip(term.getUsedByYou());
+                }
                 String tip = term.getIri().toString();
                 if (!term.getNeededBy().isEmpty()) {
                     tip += " - brought along for " + String.join(", ", term.getNeededBy());
                 }
-                if (term.isSaidDifferently()) {
-                    tip += " - " + String.join(", ", term.getAlsoIn()) + " gives it a different "
-                            + "label or definition, so your ontology has both";
+                if (!term.describeAgreement().isEmpty()) {
+                    tip += " - " + term.describeAgreement();
                 }
                 return tip + ". Double-click to show it in Prot\u00e9g\u00e9.";
             }
         };
+        table.setTableHeader(new javax.swing.table.JTableHeader(table.getColumnModel()) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public String getToolTipText(java.awt.event.MouseEvent event) {
+                int column = columnAtPoint(event.getPoint());
+                return column >= 0 && table.convertColumnIndexToModel(column) == USED
+                        ? usedColumnTip() : null;
+            }
+        });
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(table.getTableHeader());
         sorter = new TableRowSorter<TermsModel>(terms);
         table.setRowSorter(sorter);
         // A double-click shows the term in Protege, and on the board, as a click on a report's
         // row about a term does (1.155.0). Double, because a click here selects rows to remove.
+        // On the last column's number, it lists the axioms the number counts (I2, 1.156.0).
         final java.util.function.Consumer<String> opening = TermLink.opener(getOWLWorkspace());
-        if (opening != null) {
-            table.addMouseListener(new java.awt.event.MouseAdapter() {
-                @Override
-                public void mouseClicked(java.awt.event.MouseEvent event) {
-                    int row = table.rowAtPoint(event.getPoint());
-                    if (event.getClickCount() == 2 && row >= 0) {
-                        opening.accept(terms.at(table.convertRowIndexToModel(row)).getIri()
-                                .toString());
-                    }
+        table.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent event) {
+                int row = table.rowAtPoint(event.getPoint());
+                int column = table.columnAtPoint(event.getPoint());
+                if (event.getClickCount() != 2 || row < 0) {
+                    return;
                 }
-            });
-        }
+                ImportedTerms.Term term = terms.at(table.convertRowIndexToModel(row));
+                if (column >= 0 && table.convertColumnIndexToModel(column) == USED) {
+                    showAxiomsUsing(term);
+                } else if (opening != null) {
+                    opening.accept(term.getIri().toString());
+                }
+            }
+        });
         table.setRowHeight(22);
-        table.getColumnModel().getColumn(0).setPreferredWidth(260);
-        table.getColumnModel().getColumn(1).setPreferredWidth(110);
-        table.getColumnModel().getColumn(2).setPreferredWidth(170);
-        table.getColumnModel().getColumn(3).setPreferredWidth(170);
-        table.getColumnModel().getColumn(4).setPreferredWidth(200);
-        table.getColumnModel().getColumn(5).setPreferredWidth(80);
+        sizeColumns(table);
         table.getSelectionModel().addListSelectionListener(e -> enableButtons());
 
         add = new JButton("Add terms...");
@@ -280,8 +298,17 @@ public class ImportedTermsAction extends ProtegeOWLAction {
             dialog.dispose();
         });
         DialogKeys.escapePresses(dialog.getRootPane(), close);
+        // D20 (1.156.0): beside Close, where the row is never cut short, and only while two
+        // definitions of some classes reach the release.
+        keepOne = new JButton("Keep one definition...");
+        keepOne.setToolTipText("Some classes get two definitions in the release, one from each "
+                + "of two imports: choose which stays, and the other is taken out where ODK's "
+                + "filter of an import can do it");
+        keepOne.setVisible(false);
+        keepOne.addActionListener(e -> keepOneDefinition());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         buttons.add(stop);
+        buttons.add(keepOne);
         buttons.add(findTerms);
         buttons.add(close);
         JPanel bottom = new JPanel(new BorderLayout());
@@ -303,6 +330,8 @@ public class ImportedTermsAction extends ProtegeOWLAction {
     private void refresh(String keep) {
         List<ImportedTerms.Source> found = ImportedTerms.of(active(), projectRoot,
                 ontologyDirectory);
+        twoDefinitions = ImportedTerms.twoDefinitionsIn(found);
+        keepOne.setVisible(twoDefinitions != null);
         sources.clear();
         int select = found.isEmpty() ? -1 : 0;
         for (int at = 0; at < found.size(); at++) {
@@ -363,6 +392,16 @@ public class ImportedTermsAction extends ProtegeOWLAction {
                         + "rebuilt here.");
             }
         }
+        // D20 (1.156.0): said of the import, not left to a tooltip.
+        int twice = 0;
+        for (ImportedTerms.Term term : source.getTerms()) {
+            twice += term.getAgreement() == ImportedTerms.Agreement.TWO_DEFINITIONS ? 1 : 0;
+        }
+        if (twice > 0) {
+            text.append(" <b>").append(twice).append(twice == 1 ? " of its classes gets"
+                    : " of its classes get").append(" two definitions in the release</b>, this"
+                    + " import's and another's: Keep one definition... says what can be done.");
+        }
         heading.setText(text.append("</html>").toString());
         add.setText(source.isEditable() ? "Add terms from " + source.getName() + "..."
                 : "Add terms...");
@@ -399,6 +438,114 @@ public class ImportedTermsAction extends ProtegeOWLAction {
             picked.add(terms.at(table.convertRowIndexToModel(row)));
         }
         return picked;
+    }
+
+    /**
+     * D20 (1.156.0): two definitions of some classes reach the release, one from each of two
+     * imports. The person chooses which stays; for each import that gives the other, ODK's own
+     * filter of a module it builds - the import's annotation_properties - is written where it can
+     * take it out, and where it cannot, the reason is said. The person then refreshes that
+     * import; nothing here rebuilds it.
+     */
+    private void keepOneDefinition() {
+        ImportedTerms.TwoDefinitions two = twoDefinitions;
+        if (two == null) {
+            return;
+        }
+        File yaml = ontologyDirectory == null ? null
+                : de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.yamlIn(ontologyDirectory);
+        if (yaml == null) {
+            JOptionPane.showMessageDialog(dialog, keepOneWithoutOdk(two.count(), two.describe()),
+                    "Keep one definition", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<String> properties = new ArrayList<String>(two.getFrom().keySet());
+        Object[] options = new Object[properties.size() + 1];
+        for (int at = 0; at < properties.size(); at++) {
+            options[at] = "Keep " + ImportedTerms.shortName(properties.get(at));
+        }
+        options[properties.size()] = "Cancel";
+        int chosen = JOptionPane.showOptionDialog(dialog,
+                keepOneQuestion(two.count(), two.describe()), "Keep one definition",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
+                options[properties.size()]);
+        if (chosen < 0 || chosen >= properties.size()) {
+            return;
+        }
+        String original = read(yaml);
+        String text = original;
+        List<String> said = new ArrayList<String>();
+        for (String property : properties) {
+            if (property.equals(properties.get(chosen))) {
+                continue;
+            }
+            for (String name : two.getFrom().get(property)) {
+                try {
+                    ImportedTerms.KeepOne kept = ImportedTerms.keepingOne(text, name, property);
+                    if (kept.getConfig() != null) {
+                        text = kept.getConfig();
+                    }
+                    said.add(kept.getSaid());
+                } catch (RuntimeException unreadable) {
+                    said.add(name + ": the configuration could not be changed - "
+                            + unreadable.getMessage());
+                }
+            }
+        }
+        if (!text.equals(original)) {
+            try {
+                de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.writeIfUnchanged(yaml,
+                        original, text);
+                said.add(0, "Written to " + yaml.getName() + ".");
+            } catch (IOException | RuntimeException failed) {
+                said.add(0, "Nothing was written to " + yaml.getName() + ": "
+                        + failed.getMessage());
+            }
+        }
+        JOptionPane.showMessageDialog(dialog, keepOneDone(said), "Keep one definition",
+                JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    /** The first sentence of every Keep one definition message. */
+    private static String twoDefinitionsFound(int count, String described) {
+        return "<b>" + count + (count == 1 ? " class gets" : " classes get")
+                + " two definitions in the release</b>, which merges the imports: "
+                + escape(described) + ".";
+    }
+
+    /**
+     * Where a Keep one definition message wraps. A probe of pizza-bfo found its question one line
+     * 2,468 px wide on a 1,280 px screen, Keep skos:definition cut and Cancel off the screen: an
+     * HTML message without a width is as wide as its longest line.
+     */
+    private static final int MESSAGE_WIDTH = 460;
+
+    /** {@code html} as a message that wraps at {@link #MESSAGE_WIDTH}. */
+    private static String message(String html) {
+        return "<html><body style='width:" + MESSAGE_WIDTH + "px'>" + html + "</body></html>";
+    }
+
+    /** Keep one definition's question: which definition stays. */
+    static String keepOneQuestion(int count, String described) {
+        return message(twoDefinitionsFound(count, described) + "<br>Which should stay? The "
+                + "other is taken out of each import that gives it, where ODK's filter of the "
+                + "import can do it.");
+    }
+
+    /** Keep one definition in a project without an ODK configuration: nothing to change. */
+    static String keepOneWithoutOdk(int count, String described) {
+        return message(twoDefinitionsFound(count, described) + "<br>This project has no ODK"
+                + " configuration, so there is no ODK filter to take one out: OntoBoard's"
+                + " modules keep every annotation of their source.");
+    }
+
+    /** What Keep one definition did, a line each. */
+    static String keepOneDone(List<String> said) {
+        StringBuilder lines = new StringBuilder();
+        for (String line : said) {
+            lines.append(escape(line)).append("<br>");
+        }
+        return message(lines.toString());
     }
 
     /** Find terms, on this import's source, adding what is chosen to this import. */
@@ -654,11 +801,91 @@ public class ImportedTermsAction extends ProtegeOWLAction {
                 .replace(">", "&gt;");
     }
 
+    /**
+     * The last column's heading (I2, 1.156.0). "Used by you" did not say what it counted, and a 0
+     * read as a term nobody needs.
+     */
+    static final String USED_COLUMN = "Used in your axioms";
+
+    /** The last column's place in the table's model. */
+    static final int USED = 5;
+
+    /** What the last column's heading says when hovered. */
+    /**
+     * The table's columns, each as wide as it needs to be read. The last is never narrower than
+     * its heading: at 80 px "Used in your axioms" read "Used in y..." on Linux and "Used in yo..."
+     * on Windows at the dialog's opening size, the very words I2 gave it (the release's hand
+     * check).
+     */
+    static void sizeColumns(JTable table) {
+        table.getColumnModel().getColumn(0).setPreferredWidth(260);
+        table.getColumnModel().getColumn(1).setPreferredWidth(110);
+        table.getColumnModel().getColumn(2).setPreferredWidth(170);
+        table.getColumnModel().getColumn(3).setPreferredWidth(170);
+        table.getColumnModel().getColumn(4).setPreferredWidth(200);
+        java.awt.FontMetrics metrics =
+                table.getTableHeader().getFontMetrics(table.getTableHeader().getFont());
+        int heading = metrics.stringWidth(USED_COLUMN) + 16;
+        table.getColumnModel().getColumn(USED).setMinWidth(heading);
+        table.getColumnModel().getColumn(USED).setPreferredWidth(heading);
+    }
+
+    static String usedColumnTip() {
+        return "How many axioms of your own ontology mention the term, declarations aside. "
+                + "Double-click a number to see them.";
+    }
+
+    /** What a cell of the last column says when hovered: a 0 explained, the others counted. */
+    static String usedCellTip(int count) {
+        if (count == 0) {
+            return "None of your axioms mention it, declarations aside: it was brought along, or "
+                    + "chosen and not used yet.";
+        }
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(count, "of your axioms mentions it",
+                "of your axioms mention it") + ", declarations aside. Double-click to see "
+                + (count == 1 ? "it." : "them.");
+    }
+
+    /** The axioms the last column counts for this term, as {@link ImportedTerms} counts them. */
+    static List<org.semanticweb.owlapi.model.OWLAxiom> axiomsUsing(OWLOntology ontology,
+            IRI term) {
+        return ImportedTerms.axiomsUsing(ontology, term);
+    }
+
+    /**
+     * The axioms the last column counted for a term, as Protégé writes them (I2): a double-click
+     * on the number.
+     */
+    private void showAxiomsUsing(ImportedTerms.Term term) {
+        OWLOntology open = getOWLModelManager().getActiveOntology();
+        List<org.semanticweb.owlapi.model.OWLAxiom> using = axiomsUsing(open, term.getIri());
+        if (using.isEmpty()) {
+            JOptionPane.showMessageDialog(dialog, usedCellTip(0),
+                    term.getLabel(), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<String> written = new ArrayList<String>();
+        for (org.semanticweb.owlapi.model.OWLAxiom axiom : using) {
+            written.add(getOWLModelManager().getRendering(axiom));
+        }
+        java.util.Collections.sort(written, String.CASE_INSENSITIVE_ORDER);
+        javax.swing.JList<String> list = new javax.swing.JList<String>(
+                written.toArray(new String[0]));
+        list.setVisibleRowCount(Math.min(14, written.size()));
+        JScrollPane scroll = new JScrollPane(list);
+        scroll.setPreferredSize(new Dimension(Math.min(640,
+                Math.max(360, list.getPreferredSize().width + 24)),
+                Math.min(360, list.getPreferredSize().height + 8)));
+        JOptionPane.showMessageDialog(dialog, scroll, term.getLabel() + ": "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.of(using.size(), "of your axioms",
+                        "of your axioms"), JOptionPane.PLAIN_MESSAGE);
+    }
+
     /** One import's terms: label, kind, short name, how it came in and how much you use it. */
-    private static final class TermsModel extends AbstractTableModel {
+    static final class TermsModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
         private final String[] columns = {"Label", "Kind", "Term", "How it came in",
-            "Also in", "Used by you"};
+            "Also in", USED_COLUMN};
         private List<ImportedTerms.Term> rows = new ArrayList<ImportedTerms.Term>();
 
         void show(List<ImportedTerms.Term> shown) {
@@ -704,8 +931,7 @@ public class ImportedTermsAction extends ProtegeOWLAction {
                     return term.getHow().getWords() + (term.getNeededBy().isEmpty() ? ""
                             : " (for " + String.join(", ", term.getNeededBy()) + ")");
                 case 4:
-                    return String.join(", ", term.getAlsoIn()) + (term.isSaidDifferently()
-                            ? " - worded differently there" : "");
+                    return term.describeAlsoIn();
                 default:
                     return term.getUsedByYou();
             }

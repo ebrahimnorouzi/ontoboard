@@ -79,6 +79,41 @@ public final class ImportedTerms {
         }
     }
 
+    /** {@code IAO:0000115}, OBO's definition. */
+    public static final String IAO_DEFINITION = "http://purl.obolibrary.org/obo/IAO_0000115";
+    /** {@code skos:definition}, as BFO 2020 states its elucidations. */
+    public static final String SKOS_DEFINITION = "http://www.w3.org/2004/02/skos/core#definition";
+
+    /**
+     * How the copies of a term that more than one import brings compare (D20, 1.156.0). It was
+     * one flag, "worded differently there", for two cases that are nothing alike: a copy that
+     * only says more, and two definitions that both reach the release.
+     */
+    public enum Agreement {
+        /** Every copy says the same. */
+        SAME(""),
+        /** One copy says more - a definition another leaves out - and nothing disagrees. */
+        ONE_SAYS_MORE("one says more, nothing disagrees"),
+        /**
+         * One copy defines it with IAO:0000115 and another with skos:definition: the release,
+         * which merges the imports, has both, and no check of ODK's says so.
+         */
+        TWO_DEFINITIONS("two definitions in the release"),
+        /** The copies disagree: two labels, or two wordings of one definition. */
+        DIFFERENT("worded differently there");
+
+        private final String words;
+
+        Agreement(String words) {
+            this.words = words;
+        }
+
+        /** How it reads after the names of the other imports; empty for the same. */
+        public String getWords() {
+            return words;
+        }
+    }
+
     /** One imported term. */
     public static final class Term {
         private final IRI iri;
@@ -88,15 +123,17 @@ public final class ImportedTerms {
         private final int usedByYou;
         private final List<String> neededBy;
         private final List<String> alsoIn;
-        private final boolean saidDifferently;
+        private final Agreement agreement;
+        private final Map<String, List<String>> definitionsFrom;
 
         Term(IRI iri, String label, String kind, How how, int usedByYou, List<String> neededBy) {
             this(iri, label, kind, how, usedByYou, neededBy, Collections.<String>emptyList(),
-                    false);
+                    null, Collections.<String, List<String>>emptyMap());
         }
 
         Term(IRI iri, String label, String kind, How how, int usedByYou, List<String> neededBy,
-                List<String> alsoIn, boolean saidDifferently) {
+                List<String> alsoIn, Agreement agreement,
+                Map<String, List<String>> definitionsFrom) {
             this.iri = iri;
             this.label = label;
             this.kind = kind;
@@ -104,12 +141,26 @@ public final class ImportedTerms {
             this.usedByYou = usedByYou;
             this.neededBy = neededBy;
             this.alsoIn = alsoIn;
-            this.saidDifferently = saidDifferently;
+            this.agreement = agreement;
+            this.definitionsFrom = definitionsFrom;
         }
 
         /** The other imports this term also comes from, by name. */
         public List<String> getAlsoIn() {
             return alsoIn;
+        }
+
+        /** How its copies in the imports that bring it compare, or null when one import does. */
+        public Agreement getAgreement() {
+            return agreement;
+        }
+
+        /**
+         * Its definition properties - IAO:0000115, skos:definition - each with the imports that
+         * give it, in the order they are listed; empty when one import brings it.
+         */
+        public Map<String, List<String>> getDefinitionsFrom() {
+            return definitionsFrom;
         }
 
         /**
@@ -118,7 +169,40 @@ public final class ImportedTerms {
          * definitions on it.
          */
         public boolean isSaidDifferently() {
-            return saidDifferently;
+            return agreement == Agreement.DIFFERENT;
+        }
+
+        /**
+         * The other imports and how their copies compare, as Imported terms' column shows it:
+         * {@code bfo-pattern - one says more, nothing disagrees}.
+         */
+        public String describeAlsoIn() {
+            String words = agreement == null ? "" : agreement.getWords();
+            return String.join(", ", alsoIn) + (words.isEmpty() ? "" : " - " + words);
+        }
+
+        /** What the tooltip adds on how the copies compare, or nothing when they agree. */
+        public String describeAgreement() {
+            if (agreement == null || agreement == Agreement.SAME) {
+                return "";
+            }
+            String others = String.join(", ", alsoIn);
+            switch (agreement) {
+                case ONE_SAYS_MORE:
+                    return others + " says more or less of it than this import; nothing"
+                            + " disagrees";
+                case TWO_DEFINITIONS:
+                    List<String> parts = new ArrayList<String>();
+                    for (Map.Entry<String, List<String>> each : definitionsFrom.entrySet()) {
+                        parts.add(shortName(each.getKey()) + " from "
+                                + String.join(", ", each.getValue()));
+                    }
+                    return "the release merges the imports, so it gets two definitions: "
+                            + String.join("; ", parts);
+                default:
+                    return others + " gives it a different label or definition, so your ontology"
+                            + " has both";
+            }
         }
 
         public IRI getIri() {
@@ -285,8 +369,8 @@ public final class ImportedTerms {
     }
 
     /**
-     * Notes, on every term that more than one import brings, which others bring it and whether
-     * they word it differently.
+     * Notes, on every term that more than one import brings, which others bring it and how
+     * their copies compare (D20, 1.156.0: {@link Agreement}).
      *
      * <p>Common, and invisible before: a project built from library patterns had BFO's
      * {@code bearer of} from three imports and IAO's {@code information content entity} from
@@ -317,38 +401,304 @@ public final class ImportedTerms {
                     continue;
                 }
                 List<String> others = new ArrayList<String>();
-                Set<String> wordings = new HashSet<String>();
+                List<Map<String, Set<String>>> copies = new ArrayList<Map<String, Set<String>>>();
                 for (Source other : by) {
-                    wordings.add(wordingIn(other.getOntology(), term.getIri()));
+                    copies.add(statementsIn(other.getOntology(), term.getIri()));
                     if (other != source) {
                         others.add(other.getName());
                     }
                 }
+                // IAO:0000115 first, then skos:definition, whatever order the imports are in.
+                Map<String, List<String>> definitionsFrom =
+                        new LinkedHashMap<String, List<String>>();
+                for (String property : new String[] {IAO_DEFINITION, SKOS_DEFINITION}) {
+                    for (int copy = 0; copy < by.size(); copy++) {
+                        if (copies.get(copy).containsKey(property)) {
+                            List<String> giving = definitionsFrom.get(property);
+                            if (giving == null) {
+                                giving = new ArrayList<String>();
+                                definitionsFrom.put(property, giving);
+                            }
+                            giving.add(by.get(copy).getName());
+                        }
+                    }
+                }
                 terms.set(at, new Term(term.getIri(), term.getLabel(), term.getKind(),
                         term.getHow(), term.getUsedByYou(), term.getNeededBy(), others,
-                        wordings.size() > 1));
+                        agreementOf(copies), definitionsFrom));
             }
         }
     }
 
-    /** A term's labels and definitions as one ontology states them, for comparing copies. */
-    private static String wordingIn(OWLOntology part, IRI iri) {
-        if (part == null) {
-            return "";
+    /**
+     * How copies compare. Two copies that both state a property - a label, a definition - and
+     * neither of whose values holds the other's disagree. Without that, two definition
+     * properties between them both reach the release. Without either, the copies are the same,
+     * or one says more.
+     */
+    static Agreement agreementOf(List<Map<String, Set<String>>> copies) {
+        Set<String> definitions = new HashSet<String>();
+        for (int one = 0; one < copies.size(); one++) {
+            for (Map.Entry<String, Set<String>> said : copies.get(one).entrySet()) {
+                if (IAO_DEFINITION.equals(said.getKey())
+                        || SKOS_DEFINITION.equals(said.getKey())) {
+                    definitions.add(said.getKey());
+                }
+                for (int other = one + 1; other < copies.size(); other++) {
+                    Set<String> theirs = copies.get(other).get(said.getKey());
+                    if (theirs != null && !theirs.containsAll(said.getValue())
+                            && !said.getValue().containsAll(theirs)) {
+                        return Agreement.DIFFERENT;
+                    }
+                }
+            }
         }
-        java.util.TreeSet<String> said = new java.util.TreeSet<String>();
+        if (definitions.size() > 1) {
+            return Agreement.TWO_DEFINITIONS;
+        }
+        return new HashSet<Map<String, Set<String>>>(copies).size() <= 1 ? Agreement.SAME
+                : Agreement.ONE_SAYS_MORE;
+    }
+
+    /** A term's labels and definitions as one ontology states them: each property's values. */
+    private static Map<String, Set<String>> statementsIn(OWLOntology part, IRI iri) {
+        Map<String, Set<String>> said = new HashMap<String, Set<String>>();
+        if (part == null) {
+            return said;
+        }
         for (org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom axiom
                 : part.getAnnotationAssertionAxioms(iri)) {
             String property = axiom.getProperty().getIRI().toString();
-            if (axiom.getProperty().isLabel()
-                    || property.equals("http://purl.obolibrary.org/obo/IAO_0000115")
-                    || property.equals("http://www.w3.org/2004/02/skos/core#definition")) {
-                said.add(property + "=" + (axiom.getValue().asLiteral().isPresent()
+            if (axiom.getProperty().isLabel() || property.equals(IAO_DEFINITION)
+                    || property.equals(SKOS_DEFINITION)) {
+                Set<String> values = said.get(property);
+                if (values == null) {
+                    values = new java.util.TreeSet<String>();
+                    said.put(property, values);
+                }
+                values.add(axiom.getValue().asLiteral().isPresent()
                         ? axiom.getValue().asLiteral().get().getLiteral().trim()
-                        : axiom.getValue().toString()));
+                        : axiom.getValue().toString());
             }
         }
-        return said.toString();
+        return said;
+    }
+
+    // ------------------------------------------------------------------ D20: keeping one
+
+    /**
+     * The classes to which the imports, between them, give two definitions - IAO:0000115 from
+     * one, skos:definition from another - both of which the release, merging the imports, has
+     * (D20, 1.156.0).
+     */
+    public static final class TwoDefinitions {
+        private final Set<IRI> classes;
+        private final Map<String, Set<String>> from;
+
+        TwoDefinitions(Set<IRI> classes, Map<String, Set<String>> from) {
+            this.classes = classes;
+            this.from = from;
+        }
+
+        /** How many classes. */
+        public int count() {
+            return classes.size();
+        }
+
+        /** Each definition property, with the imports that give it. */
+        public Map<String, Set<String>> getFrom() {
+            return from;
+        }
+
+        /** {@code IAO:0000115 from nfdi-process; skos:definition from bfo-pattern}. */
+        public String describe() {
+            List<String> parts = new ArrayList<String>();
+            for (Map.Entry<String, Set<String>> each : from.entrySet()) {
+                parts.add(shortName(each.getKey()) + " from " + String.join(", ", each.getValue()));
+            }
+            return String.join("; ", parts);
+        }
+    }
+
+    /** What the release gets twice between these sources, or null when nothing. */
+    public static TwoDefinitions twoDefinitionsIn(List<Source> sources) {
+        Set<IRI> classes = new LinkedHashSet<IRI>();
+        Map<String, Set<String>> from = new java.util.TreeMap<String, Set<String>>();
+        for (Source source : sources) {
+            for (Term term : source.getTerms()) {
+                if (term.getAgreement() != Agreement.TWO_DEFINITIONS) {
+                    continue;
+                }
+                classes.add(term.getIri());
+                for (Map.Entry<String, List<String>> each : term.getDefinitionsFrom().entrySet()) {
+                    Set<String> giving = from.get(each.getKey());
+                    if (giving == null) {
+                        giving = new java.util.TreeSet<String>();
+                        from.put(each.getKey(), giving);
+                    }
+                    giving.addAll(each.getValue());
+                }
+            }
+        }
+        return classes.isEmpty() ? null : new TwoDefinitions(classes, from);
+    }
+
+    /** What keeping one definition does for one import (D20, 1.156.0). */
+    public static final class KeepOne {
+        private final String config;
+        private final String said;
+
+        KeepOne(String config, String said) {
+            this.config = config;
+            this.said = said;
+        }
+
+        /** The ODK configuration with the change made, or null when nothing is to be written. */
+        public String getConfig() {
+            return config;
+        }
+
+        /** What happens to the import, in words. */
+        public String getSaid() {
+            return said;
+        }
+    }
+
+    /** ODK's import_group.annotation_properties when a configuration does not give them. */
+    private static final List<String> ODK_KEPT = java.util.Arrays.asList("rdfs:label",
+            "IAO:0000115", "OMO:0002000");
+
+    /**
+     * Leaving {@code drop} - a definition property's IRI - out of one import, by ODK's own filter
+     * of a module it builds: the import's {@code annotation_properties}, which ODK v1.6.1 keeps
+     * with its group's {@code annotation_properties} when it strips the others. Where that filter
+     * cannot take it out - a module kept as imported, the whole of an ontology, a property kept
+     * for every import - nothing is written, and the reason is said. The person refreshes the
+     * import afterwards; nothing here rebuilds it.
+     */
+    public static KeepOne keepingOne(String config, String importId, String drop) {
+        String name = shortName(drop);
+        int product = -1;
+        for (OdkYaml.Entry entry : OdkYaml.entriesIn(config)) {
+            java.util.regex.Matcher id = PRODUCT_ID.matcher(entry.getPath());
+            if (id.matches() && importId.equals(entry.getValue())) {
+                product = Integer.parseInt(id.group(1));
+            }
+        }
+        if (product < 0) {
+            return new KeepOne(null, importId + " is not one of import_group.products, so ODK"
+                    + " does not build it, and no setting of ODK's takes " + name + " out of it.");
+        }
+        String own = "import_group.products[" + product + "].";
+        String moduleType = null;
+        String groupType = "slme";
+        boolean strip = true;
+        List<String> groupKept = null;
+        List<String> ownKept = new ArrayList<String>();
+        for (OdkYaml.Entry entry : OdkYaml.entriesIn(config)) {
+            String path = entry.getPath();
+            if (path.equals(own + "module_type")) {
+                moduleType = entry.getValue();
+            } else if (path.startsWith(own + "annotation_properties[")) {
+                ownKept.add(entry.getValue());
+            } else if (path.equals("import_group.module_type")) {
+                groupType = entry.getValue();
+            } else if (path.equals("import_group.strip_annotation_properties")) {
+                strip = !"false".equalsIgnoreCase(entry.getValue().trim());
+            } else if (path.startsWith("import_group.annotation_properties[")) {
+                if (groupKept == null) {
+                    groupKept = new ArrayList<String>();
+                }
+                groupKept.add(entry.getValue());
+            } else if (path.equals("import_group.annotation_properties")
+                    && groupKept == null) {
+                groupKept = new ArrayList<String>();
+            }
+        }
+        String type = moduleType == null || moduleType.trim().isEmpty() ? groupType : moduleType;
+        if ("custom".equalsIgnoreCase(type.trim())) {
+            return new KeepOne(null, importId + " is kept as imported - a library pattern, or a"
+                    + " module your project's own rule builds - so ODK does not rebuild it, and no"
+                    + " setting of ODK's takes " + name + " out of it.");
+        }
+        if ("mirror".equalsIgnoreCase(type.trim())) {
+            return new KeepOne(null, importId + " is the whole of its ontology (module_type:"
+                    + " mirror), which ODK does not filter.");
+        }
+        if (!strip) {
+            return new KeepOne(null, "import_group.strip_annotation_properties is false, so ODK"
+                    + " keeps every annotation of every import, " + name + " among them.");
+        }
+        List<String> keptForAll = groupKept == null ? ODK_KEPT : groupKept;
+        for (String kept : keptForAll) {
+            if (names(kept, drop)) {
+                return new KeepOne(null, "ODK keeps " + name + " for every import"
+                        + " (import_group.annotation_properties). Taking it out there changes all"
+                        + " of them, so it is left as it is.");
+            }
+        }
+        for (int at = 0; at < ownKept.size(); at++) {
+            if (names(ownKept.get(at), drop)) {
+                return new KeepOne(OdkYaml.withoutItem(config, own + "annotation_properties", at),
+                        name + " is taken out of " + importId + "'s annotation_properties. Refresh "
+                                + importId + " to rebuild it without " + name + ".");
+            }
+        }
+        return new KeepOne(null, "ODK keeps only " + String.join(", ", keptForAll) + " of "
+                + importId + "'s annotations, so refreshing it leaves " + name + " out. Refresh "
+                + importId + ".");
+    }
+
+    private static final java.util.regex.Pattern PRODUCT_ID =
+            java.util.regex.Pattern.compile("import_group\\.products\\[(\\d+)\\]\\.id");
+
+    /** Whether an entry of an ODK list - a CURIE or an IRI - names this property. */
+    static boolean names(String declared, String iri) {
+        String given = declared == null ? "" : declared.trim();
+        if (given.equals(iri)) {
+            return true;
+        }
+        int colon = given.indexOf(':');
+        if (colon <= 0 || given.contains("://")) {
+            return false;
+        }
+        String prefix = given.substring(0, colon);
+        String local = given.substring(colon + 1);
+        String namespace = KNOWN_PREFIXES.get(prefix);
+        if (namespace != null) {
+            return iri.equals(namespace + local);
+        }
+        // An OBO prefix: IAO:0000115 is http://purl.obolibrary.org/obo/IAO_0000115.
+        return prefix.matches("[A-Za-z][A-Za-z0-9]*")
+                && iri.equals("http://purl.obolibrary.org/obo/" + prefix + "_" + local);
+    }
+
+    /** The prefixes ROBOT knows that ODK's lists use besides OBO's. */
+    private static final Map<String, String> KNOWN_PREFIXES = new HashMap<String, String>();
+
+    static {
+        KNOWN_PREFIXES.put("rdfs", "http://www.w3.org/2000/01/rdf-schema#");
+        KNOWN_PREFIXES.put("skos", "http://www.w3.org/2004/02/skos/core#");
+        KNOWN_PREFIXES.put("dc", "http://purl.org/dc/elements/1.1/");
+        KNOWN_PREFIXES.put("dcterms", "http://purl.org/dc/terms/");
+        KNOWN_PREFIXES.put("oboInOwl", "http://www.geneontology.org/formats/oboInOwl#");
+        KNOWN_PREFIXES.put("owl", "http://www.w3.org/2002/07/owl#");
+    }
+
+    /** {@code IAO:0000115}, {@code skos:definition}: a definition property as ODK's lists name it. */
+    public static String shortName(String iri) {
+        if (iri.startsWith("http://purl.obolibrary.org/obo/")) {
+            String local = iri.substring("http://purl.obolibrary.org/obo/".length());
+            int underscore = local.indexOf('_');
+            return underscore > 0 ? local.substring(0, underscore) + ":"
+                    + local.substring(underscore + 1) : local;
+        }
+        for (Map.Entry<String, String> known : KNOWN_PREFIXES.entrySet()) {
+            if (iri.startsWith(known.getValue())) {
+                return known.getKey() + ":" + iri.substring(known.getValue().length());
+            }
+        }
+        return iri;
     }
 
     /** The module whose file this open ontology was read from, or null. */
@@ -613,23 +963,36 @@ public final class ImportedTerms {
         by.add(chosenLabel);
     }
 
-    /** How many of the importing ontology's own axioms mention it, declarations aside. */
-    static int usedBy(OWLOntology ontology, OWLEntity entity) {
-        int count = 0;
+    /**
+     * The importing ontology's own axioms that mention the term, declarations aside: what
+     * Imported terms' last column counts, and lists on a double-click (I2, 1.156.0). Per entity
+     * of that IRI, as the count is.
+     */
+    public static List<OWLAxiom> axiomsUsing(OWLOntology ontology, IRI iri) {
+        List<OWLAxiom> using = new ArrayList<OWLAxiom>();
+        for (OWLEntity entity : ontology.getEntitiesInSignature(iri, Imports.EXCLUDED)) {
+            using.addAll(axiomsUsing(ontology, entity));
+        }
+        return using;
+    }
+
+    private static List<OWLAxiom> axiomsUsing(OWLOntology ontology, OWLEntity entity) {
+        List<OWLAxiom> using = new ArrayList<OWLAxiom>();
         for (OWLAxiom axiom : ontology.getReferencingAxioms(entity, Imports.EXCLUDED)) {
             if (!(axiom instanceof OWLDeclarationAxiom)) {
-                count++;
+                using.add(axiom);
             }
         }
-        return count;
+        return using;
+    }
+
+    /** How many of the importing ontology's own axioms mention it, declarations aside. */
+    static int usedBy(OWLOntology ontology, OWLEntity entity) {
+        return axiomsUsing(ontology, entity).size();
     }
 
     private static int usedBy(OWLOntology ontology, IRI iri) {
-        int count = 0;
-        for (OWLEntity entity : ontology.getEntitiesInSignature(iri, Imports.EXCLUDED)) {
-            count += usedBy(ontology, entity);
-        }
-        return count;
+        return axiomsUsing(ontology, iri).size();
     }
 
     private static String labelOf(OWLOntology ontology, OWLEntity entity) {

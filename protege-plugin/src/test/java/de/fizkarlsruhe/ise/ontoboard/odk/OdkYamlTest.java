@@ -194,6 +194,42 @@ class OdkYamlTest {
         assertEquals(1, differingLines(withEmoji, after));
     }
 
+    /**
+     * D20 (1.156.0): one item out of a list, whichever way the list is written - a flow list
+     * keeps the other items exactly as they were written, a block list loses the item's line,
+     * and a list left with nothing is {@code []}, never the null an empty key reads as.
+     */
+    @Test
+    void anItemLeavesAListWhicheverWayItIsWritten() {
+        assertEquals("a: [x, z]\nb: 1\n",
+                OdkYaml.withoutItem("a: [x, \"y\", z]\nb: 1\n", "a", 1));
+        assertEquals("a: [\"y\"]\n", OdkYaml.withoutItem("a: [x, \"y\"]\n", "a", 0));
+        assertEquals("a:\n  - y\nb: 1\n", OdkYaml.withoutItem("a:\n  - x\n  - y\nb: 1\n", "a", 0));
+        assertEquals("a: []\nb: 1\n", OdkYaml.withoutItem("a:\n  - x\nb: 1\n", "a", 0));
+        assertThrows(OdkYaml.UnreadableException.class,
+                () -> OdkYaml.withoutItem("a: [x]\n", "a", 1));
+        assertThrows(OdkYaml.UnreadableException.class,
+                () -> OdkYaml.withoutItem("a: x\n", "a", 0));
+    }
+
+    /**
+     * The 1.156.0 review: the last item of a list ended at a blank line, so removing a last
+     * import product with a blank line between two of its keys left the keys after it behind,
+     * where they became the item before's - a different configuration, and no error. A blank
+     * line followed by the item's own keys is inside it; one before the next key is kept.
+     */
+    @Test
+    void theLastItemGoesWithItsKeysPastABlankLineInsideIt() {
+        String text = "import_group:\n  products:\n    - id: ro\n    - id: pato\n"
+                + "      module_type: filter\n\n      base_iris:\n"
+                + "        - http://purl.obolibrary.org/obo/PATO_\n\nexport_formats:\n  - owl\n";
+
+        String removed = OdkYaml.removeFrom(text, "import_group.products[1]");
+
+        assertEquals("import_group:\n  products:\n    - id: ro\n\nexport_formats:\n  - owl\n",
+                removed);
+    }
+
     /** Round-tripping with no change is the identity, which is the cheapest possible check. */
     @Test
     void writingBackTheSameValueChangesNothing() {

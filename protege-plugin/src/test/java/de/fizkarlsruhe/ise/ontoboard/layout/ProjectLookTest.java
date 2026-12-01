@@ -62,4 +62,28 @@ class ProjectLookTest {
         copy.look.put("obClass.fill", "#000000");
         assertTrue(layout.look.get("obClass.fill").equals("#FFEEDD"), "a copy is its own");
     }
+
+    /**
+     * A2 (1.156.0): the board's undo puts the look file back as well as the board's file - the
+     * board saves both, so a look undone does not come back from its own file.
+     */
+    @Test
+    void undoCarriesTheLookFileToo(@TempDir Path dir) throws Exception {
+        File ontology = dir.resolve("o-edit.owl").toFile();
+        File lookFile = BoardLookStore.fileFor(CanvasLayoutStore.sidecarFor(ontology));
+        BoardHistory history = new BoardHistory();
+        CanvasLayout layout = new CanvasLayout();
+        layout.look = look();
+        CanvasLayoutStore.save(ontology, layout);
+        history.record("changing this project's board settings", layout);
+        layout.look = new LinkedHashMap<String, String>(look());
+        layout.look.put("obClass.fill", "#000000");
+        CanvasLayoutStore.save(ontology, layout);
+
+        BoardHistory.Step step = history.undo(layout);
+        layout.copyFrom(step.getBoard());
+        CanvasLayoutStore.save(ontology, layout);
+
+        assertEquals(look(), BoardLookStore.read(lookFile));
+    }
 }

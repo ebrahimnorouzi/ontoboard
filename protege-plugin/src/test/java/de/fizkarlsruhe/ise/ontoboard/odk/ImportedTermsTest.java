@@ -177,6 +177,7 @@ class ImportedTermsTest {
         ImportedTerms.Term inModule = term(sources.get(0), "object");
         assertEquals(Arrays.asList("more"), inModule.getAlsoIn());
         assertTrue(inModule.isSaidDifferently(), "object here, physical object there");
+        assertEquals("more - worded differently there", inModule.describeAlsoIn());
         ImportedTerms.Source moreSource = null;
         for (ImportedTerms.Source source : sources) {
             moreSource = source.getName().equals("more") ? source : moreSource;
@@ -360,5 +361,177 @@ class ImportedTermsTest {
             iris.add(entity.getIRI().toString());
         }
         return iris;
+    }
+
+    // ---------- D20 (1.156.0): what "worded differently" means ----------
+
+    private static final String IAO_DEFINITION = "http://purl.obolibrary.org/obo/IAO_0000115";
+    private static final String SKOS_DEFINITION = "http://www.w3.org/2004/02/skos/core#definition";
+    private static final String BFO = "http://purl.obolibrary.org/obo/BFO_";
+
+    /** Imports a Turtle file whole, under the name its ontology IRI ends with. */
+    private void importWhole(String name, String turtle) throws Exception {
+        File file = new File(root, name + ".ttl");
+        Files.write(file.toPath(), ("@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+                + "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
+                + "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n"
+                + "@prefix obo: <http://purl.obolibrary.org/obo/> .\n"
+                + "<http://example.org/" + name + "> a owl:Ontology .\n" + turtle)
+                .getBytes(StandardCharsets.UTF_8));
+        OWLOntologyManager manager = edit.getOWLOntologyManager();
+        IRI iri = IRI.create("http://example.org/" + name);
+        manager.getIRIMappers().add(new SimpleIRIMapper(iri, IRI.create(file)));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(edit,
+                manager.getOWLDataFactory().getOWLImportsDeclaration(iri)));
+        OntologySource.load(manager, iri);
+    }
+
+    private static ImportedTerms.Source named(List<ImportedTerms.Source> sources, String name) {
+        for (ImportedTerms.Source source : sources) {
+            if (source.getName().equals(name)) {
+                return source;
+            }
+        }
+        throw new AssertionError("no import called " + name + " in " + sources);
+    }
+
+    /**
+     * The pizzeria rehearsal's first case (2026-11-24): BFO's library pattern brings a class with
+     * BFO's elucidation as skos:definition, and the module cut from BFO 2020 has its label only.
+     * One copy says more; nothing disagrees, and nothing reaches the release twice.
+     */
+    @Test
+    void aCopyThatOnlyAddsSaysOneSaysMore() throws Exception {
+        importWhole("bfo-pattern", "<" + UPPER + "object> a owl:Class ; rdfs:label \"object\" ;\n"
+                + "    skos:definition \"A material entity that is spatially extended.\" .\n");
+
+        List<ImportedTerms.Source> sources = ImportedTerms.of(edit, root,
+                new File(root, "src/ontology"));
+
+        ImportedTerms.Term inModule = term(named(sources, "upper"), "object");
+        assertEquals(Arrays.asList("bfo-pattern"), inModule.getAlsoIn());
+        assertEquals(ImportedTerms.Agreement.ONE_SAYS_MORE, inModule.getAgreement());
+        assertFalse(inModule.isSaidDifferently(), "nothing disagrees");
+        assertEquals("bfo-pattern - one says more, nothing disagrees", inModule.describeAlsoIn());
+        assertEquals(ImportedTerms.Agreement.ONE_SAYS_MORE,
+                term(named(sources, "bfo-pattern"), "object").getAgreement());
+        assertNull(ImportedTerms.twoDefinitionsIn(sources), "one definition reaches the release");
+    }
+
+    /**
+     * The second case: from T5 on, NFDIcore's process pattern brings eight of the same BFO
+     * classes with an IAO_0000115 definition in an older BFO wording, beside BFO's pattern with
+     * skos:definition. The release merges both, so each of the eight has two definitions there,
+     * and the rows say which imports give which.
+     */
+    @Test
+    void twoDefinitionPropertiesAreNamedWithTheirImports() throws Exception {
+        StringBuilder nfdi = new StringBuilder();
+        StringBuilder bfo = new StringBuilder();
+        for (int n = 1; n <= 8; n++) {
+            String iri = "<" + BFO + String.format("%07d", n) + ">";
+            nfdi.append(iri).append(" a owl:Class ; rdfs:label \"bfo class ").append(n)
+                    .append("\" ;\n    obo:IAO_0000115 \"An older wording ").append(n)
+                    .append(".\" .\n");
+            bfo.append(iri).append(" a owl:Class ; rdfs:label \"bfo class ").append(n)
+                    .append("\" ;\n    skos:definition \"BFO's elucidation ").append(n)
+                    .append(".\" .\n");
+        }
+        importWhole("nfdi-process", nfdi.toString());
+        importWhole("bfo-pattern", bfo.toString());
+
+        List<ImportedTerms.Source> sources = ImportedTerms.of(edit, root,
+                new File(root, "src/ontology"));
+
+        int twice = 0;
+        for (ImportedTerms.Term term : named(sources, "nfdi-process").getTerms()) {
+            if (!"class".equals(term.getKind())) {
+                continue; // IAO_0000115 itself, which only nfdi-process uses
+            }
+            assertEquals(ImportedTerms.Agreement.TWO_DEFINITIONS, term.getAgreement(),
+                    term.getLabel());
+            assertEquals(Arrays.asList("bfo-pattern"), term.getAlsoIn(), term.getLabel());
+            Map<String, List<String>> from = term.getDefinitionsFrom();
+            assertEquals(Arrays.asList("nfdi-process"), from.get(IAO_DEFINITION), term.getLabel());
+            assertEquals(Arrays.asList("bfo-pattern"), from.get(SKOS_DEFINITION),
+                    term.getLabel());
+            assertFalse(term.isSaidDifferently(), "two properties, not two wordings of one");
+            assertEquals("bfo-pattern - two definitions in the release", term.describeAlsoIn());
+            assertTrue(term.describeAgreement().contains(
+                    "IAO:0000115 from nfdi-process; skos:definition from bfo-pattern"),
+                    term.describeAgreement());
+            twice++;
+        }
+        assertEquals(8, twice);
+
+        // What the dialog says of the project as a whole, and offers to keep one of.
+        ImportedTerms.TwoDefinitions two = ImportedTerms.twoDefinitionsIn(sources);
+        assertNotNull(two);
+        assertEquals(8, two.count());
+        assertEquals("IAO:0000115 from nfdi-process; skos:definition from bfo-pattern",
+                two.describe());
+    }
+
+    /** The configuration both kept-one tests start from: bfo is a STAR module of its own. */
+    private static final String CONFIG = "id: pizzeria\n"
+            + "import_group:\n"
+            + "  products:\n"
+            + "    - id: ro\n"
+            + "    - id: bfo\n"
+            + "      module_type: slme\n"
+            + "      module_type_slme: STAR\n"
+            + "      annotation_properties: [\"rdfs:label\", \"skos:definition\"]\n"
+            + "    - id: nfdi-process\n"
+            + "      module_type: custom\n"
+            + "      mirror_type: no_mirror\n"
+            + "export_formats:\n"
+            + "  - owl\n";
+
+    /**
+     * Keeping IAO_0000115 leaves skos:definition out of bfo's own annotation_properties, ODK's
+     * filter for a module it builds (bfo is one of its special products, a STAR module of its
+     * own), and changes nothing else in the file. The person then refreshes bfo.
+     */
+    @Test
+    void keepingOneWritesTheImportsAnnotationProperties() {
+        ImportedTerms.KeepOne kept = ImportedTerms.keepingOne(CONFIG, "bfo", SKOS_DEFINITION);
+
+        assertNotNull(kept.getConfig(), kept.getSaid());
+        assertEquals(CONFIG.replace("[\"rdfs:label\", \"skos:definition\"]", "[\"rdfs:label\"]"),
+                kept.getConfig());
+        assertTrue(kept.getSaid().contains("Refresh"), kept.getSaid());
+
+        // A block list loses the item's line; the last item leaves an empty list, not a null.
+        String block = CONFIG.replace("      annotation_properties: [\"rdfs:label\", "
+                + "\"skos:definition\"]\n", "      annotation_properties:\n"
+                + "        - skos:definition\n");
+        ImportedTerms.KeepOne fromBlock = ImportedTerms.keepingOne(block, "bfo", SKOS_DEFINITION);
+        assertNotNull(fromBlock.getConfig(), fromBlock.getSaid());
+        assertTrue(fromBlock.getConfig().contains("      annotation_properties: []\n"),
+                fromBlock.getConfig());
+        assertFalse(fromBlock.getConfig().contains("skos:definition"), fromBlock.getConfig());
+        assertTrue(fromBlock.getConfig().contains("    - id: nfdi-process\n"),
+                "the next product is untouched: " + fromBlock.getConfig());
+    }
+
+    /** Where ODK's filter cannot take the property out, nothing is written and the reason is said. */
+    @Test
+    void whereOdkCannotFilterItNothingIsWritten() {
+        ImportedTerms.KeepOne pattern =
+                ImportedTerms.keepingOne(CONFIG, "nfdi-process", IAO_DEFINITION);
+        assertNull(pattern.getConfig());
+        assertTrue(pattern.getSaid().contains("kept as imported"), pattern.getSaid());
+
+        // IAO_0000115 is in ODK's group list by default, kept for every import alike.
+        ImportedTerms.KeepOne everyImport = ImportedTerms.keepingOne(CONFIG, "bfo",
+                IAO_DEFINITION);
+        assertNull(everyImport.getConfig());
+        assertTrue(everyImport.getSaid().contains("every import"), everyImport.getSaid());
+
+        // ro keeps only ODK's group list, so a refresh alone leaves skos:definition out.
+        ImportedTerms.KeepOne refreshOnly = ImportedTerms.keepingOne(CONFIG, "ro",
+                SKOS_DEFINITION);
+        assertNull(refreshOnly.getConfig());
+        assertTrue(refreshOnly.getSaid().contains("Refresh"), refreshOnly.getSaid());
     }
 }

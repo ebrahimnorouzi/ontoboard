@@ -212,6 +212,18 @@ public class AssistantView extends AbstractOWLViewComponent {
                         tabs.setSelectedIndex(0);
                     }
                 }));
+        // H4 (1.156.0): OntoBoard > Assistant reaches this column through the same registry.
+        AssistantSessions.register(getOWLEditorKit(), new AssistantSessions.Column() {
+            @Override
+            public void showSettings() {
+                AssistantView.this.showSettings();
+            }
+
+            @Override
+            public boolean askAboutSelected() {
+                return AssistantView.this.askAboutSelected();
+            }
+        });
         showCurrent();
     }
 
@@ -364,6 +376,30 @@ public class AssistantView extends AbstractOWLViewComponent {
     private java.util.Collection<String> knownKeys() {
         return KeyRedactor.everKnown(preferences.connections(), System.getenv(),
                 preferences::rememberedKey);
+    }
+
+    /** OntoBoard &gt; Assistant &gt; Set up a model... (H4, 1.156.0): the column's Settings. */
+    void showSettings() {
+        if (tabs != null) {
+            tabs.setSelectedIndex(1);
+            settings.showTheModel();
+        }
+    }
+
+    /**
+     * OntoBoard &gt; Assistant &gt; Ask about the selected term... (H4, 1.156.0): the chat in
+     * front, the cursor in its question box, the selected term its first chip. Before a model is
+     * set up, the column's first card says how, and that is what is shown.
+     */
+    boolean askAboutSelected() {
+        if (tabs == null || panel == null) {
+            return false;
+        }
+        tabs.setSelectedIndex(0);
+        if (preferences.active() == null) {
+            return true;
+        }
+        return panel.askAboutSelected();
     }
 
     private void showCurrent() {
@@ -660,7 +696,7 @@ public class AssistantView extends AbstractOWLViewComponent {
 
         @Override
         public void openSettings() {
-            tabs.setSelectedIndex(1);
+            showSettings();
         }
 
         @Override

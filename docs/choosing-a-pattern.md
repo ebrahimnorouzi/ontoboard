@@ -35,15 +35,9 @@ source and an archived copy.
 
 HermiT reasons over every pattern and its worked example on each build; the result is in
 `patterns/soundness.tsv`, quoted on each page and shown in red in the plugin's pattern library
-before you import a flagged one. 159 of the 162 are consistent with no unsatisfiable class, and
-consistent with their examples. The others:
-
-| pattern | what a reasoner says |
-|---|---|
-| `roledependentnames` | outside OWL 2 DL: a cyclic property hierarchy |
-| `winstonpartwhole` | outside OWL 2 DL: a non-simple property in an asymmetry axiom |
-| `spatial-graph-adapter-sga` | `Attribute` and `ContextualizedRelation` are unsatisfiable: two `rdfs:domain` axioms read as an intersection of disjoint classes |
-| `template-instance` | consistent, but declares no classes or properties, so it has no example |
+before you import a flagged one. All 162 are consistent, with no unsatisfiable class, and the 160
+with a worked example are consistent with it. `spatial-graph-adapter-sga` and `template-instance`
+have none; the second declares no classes or properties.
 
 **Not checked:** a pattern's imports are not resolved (101 of 162 declare some, and several
 servers no longer answer), so a verdict covers what the pattern file itself says. Nothing judges
@@ -52,15 +46,35 @@ for.
 
 ## When a reasoner objects
 
-The flagged patterns are reported as their authors published them, not repaired. Outside OWL 2 DL,
-borrow the terms and shape, or drop the axiom the page names in your own copy. With unsatisfiable
-classes, assert nothing into them - for `spatial-graph-adapter-sga`, keeping one of the two
-domains makes it usable. Either way, tell the authors, and
-[tell us](https://github.com/ebrahimnorouzi/ontoboard/issues/new?template=pattern-problem.yml) -
-every pattern's page and the plugin's library have a *Report a problem with this pattern* link.
+No bundled pattern is flagged. Until 1.155.0 a reasoner objected to three:
+
+- `roledependentnames` and `winstonpartwhole` were outside OWL 2 DL;
+- `spatial-graph-adapter-sga` had two unsatisfiable classes, because two `rdfs:domain` axioms read
+  as an intersection of disjoint classes.
+
+OntoBoard curated each by the smallest change, and the pattern itself lists that change.
+
+A pattern of your own can still be flagged:
+
+- **outside OWL 2 DL:** borrow the terms and shape, or drop the axiom the page names in your own
+  copy;
+- **with unsatisfiable classes:** assert nothing into them.
+
+Either way, tell the authors, and
+[tell us](https://github.com/ebrahimnorouzi/ontoboard/issues/new?template=pattern-problem.yml). Every
+pattern's page and the plugin's library have a *Report a problem with this pattern* link.
+
+## Where the patterns come from
 
 Most patterns come from `ontologydesignpatterns.org`, which no longer answers over HTTPS; every
 page links an archived copy beside the citation.
+
+- **47 carry the licence their publisher states:** those of PMDco, BFO 2020, NFDI-MatWerk and MWO,
+  and seven that the portal lists. `patterns/licences.tsv` quotes each licence from where its
+  publisher states it.
+- **For the other 115 no licence was found:** the portal's own 84, as the portal names none, and
+  31 that it lists for other publishers. They state no licence, and OntoBoard's Apache-2.0 licence
+  does not cover them - see [NOTICE](https://github.com/ebrahimnorouzi/ontoboard/blob/main/NOTICE).
 
 ## Using one
 

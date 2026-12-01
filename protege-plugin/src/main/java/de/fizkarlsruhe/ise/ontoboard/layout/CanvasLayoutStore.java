@@ -37,9 +37,21 @@ public final class CanvasLayoutStore {
         if (layout.version != CanvasLayout.CURRENT_VERSION) {
             throw new UnsupportedLayoutVersionException(sidecar, layout.version);
         }
+        // A2 (1.156.0): a board's file without a look - as OntoBoard 1.154.0 writes it - takes the
+        // look from the look file beside it. The board's file wins when it has one.
+        if (layout.look == null || layout.look.isEmpty()) {
+            java.util.Map<String, String> kept = BoardLookStore.read(BoardLookStore.fileFor(sidecar));
+            if (!kept.isEmpty()) {
+                layout.look = kept;
+            }
+        }
         return layout;
     }
 
+    /**
+     * Writes the board's file, and the look into a file of its own as well (A2, 1.156.0), so that
+     * a teammate on 1.154.0, who writes the board's file without it, does not take it away.
+     */
     public static void save(File ontologyFile, CanvasLayout layout) {
         File sidecar = sidecarFor(ontologyFile);
         try {
@@ -47,5 +59,6 @@ public final class CanvasLayoutStore {
         } catch (IOException e) {
             throw new UncheckedIOException("could not write " + sidecar, e);
         }
+        BoardLookStore.write(BoardLookStore.fileFor(sidecar), layout.look);
     }
 }

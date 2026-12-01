@@ -143,6 +143,56 @@ class OdkReleaseFormTest {
     }
 
     /**
+     * D8 (1.156.0): "Refresh the imports first" starts from the last release's choice, which its
+     * record states (pizza-bfo's release with Refresh lost six annotation properties; its next one
+     * opened ticked again).
+     */
+    @Test
+    void theFormStartsFromTheLastReleasesChoice() throws IOException {
+        write(new File(root, "releases/1.0.0/eggboil.owl"), owl(null));
+        write(new File(root, "releases/1.0.0/RELEASE.md"), "# eggboil 1.0.0\n\n"
+                + "## What it imports\n\n- **Imports refreshed:** no\n");
+
+        OdkReleaseForm.Start start = start();
+
+        assertEquals("false", OdkReleaseForm.defaults(start).get(OdkReleaseForm.REFRESH));
+        assertFalse(OdkReleaseForm.request(start, chosen(start)).refreshesImports());
+    }
+
+    /**
+     * D7 (1.156.0): a release stopped for published terms that are gone lists every one in the
+     * result's table - the term, the import that held it, its kind - and a row is about its term.
+     */
+    @Test
+    void aStoppedReleaseListsEveryTermGoneInItsTable() throws IOException {
+        write(new File(root, "releases/0.9.0/eggboil.owl"),
+                "Prefix(:=<https://example.org/eggboil/>)\n"
+                        + "Ontology(<https://example.org/eggboil/eggboil.owl>\n"
+                        + "Declaration(Class(:Egg))\nDeclaration(Class(:Pan))\n"
+                        + "Declaration(Class(:Timer))\n)\n");
+        OdkReleaseForm.Start start = start();
+
+        OperationResult result = OdkReleaseForm.run("Release", start, chosen(start), odk(),
+                git(), staging -> true, null);
+
+        assertEquals(OperationResult.Status.FAILED, result.getStatus(), result.getSummary());
+        assertEquals(2, result.getRows().size(), result.getRows().toString());
+        assertEquals("Pan", result.getRows().get(0).get(0));
+        assertEquals("class", result.getRows().get(0).get(2));
+        assertEquals("Timer", result.getRows().get(1).get(0));
+        assertEquals("https://example.org/eggboil/Pan", result.getRowTerms().get(0));
+    }
+
+    /** With no earlier release it is ticked, as ODK's prepare_release refreshes. */
+    @Test
+    void noEarlierReleaseStartsTicked() {
+        OdkReleaseForm.Start start = start();
+
+        assertEquals("true", OdkReleaseForm.defaults(start).get(OdkReleaseForm.REFRESH));
+        assertTrue(OdkReleaseForm.request(start, chosen(start)).refreshesImports());
+    }
+
+    /**
      * F6: the form offers to release even when the release cannot be compared with the last
      * one - off unless ticked, after the box for a term that is gone - and the request carries
      * what was chosen.
@@ -217,6 +267,22 @@ class OdkReleaseFormTest {
         assertEquals("Release, with fresh imports - make clean, then make prepare_release "
                 + "VERSION=1.0.x REASONER=HermiT", OdkReleaseForm.lineUnder(start)
                         .apply(chosen(start, OdkReleaseForm.VERSION, "1.0.x")));
+    }
+
+    /**
+     * D1: a version-only release that refreshes the imports is two runs of make, and the line
+     * under the form shows both - the modules refreshed with their own IRIs, then the release
+     * built from them with the release's.
+     */
+    @Test
+    void aVersionOnlyRefreshShowsBothRuns() {
+        OdkReleaseForm.Start start = start();
+
+        assertEquals("Release, with fresh imports - make clean, then make refresh-imports "
+                + "VERSION=1.0.0, then make prepare_release VERSION=1.0.0 IMP=false "
+                + "ANNOTATE_ONTOLOGY_VERSION='annotate -V " + BASE + "/1.0.0 --annotation "
+                + "owl:versionInfo 1.0.0' REASONER=HermiT", OdkReleaseForm.lineUnder(start)
+                        .apply(chosen(start, OdkReleaseForm.SHAPE, BASE + "/<version>")));
     }
 
     /**

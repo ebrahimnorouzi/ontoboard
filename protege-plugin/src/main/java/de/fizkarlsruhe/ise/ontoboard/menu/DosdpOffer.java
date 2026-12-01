@@ -38,6 +38,16 @@ final class DosdpOffer {
         return DosdpTools.isMissingIn(test) ? test : null;
     }
 
+    /**
+     * The refusal, then what is downloaded and under which licence (G1, 1.156.0): DOSDP-Tools
+     * 0.19.3's own LICENSE, at its tag, is the MIT License.
+     */
+    static String question(String refusal) {
+        return refusal + " DOSDP-Tools " + DosdpTools.VERSION + " is open source under the MIT "
+                + "License (github.com/INCATools/dosdp-tools); it is downloaded from its "
+                + "release page, not bundled with OntoBoard.";
+    }
+
     /** What Release offers the download on, or null: its refusal, when that is the want of it. */
     static String forRelease(String refusal) {
         return DosdpTools.isMissingIn(refusal) ? refusal : null;
@@ -52,7 +62,8 @@ final class DosdpOffer {
      */
     static boolean ask(Component parent, String refusal, String title, boolean goesOnWithout) {
         Object[] options = {DOWNLOAD, goesOnWithout ? "Not now" : "Cancel"};
-        int answer = JOptionPane.showOptionDialog(parent, ReleaseAction.wrapped(refusal), title,
+        int answer = JOptionPane.showOptionDialog(parent, ReleaseAction.wrapped(question(refusal)),
+                title,
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
                 options[0]);
         return answer == 0 && GetToolDialog.installDosdpTools(parent);

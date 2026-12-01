@@ -67,6 +67,20 @@ public final class QualityReport {
      * <p>The starting point for the parameter dialog, so its defaults are the project's own rules
      * rather than ROBOT's.
      */
+    /**
+     * The file whose project's options apply to {@code ontologyFile} (A3, 1.156.0): for a release
+     * product - {@code pizza.owl} at a project's top, or a copy under {@code releases/<v>/} - its
+     * project's edit file, whose folder holds the configuration and {@code profile.txt}; otherwise
+     * the file itself. Read beside the product, the report had ROBOT's built-in profile and
+     * fail_on, and judged BFO's and PROV's terms with the project's own.
+     */
+    public static File optionsFileFor(File ontologyFile) {
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts.Product product = ontologyFile == null
+                ? null : de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts.of(ontologyFile);
+        return product == null || product.editFile() == null ? ontologyFile
+                : product.editFile();
+    }
+
     public static Map<String, String> optionsFor(File ontologyFile) {
         Map<String, String> options = ReportOperation.getDefaultOptions();
         File profile = profileBeside(ontologyFile);
@@ -141,6 +155,66 @@ public final class QualityReport {
             }
         }
         return own;
+    }
+
+    /**
+     * What ODK's report reads in an ODK project: {@code $(SRCMERGED)}, the edit file's own axioms
+     * and header - its imports taken out, {@code robot remove --select imports} - merged with
+     * {@code $(OTHER_SRC)}, the project's components and, with DOSDPs, its patterns' definitions
+     * (D21, 1.156.0). The menu's report read the edit file with every import and kept the project's
+     * namespaces, so it counted what no release counted and left out what every release did: the
+     * pizzeria rehearsal's 5 warnings against RELEASE.md's 8. Outside an ODK project, the ontology
+     * as it is open; and so on any failure here.
+     */
+    public static OWLOntology inputFor(OWLOntology open, File editFile) {
+        File folder = editFile == null ? null : editFile.getAbsoluteFile().getParentFile();
+        if (open == null || folder == null
+                || de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.yamlIn(folder) == null) {
+            return open;
+        }
+        try {
+            org.semanticweb.owlapi.model.OWLOntologyManager manager =
+                    org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager();
+            OWLOntology merged = manager.createOntology(open.getOntologyID());
+            manager.addAxioms(merged, open.getAxioms());
+            for (org.semanticweb.owlapi.model.OWLAnnotation header : open.getAnnotations()) {
+                manager.applyChange(new org.semanticweb.owlapi.model.AddOntologyAnnotation(
+                        merged, header));
+            }
+            for (File other : de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings
+                    .otherSources(folder)) {
+                OWLOntology part = OntologySource.loadLeavingOutMissingImports(
+                        org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager(),
+                        org.semanticweb.owlapi.model.IRI.create(other));
+                manager.addAxioms(merged, part.getAxioms(
+                        org.semanticweb.owlapi.model.parameters.Imports.INCLUDED));
+            }
+            return merged;
+        } catch (org.semanticweb.owlapi.model.OWLOntologyCreationException | RuntimeException
+                cannot) {
+            return open;
+        }
+    }
+
+    /**
+     * The annotation properties ODK's template declares, with a label, in every edit file:
+     * {@code dcterms:description}, {@code dcterms:license}, {@code dcterms:title}. Its report
+     * judges them as it judges the project's own terms (D21).
+     */
+    public static final java.util.List<String> ODK_DECLARED = java.util.Collections
+            .unmodifiableList(java.util.Arrays.asList("http://purl.org/dc/terms/description",
+                    "http://purl.org/dc/terms/license", "http://purl.org/dc/terms/title"));
+
+    /** The findings about one of {@link #ODK_DECLARED}, in their order. */
+    public static List<QualityFinding> aboutOdksDeclaredProperties(List<QualityFinding> findings) {
+        List<QualityFinding> about = new ArrayList<QualityFinding>();
+        for (QualityFinding finding : findings) {
+            String subject = finding.getSubject();
+            if (subject != null && ODK_DECLARED.contains(subject.trim())) {
+                about.add(finding);
+            }
+        }
+        return about;
     }
 
     /** Every violation ROBOT's default profile finds, most severe first. */

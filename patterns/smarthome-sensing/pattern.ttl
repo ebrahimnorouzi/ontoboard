@@ -14,7 +14,7 @@
 <http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_Sensing.owl> rdf:type owl:Ontology ;
                                                                               owl:imports <http://ecareathome-ontology.mpi.aass.oru.se/patterns/SmartHome_FeatureOfInterest.owl> ,
                                                                                           <http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl> ;
-                                                                              terms:description "Diagram (this article has no graphical representation)"^^xsd:string ;
+                                                                              terms:description "Represents sensing in a smart home: a sensing process implemented by a smart home sensor, which is part of a device and produces output observable at a time interval, with a minimum and a maximum value. The process describes a feature of interest, and a sensor configuration, the setting of the process and of the sensor, gives the observation type and the frequency."^^xsd:string ;
                                                                               terms:title "Smarthome Sensing Pattern"^^xsd:string ;
                                                                               cpannotationschema:coversRequirements "What is the output of the sensing process?"^^xsd:string ,
                                                                                                                     "What sensors are involved (implement) the sensing process?"^^xsd:string ,

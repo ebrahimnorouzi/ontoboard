@@ -1,7 +1,7 @@
 {
   "id": "smarthome-featureofinterest",
   "name": "Smarthome Featureofinterest Pattern",
-  "description": "Diagram | Competency Questions: | ...",
+  "description": "Represents a feature of interest in a smart home: an information object about a physical object and one of its properties - such as the pressure sensed on a couch or the electric current of a TV - which is what an observation is about.",
   "category": "behavioral",
   "domain": "iot",
   "scenarios": "A feature of interest can be \"the pressure sensed on the couch\" or \"the electric-current of the TV\".",
@@ -11,6 +11,7 @@
   "references": "https://ontologydesignpatterns.org/wiki/Submissions:SmartHome_FeatureOfInterest",
   "class_count": 3,
   "property_count": 3,
+  "description_source": "written for the OntoBoard library during the 1.156.0 review, from the source page's elements and the pattern's own axioms and comments; the upstream submission states none, only its page heading",
   "curated": [
     "header: dcterms:title \"Smarthome Featureofinterest Pattern\" - the library's name for the pattern",
     "header: dcterms:description - the library's description of the pattern",

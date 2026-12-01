@@ -76,10 +76,12 @@ Otherwise, if the battery is in critical level, then X go recharging itself.
   aff:hasTask :Recharge  .
 </pre>"""@en ;
                                        dc:title "Affordance Ontology"@en ;
+                                       dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
                                        j.0:coversRequirements "What are the tasks afforded in a certain situation?"@en ,
                                                               "Which is the strength of an Affordance?"@en ;
                                        j.0:hasIntent "To represent the model for supporting the action selection mechanism."@en ;
-                                       rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x13; term declared x5;
+                                       rdfs:comment """Curated by OntoBoard 1.156.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x14; term declared x6;
+- header: dcterms:license <https://creativecommons.org/licenses/by/4.0/> - https://raw.githubusercontent.com/luigi-asprino/MON/main/README.md
 Each change is listed under \"curated\" in the pattern's metadata.json in OntoBoard's pattern library."""@en .
 
 #################################################################
@@ -94,6 +96,11 @@ dc:description rdf:type owl:AnnotationProperty ;
 ###  http://purl.org/dc/elements/1.1/title
 dc:title rdf:type owl:AnnotationProperty ;
          rdfs:label "Title"@en .
+
+
+###  http://purl.org/dc/terms/license
+dcterms:license rdf:type owl:AnnotationProperty ;
+                rdfs:label "License"@en .
 
 
 ###  http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl#coversRequirements

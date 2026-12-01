@@ -33,6 +33,9 @@
     "label added: <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#hasType> \"has type\"@en - from its name",
     "label added: <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#hasValue> \"has value\"@en - from its name",
     "label added: <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#refersTo> \"refers to\"@en - from its name",
-    "label added: <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#represents> \"represents\"@en - from its name"
+    "label added: <http://www.semanticweb.org/holly2012/ontologies/2016/SGA_Pattern#represents> \"represents\"@en - from its name",
+    "header: dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> - https://raw.githubusercontent.com/HollyFerguson/Spatial-Graph-Adapter-Pattern/master/LICENSE",
+    "term declared: <http://purl.org/dc/terms/license> as an annotation property",
+    "label added: <http://purl.org/dc/terms/license> \"License\"@en - from the library's pattern actuation-actuator-effect"
   ]
 }

@@ -228,12 +228,47 @@ class CanvasSearchTest {
      */
     @Test
     void comingBackFromAnotherWindowKeepsWhatWasTyped() throws Exception {
+        comesBackAsItWas(new JTextField("egg bo"));
+    }
+
+    /**
+     * And on a Mac (1.156.0's first macOS run): there the box's own caret, macOS's look and feel's,
+     * selects everything in it whenever the focus arrives without a click - the window coming back
+     * included - so "iling" replaced "egg bo" there although this view's listener left the box
+     * alone. What the caret selected on the way in is undone.
+     */
+    @Test
+    void comingBackFromAnotherWindowKeepsWhatWasTypedOnAMac() throws Exception {
         JTextField find = new JTextField("egg bo");
+        find.setCaret(new SelectsAllWhenTheFocusArrives());
+        comesBackAsItWas(find);
+    }
+
+    /** A click into the box on a Mac still selects what it says, as anywhere else. */
+    @Test
+    void aClickIntoTheFindBoxOnAMacSelectsWhatItSays() throws Exception {
+        JTextField find = new JTextField("egg boiling");
+        find.setCaret(new SelectsAllWhenTheFocusArrives());
+        javax.swing.JPanel board = new javax.swing.JPanel();
+        javax.swing.JPanel view = new javax.swing.JPanel();
+        view.add(board);
+        view.add(find);
+        find.setCaretPosition(3);
+        CanvasSearch.selectAllOnFocus(find);
+        focusLeaves(find, board);
+        focusArrives(find, board);
+        find.replaceSelection("report");
+        assertEquals("report", find.getText());
+    }
+
+    /** "egg bo", away to another application and back, "iling"; then a dialog and back. */
+    private static void comesBackAsItWas(JTextField find) throws Exception {
         javax.swing.JPanel view = new javax.swing.JPanel();
         view.add(find);
         find.setCaretPosition(find.getText().length());
         CanvasSearch.selectAllOnFocus(find);
-        // Another application's window: Java names no component the focus came from.
+        // Another application's window: Java names no component the focus went to or came from.
+        focusLeaves(find, null);
         focusArrives(find, null);
         find.replaceSelection("iling");
         assertEquals("egg boiling", find.getText());
@@ -243,9 +278,39 @@ class CanvasSearchTest {
         find.setCaretPosition(find.getText().length());
         javax.swing.JPanel elsewhere = new javax.swing.JPanel();
         elsewhere.add(new JTextField());
+        focusLeaves(find, elsewhere.getComponent(0));
         focusArrives(find, elsewhere.getComponent(0));
         find.replaceSelection(" dataset");
         assertEquals("egg boiling dataset", find.getText());
+    }
+
+    /**
+     * The caret of macOS's look and feel as far as these tests go: when the focus arrives with the
+     * caret at either end and nothing selected, it selects everything. (It does not when a click
+     * brought the focus; these tests make none.)
+     */
+    private static final class SelectsAllWhenTheFocusArrives extends javax.swing.text.DefaultCaret {
+        @Override
+        public void focusGained(FocusEvent event) {
+            javax.swing.text.JTextComponent box = getComponent();
+            int end = box.getDocument().getLength();
+            int dot = getDot();
+            if (dot == getMark() && dot == 0) {
+                box.setCaretPosition(end);
+                box.moveCaretPosition(0);
+            } else if (dot == getMark() && dot == end) {
+                box.setCaretPosition(0);
+                box.moveCaretPosition(end);
+            }
+            super.focusGained(event);
+        }
+    }
+
+    /** The focus leaving {@code field} for {@code to}, as it does before it can come back. */
+    private static void focusLeaves(JTextField field, java.awt.Component to) {
+        for (java.awt.event.FocusListener listener : field.getFocusListeners()) {
+            listener.focusLost(new FocusEvent(field, FocusEvent.FOCUS_LOST, to == null, to));
+        }
     }
 
     /** The focus arriving in {@code field} from {@code from}, and whatever that queued run. */

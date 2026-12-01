@@ -211,6 +211,63 @@ class OdkYamlListTest {
         assertEquals(2, formats);
     }
 
+    // ---------- D3: the last item of a list, before the next key ----------
+
+    /**
+     * D3 (1.155.0 study walk): Remove entry on a list's last import product took the line after
+     * the list with it. snakeyaml ends a mapping item where the next key begins, so the cut ran to
+     * the end of that key's line - here {@code ontoboard_term_names}, a line OntoBoard's own
+     * opener writes.
+     */
+    @Test
+    void removingTheLastItemBeforeAScalarKeepsTheKey() {
+        String text = String.join("\n", "id: egg", "import_group:", "  products:", "    - id: bfo",
+                "      module_type: slme", "    - id: iao", "ontoboard_term_names: readable", "");
+
+        String after = OdkYaml.removeFrom(text, "import_group.products[1]");
+
+        assertEquals(String.join("\n", "id: egg", "import_group:", "  products:", "    - id: bfo",
+                "      module_type: slme", "ontoboard_term_names: readable", ""), after);
+    }
+
+    /** The same before a mapping, whose first line went and left its items under the list. */
+    @Test
+    void removingTheLastItemBeforeAMappingKeepsTheMapping() {
+        String text = String.join("\n", "import_group:", "  products:", "    - id: bfo",
+                "    - id: iao", "      mirror_from: http://purl.obolibrary.org/obo/iao.owl",
+                "namespaces:", "  - http://purl.obolibrary.org/obo/EGG_", "");
+
+        String after = OdkYaml.removeFrom(text, "import_group.products[1]");
+
+        assertEquals(String.join("\n", "import_group:", "  products:", "    - id: bfo",
+                "namespaces:", "  - http://purl.obolibrary.org/obo/EGG_", ""), after);
+        boolean namespace = false;
+        for (OdkYaml.Entry entry : OdkYaml.entriesIn(after)) {
+            namespace |= entry.getPath().equals("namespaces[0]");
+        }
+        assertTrue(namespace, "the result still parses, with its namespaces: " + after);
+    }
+
+    /** A middle item goes as it always did: its lines, and the next item stays. */
+    @Test
+    void removingAMiddleItemIsUnchanged() {
+        String after = OdkYaml.removeFrom(FILE, "import_group.products[0]");
+
+        assertEquals(String.join("\n",
+                "# The ODK configuration. Comments matter.",
+                "id: mwo",
+                "title: Materials Workflow Ontology",
+                "export_formats:",
+                "  - owl",
+                "  - obo          # kept for the legacy consumers",
+                "import_group:",
+                "  products:",
+                "    - id: ro",
+                "robot_report:",
+                "  fail_on: ERROR",
+                ""), after);
+    }
+
     // ---------- refusing rather than guessing ----------
 
     /** A path that is not a list is refused, not silently treated as one. */

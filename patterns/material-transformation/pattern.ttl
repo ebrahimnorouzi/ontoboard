@@ -15,6 +15,7 @@
                                                                              owl:imports <http://www.ontologydesignpatterns.org/schemas/cpannotationschema.owl> ,
                                                                                          <http://www.w3.org/2006/time> ;
                                                                              dcterms:description "To contextualize the transformation process from raw components and the required equipment to a final manufactured artifact."^^xsd:string ;
+                                                                             dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> ;
                                                                              dcterms:title "Material Transformation Pattern"^^xsd:string ;
                                                                              cpa:coversRequirements """What material resources were required to produce a product?
 Where did the transformation take place?
@@ -28,9 +29,10 @@ How much energy is required for the transformation to take place?""" ;
                                                                              cpa:scenarios """A pile of wood is transformed into ash by burning. 
 Emboddied energy involved in the process of mixing aggregate, water, cement and other binders to create concrete. 
 Materials required to construct a manufactured artifact such as a window (glass, wood, aluminum).""" ;
-                                                                             rdfs:comment """Curated by OntoBoard 1.155.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x10; term declared x8;
+                                                                             rdfs:comment """Curated by OntoBoard 1.156.0, so that the pattern passes ODK's quality report with its default profile, names every term with a label, and is consistent and coherent. Changes: label added x11; term declared x9;
 - header: dcterms:title \"Material Transformation Pattern\" - the library's name for the pattern
 - header: dcterms:description - the library's description of the pattern
+- header: dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> - https://raw.githubusercontent.com/Vocamp/MaterialTransformation/master/LICENSE
 Each change is listed under \"curated\" in the pattern's metadata.json in OntoBoard's pattern library."""@en ,
                                                                                           """There are two axioms that we need in this pattern but not expressible in OWL. 
 The first says that there is at least one of the input that is not in the output of the transformation, which cannot be expressed in FOL as the formula:
@@ -51,6 +53,11 @@ Thus, this OWL encoding does not contain any axiom expressing the above two.""" 
 ###  http://purl.org/dc/terms/description
 dcterms:description rdf:type owl:AnnotationProperty ;
                     rdfs:label "Description (DC terms)"@en .
+
+
+###  http://purl.org/dc/terms/license
+dcterms:license rdf:type owl:AnnotationProperty ;
+                rdfs:label "License"@en .
 
 
 ###  http://purl.org/dc/terms/title

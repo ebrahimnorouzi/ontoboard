@@ -145,4 +145,33 @@ class TermMinterReadableTest {
         assertFalse(TermMinter.forOntologyFile(new File(root, "plain.owl"), "Ada")
                 .isOdkProject(), "a file of its own, outside any ODK project");
     }
+
+    /**
+     * D12 (1.156.0): the readable-names text gave the egg's example - "'boiled egg' becomes
+     * BoiledEgg" - in every project, the pizza too. It gives one of the project's own classes,
+     * and a neutral one while the project has no labels. The new-project wizard, before there is
+     * a project, keeps its own.
+     */
+    @Test
+    void theExampleComesFromTheProjectsLabels() throws Exception {
+        TermMinter minter = readable();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        IRI base = IRI.create(NS + "PIZZA_0000003");
+        manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(base)));
+        manager.addAxiom(ontology, factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(),
+                base, factory.getOWLLiteral("pizza base", "en")));
+        OWLOntology empty = manager.createOntology();
+
+        String pizza = minter.describe(ontology);
+        String none = minter.describe(empty);
+
+        assertTrue(pizza.contains("'pizza base' becomes PizzaBase"), pizza);
+        assertFalse(pizza.contains("boiled egg"), pizza);
+        assertTrue(none.contains("'new term' becomes NewTerm"), none);
+        assertFalse(none.contains("boiled egg"), none);
+        assertEquals(java.util.Arrays.asList("pizza base", "PizzaBase"),
+                java.util.Arrays.asList(TermMinter.classExample(ontology)));
+        assertTrue(ProjectWizard.READABLE_BOX.contains("'boiled egg' a class BoiledEgg"),
+                ProjectWizard.READABLE_BOX);
+    }
 }

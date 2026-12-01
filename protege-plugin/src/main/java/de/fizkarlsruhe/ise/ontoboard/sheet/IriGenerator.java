@@ -272,6 +272,11 @@ public final class IriGenerator {
      */
     private final OWLOntology ontology;
     private final File ontologyFile;
+    /**
+     * How many identifiers of the sheets the prefix was read from end in no number and were not
+     * counted - said in {@link #describe} (D2, 1.156.0); 0 when the prefix is not the sheets'.
+     */
+    private int unnumbered;
 
     private IriGenerator(Source source, SheetBook book, Set<String> inTheOntology,
             IdRanges ranges, String editor, String prefix, int width, long firstNumber,
@@ -443,8 +448,12 @@ public final class IriGenerator {
                     + "display name in OntoBoard > Share > Collaboration..., or choose a different "
                     + "source.", moment);
         }
-        return new IriGenerator(source, book, inTheOntology, null, editor, namespace, 0, 0, 0,
-                "", moment, ontology, ontologyFile);
+        IriGenerator under = new IriGenerator(source, book, inTheOntology, null, editor,
+                namespace, 0, 0, 0, "", moment, ontology, ontologyFile);
+        if (namespace.equals(commonestStem(book, onlyThisSheet))) {
+            under.unnumbered = unnumberedIn(stemSourceOf(book, onlyThisSheet));
+        }
+        return under;
     }
 
     /** The fallback name {@link #editorName()} returns when nothing has said who is editing. */
@@ -491,33 +500,58 @@ public final class IriGenerator {
      * lands under the same prefix the sheet's other identifiers use rather than beside it.
      */
     private static String commonestStem(SheetBook book, String onlyThisSheet) {
-        Set<String> identifiers = onlyThisSheet == null ? everyIdentifierIn(book)
-                : identifiersIn(book, onlyThisSheet);
-        if (identifiers.isEmpty()) {
-            identifiers = everyIdentifierIn(book);
-        }
         Map<String, Integer> countFor = new LinkedHashMap<String, Integer>();
-        for (String each : identifiers) {
+        for (String each : stemSourceOf(book, onlyThisSheet)) {
             int end = each.length();
             while (end > 0 && Character.isDigit(each.charAt(end - 1))) {
                 end--;
             }
-            if (end == 0) {
+            // D2 (1.156.0): an identifier that ends in no number is no stem, as fromTheSheets
+            // has it. It was one: the whole of kg/egg_1__rawegg_1__boiled_6_minutes, put in
+            // front of every identifier a timestamp, a UUID or a label made (1.155.0 study).
+            if (end == each.length() || end == 0) {
                 continue;
             }
             String stem = each.substring(0, end);
             Integer seen = countFor.get(stem);
             countFor.put(stem, seen == null ? 1 : seen + 1);
         }
+        return commonestOf(countFor);
+    }
+
+    /** The identifiers a stem is read from: the one sheet's, or the folder's when it has none. */
+    private static Set<String> stemSourceOf(SheetBook book, String onlyThisSheet) {
+        Set<String> identifiers = onlyThisSheet == null ? everyIdentifierIn(book)
+                : identifiersIn(book, onlyThisSheet);
+        return identifiers.isEmpty() ? everyIdentifierIn(book) : identifiers;
+    }
+
+    /**
+     * The stem counted most. A tie goes to the shortest (D2, 1.156.0): where every identifier has
+     * a stem of its own, the first one read decided, so a long compound identifier could.
+     */
+    private static String commonestOf(Map<String, Integer> countFor) {
         String best = "";
         int most = 0;
         for (Map.Entry<String, Integer> each : countFor.entrySet()) {
-            if (each.getValue() > most) {
+            if (each.getValue() > most
+                    || (each.getValue() == most && each.getKey().length() < best.length())) {
                 most = each.getValue();
                 best = each.getKey();
             }
         }
         return best;
+    }
+
+    /** How many of these identifiers end in no number, and so gave no stem: said in the dialog. */
+    private static int unnumberedIn(Set<String> identifiers) {
+        int unnumbered = 0;
+        for (String each : identifiers) {
+            if (!each.isEmpty() && !Character.isDigit(each.charAt(each.length() - 1))) {
+                unnumbered++;
+            }
+        }
+        return unnumbered;
     }
 
     /**
@@ -638,14 +672,7 @@ public final class IriGenerator {
             Integer times = widths.get(digits.length());
             widths.put(digits.length(), times == null ? 1 : times + 1);
         }
-        String stem = "";
-        int most = 0;
-        for (Map.Entry<String, Integer> each : countFor.entrySet()) {
-            if (each.getValue() > most) {
-                most = each.getValue();
-                stem = each.getKey();
-            }
-        }
+        String stem = commonestOf(countFor);
         if (stem.isEmpty()) {
             return refused(Source.SHEET_PATTERN, book, inTheOntology, editor,
                     "These sheets have no identifier ending "
@@ -654,8 +681,11 @@ public final class IriGenerator {
                     + "Project > ID ranges...", moment);
         }
         int width = commonestKey(widthsFor.get(stem));
-        return new IriGenerator(Source.SHEET_PATTERN, book, inTheOntology, null, editor, stem,
-                width, highestFor.get(stem) + 1, Long.MAX_VALUE - 1, "", moment, null, null);
+        IriGenerator continuing = new IriGenerator(Source.SHEET_PATTERN, book, inTheOntology,
+                null, editor, stem, width, highestFor.get(stem) + 1, Long.MAX_VALUE - 1, "",
+                moment, null, null);
+        continuing.unnumbered = unnumberedIn(readFrom);
+        return continuing;
     }
 
     private static int commonestKey(Map<Integer, Integer> counts) {
@@ -767,24 +797,35 @@ public final class IriGenerator {
                         + " to " + mine.getUpper() + " allocated to " + editor + ". Next: "
                         + next;
             case SHEET_PATTERN:
-                return "Continuing " + prefix + " at " + width + " digits, from the sheets "
-                        + "themselves. Next: " + next;
+                return withUnnumbered("Continuing " + prefix + " at " + width + " digits, from "
+                        + "the sheets themselves. Next: " + next);
             case TIMESTAMP:
-                return "The moment this batch is minted, then 001, 002, 003 down the rows: "
-                        + next;
+                return withUnnumbered("The moment this batch is minted, then 001, 002, 003 down "
+                        + "the rows: " + next);
             case TIMESTAMP_AND_EDITOR:
-                return "The moment, the row number, and " + editor + ": " + next;
+                return withUnnumbered("The moment, the row number, and " + editor + ": " + next);
             case UUID_RANDOM:
-                return "A random UUID, which nothing can derive again: " + next;
+                return withUnnumbered("A random UUID, which nothing can derive again: " + next);
             case UUID_FROM_LABEL:
-                return "A UUID derived from each row's label, so the same label always gives the "
-                        + "same identifier. For \"" + EXAMPLE_LABEL + "\": " + next;
+                return withUnnumbered("A UUID derived from each row's label, so the same label "
+                        + "always gives the same identifier. For \"" + EXAMPLE_LABEL + "\": "
+                        + next);
             case LABEL_SLUG:
-                return "Each row's label, made safe for an IRI. For \"" + EXAMPLE_LABEL + "\": "
-                        + next;
+                return withUnnumbered("Each row's label, made safe for an IRI. For \""
+                        + EXAMPLE_LABEL + "\": " + next);
             default:
                 return prefix;
         }
+    }
+
+    /** The line, and how many of the sheets' identifiers its prefix did not count (D2). */
+    private String withUnnumbered(String line) {
+        if (unnumbered == 0) {
+            return line;
+        }
+        return line + " " + unnumbered + (unnumbered == 1
+                ? " identifier in these sheets does not end in a number, so it was not counted."
+                : " identifiers in these sheets do not end in a number, so they were not counted.");
     }
 
     /** A label to show the shape with, when the real one depends on the row. */

@@ -407,7 +407,7 @@ public final class TemplateDiscovery {
     }
 
     private static String sheets(int count) {
-        return count == 1 ? "1 sheet" : count + " sheets";
+        return de.fizkarlsruhe.ise.ontoboard.Counted.of(count, "sheet", "sheets");
     }
 
     private static String join(List<String> items) {

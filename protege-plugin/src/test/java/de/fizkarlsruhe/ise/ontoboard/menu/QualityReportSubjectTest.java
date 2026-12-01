@@ -109,4 +109,118 @@ class QualityReportSubjectTest {
         assertEquals(UNLABELLED + ": x",
                 QualityReportAction.messageShown(ontology, UNLABELLED + ": x", true));
     }
+
+    // ---------- a release product's window (A3, 1.156.0) ----------
+
+    private static void write(java.io.File file, String text) throws Exception {
+        file.getParentFile().mkdirs();
+        java.nio.file.Files.write(file.toPath(),
+                text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * A release product's findings showed IRIs for what an import brings: a base product holds
+     * no label for it. Labels come from the edit file with its imports - Protégé's own when it
+     * has it open, else read from disk through the project's catalog.
+     */
+    @Test
+    void findingsOnAReleaseProductShowLabelsFromTheEditFileWithItsImports(
+            @org.junit.jupiter.api.io.TempDir java.io.File root) throws Exception {
+        java.io.File folder = new java.io.File(root, "src/ontology");
+        write(new java.io.File(folder, "imports/bfo_import.owl"),
+                "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n"
+                + "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n"
+                + "Ontology(<https://example.org/pizza/imports/bfo_import.owl>\n"
+                + "Declaration(Class(obo:BFO_0000030))\n"
+                + "AnnotationAssertion(rdfs:label obo:BFO_0000030 \"object\"))\n");
+        write(new java.io.File(folder, "catalog-v001.xml"), "<?xml version=\"1.0\" "
+                + "encoding=\"UTF-8\" standalone=\"no\"?>\n<catalog prefer=\"public\" "
+                + "xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n  <uri name=\""
+                + "https://example.org/pizza/imports/bfo_import.owl\" uri=\"imports/"
+                + "bfo_import.owl\"/>\n</catalog>\n");
+        java.io.File edit = new java.io.File(folder, "pizza-edit.owl");
+        write(edit, "Ontology(<https://example.org/pizza.owl>\n"
+                + "Import(<https://example.org/pizza/imports/bfo_import.owl>)\n)\n");
+        write(new java.io.File(folder, "pizza-odk.yaml"), "id: pizza\nuribase: https://example.org\n");
+        java.io.File release = new java.io.File(root, "pizza-base.owl");
+        write(release, "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n"
+                + "Ontology(<https://example.org/pizza/pizza-base.owl>\n"
+                + "Declaration(Class(obo:BFO_0000030)))\n");
+        OWLOntology base = OWLManager.createOWLOntologyManager()
+                .loadOntologyFromOntologyDocument(release);
+        String object = "http://purl.obolibrary.org/obo/BFO_0000030";
+        assertEquals(object, QualityReportAction.subjectShown(base, object, true),
+                "the base product has no label for it");
+
+        OWLOntology fromDisk = QualityReportAction.labelSource(base, release,
+                java.util.Collections.<OWLOntology>emptyList());
+
+        assertEquals("object (BFO_0000030)",
+                QualityReportAction.subjectShown(fromDisk, object, true));
+        OWLOntologyManager protege = OWLManager.createOWLOntologyManager();
+        OWLOntology open = protege.createOntology(IRI.create("https://example.org/pizza.owl"));
+        protege.setOntologyDocumentIRI(open, IRI.create(edit.toURI()));
+        org.junit.jupiter.api.Assertions.assertSame(open, QualityReportAction.labelSource(base,
+                release, java.util.Collections.singletonList(open)), "Protégé's own, when open");
+        org.junit.jupiter.api.Assertions.assertSame(ontology, QualityReportAction.labelSource(
+                ontology, edit, java.util.Collections.<OWLOntology>emptyList()),
+                "an edit file is its own label source");
+    }
+
+    private static OWLOntology labelling(String ontologyIri, String... iriAndLabel)
+            throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLOntology made = manager.createOntology(IRI.create(ontologyIri));
+        for (int i = 0; i < iriAndLabel.length; i += 2) {
+            manager.addAxiom(made, factory.getOWLDeclarationAxiom(
+                    factory.getOWLClass(IRI.create(iriAndLabel[i]))));
+            if (iriAndLabel[i + 1] != null) {
+                manager.addAxiom(made, factory.getOWLAnnotationAssertionAxiom(
+                        factory.getRDFSLabel(), IRI.create(iriAndLabel[i]),
+                        factory.getOWLLiteral(iriAndLabel[i + 1])));
+            }
+        }
+        return made;
+    }
+
+    /**
+     * A release file's own label comes first - an old release under releases/1.0.0/ names a term
+     * as it was then, and the edit file may no longer have it - and the edit file with its
+     * imports gives what the release file has no label for.
+     */
+    @Test
+    void aReleaseFilesOwnLabelsComeFirstAndTheEditFileFillsIn() throws Exception {
+        String pizza = "https://example.org/PIZZA_0000001";
+        String object = "http://purl.obolibrary.org/obo/BFO_0000030";
+        OWLOntology release = labelling("https://example.org/pizza/releases/1.0.0/pizza.owl",
+                pizza, "margherita", object, null);
+        OWLOntology edit = labelling("https://example.org/pizza.owl",
+                pizza, "pizza margherita", object, "object");
+        java.util.List<OWLOntology> sources = java.util.Arrays.asList(release, edit);
+
+        assertEquals("margherita (PIZZA_0000001)",
+                QualityReportAction.subjectShown(sources, pizza, true));
+        assertEquals("object (BFO_0000030)",
+                QualityReportAction.subjectShown(sources, object, true));
+        assertEquals("margherita (PIZZA_0000001): object (BFO_0000030)",
+                QualityReportAction.messageShown(sources, pizza + ": " + object, true));
+        assertEquals(object, QualityReportAction.subjectShown(sources, object, false));
+    }
+
+    /** The window says where a release file's options, labels and own terms come from. */
+    @Test
+    void aReleaseFilesWindowSaysWhereItsOptionsComeFrom(
+            @org.junit.jupiter.api.io.TempDir java.io.File root) throws Exception {
+        java.io.File edit = new java.io.File(root, "src/ontology/pizza-edit.owl");
+        write(edit, "Ontology(<https://example.org/pizza.owl>)\n");
+        write(new java.io.File(root, "src/ontology/pizza-odk.yaml"), "id: pizza\n");
+        java.io.File release = new java.io.File(root, "pizza.owl");
+        write(release, "Ontology(<https://example.org/pizza.owl>)\n");
+
+        assertEquals("A release file: the project's options, labels and own terms come from "
+                + "src/ontology/pizza-edit.owl.", QualityReportAction.releaseFileNote(release));
+        assertEquals(null, QualityReportAction.releaseFileNote(edit), "an edit file");
+        assertEquals(null, QualityReportAction.releaseFileNote(null), "a file never saved");
+    }
 }

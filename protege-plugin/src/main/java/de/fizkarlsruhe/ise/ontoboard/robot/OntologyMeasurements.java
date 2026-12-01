@@ -158,6 +158,47 @@ public final class OntologyMeasurements {
     private OntologyMeasurements() {
     }
 
+    /** How a count of logical axioms is captioned wherever OntoBoard shows one (D9, 1.156.0). */
+    public static final String LOGICAL_AXIOMS = "logical axioms, imports included";
+
+    /**
+     * The logical axioms of an ontology and its imports, as ROBOT's metric counts them
+     * ({@code logical_axiom_count_incl}): each once, of the OWL API's TBox, RBox and ABox kinds,
+     * SWRL rules left out - {@link #rulesIncludingImports} counts those.
+     *
+     * <p>One number for History, a release's record and Compare (D9, 1.156.0). History counted with
+     * the OWL API, which takes a rule for a logical axiom, and said 277 for pizza 1.1.0 where its
+     * RELEASE.md said 273: the four were RO's rules for roles, functions and dispositions.
+     */
+    public static int logicalAxiomsIncludingImports(OWLOntology ontology) {
+        Set<org.semanticweb.owlapi.model.AxiomType<?>> kinds =
+                new java.util.HashSet<org.semanticweb.owlapi.model.AxiomType<?>>();
+        kinds.addAll(org.semanticweb.owlapi.model.AxiomType.TBoxAxiomTypes);
+        kinds.addAll(org.semanticweb.owlapi.model.AxiomType.RBoxAxiomTypes);
+        kinds.addAll(org.semanticweb.owlapi.model.AxiomType.ABoxAxiomTypes);
+        kinds.remove(org.semanticweb.owlapi.model.AxiomType.SWRL_RULE);
+        Set<org.semanticweb.owlapi.model.OWLAxiom> counted =
+                new java.util.HashSet<org.semanticweb.owlapi.model.OWLAxiom>();
+        for (OWLOntology each : ontology.getImportsClosure()) {
+            for (org.semanticweb.owlapi.model.OWLLogicalAxiom axiom : each.getLogicalAxioms()) {
+                if (kinds.contains(axiom.getAxiomType())) {
+                    counted.add(axiom);
+                }
+            }
+        }
+        return counted.size();
+    }
+
+    /** The SWRL rules of an ontology and its imports, each once: said beside the logical axioms. */
+    public static int rulesIncludingImports(OWLOntology ontology) {
+        Set<org.semanticweb.owlapi.model.OWLAxiom> rules =
+                new java.util.HashSet<org.semanticweb.owlapi.model.OWLAxiom>();
+        for (OWLOntology each : ontology.getImportsClosure()) {
+            rules.addAll(each.getAxioms(org.semanticweb.owlapi.model.AxiomType.SWRL_RULE));
+        }
+        return rules.size();
+    }
+
     /**
      * Measures {@code ontology}.
      *
