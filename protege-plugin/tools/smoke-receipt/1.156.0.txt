@@ -2,8 +2,8 @@ OntoBoard 1.156.0 - host smoke receipt
 
 The fixes release: what the 1.155.0 study's participants met, the licences of everything the
 plugin carries, the defects found while bringing the study and its presentations to 1.155.0, the
-twelve minor defects 1.155.0 left, and the limits the studies ran into. See WHAT THIS RELEASE
-ADDS.
+twelve minor defects 1.155.0 left, the limits the studies ran into, and what CI's first runs on
+macOS found. See WHAT THIS RELEASE ADDS.
 
 Produced on Windows 11 Pro (10.0.26100) with tools/smoke.ps1 and -Dontoboard.selftest=true, the
 verdict read from what Protege logged, in throwaway copies of the study's copies of the
@@ -12,18 +12,18 @@ maintainer's own installs were not read. And on Ubuntu 22.04 in WSL2 with tools/
 xvfb-run, in fresh installs of Protege's own Linux downloads. smoke.ps1 ran under Windows
 PowerShell 5.1 with -WaitSeconds 300, smoke.sh with --wait 300, and neither opened an ontology.
 
-  2026-11-29  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
-  2026-11-29  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx500M  PASS  check 11/11
-  2026-11-29  Windows  Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
-  2026-11-29  Linux    Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
-  2026-11-29  Linux    Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-01  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-01  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx500M  PASS  check 11/11
+  2026-12-01  Windows  Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-01  Linux    Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-01  Linux    Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
 
 The self-test's summary starts with the version it tested: "OntoBoard 1.156.0: 12 of 12 checks
 ran - 9 menu items, ODK's test run by OntoBoard itself and 2 tabs". Its item "Build (nothing
 installed)" makes a project from ODK v1.6.1's templates and runs ODK's test on it by OntoBoard
 itself - the reasoner, ODK's five checks, the quality report and the OWL profile - without
-starting any program: 2020 ms in the copy of 5.6.9 on Windows and 1435 ms in 5.5.0; 1437 ms in
-5.6.9 on Linux and 1060 ms in 5.5.0. In the Windows copy of 5.5.0 two other plugins of the
+starting any program: 872 ms in the copy of 5.6.9 on Windows and 1329 ms in 5.5.0; 646 ms in
+5.6.9 on Linux and 656 ms in 5.5.0. In the Windows copy of 5.5.0 two other plugins of the
 install, cellfie 2.2.4 and swrltab 2.1.3, failed to install; neither is OntoBoard's.
 
 The bundle's manifest is 1.155.0's but for the version and two changes. JUnit 4.13.1 and Hamcrest
@@ -37,9 +37,11 @@ exported packages.
 By hand, every window this release changed, in isolated copies of Protege 5.6.9 - on Windows (a
 copy of the study's copy of the maintainer's install, its own home and preferences, the screen at
 2x) and on Linux (Protege's own Linux download in WSL, under Xvfb, DejaVu Sans) - with the first
-candidate of this release (sha256 706a6a45...), which differs from this jar in three classes and
-their inner classes - the export's, Imported terms' and the board view's - and then those
-windows again with this jar:
+candidate of this release (sha256 706a6a45...), and the windows they fixed again with the second
+(sha256 126435a7...). The second differs from this jar in four classes and their inner classes,
+changed after CI's first runs on macOS (see WHAT THIS RELEASE ADDS): the board's Find box, the
+release's check of the reasoner, the board graph (by a method only the tests call) and the router
+of the board's lines.
 
   2026-11-28  Find terms in another ontology...: the Ontology box with its suggestions in a list
               under it, "iao" typed leaving IAO - documents, data and identifiers, its address in
@@ -60,45 +62,50 @@ The hand checks found two defects: the message for a selection that draws nothin
 line, 1,302 px wide on Linux and 1,191 on Windows, wider than a 1,280 px screen; and Imported
 terms' last column, 80 px, cut its heading - "Used in your axioms", the words this release gave
 it - to "Used in y...". Both are fixed, each with a test that failed first, and both windows were
-checked again with this jar:
+checked again with the second jar:
 
   2026-11-29  More > Export image... of The selection, one line selected (Linux): the message in
               three lines, its window 613 x 105 px.
   2026-11-30  The same on Windows, in the egg project the study's rehearsal had just built with
-              this jar: three lines, 641 x 144 px.
+              the second jar: three lines, 641 x 144 px.
   2026-11-29  Imported terms... (Linux), and 2026-11-30 (Windows): "Used in your axioms" whole.
 
-The study's two scenarios, rehearsed through Protege's menus and forms with this jar, in copies of
-the study's Protege 5.6.9 at -Xmx500M, as a double-clicked Protege.exe has it, on Windows, each
-from a new ODK project to its releases 1.0.0 and 1.1.0, with the facilitator's checks of the
-files: the egg boiling scenario on 2026-11-29, all 10 tasks passed; the pizzeria on BFO 2020 and
-NFDIcore on 2026-11-30, all 10 tasks passed, and the 6 tasks that take it further, to its
-release 1.2.0. No ERROR in Protege's log in either; Protege's No Id Range Found came up in no
-task.
+The study's two scenarios, rehearsed through Protege's menus and forms with the second jar, in
+copies of the study's Protege 5.6.9 at -Xmx500M, as a double-clicked Protege.exe has it, on
+Windows, each from a new ODK project to its releases 1.0.0 and 1.1.0, with the facilitator's
+checks of the files: the egg boiling scenario on 2026-11-29, all 10 tasks passed; the pizzeria on
+BFO 2020 and NFDIcore on 2026-11-30, all 10 tasks passed, and the 6 tasks that take it further,
+to its release 1.2.0. No ERROR in Protege's log in either; Protege's No Id Range Found came up in
+no task. They were not rehearsed again with this jar. Of its four changed classes, the router
+draws some of the board's lines elsewhere; the release asks the reasoner as before; the Find
+box's change acts only where the box itself selects everything as the focus comes back, as a
+Mac's does; and the board graph's new method only the tests call.
 
-The jar: sha256 126435a74d697ec5e6a4484efaaadffd3b700926383fa16f9847ed780e34a675, 68,449,878
-bytes, built on Windows by mvn -o -B clean package in a copy of this release's tree, which no IDE
-watched; it is the jar the smoke runs. The unit suite in that build, on Java 11: 6,605 tests, 1
-failure, 0 errors, 30 skipped. The failure was RealProjectsLiveTest's MWO case: MWO's own rule
-fetches PMDco from w3id.org, whose name could not be looked up then. It had passed in the three
-builds before, and the next day, in the same copy, its class passed (2 tests, 0 failures, its
-usual skip), as did the scaled run (15 tests at a scale of 1.5, 0 failures). The jar was then
-packaged from that build's classes, without a clean, and its own tests run against it: 27 tests,
-0 failures. The 30 skips: five of those 27, which a clean build reaches before the jar exists;
-the live tests without what they need - the collaboration server's 12 (no node_modules),
-DOSDP-Tools' 3 (not installed), the real projects' further development, 2 (asked for by a
-property), and one case each of RealProjectsLiveTest and MigrationLiveTest; PinchZoomTest, on a
-Mac only; KoncludeTest's and SettingsPanelTest's file-system cases, which run on CI's Linux job;
-two tests that write pictures only when asked; and ReleaseWorkflowTest's test of this receipt,
-written after the build.
+The jar: sha256 65b187358dedc143985900b12c0a8e72c2cb8ef61c6dc312b6357146085214a5, 68,452,698 bytes,
+built on Windows by mvn -o -B clean package in a copy of this release's tree, which no IDE watched;
+it is the jar the smoke runs. The unit suite in that build, on Java 11: 6,611 tests, 0 failures, 0
+errors, 29 skipped, and the scaled run, 15 tests at a scale of 1.5, 0 failures. The jar's own
+tests, run against it afterwards: 27 tests, 0 failures. The 29 skips: five of those 27, which a
+clean build reaches before the jar exists; the live tests without what they need - the
+collaboration server's 12 (no node_modules), DOSDP-Tools' 3 (not installed), the real projects'
+further development, 2 (asked for by a property), and one case each of RealProjectsLiveTest and
+MigrationLiveTest; PinchZoomTest, on a Mac only; KoncludeTest's and SettingsPanelTest's file-system
+cases, which run on CI's Linux job; and two tests that write pictures only when asked.
+ReleaseWorkflowTest read the receipt before this one in that build, and this one afterwards: 5
+tests, 0 failures.
 
 The release checks ran on the first candidate's tree: the board drawn as GitHub's Linux runner
 draws it, in DejaVu Sans - the layout and canvas tests, 81 classes, 549 tests, 0 failures; the
-dialogs measured in DejaVu Sans, 33 classes, 413 tests, 0 failures, 3 skipped. On Java 8,
-Protege 5.5.0's own 1.8.0_121: the licences, the release, the sheets and the export, 672 tests, 0
-failures, 5 skipped. On this jar's tree, in DejaVu Sans, the test classes of the two fixes and
-the board view's - ExportWholeBoardTest, ImportedTermsUsedTest, SchemaCanvasViewTest: 45 tests, 0
-failures, the fonts taken in each.
+dialogs measured in DejaVu Sans, 33 classes, 413 tests, 0 failures, 3 skipped. On Java 8, Protege
+5.5.0's own 1.8.0_121: the licences, the release, the sheets and the export, 672 tests, 0 failures,
+5 skipped. On the second jar's tree, in DejaVu Sans, the test classes of the two fixes and the
+board view's - ExportWholeBoardTest, ImportedTermsUsedTest, SchemaCanvasViewTest: 45 tests, 0
+failures, the fonts taken in each. On this jar's tree: the layout and canvas tests drawn in DejaVu
+Sans, 83 classes, 556 tests, 0 failures, the fonts taken in each; on Java 8, Protege 5.5.0's own
+1.8.0_121, the licences, the release, the sheets, the export, the router and the board's Find box,
+726 tests, 0 failures, 1 skipped; and the board's lines routed again from what CI's jobs and this
+machine wrote - the Mac's 163 boards, every board of Segoe UI and DejaVu Sans, and the five-pattern
+board in eight more fonts - each within PatternBoardsTest's rules.
 
 
 WHAT THIS RELEASE ADDS
@@ -129,8 +136,18 @@ WHAT THIS RELEASE ADDS
   editor declares the prefix its sheets use; opening a project whose ranges name others offers a
   block first; the engine runs update_patterns and public_release (through the GitHub CLI, after
   asking) - 755 of the 789 targets of ODK's 79 sample configurations without ODK's container.
-- CI loads the jar in Protege 5.6.9 and 5.5.0 on Linux and macOS as well as Windows; the release
-  checks draw the board and the dialogs as GitHub's Linux runner does.
+- CI loads the jar in Protege 5.6.9 and 5.5.0 on Linux as well as Windows, and in 5.6.9 on macOS,
+  where it runs the unit suite too; the release checks draw the board and the dialogs as GitHub's
+  Linux runner does.
+- What CI's first runs on macOS found, in five tests that had never run on a Mac: the board's Find
+  box keeps what was typed when Protege comes back from another window, as on Windows since
+  1.135.1 - on a Mac its own caret selected everything; a line keeps clear of other classes'
+  arrowheads, and off a subclass lane, where a way round costs no more - Helvetica Neue's boxes
+  had put a line through two arrowheads on five patterns imported together, and two lines on top
+  of each other on basicplan; the other two were the tests' own. Every pattern board a CI job
+  draws is written out as the router was given it, and routes here as it did there: the Mac's 163
+  boards, every board of Segoe UI and DejaVu Sans, and the five-pattern board in eight more fonts
+  are clean.
 - The release is the jar this receipt names: release.yml builds nothing, checks both jars' sha256
   against the line above, and takes a release that fails back to a draft.
 - A review of the whole branch found no critical defect, five important and nine minor; ten are
@@ -141,8 +158,10 @@ WHAT THIS RELEASE ADDS
 
 WHAT THIS RECEIPT DOES NOT COVER
 
-- macOS: this jar was not loaded on a Mac here; CI's smoke-macos job loads it in Protege 5.6.9
-  and 5.5.0 for macOS on the pull request.
+- macOS: this jar was not loaded on a Mac here; CI's smoke-macos job loads it in Protege 5.6.9 for
+  macOS on the pull request, and test-macos runs the unit suite there. The board's lines on a Mac
+  are checked here by routing again the boards the macOS job wrote; their labels, which JGraphX
+  places in a Mac's fonts, only there.
 - Real mouse input: the scripted runs send events to the components directly; focus, drag, the
   hover and the native file dialogs were not exercised with a real mouse on this jar. The hover
   tooltip's fix is tested in the unit suite.
