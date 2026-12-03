@@ -38,9 +38,9 @@ public final class FramedGroup {
      * <p><b>40, because that is what the rest of the board uses.</b> Reported as "so compact and
      * lots of concepts are packed", and measuring it showed the imported frame was the only
      * multi-node placement on the canvas that was tighter than every other one. {@code
-     * CanvasLayouts} uses {@code GRID_GAP = 40}, {@code LOOSE_PITCH_X = 200} with {@code
+     * CanvasLayouts} uses {@code LOOSE_PITCH_X = 200} with {@code
      * LOOSE_PITCH_Y = 100}, {@code NODE_PITCH = 200} and {@code RING_GAP = 200} - all of which are
-     * a 160x60 node with 40 around it. The grid layout, the unconnected-terms block, the circle,
+     * a 160x60 node with 40 around it. The unconnected-terms block, the circle,
      * the expand-neighbours rings and a drag from Protégé's tree therefore all land on a 200x100
      * stride. This was 28, giving 188x88: 30% less clear space, and the only stride off the
      * canvas's 20px snap grid, so a pattern's nodes lined up with nothing else on the board and

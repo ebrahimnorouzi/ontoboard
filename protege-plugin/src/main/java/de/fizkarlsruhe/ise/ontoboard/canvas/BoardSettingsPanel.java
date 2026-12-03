@@ -273,8 +273,7 @@ public final class BoardSettingsPanel extends JPanel {
                 "Hierarchical: superclasses above their subclasses, or on their left.");
         setting(form, at, "Spacing", choice(BoardLook.SPACING,
                 Arrays.asList("normal", "compact", "roomy"), Arrays.asList("normal", "compact", "roomy")),
-                "How far apart Hierarchical, Organic, Circle and Grid stand boxes. The Outline keeps "
-                        + "its own.");
+                "How far apart Hierarchical and Circle stand boxes. The Outline keeps its own.");
         setting(form, at, "Properties", choice(BoardLook.PROPERTIES,
                 Arrays.asList("rows and arrows (UML-like)", "boxes of their own"), Arrays.asList("rows", "boxes")),
                 "A data property a row in its class's box and an object property its arrows, or "

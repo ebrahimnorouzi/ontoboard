@@ -100,7 +100,9 @@ public class SchemaGraph extends mxGraph {
         // This is the snap step as well as the drawn pitch, so a board saved at odd coordinates
         // moves once on its next drag; no stored geometry is rewritten until then.
         setGridSize(20);
-        setEdgeLabelsMovable(false);
+        // A line's label can be dragged where somebody wants it (1.157.0, H6), and the board keeps
+        // it there: see CollaborativeGraphComponent.createHandler and labelPlace.
+        setEdgeLabelsMovable(true);
         setCellsMovable(true);
         // Both default to false in mxGraph. With the hierarchical layout's routing turned on
         // (CanvasLayouts) every edge carries absolute control points, so a dragged node otherwise
@@ -187,6 +189,71 @@ public class SchemaGraph extends mxGraph {
     }
 
     /**
+     * Draws the board in this look (1.157.0): its stylesheet, whether boxes are outlined and filled
+     * by namespace, and the room the router keeps round each label - 6 px when the look is roomy,
+     * where the router keeps 2.
+     */
+    public void useLook(BoardLook look) {
+        SchemaStyles.install(this, look);
+        colourByNamespace(!"kind".equals(look.get(BoardLook.OUTLINE_BY)),
+                "namespace".equals(look.get(BoardLook.FILL_BY)));
+        labelRoom = "roomy".equals(look.get(BoardLook.SPACING)) ? ROOMY_LABEL_AIR - 2 : 0;
+    }
+
+    /** The air a roomy look keeps round each label, in pixels (1.157.0, H6). */
+    static final double ROOMY_LABEL_AIR = 6;
+
+    /** How much more room than its chip a label is given, on each side. */
+    private double labelRoom;
+
+    /** The labels somebody put where they wanted them: the board's own map, read as it is. */
+    private Map<String, CanvasLayout.LabelLayout> keptLabels =
+            java.util.Collections.<String, CanvasLayout.LabelLayout>emptyMap();
+
+    /**
+     * Where a line's two ends stand: its source's x, y, w and h, then its target's; null for a cell
+     * that is not a line between two boxes.
+     */
+    public double[] endsOf(Object edge) {
+        Object source = edge == null ? null : getModel().getTerminal(edge, true);
+        Object target = edge == null ? null : getModel().getTerminal(edge, false);
+        com.mxgraph.model.mxGeometry from = source == null ? null : getModel().getGeometry(source);
+        com.mxgraph.model.mxGeometry to = target == null ? null : getModel().getGeometry(target);
+        if (from == null || to == null) {
+            return null;
+        }
+        return new double[] {from.getX(), from.getY(), from.getWidth(), from.getHeight(),
+            to.getX(), to.getY(), to.getWidth(), to.getHeight()};
+    }
+
+    /** Where every line's ends stand, by line: see {@link #endsOf}. */
+    public Map<String, double[]> lineEnds() {
+        Map<String, double[]> ends = new HashMap<String, double[]>();
+        for (Object cell : mxGraphModel.getChildCells(getModel(), getDefaultParent(), false, true)) {
+            String id = getIdForCell(cell);
+            double[] at = endsOf(cell);
+            if (id != null && at != null) {
+                ends.put(id, at);
+            }
+        }
+        return ends;
+    }
+
+    /** Whether a box's outline says its namespace, and whether its fill does (1.157.0, H6). */
+    private boolean outlineByNamespace = true;
+    private boolean fillByNamespace;
+
+    /**
+     * Whether boxes are outlined, and filled, in their namespace's colours rather than their kind's
+     * (1.157.0, H6). Outlined by namespace and filled by kind is the board as it was: the outline a
+     * look gave a kind never showed on a box, because the namespace's was drawn over it.
+     */
+    public void colourByNamespace(boolean outline, boolean fill) {
+        outlineByNamespace = outline;
+        fillByNamespace = fill;
+    }
+
+    /**
      * Draws the projection, changing only what changed.
      *
      * <p>It used to remove every cell and insert them all again: on a board of 660 terms, 1.2
@@ -197,7 +264,8 @@ public class SchemaGraph extends mxGraph {
      * given, where it used to be given a new one on every drawing.
      */
     public void render(Projection projection, CanvasLayout layout) {
-        PrefixColours colours = new PrefixColours(layout.prefixColors);
+        keptLabels = layout.labels;
+        PrefixColours colours = new PrefixColours(layout.prefixColors, layout.prefixFills);
         // How faded an imported term is drawn: the look's, as installed (1.155.0).
         int importedOpacity = mxUtils.getInt(getStylesheet().getStyles().get(SchemaStyles.IMPORTED),
                 mxConstants.STYLE_OPACITY, SchemaStyles.IMPORTED_OPACITY);
@@ -335,7 +403,8 @@ public class SchemaGraph extends mxGraph {
                 CanvasLayout.NodeLayout stored = layout.nodes.get(node.getId());
                 String label = de.fizkarlsruhe.ise.ontoboard.model.Curies.displayLabel(
                         node.getCurie(), node.getLabel(), node.getId());
-                String style = styleFor(node, colours, importedOpacity);
+                String style = styleFor(node, colours, importedOpacity, outlineByNamespace,
+                        fillByNamespace);
                 java.util.List<String> rows = node.getRows();
                 java.util.List<String> rowsWere = rowsBefore.containsKey(node.getId())
                         ? rowsBefore.get(node.getId()) : java.util.Collections.<String>emptyList();
@@ -762,6 +831,7 @@ public class SchemaGraph extends mxGraph {
                 new java.util.ArrayList<de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Link>();
         String placed = boxesOnTheBoard(boxes, frames);
         StringBuilder signature = new StringBuilder(placed);
+        java.util.List<double[]> keptChips = new java.util.ArrayList<double[]>();
         Object parent = getDefaultParent();
         java.awt.FontMetrics label = labelMetrics();
         for (int i = 0; i < getModel().getChildCount(parent); i++) {
@@ -777,6 +847,14 @@ public class SchemaGraph extends mxGraph {
             }
             String kind = baseStyleOf(cell);
             boolean hierarchy = isHierarchyLine(kind);
+            // Said whatever is routed, so that a label put somewhere draws the board again - on a
+            // board too busy to route its relations as well (1.157.0, H6).
+            CanvasLayout.LabelLayout kept = de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.kept(
+                    keptLabels, id, endsOf(cell));
+            if (kept != null) {
+                signature.append('K').append(id).append(kept.x).append(',').append(kept.y)
+                        .append('|');
+            }
             if (dense && !hierarchy) {
                 continue;
             }
@@ -785,7 +863,17 @@ public class SchemaGraph extends mxGraph {
             } else {
                 betweenFrames.remove(id);
             }
-            links.add(lineOf(cell, id, hierarchy, label));
+            if (kept != null) {
+                // Placed by somebody: the router leaves the label where it is, and keeps the other
+                // labels, and the lines, off it (1.157.0, H6).
+                double[] size = labelSizeOf(cell, label);
+                keptChips.add(new double[] {kept.x - size[0] / 2, kept.y - size[1] / 2,
+                    kept.x + size[0] / 2, kept.y + size[1] / 2});
+                links.add(new EdgeRouter.Link(id, getIdForCell(from), getIdForCell(to), hierarchy,
+                        0, 0));
+            } else {
+                links.add(lineOf(cell, id, hierarchy, label));
+            }
             signature.append(id).append('|');
         }
         String now = signature.toString();
@@ -809,7 +897,8 @@ public class SchemaGraph extends mxGraph {
         routedLines.clear();
         linesToRoute = links.size();
         Map<String, de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Route> found =
-                de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.route(boxes, frames, links, deadline);
+                de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.routeAround(boxes, frames, links,
+                        deadline, keptChips);
         cutShortAfter = found.size() < links.size() && EdgeRouter.now() > deadline ? budget
                 : Long.MIN_VALUE;
         for (Map.Entry<String, de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Route> routed
@@ -966,6 +1055,13 @@ public class SchemaGraph extends mxGraph {
      */
     private double[] labelPlace(Object edge) {
         String id = getIdForCell(edge);
+        // Where somebody put it, while both its ends stand where they stood (1.157.0, H6): on a
+        // board too busy to route as well, and over bends somebody placed.
+        CanvasLayout.LabelLayout kept = de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.kept(
+                keptLabels, id, endsOf(edge));
+        if (kept != null) {
+            return new double[] {kept.x, kept.y};
+        }
         EdgeRouter.Route route = id == null ? null
                 : routedLines.containsKey(id) ? routedLines.get(id) : shownLines.get(id);
         com.mxgraph.model.mxGeometry geometry = getModel().getGeometry(edge);
@@ -1170,17 +1266,25 @@ public class SchemaGraph extends mxGraph {
     /** A line as the router takes it: its two ends, whether it is the hierarchy, its label's size. */
     private EdgeRouter.Link lineOf(Object cell, String id, boolean hierarchy,
             java.awt.FontMetrics label) {
+        double[] size = labelSizeOf(cell, label);
+        return new EdgeRouter.Link(id, getIdForCell(getModel().getTerminal(cell, true)),
+                getIdForCell(getModel().getTerminal(cell, false)), hierarchy, size[0], size[1]);
+    }
+
+    /**
+     * A line's label as the router takes it, width and height: the chip as JGraphX draws it,
+     * measured - the text, its 2px spacing and the hairline round it, 6px wider and 5.3px taller
+     * than the text (the height was 1.3px short) - and the room a roomy look gives it (1.157.0).
+     * No width for a line without a label.
+     */
+    private double[] labelSizeOf(Object cell, java.awt.FontMetrics label) {
         String[] lines = convertValueToString(cell).split("\n");
         double wide = 0;
         for (String line : lines) {
             wide = Math.max(wide, label.stringWidth(line));
         }
-        // The chip as JGraphX draws it, measured: the text, its 2px spacing and the hairline
-        // round it - 6px wider and 5.3px taller than the text. The height was 1.3px short.
         double high = lines.length * label.getHeight();
-        return new EdgeRouter.Link(id, getIdForCell(getModel().getTerminal(cell, true)),
-                getIdForCell(getModel().getTerminal(cell, false)), hierarchy,
-                wide <= 0 ? 0 : wide + 6, high + 6);
+        return new double[] {wide <= 0 ? 0 : wide + 6 + 2 * labelRoom, high + 6 + 2 * labelRoom};
     }
 
     /** Whether a line of this kind is the hierarchy: a subclass, sub-property or type line. */
@@ -1647,7 +1751,7 @@ public class SchemaGraph extends mxGraph {
      */
     static String styleForTesting(CanvasNode node) {
         return styleFor(node, new PrefixColours(new java.util.HashMap<String, String>()),
-                SchemaStyles.IMPORTED_OPACITY);
+                SchemaStyles.IMPORTED_OPACITY, true, false);
     }
 
     /**
@@ -1655,7 +1759,8 @@ public class SchemaGraph extends mxGraph {
      * gets a distinguishable outline while the shape still says what kind of thing it is.
      * mxGraph reads {@code "styleName;key=value"} as style-plus-overrides.
      */
-    private static String styleFor(CanvasNode node, PrefixColours colours, int importedOpacity) {
+    private static String styleFor(CanvasNode node, PrefixColours colours, int importedOpacity,
+            boolean outlineByNamespace, boolean fillByNamespace) {
         // Border WEIGHT for a note, because every other channel is taken and says something
         // else: the shape says what kind of thing it is, the stroke colour says which namespace
         // it came from, and a dash would read as "inferred", which is what dashed edges mean two
@@ -1665,8 +1770,13 @@ public class SchemaGraph extends mxGraph {
         // came from stops mattering the moment the reasoner says it can have no instances, and a
         // modelling error visible only to somebody who knows which shade of blue to look for is
         // not visible.
-        String stroke = node.isUnsatisfiable()
-                ? SchemaStyles.UNSATISFIABLE_STROKE : colours.colourFor(node.getId());
+        // Outlined by kind, the stylesheet's outline for the kind shows (1.157.0, H6).
+        String stroke = node.isUnsatisfiable() ? SchemaStyles.UNSATISFIABLE_STROKE
+                : outlineByNamespace ? colours.colourFor(node.getId()) : null;
+        // Filled by namespace, each namespace's fill (1.157.0, H6). An unsatisfiable class is
+        // filled as the key shows it, which the board did not do.
+        String fill = node.isUnsatisfiable() ? SchemaStyles.UNSATISFIABLE_FILL
+                : fillByNamespace ? colours.fillFor(node.getId()) : null;
         boolean cls = node.getKind() == de.fizkarlsruhe.ise.ontoboard.model.NodeKind.CLASS;
         // A defined class has a badge as well as its label's ≡, which reads as = at 13 px.
         boolean defined = cls && node.getLabel() != null && node.getLabel().startsWith("≡ ");
@@ -1674,7 +1784,8 @@ public class SchemaGraph extends mxGraph {
         boolean rows = cls && !node.getRows().isEmpty();
         String shape = rows ? (defined ? RowsShape.DEFINED : RowsShape.NAME)
                 : defined ? DefinedClassShape.NAME : null;
-        return baseStyleFor(node) + ";strokeColor=" + stroke
+        return baseStyleFor(node) + (stroke == null ? "" : ";strokeColor=" + stroke)
+                + (fill == null ? "" : ";fillColor=" + fill)
                 + (shape == null ? "" : ";shape=" + shape)
                 + (rows ? ";" + mxConstants.STYLE_VERTICAL_ALIGN + "=" + mxConstants.ALIGN_TOP : "")
                 + (node.hasNote() || node.isUnsatisfiable()
@@ -1731,8 +1842,8 @@ public class SchemaGraph extends mxGraph {
      * <p>Not every such property's line. A board saved by an earlier build keeps its places until
      * it is arranged, and there a property whose domain is one class stands in the Object
      * properties frame, far from its class: its line waits for a selection, as it did, rather than
-     * crossing the board for good. So does the line of a property Hierarchical, Organic, Circle or
-     * Grid placed, or a hand moved away. Worked out again when a box has moved, changed size,
+     * crossing the board for good. So does the line of a property Hierarchical or Circle placed,
+     * or a hand moved away. Worked out again when a box has moved, changed size,
      * come or gone, and after every drawing.
      */
     private Set<String> domainLinesDrawnAlways() {
