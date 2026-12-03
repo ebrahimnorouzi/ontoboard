@@ -6055,7 +6055,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             } else {
                 // The arrangement the board's look lays it out in (1.155.0): a pattern's frame
                 // keeps its terms, and the rest is arranged under the frames.
-                CanvasLayouts.apply(graph, arrangementOf(look), look);
+                // Routed once, by the refresh at the end.
+                CanvasLayouts.apply(graph, arrangementOf(look), look, false);
                 sections = java.util.Collections
                         .<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Section>emptyList();
             }
@@ -8560,7 +8561,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
         // The outline since 1.131.0: the arrangement a board of the whole ontology is drawn in.
         BoardLook look = effectiveLook();
-        CanvasLayouts.apply(graph, arrangementOf(look), look);
+        // Routed once, by the refresh this is part of.
+        CanvasLayouts.apply(graph, arrangementOf(look), look, false);
         capturePositions();
     }
 

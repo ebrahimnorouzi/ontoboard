@@ -103,6 +103,35 @@ class EdgeRouterTest {
         assertTrue(orthogonal(line), Arrays.deepToString(line));
     }
 
+    /**
+     * A lane of the hierarchy keeps off a loop's label, as every other line does (1.157.0, H7). On
+     * the pizzeria arranged by Hierarchical, the is-a line from agent role up to role ran up its lane
+     * through "\u2200 has temporal part" on zero-dimensional temporal region: a loop is drawn first,
+     * and its label's room kept from every line searched round the board, but a lane was refused only
+     * for meeting another line.
+     */
+    @Test
+    void aLaneOfTheHierarchyKeepsOffALoopsLabel() {
+        EdgeRouter.Box role = box("role", 100, 40);
+        EdgeRouter.Box agentRole = box("agent role", 500, 400);
+        EdgeRouter.Box region = box("region", 300, 240);
+        EdgeRouter.Link loop = new EdgeRouter.Link("loop", "region", "region", false, 80, 16);
+        EdgeRouter.Link isA = new EdgeRouter.Link("is-a", "agent role", "role", true, 0, 0);
+        List<EdgeRouter.Box> boxes = Arrays.asList(role, agentRole, region);
+        assertNotNull(EdgeRouter.treeLane(agentRole, role, boxes), "agent role has a lane to role");
+
+        Map<String, EdgeRouter.Route> routes = EdgeRouter.route(boxes,
+                Collections.<EdgeRouter.Box>emptyList(), Arrays.asList(loop, isA));
+
+        EdgeRouter.Route around = routes.get("loop");
+        double[] chip = {around.labelX - 40, around.labelY - 8, 80, 16};
+        double[][] line = line(agentRole, routes.get("is-a"), role);
+        assertTrue(chip[0] < 480 && 480 < chip[0] + chip[2],
+                "the loop's label stands across the lane: " + Arrays.toString(chip));
+        assertFalse(crosses(line, chip), "the is-a line " + Arrays.deepToString(line)
+                + " runs through the loop's label " + Arrays.toString(chip));
+    }
+
     @Test
     void anArrowGoesRoundABoxInItsWay() {
         EdgeRouter.Box a = box("a", 0, 100);
@@ -570,5 +599,70 @@ class EdgeRouterTest {
                         40 + random.nextInt(80), 20));
             }
         }
+    }
+
+    /**
+     * A loop's label sits on its loop's far stretch, clear of its box (1.157.0, H6): the
+     * maintainer's "\u2200 continuant part of" on continuant had a small label that could not be
+     * read. A pin: no test drew a loop's label before.
+     */
+    @Test
+    void aLoopsLabelSitsOnItsLoop() {
+        EdgeRouter.Box continuant = box("continuant", 200, 200);
+        Map<String, EdgeRouter.Route> routes = EdgeRouter.route(Arrays.asList(continuant),
+                Collections.<EdgeRouter.Box>emptyList(), Arrays.asList(
+                        new EdgeRouter.Link("loop", "continuant", "continuant", false, 140, 16)));
+
+        EdgeRouter.Route loop = routes.get("loop");
+        double far = loop.bends.get(0)[0];
+        assertEquals(far, loop.labelX, 0.5, "on the far stretch: " + loop.bends);
+        double[] chip = {loop.labelX - 70, loop.labelY - 8, 140, 16};
+        assertFalse(covers(chip, continuant), Arrays.toString(chip));
+    }
+
+    /**
+     * A loop with no side of its box free - each taken by a neighbour - still keeps its label 2 px
+     * clear of its box (1.157.0, H6). Its tight form ran 20 px out, and a label centred there lay
+     * across the box's edge.
+     */
+    @Test
+    void aTightLoopsLabelKeepsClearOfItsBox() {
+        EdgeRouter.Box target = box("t", 400, 400);
+        List<EdgeRouter.Box> boxes = Arrays.asList(target,
+                new EdgeRouter.Box("right", 600, 380, 160, 80),
+                new EdgeRouter.Box("above", 400, 340, 160, 40),
+                new EdgeRouter.Box("below", 400, 460, 160, 40),
+                new EdgeRouter.Box("left", 200, 380, 160, 80));
+        Map<String, EdgeRouter.Route> routes = EdgeRouter.route(boxes,
+                Collections.<EdgeRouter.Box>emptyList(),
+                Arrays.asList(new EdgeRouter.Link("loop", "t", "t", false, 80, 16)));
+
+        EdgeRouter.Route loop = routes.get("loop");
+        double[] chip = {loop.labelX - 40, loop.labelY - 8, 80, 16};
+        double clear = Math.max(Math.max(target.x - (chip[0] + chip[2]), chip[0] - target.right()),
+                Math.max(target.y - (chip[1] + chip[3]), chip[1] - target.bottom()));
+        assertTrue(clear >= 2, "the label " + Arrays.toString(chip) + " is " + clear
+                + " px from its box, along " + loop.bends);
+    }
+
+    /**
+     * A label somebody put in a place of their own is an obstacle for the others (1.157.0, H6):
+     * the router places every other label round it, and lines keep off it as they keep off a loop's.
+     */
+    @Test
+    void aKeptLabelIsAnObstacle() {
+        EdgeRouter.Box a = box("a", 0, 100);
+        EdgeRouter.Box b = box("b", 560, 100);
+        double[] kept = {320, 110, 400, 130};
+
+        Map<String, EdgeRouter.Route> routes = EdgeRouter.routeAround(Arrays.asList(a, b),
+                Collections.<EdgeRouter.Box>emptyList(), Arrays.asList(arrow("r", "a", "b")),
+                EdgeRouter.now() + EdgeRouter.MOST_TIME, Collections.singletonList(kept));
+
+        EdgeRouter.Route r = routes.get("r");
+        double[] chip = {r.labelX - 40, r.labelY - 8, 80, 16};
+        assertFalse(chip[0] < kept[2] && chip[0] + chip[2] > kept[0] && chip[1] < kept[3]
+                && chip[1] + chip[3] > kept[1], "the label " + Arrays.toString(chip)
+                + " lies on the kept one");
     }
 }

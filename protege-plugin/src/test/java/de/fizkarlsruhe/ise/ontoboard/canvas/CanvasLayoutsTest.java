@@ -304,28 +304,6 @@ class CanvasLayoutsTest {
         assertTrue(CanvasLayouts.looseTermsPerRow(10, -500) >= 1);
     }
 
-    /**
-     * How many columns a grid uses.
-     *
-     * <p>It was a fixed four, which is defensible for a dozen terms and wrong for anything bigger:
-     * 120 terms in four columns is a 3000px strip, which is the hierarchy's own failure rotated
-     * ninety degrees.
-     */
-    @Test
-    void theGridGetsWiderAsTheBoardGrows() {
-        // The default pitch: 200 across, 100 down.
-        assertEquals(3, CanvasLayouts.gridColumns(6, 200, 100));
-        assertEquals(6, CanvasLayouts.gridColumns(31, 200, 100));
-        assertEquals(11, CanvasLayouts.gridColumns(120, 200, 100));
-        assertTrue(CanvasLayouts.gridColumns(120, 200, 100)
-                > CanvasLayouts.gridColumns(31, 200, 100),
-                "more terms must mean more columns, or the grid becomes a strip");
-        // Never more columns than there are terms to put in them, and never zero.
-        assertEquals(1, CanvasLayouts.gridColumns(1, 200, 100));
-        assertEquals(1, CanvasLayouts.gridColumns(0, 200, 100));
-        assertEquals(1, CanvasLayouts.gridColumns(10, 0, 0));
-    }
-
     /** And it still arranges the terms, or the exclusion has thrown out the point. */
     @Test
     void theTermsAreStillArrangedWhenAnnotationsArePresent() {
@@ -338,10 +316,38 @@ class CanvasLayoutsTest {
                 "the terms must still be laid out with a note and a frame on the board");
     }
 
+    /**
+     * Each name says what its arrangement is for (1.157.0, H7), keeping the first word by which the
+     * docs and the status line reach it.
+     */
     @Test
-    void everyAlgorithmHasAHumanReadableName() {
+    void everyNameSaysWhatItIsFor() {
+        List<String> names = new ArrayList<String>();
         for (CanvasLayouts.Algorithm algorithm : CanvasLayouts.Algorithm.values()) {
-            assertTrue(algorithm.getDisplayName().length() > 0);
+            names.add(algorithm.getDisplayName());
+        }
+        assertEquals(Arrays.asList("Outline - classes as a tree, properties by their class",
+                "Hierarchical - the SubClassOf tree, in layers",
+                "Circle - every related term on one ring"), names);
+    }
+
+    /**
+     * Only what passes the measures is offered (1.157.0, H7): Organic and Grid are taken out. On the
+     * pizzeria, Grid left 37 of 42 labels with another line through them in every run, and Organic,
+     * which starts from random places, came out differently each time and over the mark in four
+     * runs of five - see {@code EveryArrangementTest}.
+     */
+    @Test
+    void theMenuOffersOnlyArrangementsThatPassTheMeasures() {
+        List<String> offered = new ArrayList<String>();
+        for (CanvasLayouts.Algorithm algorithm : CanvasLayouts.Algorithm.values()) {
+            offered.add(algorithm.name());
+        }
+        assertEquals(Arrays.asList("SECTIONS", "HIERARCHICAL", "CIRCLE"), offered);
+        for (String[] setting : BoardLook.BOARD) {
+            if (setting[0].equals(BoardLook.ARRANGEMENT)) {
+                assertEquals(offered, Arrays.asList(setting).subList(1, setting.length));
+            }
         }
     }
 
@@ -356,30 +362,7 @@ class CanvasLayoutsTest {
                 "a hierarchical layout must place a subclass below its superclass");
     }
 
-    @Test
-    void gridLayoutKeepsEveryNodeAtNonNegativeCoordinates() {
-        SchemaGraph graph = stackedGraph();
-        CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.GRID);
-
-        for (String id : new String[] {PERSON, AGENT}) {
-            mxCell cell = (mxCell) graph.getCellForId(id);
-            assertTrue(cell.getGeometry().getX() >= 0);
-            assertTrue(cell.getGeometry().getY() >= 0);
-        }
-    }
-
-    /**
-     * {@code stackedGraph()} only has 2 nodes, which never wraps - {@link CanvasLayouts#gridColumns}
-     * gives 2 columns for 2 terms - and already sits at non-negative coordinates before the layout
-     * even runs, so
-     * {@link #gridLayoutKeepsEveryNodeAtNonNegativeCoordinates} alone cannot tell a real
-     * grid arrangement from a no-op. This test uses more nodes than a single row holds so
-     * wrapping is unavoidable, and checks the two properties a hand-rolled wrapping
-     * layout can actually get wrong: that a second row is produced at all, that positions
-     * within one row are distinct and increase left-to-right, and that re-running the
-     * same layout on the same graph is deterministic rather than reshuffling on every
-     * click.
-     */
+    /** Six terms and nothing relating them, every one at the board's corner. */
     private static SchemaGraph sixNodeGraph() {
         SchemaGraph graph = new SchemaGraph();
         CanvasLayout layout = new CanvasLayout();
@@ -391,51 +374,6 @@ class CanvasLayoutsTest {
         }
         graph.render(new Projection(nodes, Collections.<CanvasEdge>emptyList()), layout);
         return graph;
-    }
-
-    @Test
-    void gridLayoutWrapsToASecondRowAndIsDeterministic() {
-        SchemaGraph graph = sixNodeGraph();
-
-        CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.GRID);
-
-        double[] xs = new double[6];
-        double[] ys = new double[6];
-        for (int i = 0; i < 6; i++) {
-            mxCell cell = (mxCell) graph.getCellForId("http://example.org/tiny#N" + i);
-            xs[i] = cell.getGeometry().getX();
-            ys[i] = cell.getGeometry().getY();
-        }
-
-        // Two distinct rows, not "some y is positive": since 1.64.0 normalise puts the first row
-        // at y=40, so the old test passed without a second row existing at all.
-        boolean anyRowBeyondTheFirst = false;
-        for (double y : ys) {
-            if (y != ys[0]) {
-                anyRowBeyondTheFirst = true;
-                break;
-            }
-        }
-        assertTrue(anyRowBeyondTheFirst,
-                "6 nodes must wrap to a second row: " + java.util.Arrays.toString(ys));
-
-        for (int i = 1; i < xs.length; i++) {
-            if (ys[i] == ys[i - 1]) {
-                assertTrue(xs[i] > xs[i - 1],
-                        "nodes within the same row must have distinct, increasing x");
-            }
-        }
-
-        // Determinism: applying GRID again to the same graph must reproduce the same
-        // coordinates, not shuffle them - a real concern for a hand-written layout.
-        CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.GRID);
-        for (int i = 0; i < 6; i++) {
-            mxCell cell = (mxCell) graph.getCellForId("http://example.org/tiny#N" + i);
-            assertEquals(xs[i], cell.getGeometry().getX(), 0.0001,
-                    "GRID must be deterministic across repeat application");
-            assertEquals(ys[i], cell.getGeometry().getY(), 0.0001,
-                    "GRID must be deterministic across repeat application");
-        }
     }
 
     private static final String PATTERN_FRAME = SchemaGraph.FRAME_ID_PREFIX + "pattern-measurement";
@@ -696,11 +634,32 @@ class CanvasLayoutsTest {
     }
 
     /**
+     * Two bends on each line, as an arrangement before this one left them, or a person: since
+     * 1.157.0 no arrangement leaves a bend of its own (H7), and Hierarchical's were these tests'.
+     */
+    private static void bendByHand(SchemaGraph graph, String... lines) {
+        graph.getModel().beginUpdate();
+        try {
+            for (String line : lines) {
+                Object edge = graph.getCellForId(line);
+                mxGeometry bent = (mxGeometry) graph.getModel().getGeometry(edge).clone();
+                bent.setPoints(new ArrayList<com.mxgraph.util.mxPoint>(Arrays.asList(
+                        new com.mxgraph.util.mxPoint(900, 40),
+                        new com.mxgraph.util.mxPoint(900, 900))));
+                graph.getModel().setGeometry(edge, bent);
+            }
+        } finally {
+            graph.getModel().endUpdate();
+        }
+    }
+
+    /**
      * A line the arrangement moved an end of keeps no bend from an arrangement before it (1.135.1
      * review). Hierarchical, a frame drawn round egg boiling and planned process, Hierarchical
      * again: report moved to (40,766) while its arrow to egg boiling kept the first run's bends,
      * and was drawn through where report had been. Hierarchical routes only the lines between the
-     * terms it arranges; Circle and Grid route none, and kept every old bend.
+     * terms it arranges; Circle and Grid route none, and kept every old bend. Since 1.157.0 no
+     * arrangement leaves a bend of its own (H7): the old bends are put by hand.
      */
     @Test
     void aLineWithAMovedEndKeepsNoBendFromTheLastArrangement() {
@@ -711,7 +670,7 @@ class CanvasLayoutsTest {
             }
             SchemaGraph graph = reportAboutEggBoiling();
             CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.HIERARCHICAL);
-            assertFalse(bendsOf(graph, "rel|2").isEmpty(), "Hierarchical bends every line");
+            bendByHand(graph, LINES);
             mxGeometry process = graph.getModel().getGeometry(graph.getCellForId(E + "process"));
             mxGeometry boiling = graph.getModel().getGeometry(graph.getCellForId(E + "boiling"));
             double left = Math.min(process.getX(), boiling.getX()) - 20;
@@ -730,12 +689,10 @@ class CanvasLayoutsTest {
             if (!bendsOf(graph, "rel|2").isEmpty()) {
                 stale.add(algorithm + " left rel|2 (into the frame) with " + bendsOf(graph, "rel|2"));
             }
-            // Both ends moved: Hierarchical routed these again; nothing else routes a line.
-            if (algorithm != CanvasLayouts.Algorithm.HIERARCHICAL) {
-                for (String line : new String[] {"sub|3", "sub|4"}) {
-                    if (!bendsOf(graph, line).isEmpty()) {
-                        stale.add(algorithm + " left " + line + " with " + bendsOf(graph, line));
-                    }
+            // Both ends moved: no arrangement leaves a bend of its own on them (1.157.0, H7).
+            for (String line : new String[] {"sub|3", "sub|4"}) {
+                if (!bendsOf(graph, line).isEmpty()) {
+                    stale.add(algorithm + " left " + line + " with " + bendsOf(graph, line));
                 }
             }
         }
@@ -785,6 +742,7 @@ class CanvasLayoutsTest {
         for (boolean framed : new boolean[] {false, true}) {
             SchemaGraph graph = reportAboutEggBoiling();
             CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.HIERARCHICAL);
+            bendByHand(graph, LINES);
             if (framed) {
                 drawFrameRound(graph, E + "process", E + "boiling");
             }
@@ -840,7 +798,7 @@ class CanvasLayoutsTest {
                                 CanvasEdge.Kind.OBJECT_PROPERTY)));
         graph.render(projection, layout);
         CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.HIERARCHICAL);
-        assertFalse(bendsOf(graph, "sub|1").isEmpty(), "Hierarchical bends every line");
+        bendByHand(graph, LINES);
 
         java.util.Map<String, double[]> before = CanvasLayouts.boxesOf(graph);
         // The pattern's frame, planned with places for its two terms; nothing else keeps one.
@@ -867,15 +825,17 @@ class CanvasLayoutsTest {
 
     /**
      * Circle and Grid route no line, so on a board without frames too they keep none of the bends
-     * Hierarchical gave them (1.135.1 review): every line ran along Hierarchical's lanes.
+     * Hierarchical gave them (1.135.1 review): every line ran along Hierarchical's lanes. Since
+     * 1.157.0 Hierarchical gives none (H7): the bends are put by hand.
      */
     @Test
-    void withoutFramesCircleAndGridKeepNoBendFromHierarchical() {
+    void withoutFramesCircleKeepsNoBendFromHierarchical() {
         List<String> stale = new ArrayList<String>();
         for (CanvasLayouts.Algorithm algorithm : new CanvasLayouts.Algorithm[] {
-            CanvasLayouts.Algorithm.CIRCLE, CanvasLayouts.Algorithm.GRID}) {
+            CanvasLayouts.Algorithm.CIRCLE}) {
             SchemaGraph graph = reportAboutEggBoiling();
             CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.HIERARCHICAL);
+            bendByHand(graph, LINES);
             CanvasLayouts.apply(graph, algorithm);
             for (String line : LINES) {
                 if (!bendsOf(graph, line).isEmpty()) {
@@ -912,16 +872,89 @@ class CanvasLayoutsTest {
     }
 
     /**
-     * A board without frames is arranged as before: Hierarchical gives every line the bends of its
-     * own lanes, and nothing takes them off again.
+     * Hierarchical leaves every line to the board's router (1.157.0, H7). Its own bends ran the lines
+     * along lanes they shared, and a line with bends of its own is not drawn along its route, its
+     * label not where the router placed it: on the maintainer's board the labels stood far from
+     * their lines. No line keeps a bend, every line is routed, and every label is on its line.
      */
     @Test
-    void withoutFramesHierarchicalKeepsTheBendsItGivesEveryLine() {
+    void withoutFramesHierarchicalLeavesEveryLineToTheRouter() {
         SchemaGraph graph = reportAboutEggBoiling();
         CanvasLayouts.apply(graph, CanvasLayouts.Algorithm.HIERARCHICAL);
-        for (String line : new String[] {"sub|1", "sub|3", "sub|4", "rel|2"}) {
-            assertFalse(bendsOf(graph, line).isEmpty(), line + " lost the bends of its lane");
+        for (String line : LINES) {
+            assertTrue(bendsOf(graph, line).isEmpty(), line + " kept " + bendsOf(graph, line));
         }
+        assertTrue(graph.isFullyRouted(), "every line routed");
+        graph.getView().validate();
+        assertEquals(new ArrayList<String>(),
+                new BoardMeasures("report about egg boiling", graph).offTheirLine);
+    }
+
+    /**
+     * A board of more than {@link SchemaGraph#DENSE} relations, whose relations the board does not
+     * route, is arranged with every label on its line (1.157.0, H7): JGraphX's label layout, which
+     * every arrangement but the Outline ran, pushed them off, and nothing put them back.
+     */
+    @Test
+    void aDenseBoardIsArrangedWithItsLabelsOnTheirLines() {
+        List<String> off = new ArrayList<String>();
+        for (CanvasLayouts.Algorithm algorithm : CanvasLayouts.Algorithm.values()) {
+            SchemaGraph graph = denseBoard();
+            assertTrue(graph.isDense(), "more than " + SchemaGraph.DENSE + " relations");
+            CanvasLayouts.apply(graph, algorithm);
+            graph.getView().validate();
+            List<String> measured = new BoardMeasures("dense", graph).offTheirLine;
+            if (!measured.isEmpty()) {
+                off.add(algorithm + ": " + measured.size() + " off their line, " + measured);
+            }
+        }
+        assertTrue(off.isEmpty(), String.join("; ", off));
+    }
+
+    /**
+     * No arrangement moves a line's label away from it (1.157.0, H7): after each, on the study's egg
+     * board, no line carries an offset - which is what JGraphX's label layout wrote into it.
+     */
+    @Test
+    void noArrangementOffsetsALabelFromItsLine() throws Exception {
+        List<String> offset = new ArrayList<String>();
+        for (CanvasLayouts.Algorithm algorithm : CanvasLayouts.Algorithm.values()) {
+            SchemaGraph graph = StudyBoards.egg("T6").graph;
+            CanvasLayouts.apply(graph, algorithm);
+            for (Object edge : graph.getChildEdges(graph.getDefaultParent())) {
+                mxGeometry geometry = graph.getModel().getGeometry(edge);
+                if (geometry != null && geometry.getOffset() != null
+                        && (geometry.getOffset().getX() != 0 || geometry.getOffset().getY() != 0)) {
+                    offset.add(algorithm + " " + graph.getIdForCell(edge) + " "
+                            + geometry.getOffset());
+                }
+            }
+        }
+        assertTrue(offset.isEmpty(), offset.size() + " labels offset: " + offset);
+    }
+
+    /** 40 classes and 160 relations among them, each labelled: a board too busy to route. */
+    private static SchemaGraph denseBoard() {
+        List<CanvasNode> nodes = new ArrayList<CanvasNode>();
+        CanvasLayout layout = new CanvasLayout();
+        for (int i = 0; i < 40; i++) {
+            nodes.add(new CanvasNode(E + "c" + i, NodeKind.CLASS, "class " + i));
+            layout.nodes.put(E + "c" + i, new CanvasLayout.NodeLayout(60 + (i % 8) * 220,
+                    60 + (i / 8) * 140));
+        }
+        List<CanvasEdge> edges = new ArrayList<CanvasEdge>();
+        for (int i = 0; i < 160; i++) {
+            int from = i % 40;
+            int to = (i * 7 + 1) % 40;
+            if (to == from) {
+                to = (to + 1) % 40;
+            }
+            edges.add(new CanvasEdge("rel|" + i, E + "c" + from, E + "c" + to, "\u2203 r" + i,
+                    CanvasEdge.Kind.OBJECT_PROPERTY));
+        }
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(nodes, edges), layout);
+        return graph;
     }
 
     @Test
@@ -929,6 +962,7 @@ class CanvasLayoutsTest {
         for (CanvasLayouts.Algorithm algorithm : CanvasLayouts.Algorithm.values()) {
             CanvasLayouts.apply(new SchemaGraph(), algorithm);
         }
-        assertEquals(5, CanvasLayouts.Algorithm.values().length, "the outline was added in 1.131.0");
+        assertEquals(3, CanvasLayouts.Algorithm.values().length,
+                "the outline was added in 1.131.0, and Organic and Grid taken out in 1.157.0");
     }
 }
