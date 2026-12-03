@@ -118,6 +118,39 @@ class BoardSettingsPanelTest {
         assertTrue(fills.isEmpty(), "the board's own map");
     }
 
+    /** Line labels are small, normal or large (1.157.0, H6). */
+    @Test
+    void theLabelSizeIsASetting() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        assertEquals("normal", panel.shownValue(BoardLook.LABEL_SIZE));
+
+        panel.set(BoardLook.LABEL_SIZE, "large");
+
+        assertEquals(of(BoardLook.LABEL_SIZE, "large"), panel.personChanges());
+    }
+
+    /**
+     * Every setting shows in a preview of the open board (1.157.0, H6): the arrangement, the
+     * spacing, the label size, the outline and the fill each change what the preview draws.
+     */
+    @Test
+    void everySettingShowsInThePreview() throws Exception {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        panel.previewTheBoard(BoardPreviewTest.pizzeriaPreview());
+        String before = BoardPreviewTest.drawing(panel.previewGraph());
+
+        for (String[] change : new String[][] {{BoardLook.ARRANGEMENT, "HIERARCHICAL"},
+            {BoardLook.SPACING, "roomy"}, {BoardLook.LABEL_SIZE, "large"},
+            {BoardLook.OUTLINE_BY, "kind"}, {BoardLook.FILL_BY, "namespace"}}) {
+            panel.reset();
+            panel.set(change[0], change[1]);
+            assertTrue(!before.equals(BoardPreviewTest.drawing(panel.previewGraph())),
+                    change[0] + " " + change[1] + " left the preview as it was");
+        }
+    }
+
     @Test
     void theSettingsReadAt1024By768() throws Exception {
         BoardSettingsPanel panel = new BoardSettingsPanel(of("obClass.fill", "#FFF7E6"),
@@ -143,5 +176,118 @@ class BoardSettingsPanelTest {
                 layOut(child);
             }
         }
+    }
+
+    /** The namespaces Protégé showed in the maintainer's board, two with long IRIs. */
+    private static final String[] NAMESPACES = {
+        "http://www.ontologydesignpatterns.org/cp/owl/componency.owl#",
+        "https://ebrahimnorouzi.github.io/pizza-ontology/pizza.owl#",
+        "https://example.org/pizzabfo/", "https://nfdi.fiz-karlsruhe.de/ontology/",
+        "http://purl.obolibrary.org/obo/"};
+
+    /**
+     * A long namespace is named by its end in Board settings (1.157.0): its whole IRI widened the
+     * form until a scroll bar ran under it (Task 31's hand check). The IRI is in its tooltip.
+     */
+    @Test
+    void aLongNamespaceIsNamedByItsEnd() {
+        assertEquals("\u2026/pizza-ontology/pizza.owl#",
+                BoardSettingsPanel.shortName("https://ebrahimnorouzi.github.io/pizza-ontology/pizza.owl#"));
+        assertEquals("\u2026/cp/owl/componency.owl#",
+                BoardSettingsPanel.shortName("http://www.ontologydesignpatterns.org/cp/owl/componency.owl#"));
+        assertEquals("nfdi.fiz-karlsruhe.de/ontology/",
+                BoardSettingsPanel.shortName("https://nfdi.fiz-karlsruhe.de/ontology/"));
+        assertEquals("example.org/pizzabfo/", BoardSettingsPanel.shortName("https://example.org/pizzabfo/"));
+        assertEquals("obo:", BoardSettingsPanel.shortName("obo:"));
+    }
+
+    /**
+     * With the board's namespaces listed, the form still needs no scroll bar across. Laid out as
+     * Board settings opens it: JOptionPane packs its dialog to the panel's own size.
+     */
+    @Test
+    void longNamespacesKeepTheFormFromScrollingAcross() {
+        BoardSettingsPanel panel = withTheNamespaces();
+        panel.setSize(panel.getPreferredSize());
+        layOut(panel);
+
+        javax.swing.JScrollPane form = formOf(panel);
+        int wide = form.getViewport().getView().getPreferredSize().width;
+        int room = form.getViewport().getExtentSize().width;
+        assertTrue(wide <= room, "the form is " + wide + " px wide in " + room + " px");
+    }
+
+    /**
+     * In a wider font the form still needs no scroll bar across: its pane is as wide as the form
+     * (Task 46). GitHub's Linux runner draws Board settings in DejaVu Sans, where the form came to
+     * 643 px in a pane held at 560. Here its fonts are made 3 points larger, on any system. That the
+     * settings still fit a 1024x768 screen is {@link #theSettingsReadAt1024By768}'s, in the system's
+     * own fonts - DejaVu Sans on Linux, and in release-checks.ps1: a larger font than any system
+     * draws in would not fit, and is not asked to.
+     */
+    @Test
+    void inAWiderFontTheFormStillNeedsNoScrollBarAcross() {
+        BoardSettingsPanel panel = withTheNamespaces();
+        javax.swing.JScrollPane form = formOf(panel);
+        int before = form.getViewport().getView().getPreferredSize().width;
+        larger(form.getViewport().getView(), 3f);
+        panel.setSize(panel.getPreferredSize());
+        layOut(panel);
+
+        int wide = form.getViewport().getView().getPreferredSize().width;
+        int room = form.getViewport().getExtentSize().width;
+        assertTrue(wide > before, "the larger fonts widened the form: " + before + " -> " + wide);
+        assertTrue(wide <= room, "the form is " + wide + " px wide in " + room + " px");
+    }
+
+    private static BoardSettingsPanel withTheNamespaces() {
+        Map<String, String> names = new LinkedHashMap<String, String>();
+        Map<String, String> outlines = new LinkedHashMap<String, String>();
+        for (String namespace : NAMESPACES) {
+            names.put(namespace, namespace.endsWith("obo/") ? "obo:" : namespace);
+            outlines.put(namespace, "#2B7FD4");
+        }
+        return new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true, names, outlines,
+                Collections.<String, String>emptyMap());
+    }
+
+    private static javax.swing.JScrollPane formOf(BoardSettingsPanel panel) {
+        javax.swing.JScrollPane form = null;
+        for (java.awt.Component part : panel.getComponents()) {
+            if (part instanceof javax.swing.JScrollPane) {
+                form = (javax.swing.JScrollPane) part;
+            }
+        }
+        return form;
+    }
+
+    /** Every font in the component and inside it, made larger by the points given. */
+    private static void larger(java.awt.Component component, float points) {
+        java.awt.Font font = component.getFont();
+        if (font != null) {
+            component.setFont(font.deriveFont(font.getSize2D() + points));
+        }
+        if (component instanceof java.awt.Container) {
+            for (java.awt.Component child : ((java.awt.Container) component).getComponents()) {
+                larger(child, points);
+            }
+        }
+    }
+
+    /**
+     * The open board's preview is never drawn below half size, the smallest the board itself shows
+     * so that labels can be read: fitted to its pane, the pizzeria's came out at a quarter, and none
+     * of it could be read (Task 31's hand check). What does not fit scrolls.
+     */
+    @Test
+    void thePreviewIsNeverDrawnBelowHalfSize() throws Exception {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+
+        panel.previewTheBoard(BoardPreviewTest.pizzeriaPreview());
+
+        double scale = panel.previewGraph().getView().getScale();
+        assertTrue(scale >= 0.5, "drawn at " + scale);
     }
 }
