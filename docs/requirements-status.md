@@ -22,7 +22,7 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | Edit `<ontology>-odk.yaml` in Protégé | Yes | **Project → Project configuration…**, with ODK's own description of each key |
 | Declare imports and their module types | Yes | **Reuse → Import terms from a list…**, **Reuse → Refresh imports…** |
 | ODK's `make` targets | Yes | **Build and release → Build…** - by OntoBoard itself, in ODK's container or with ODK's tools |
-| Run your own scripts | Yes | **Project → Run a project script…** |
+| Run your own scripts | Yes | **Project → Project scripts…** - read, edit, make and run them |
 | ID ranges | Yes | **Project → ID ranges…** |
 | `src/metadata` for OBO Foundry | Partly | ODK writes it; **Check and test → Check project metadata** compares it; nothing edits it |
 | `make` not installed | Yes | **OntoBoard → Check requirements…**; OntoBoard runs ODK's targets without it |

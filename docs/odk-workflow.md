@@ -150,7 +150,7 @@ Up to 1.135 the wizard wrote a project of OntoBoard's own (a short Makefile call
 |---|---|---|
 | `src/ontology/` | ✅ | The edit file, the catalog, both Makefiles, `imports/` and the `-odk.yaml` are read and acted on (section 3) |
 | `src/sparql/` | ✅ | ODK's checks and your questions, run by *Check and test → SPARQL…* as `make test` runs them ([the two kinds of tests](#the-two-kinds-of-tests)) |
-| `src/scripts/` | ✅ | *Project → Run a project script…* runs one (below) |
+| `src/scripts/` | ✅ | *Project → Project scripts…* lists, edits and runs them (below) |
 | `src/metadata/` | 🔶 | The OBO Foundry registry entry. *Check and test → Check project metadata* compares it with the ontology; nothing edits it, since for a project not in the Foundry the build never reads it - [and three of four measured projects are not](limitations.md#roadmap) |
 | `src/templates/` | ✅ | ROBOT templates, opened in the **OntoBoard Sheets** tab (below) and built by *Knowledge graph → Build from sheets…* |
 
@@ -174,7 +174,9 @@ The project is the nearest folder above the file, at most four levels up, that h
 
 ### Running your own scripts
 
-*Project → Run a project script…* lists `src/scripts/` (or the Makefile's `SCRIPTSDIR`) and runs the script you pick, with arguments - in the container first, then a native ODK environment, then this machine, with a build's mount, working directory and heap settings. The interpreter comes from the `#!` line or the extension; a script with neither is listed but not offered. The exact command, the route and any warning, such as Windows line endings, are shown, and nothing starts until you agree. Arguments are split as a shell splits words (`"my file.owl"` is one) but not handed to a shell (the native-ODK route quotes each one), so a semicolon reaches the script as that character.
+*Project → Project scripts…* opens a window with the scripts in `src/scripts/` (or the Makefile's `SCRIPTSDIR`), each with what it is for: the comment under its `#!` line, or OntoBoard's words for ODK's own (`run-command.sh` is ODK's debugging shell, which make uses only with `ODK_DEBUG=yes`, and is not run on its own). A script's text is read-only until *Edit*; *Save* writes it back in its own encoding and line endings, keeping its executable bit, and never over a file that changed on disk. *New script…* makes one from a template - Python for `.py`, the shell for any other name - with the comment to fill in, and *Why scripts?* says what scripts are for.
+
+*Run* runs the selected script with arguments - in the container first, then a native ODK environment, then this machine, with a build's mount, working directory and heap settings. The interpreter comes from the `#!` line or the extension; a script with neither is listed, with *Run* off. The exact command, the route and any warning, such as Windows line endings, are shown, and nothing starts until you agree. Arguments are split as a shell splits words (`"my file.owl"` is one) but not handed to a shell (the native-ODK route quotes each one), so a semicolon reaches the script as that character.
 
 **Stop** kills a running script, build or git command, a build's container included; an in-process ROBOT operation cannot be interrupted. A script gets 15 minutes, a build 45.
 

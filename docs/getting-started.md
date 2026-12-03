@@ -54,7 +54,7 @@ fails, the result names the rule and the terms. See
 | | What is in it |
 |---|---|
 | *Start here: the guide...* | The steps from an idea to a released ontology |
-| *Project* | Start or open a project, turn an ontology into one; its configuration, ID ranges and scripts; *Update project files...* |
+| *Project* | Start or open a project, turn an ontology into one; its configuration, ID ranges and *Project scripts...*; *Update project files...* |
 | *Reuse* | Design patterns; terms from other ontologies; what each import brings |
 | *Terms* | Notes and discussion links; obsoleting, renaming and transforming; exporting terms |
 | *Knowledge graph* | Sheets of terms or data, a row each: edit, check, build terms or a knowledge graph from them |
