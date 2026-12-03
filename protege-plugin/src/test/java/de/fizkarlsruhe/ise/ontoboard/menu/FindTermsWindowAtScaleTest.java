@@ -4,6 +4,7 @@ import static de.fizkarlsruhe.ise.ontoboard.menu.FindTermsWindowTest.onTheEventT
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.robot.SourceHierarchy;
 import de.fizkarlsruhe.ise.ontoboard.robot.TermSearch;
@@ -107,7 +108,23 @@ class FindTermsWindowAtScaleTest {
 
     // ------------------------------------------------------------------------------------- helpers
 
+    /**
+     * Only on a screen that can show a window of {@code size} whole. A larger one is cut to the
+     * screen - Windows caps a window near the screen's size, macOS fits it after its first layout
+     * - and its parts are then measured at another size: on GitHub's Windows runner at 1.5, the
+     * tree was 57 px tall at 1,280 x 800 and at 1,280 x 680 alike, and on its Mac a window opened
+     * at 1,280 x 800 gave Project scripts' output 96 px (PR #46).
+     */
+    static void shownWhole(Dimension size) {
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getMaximumWindowBounds();
+        assumeTrue(size.width <= usable.width && size.height <= usable.height, "this screen "
+                + "leaves " + usable.width + " x " + usable.height + " at this scale, too little "
+                + "for a window of " + size.width + " x " + size.height);
+    }
+
     private void opened(Dimension size) throws Exception {
+        shownWhole(size);
         onTheEventThread(() -> {
             frameAt(size);
             window.show(index, trees, new ChosenTerms().sourceFor(nfdicore,
