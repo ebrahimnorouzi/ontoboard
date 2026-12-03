@@ -293,6 +293,13 @@ public final class ProcessRunner {
         }
     }
 
+    /**
+     * How many lines the outcome keeps of a command whose lines all went to a sink (1.157.0):
+     * the last ones, enough for {@link Outcome#lastMeaningfulLine()}. A project script printing
+     * for minutes was held in memory line by line, while its window showed the last 4,000.
+     */
+    static final int KEPT_WITH_A_SINK = 1000;
+
     /** Told about each line as it arrives, so a long build is not a frozen dialog. */
     public interface Sink {
         void line(String text);
@@ -348,8 +355,9 @@ public final class ProcessRunner {
                     // Going to be waited on regardless.
                 }
 
-                final List<String> collected = Collections.synchronizedList(
-                        new ArrayList<String>());
+                // Every line, or with a sink that has them all, the last of them.
+                final java.util.Deque<String> collected = new java.util.ArrayDeque<String>();
+                final int keep = sink == null ? Integer.MAX_VALUE : KEPT_WITH_A_SINK;
                 final Process running = process;
                 Thread drain = new Thread(new Runnable() {
                     @Override
@@ -360,7 +368,12 @@ public final class ProcessRunner {
                             try {
                                 String line;
                                 while ((line = reader.readLine()) != null) {
-                                    collected.add(line);
+                                    synchronized (collected) {
+                                        if (collected.size() == keep) {
+                                            collected.removeFirst();
+                                        }
+                                        collected.addLast(line);
+                                    }
                                     if (sink != null) {
                                         sink.line(line);
                                     }
@@ -443,7 +456,7 @@ public final class ProcessRunner {
         return outcome;
     }
 
-    private static List<String> snapshot(List<String> collected) {
+    private static List<String> snapshot(java.util.Deque<String> collected) {
         synchronized (collected) {
             return new ArrayList<String>(collected);
         }
