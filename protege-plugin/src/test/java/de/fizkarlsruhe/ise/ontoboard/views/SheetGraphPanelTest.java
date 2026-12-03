@@ -9,17 +9,23 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import de.fizkarlsruhe.ise.ontoboard.Counted;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetGraph;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -109,8 +115,15 @@ class SheetGraphPanelTest {
     /** A pane on screen, drawing what {@code build} gives, the current sheet "pizzas". */
     private SheetGraphPanel shown(java.util.function.Supplier<SheetGraph> build,
             List<SheetGraph.SheetRow> wentTo) throws Exception {
+        return shown(build, wentTo, () -> "pizzas");
+    }
+
+    /** A pane on screen, drawing what {@code build} gives, the editor showing {@code here}. */
+    private SheetGraphPanel shown(java.util.function.Supplier<SheetGraph> build,
+            List<SheetGraph.SheetRow> wentTo, java.util.function.Supplier<String> here)
+            throws Exception {
         return onTheEventThread(() -> {
-            SheetGraphPanel panel = new SheetGraphPanel(build, wentTo::add, () -> "pizzas");
+            SheetGraphPanel panel = new SheetGraphPanel(build, wentTo::add, here);
             frame = new JFrame("Graph");
             frame.setContentPane(panel);
             frame.setSize(640, 680);
@@ -128,6 +141,48 @@ class SheetGraphPanelTest {
             return null;
         });
         assertTrue(done.await(60, TimeUnit.SECONDS), "drawn within a minute");
+    }
+
+    /** The pizzeria's sheets with every row built, and {@code more} pizzas on "pizzas". */
+    private static Map<String, List<List<String>>> withPizzas(int more) {
+        Map<String, List<List<String>>> sheets = sheets();
+        sheets.get("pizzas").remove(3);
+        for (int i = 0; i < more; i++) {
+            sheets.get("pizzas").add(new ArrayList<String>(java.util.Arrays.asList("ex:pizzas" + i,
+                    "pizzas " + i, "ex:Pizza")));
+        }
+        return sheets;
+    }
+
+    /** How many boxes the pane's graph holds. */
+    private static int boxesDrawn(SheetGraphPanel panel) {
+        return panel.graph().getChildVertices(panel.graph().getDefaultParent()).length;
+    }
+
+    /** The ids of the boxes the pane's graph holds, those the drawing failed to take away too. */
+    private static Set<String> boxIds(SheetGraphPanel panel) {
+        Set<String> ids = new HashSet<String>();
+        for (Object box : panel.graph().getChildVertices(panel.graph().getDefaultParent())) {
+            ids.add(panel.graph().getIdForCell(box));
+        }
+        return ids;
+    }
+
+    /** The drop-down above the graph that chooses the sheets to draw. */
+    @SuppressWarnings("unchecked")
+    private static JComboBox<String> sheetChooser(Container in) {
+        for (Component child : in.getComponents()) {
+            if (child instanceof JComboBox) {
+                return (JComboBox<String>) child;
+            }
+            if (child instanceof Container) {
+                JComboBox<String> deeper = sheetChooser((Container) child);
+                if (deeper != null) {
+                    return deeper;
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean hasCellStartingWith(SheetGraphPanel panel, String prefix) {
@@ -238,6 +293,99 @@ class SheetGraphPanelTest {
         });
     }
 
+    /**
+     * 1.157.0's review, finding 2: a sheet chosen above was drawn whole, however large - projected,
+     * laid out and routed on the event thread each time the pane drew - and a sheet of thousands
+     * of rows froze Protégé. Above 500 boxes it is not drawn, the drawing before it does not stay
+     * as if it were this one, and the pane says why and what helps.
+     */
+    @Test
+    void aChosenSheetOfMoreThanFiveHundredBoxesIsNotDrawn() throws Exception {
+        SheetGraph graph = built(withPizzas(510));
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>(),
+                () -> "toppings");
+        drawn(panel);
+        int boxes = graph.onCanvas(false, "pizzas").size();
+
+        onTheEventThread(() -> {
+            assertNotNull(panel.graph().getCellForId(EX + "basil"), "the toppings, drawn first");
+            sheetChooser(panel).setSelectedItem("pizzas");
+            assertEquals(0, boxesDrawn(panel), "pizzas, " + boxes + " boxes, is drawn, or the "
+                    + "toppings stay");
+            String said = panel.said();
+            assertTrue(said.contains("pizzas") && said.contains(Counted.of(boxes, "box", "boxes"))
+                    && said.contains("500") && said.contains("not drawn"), said);
+            assertTrue(said.contains("Choose another sheet above"), said);
+            assertFalse(said.contains("Show the ontology"), "it is off: " + said);
+            return null;
+        });
+    }
+
+    /**
+     * Found by finding 2's test: the graph is read-only, so its boxes cannot be deleted, and the
+     * drawing takes a box no longer wanted away by deleting it - the sheet drawn before stayed
+     * among the boxes of the sheet chosen, as if they were its own.
+     */
+    @Test
+    void anotherSheetChosenLeavesNoBoxOfTheSheetBefore() throws Exception {
+        SheetGraph graph = built(sheets());
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>());
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            sheetChooser(panel).setSelectedItem("toppings");
+            assertTrue(boxIds(panel).contains(EX + "basil"), boxIds(panel).toString());
+            sheetChooser(panel).setSelectedItem("pizzas");
+            assertFalse(boxIds(panel).contains(EX + "basil"),
+                    "basil, a topping no pizza has, is still drawn: " + boxIds(panel));
+            assertTrue(boxIds(panel).contains(EX + "margherita"));
+            return null;
+        });
+    }
+
+    /** Finding 2: all the sheets fall back to the current one - not when it is above 500 too. */
+    @Test
+    void aCurrentSheetOfMoreThanFiveHundredBoxesIsNotDrawnInItsPlace() throws Exception {
+        SheetGraph graph = built(withPizzas(510));
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>());
+
+        drawn(panel);
+
+        int boxes = graph.onCanvas(false, "pizzas").size();
+        onTheEventThread(() -> {
+            assertEquals(0, boxesDrawn(panel), "pizzas, the current sheet, " + boxes + " boxes");
+            String said = panel.said();
+            assertTrue(said.contains("pizzas") && said.contains(Counted.of(boxes, "box", "boxes"))
+                    && said.contains("500") && said.contains("not drawn"), said);
+            return null;
+        });
+    }
+
+    /**
+     * Finding 2: with no current sheet to fall back to, all the sheets were drawn, however many.
+     * Show the ontology adds boxes, so turning it off is said to help when it is on.
+     */
+    @Test
+    void allTheSheetsAboveFiveHundredBoxesWithNoCurrentSheetAreNotDrawn() throws Exception {
+        SheetGraph graph = built(withPizzas(510));
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>(),
+                () -> null);
+
+        drawn(panel);
+
+        int boxes = graph.onCanvas(false, null).size();
+        onTheEventThread(() -> {
+            assertEquals(0, boxesDrawn(panel), "the sheets, " + boxes + " boxes");
+            String said = panel.said();
+            assertTrue(said.contains("The sheets") && said.contains(Counted.of(boxes, "box",
+                    "boxes")) && said.contains("500") && said.contains("not drawn"), said);
+            panel.showTheOntology().doClick();
+            assertEquals(0, boxesDrawn(panel));
+            assertTrue(panel.said().contains("Show the ontology"), panel.said());
+            return null;
+        });
+    }
+
     @Test
     void theRowsNotDrawnAreListedAndLeadToTheirRow() throws Exception {
         SheetGraph graph = built(sheets());
@@ -270,6 +418,56 @@ class SheetGraphPanelTest {
         });
         assertEquals("toppings", wentTo.get(0).sheet());
         assertEquals(4, wentTo.get(0).row());
+    }
+
+    /** Task 23's hand check: an empty list of rows not drawn took the graph's room. */
+    @Test
+    void theListOfRowsNotDrawnIsHiddenWhenEveryRowIsDrawn() throws Exception {
+        Map<String, List<List<String>>> clean = sheets();
+        clean.get("pizzas").remove(3);
+        SheetGraph graph = built(clean);
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>());
+
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            assertFalse(javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class,
+                    panel.notDrawn()).isVisible(), "nothing to list, so no list");
+            return null;
+        });
+    }
+
+    /**
+     * Task 23's hand check: on pizza-bfo's knowledge graph, with the ontology shown, the pane
+     * first showed the graph's top left corner, where no box was: the hierarchy's top sat far
+     * to the right. The first view is the topmost box.
+     */
+    @Test
+    void theFirstViewShowsTheTopOfTheGraph() throws Exception {
+        Map<String, List<List<String>>> wide = sheets();
+        for (int i = 0; i < 300; i++) {
+            wide.get("pizzas").add(new ArrayList<String>(java.util.Arrays.asList("ex:pizzas" + i,
+                    "pizzas " + i, "ex:Pizza")));
+        }
+        SheetGraph graph = built(wide);
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>());
+
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            com.mxgraph.view.mxCellState top = null;
+            for (Object cell : panel.graph().getChildVertices(panel.graph().getDefaultParent())) {
+                com.mxgraph.view.mxCellState state = panel.graph().getView().getState(cell);
+                if (state != null && (top == null || state.getY() < top.getY())) {
+                    top = state;
+                }
+            }
+            assertNotNull(top);
+            java.awt.Rectangle seen = panel.board().getViewport().getViewRect();
+            assertTrue(seen.intersects(top.getRectangle()), "the topmost box, at "
+                    + top.getRectangle() + ", is in view: " + seen);
+            return null;
+        });
     }
 
     @Test
