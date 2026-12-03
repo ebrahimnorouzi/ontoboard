@@ -50,11 +50,8 @@ public final class TermChoices {
         private final boolean fits;
         private final String scope;
         private final int order;
-        private final String foldedLabel;
-        private final String foldedIdentifier;
-        private final String foldedShortForm;
-        /** Where, in {@link #foldedLabel}, each word after the first begins. */
-        private final int[] wordStarts;
+        /** Its names folded once, for the ranking the sheets' suggestions share (1.157.0). */
+        private final de.fizkarlsruhe.ise.ontoboard.sheet.FoldedName name;
 
         Entry(IRI iri, String label, String identifier, String source, boolean fits,
                 String scope, int order) {
@@ -65,10 +62,8 @@ public final class TermChoices {
             this.fits = fits;
             this.scope = scope;
             this.order = order;
-            this.foldedLabel = LabelIndex.loosen(label);
-            this.foldedIdentifier = LabelIndex.loosen(identifier);
-            this.foldedShortForm = LabelIndex.loosen(iri.getShortForm());
-            this.wordStarts = wordStartsOf(label);
+            this.name = new de.fizkarlsruhe.ise.ontoboard.sheet.FoldedName(label, identifier,
+                    iri.getShortForm());
         }
 
         public IRI iri() {
@@ -105,24 +100,7 @@ public final class TermChoices {
 
         /** 0 exact, 1 the start, 2 the start of a word, 3 anywhere; -1 no match. */
         int rank(String folded) {
-            if (folded.equals(foldedLabel) || folded.equals(foldedIdentifier)
-                    || folded.equals(foldedShortForm)) {
-                return 0;
-            }
-            if (foldedLabel.startsWith(folded) || foldedIdentifier.startsWith(folded)
-                    || foldedShortForm.startsWith(folded)) {
-                return 1;
-            }
-            for (int start : wordStarts) {
-                if (foldedLabel.startsWith(folded, start)) {
-                    return 2;
-                }
-            }
-            if (foldedLabel.contains(folded) || foldedIdentifier.contains(folded)
-                    || foldedShortForm.contains(folded)) {
-                return 3;
-            }
-            return -1;
+            return name.rank(folded);
         }
 
         @Override
@@ -263,7 +241,7 @@ public final class TermChoices {
      * closure that declares it - else the first that mentions it - named by its file without
      * ".owl". A term the ontology itself declares is not in the map: it is yours.
      */
-    private static Map<IRI, String> sourcesOf(OWLOntology ontology) {
+    public static Map<IRI, String> sourcesOf(OWLOntology ontology) {
         Map<IRI, String> sources = new HashMap<IRI, String>();
         if (ontology == null) {
             return sources;
@@ -334,27 +312,6 @@ public final class TermChoices {
     private static String named(OWLOntology ontology, OWLClassExpression expression) {
         return expression.isAnonymous() ? "a class expression"
                 : DisplayLabels.forEntity(ontology, expression.asOWLClass());
-    }
-
-    private static int[] wordStartsOf(String label) {
-        List<Integer> starts = new ArrayList<Integer>();
-        int folded = 0;
-        boolean inWord = false;
-        for (int at = 0; at < label.length(); at++) {
-            boolean letter = Character.isLetterOrDigit(label.charAt(at));
-            if (letter) {
-                if (!inWord && folded > 0) {
-                    starts.add(folded);
-                }
-                folded++;
-            }
-            inWord = letter;
-        }
-        int[] out = new int[starts.size()];
-        for (int at = 0; at < out.length; at++) {
-            out[at] = starts.get(at);
-        }
-        return out;
     }
 
     /** Whether these are properties, which a relation's ends fit or do not. */
