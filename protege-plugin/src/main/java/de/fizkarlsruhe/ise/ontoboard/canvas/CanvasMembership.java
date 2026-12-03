@@ -33,6 +33,37 @@ public class CanvasMembership {
         return true;
     }
 
+    /** A term put on the board, which can be taken off again as if it had never been put there. */
+    public interface Added {
+        void takeOff();
+    }
+
+    /**
+     * Puts a term on the board, as {@link #add} does, and gives the way to take it off again as
+     * if it had never been put there (N55, 1.157.0): hidden again if it was, and not marked hidden
+     * if it was not. Not {@link #remove}, which on a board that shows everything marks the term
+     * hidden.
+     */
+    public Added putOn(final String iri) {
+        final boolean wasHidden = layout.hidden.contains(iri);
+        final boolean wasOn = layout.onCanvas.contains(iri);
+        final CanvasLayout.NodeLayout wasAt = layout.nodes.get(iri);
+        add(iri);
+        return () -> {
+            if (!wasOn) {
+                layout.onCanvas.remove(iri);
+            }
+            if (wasAt == null) {
+                layout.nodes.remove(iri);
+            } else {
+                layout.nodes.put(iri, wasAt);
+            }
+            if (wasHidden && !layout.hidden.contains(iri)) {
+                layout.hidden.add(iri);
+            }
+        };
+    }
+
     /**
      * Takes a term off the board. On a board that shows everything it is also remembered as
      * hidden, or the next drawing would put it straight back.
