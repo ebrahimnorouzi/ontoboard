@@ -290,6 +290,15 @@ public final class ImportedTerms {
             return pattern;
         }
 
+        /** Where its source is kept, as its term list records it (I1, 1.157.0); or null. */
+        public String getRepository() {
+            try {
+                return module == null ? null : ImportModules.repositoryIn(module.getTermsFile());
+            } catch (java.io.IOException unreadable) {
+                return null;
+            }
+        }
+
         public List<Term> getTerms() {
             return terms;
         }

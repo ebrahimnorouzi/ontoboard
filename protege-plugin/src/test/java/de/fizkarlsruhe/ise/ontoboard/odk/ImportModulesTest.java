@@ -223,4 +223,47 @@ class ImportModulesTest {
         assertEquals(Arrays.asList(IRI.create("http://purl.obolibrary.org/obo/IAO_0000088"),
                 IRI.create("http://purl.obolibrary.org/obo/IAO_0000109")), terms);
     }
+
+    /** I1 (1.157.0), N17: the source's repository is kept beside its source, once. */
+    @Test
+    void theRepositoryIsKeptOnceInTheTermsFile(@TempDir File dir) throws Exception {
+        String repository = "https://github.com/materialdigital/core-ontology";
+        ImportModules.writeTerms(dir, "pmdco", iris(IAO_1), "https://w3id.org/pmd/co", null,
+                java.util.Collections.<IRI, String>emptyMap(), repository);
+        File written = ImportModules.writeTerms(dir, "pmdco", iris(IAO_1, IAO_2),
+                "https://w3id.org/pmd/co", null, java.util.Collections.<IRI, String>emptyMap(),
+                repository);
+
+        String text = new String(Files.readAllBytes(written.toPath()), StandardCharsets.UTF_8);
+        assertEquals(1, text.split("# Repository:", -1).length - 1, text);
+        assertTrue(text.contains("# Source: https://w3id.org/pmd/co\n# Repository: "
+                + repository + "\n"), text);
+        assertEquals(repository, ImportModules.repositoryIn(written));
+        assertEquals(iris(IAO_1, IAO_2), ImportModules.readTerms(written));
+    }
+
+    /** A list written before 1.157.0 has no repository, and says none. */
+    @Test
+    void aListWithoutARepositoryReadsAsNone(@TempDir File dir) throws Exception {
+        File written = ImportModules.writeTerms(dir, "iao", iris(IAO_1),
+                "http://purl.obolibrary.org/obo/iao.owl");
+
+        assertNull(ImportModules.repositoryIn(written));
+    }
+
+    /** A list a person edited keeps its lines; the repository's line is added or replaced. */
+    @Test
+    void theRepositoryLineIsSplicedIntoAnEditedList() {
+        String edited = "# Terms extracted into co_import.owl\n# Source: https://w3id.org/pmd/co\n"
+                + "# my own note\n" + IAO_1 + " # definition\n";
+
+        String added = ImportModules.withRepository(edited, "https://github.com/o/r");
+        assertEquals("# Terms extracted into co_import.owl\n# Source: https://w3id.org/pmd/co\n"
+                + "# Repository: https://github.com/o/r\n# my own note\n" + IAO_1
+                + " # definition\n", added);
+        assertEquals(added.replace("o/r", "o/s"), ImportModules.withRepository(added,
+                "https://github.com/o/s"), "replaced, not added again");
+        assertEquals(added, ImportModules.withRepository(added, "https://github.com/o/r"));
+        assertEquals(edited, ImportModules.withRepository(edited, null));
+    }
 }
