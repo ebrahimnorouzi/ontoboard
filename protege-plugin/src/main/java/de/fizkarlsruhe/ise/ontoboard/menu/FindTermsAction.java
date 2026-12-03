@@ -1,11 +1,10 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import de.fizkarlsruhe.ise.ontoboard.robot.OntologySource;
+import de.fizkarlsruhe.ise.ontoboard.robot.SourceHierarchy;
 import de.fizkarlsruhe.ise.ontoboard.robot.TermSearch;
 import de.fizkarlsruhe.ise.ontoboard.robot.WebOntology;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
@@ -13,25 +12,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
 import javax.swing.DefaultListModel;
-import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
-import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JSplitPane;
-import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.table.AbstractTableModel;
 import org.protege.editor.owl.ui.action.ProtegeOWLAction;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
@@ -57,13 +48,14 @@ public class FindTermsAction extends ProtegeOWLAction {
     private static final long serialVersionUID = 1L;
 
     /** More than anyone reads, few enough that typing stays instant on a large ontology. */
-    static final int SHOWN = 500;
+    static final int SHOWN = FindTermsWindow.SHOWN;
 
     private JDialog dialog;
+    /** The tabs, the trees, the term pane and the chosen list (F4, 1.157.0). */
+    private FindTermsWindow window;
     /** The Ontology box, and the suggestions listed under it (J2). */
     private JTextField whereField;
     private JList<String> whereList;
-    private JButton load;
     /** The load under way, which the Load button - then saying Stop - can end; null when none. */
     private WebOntology.Attempt loading;
     private javax.swing.Timer ticking;
@@ -74,19 +66,11 @@ public class FindTermsAction extends ProtegeOWLAction {
     private AddToImport addToImport;
     private String startWith;
     private final Map<String, String> suggested = new LinkedHashMap<String, String>();
-    private JLabel status;
-    private JTextField search;
-    private JCheckBox obsolete;
-    private FoundModel found;
-    private final Map<String, TermSearch.Term> chosen =
-            new LinkedHashMap<String, TermSearch.Term>();
-    private final DefaultListModel<String> chosenList = new DefaultListModel<String>();
-    private JButton importButton;
+    /** What is chosen, by the source it comes from (I3, 1.157.0). */
+    private final ChosenTerms chosen = new ChosenTerms();
     private TermSearch index;
     private OWLOntology loaded;
     private String loadedFrom;
-    /** Which of the loaded ontology's imports could not be fetched; hidden when none. */
-    private JLabel missingImports;
     private final Set<String> alreadyYours = new java.util.HashSet<String>();
 
     /** What adds the chosen terms to one import, for Find terms opened from Imported terms. */
@@ -139,7 +123,7 @@ public class FindTermsAction extends ProtegeOWLAction {
                 targetImport == null ? "Find terms in another ontology"
                         : "Add terms to " + targetImport, java.awt.Dialog.ModalityType.MODELESS);
 
-        JLabel intro = new JLabel(targetImport == null
+        String intro = targetImport == null
                 ? "<html><b>Find the terms you need by what they are called.</b> "
                         + "Load an ontology from its web address or a file, search its labels, "
                         + "tick the terms you want and import them. Each comes with what it "
@@ -147,8 +131,7 @@ public class FindTermsAction extends ProtegeOWLAction {
                         + "</html>"
                 : "<html><b>Find the terms to add to " + escape(targetImport) + ".</b> Search "
                         + "its source's labels and tick the terms you want; adding them rebuilds "
-                        + "the import with them at once. Terms it has already are marked.</html>");
-        intro.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+                        + "the import with them at once. Terms it has already are marked.</html>";
 
         suggested.clear();
         suggested.putAll(suggestions());
@@ -159,129 +142,52 @@ public class FindTermsAction extends ProtegeOWLAction {
                 + "file.<br>The list under it has this project's imports and some widely used "
                 + "ontologies; typing narrows it.<br>The address of a page about an ontology works "
                 + "too: its link to the ontology's file is followed.</html>");
-        JButton browse = new JButton("Browse...");
-        browse.addActionListener(e -> browse());
-        load = new JButton("Load");
-        load.addActionListener(e -> loadIt());
-        JPanel besideTheBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        besideTheBox.add(browse);
-        besideTheBox.add(load);
-        JPanel buttonsAtTop = new JPanel(new BorderLayout());
-        buttonsAtTop.add(besideTheBox, BorderLayout.NORTH);
-        JPanel labelAtTop = new JPanel(new BorderLayout());
-        labelAtTop.add(new JLabel("Ontology:"), BorderLayout.NORTH);
-        JPanel source = new JPanel(new BorderLayout(6, 0));
-        source.add(labelAtTop, BorderLayout.WEST);
-        source.add(chooser, BorderLayout.CENTER);
-        source.add(buttonsAtTop, BorderLayout.EAST);
 
-        status = new JLabel(targetImport == null ? "Nothing loaded yet."
-                : "Loading " + startWith + "...");
-        missingImports = new JLabel();
-        missingImports.setForeground(new java.awt.Color(0xA0, 0x4A, 0x00));
-        missingImports.setVisible(false);
-        status.setBorder(BorderFactory.createEmptyBorder(6, 2, 6, 2));
+        window = new FindTermsWindow(intro, chooser, this::whereText, chosen, alreadyYours,
+                targetImport, new FindTermsWindow.Actions() {
+                    @Override
+                    public void load(String typed) {
+                        loadIt(typed);
+                    }
 
-        search = new JTextField(30);
-        search.setEnabled(false);
-        search.setToolTipText("Part of a label, a synonym, or the end of an IRI");
-        search.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                refilter();
-            }
+                    @Override
+                    public void browse() {
+                        FindTermsAction.this.browse();
+                    }
 
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                refilter();
-            }
+                    @Override
+                    public void importChosen() {
+                        FindTermsAction.this.importChosen();
+                    }
 
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                refilter();
-            }
-        });
-        obsolete = new JCheckBox("Show obsolete terms");
-        obsolete.addActionListener(e -> refilter());
-        JPanel finder = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        finder.add(new JLabel("Search:"));
-        finder.add(search);
-        finder.add(obsolete);
-
-        JPanel top = new JPanel();
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        for (JPanel row : new JPanel[] {wrap(intro), source, wrap(status),
-            wrap(missingImports), finder}) {
-            row.setAlignmentX(0f);
-            top.add(row);
+                    @Override
+                    public void close() {
+                        if (loading != null) {
+                            loading.stop();
+                        }
+                        dialog.dispose();
+                    }
+                });
+        if (targetImport != null) {
+            window.status("Loading " + startWith + "...");
         }
-
-        found = new FoundModel(alreadyYours, chosen, () -> search.getText(), this::chosenChanged);
-        JTable table = new JTable(found) {
-            /** The whole IRI, which the table shortens. */
-            @Override
-            public String getToolTipText(java.awt.event.MouseEvent event) {
-                int row = rowAtPoint(event.getPoint());
-                return row < 0 ? null : found.termAt(convertRowIndexToModel(row)).getIri();
-            }
-        };
-        table.setRowHeight(22);
-        table.getColumnModel().getColumn(0).setMaxWidth(34);
-        table.getColumnModel().getColumn(1).setPreferredWidth(220);
-        table.getColumnModel().getColumn(2).setPreferredWidth(100);
-        table.getColumnModel().getColumn(3).setPreferredWidth(140);
-        table.getColumnModel().getColumn(4).setPreferredWidth(420);
-
-        JList<String> picked = new JList<String>(chosenList);
-        JButton remove = new JButton("Remove");
-        remove.addActionListener(e -> {
-            for (String label : picked.getSelectedValuesList()) {
-                String iri = iriOfChosen(label);
-                if (iri != null) {
-                    chosen.remove(iri);
-                }
-            }
-            chosenChanged();
-        });
-        JPanel side = new JPanel(new BorderLayout(0, 4));
-        side.add(new JLabel("Chosen"), BorderLayout.NORTH);
-        side.add(new JScrollPane(picked), BorderLayout.CENTER);
-        side.add(remove, BorderLayout.SOUTH);
-        side.setPreferredSize(new Dimension(240, 300));
-
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(table),
-                side);
-        split.setResizeWeight(0.8);
-
-        importButton = new JButton(targetImport == null ? "Import the chosen terms..."
-                : "Add the chosen terms to " + targetImport);
-        importButton.setEnabled(false);
-        importButton.addActionListener(e -> importChosen());
-        JButton close = new JButton("Close");
-        close.addActionListener(e -> {
-            if (loading != null) {
-                loading.stop();
-            }
-            dialog.dispose();
-        });
-        DialogKeys.escapePresses(dialog.getRootPane(), close);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttons.add(importButton);
-        buttons.add(close);
-
-        JPanel content = new JPanel(new BorderLayout(0, 6));
-        content.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        content.add(top, BorderLayout.NORTH);
-        content.add(split, BorderLayout.CENTER);
-        content.add(buttons, BorderLayout.SOUTH);
-        dialog.setContentPane(content);
-        dialog.setSize(1180, 680);
+        DialogKeys.escapePresses(dialog.getRootPane(), window.closeButton());
+        dialog.setContentPane(window.content());
+        dialog.setSize(openingSize());
         dialog.setLocationRelativeTo(getOWLWorkspace());
         dialog.setVisible(true);
         whereField.requestFocusInWindow();
         if (startWith != null && !startWith.trim().isEmpty()) {
             loadIt();
         }
+    }
+
+    /** The window's opening size, or the screen's usable size when that is smaller. */
+    private static java.awt.Dimension openingSize() {
+        java.awt.Rectangle usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getMaximumWindowBounds();
+        return new java.awt.Dimension(Math.min(FindTermsWindow.OPENING.width, usable.width),
+                Math.min(FindTermsWindow.OPENING.height, usable.height));
     }
 
     /**
@@ -409,12 +315,6 @@ public class FindTermsAction extends ProtegeOWLAction {
     private static String pickedOrTyped(JTextField field, JList<String> list) {
         String picked = list.getSelectedValue();
         return picked != null ? picked : field.getText().trim();
-    }
-
-    private static JPanel wrap(java.awt.Component component) {
-        JPanel row = new JPanel(new BorderLayout());
-        row.add(component, BorderLayout.CENTER);
-        return row;
     }
 
     private void browse() {
@@ -547,10 +447,10 @@ public class FindTermsAction extends ProtegeOWLAction {
         long seconds = (System.currentTimeMillis() - stageSince) / 1000;
         String what = stage;
         if (what.startsWith("Waiting for")) {
-            status.setText(what + " " + seconds + " s - OntoBoard stops waiting after "
+            window.status(what + " " + seconds + " s - OntoBoard stops waiting after "
                     + running.getSilentSeconds() + " s; Stop ends it now.");
         } else {
-            status.setText(what + (seconds >= 2 ? " " + seconds + " s" : ""));
+            window.status(what + (seconds >= 2 ? " " + seconds + " s" : ""));
         }
     }
 
@@ -570,25 +470,25 @@ public class FindTermsAction extends ProtegeOWLAction {
     private void loadIt(final String text) {
         if (loading != null) {
             loading.stop();
-            status.setText("Stopping...");
+            window.status("Stopping...");
             return;
         }
         if (text.isEmpty()) {
-            status.setText("Give the ontology's web address, or the path of its file.");
+            window.status("Give the ontology's web address, or the path of its file.");
             return;
         }
         final WebOntology.Attempt attempt = new WebOntology.Attempt();
         loading = attempt;
-        load.setText("Stop");
-        search.setEnabled(false);
-        missingImports.setVisible(false);
+        window.loading(true);
+        window.notes(null);
+        window.progress(null);
         stage = "Loading " + text + "...";
         stageSince = System.currentTimeMillis();
-        status.setText(stage);
+        window.status(stage);
         ticking = new javax.swing.Timer(1000, e -> showStage());
         ticking.start();
         final List<String> notes = new java.util.concurrent.CopyOnWriteArrayList<String>();
-        new SwingWorker<Object[], Void>() {
+        new SwingWorker<Object[], Integer>() {
             @Override
             protected Object[] doInBackground() {
                 OWLOntology ontology = OntologySource.loadLeavingOutMissingImports(
@@ -599,20 +499,42 @@ public class FindTermsAction extends ProtegeOWLAction {
                         }, notes);
                 stage = "Indexing its terms...";
                 stageSince = System.currentTimeMillis();
-                return new Object[] {ontology, TermSearch.of(ontology),
-                    OntologySource.describeMissingImports(
-                            OntologySource.missingImportsOf(ontology))};
+                publish(0);
+                TermSearch terms = TermSearch.ofEveryKind(ontology);
+                stage = "Reading its hierarchy...";
+                stageSince = System.currentTimeMillis();
+                Map<SourceHierarchy.Kind, SourceHierarchy> trees =
+                        new java.util.EnumMap<SourceHierarchy.Kind, SourceHierarchy>(
+                                SourceHierarchy.Kind.class);
+                int made = 0;
+                for (SourceHierarchy.Kind kind : SourceHierarchy.Kind.values()) {
+                    publish(50 + 10 * made++);
+                    SourceHierarchy tree = SourceHierarchy.of(ontology, kind, terms::labelOf);
+                    tree.roots();
+                    trees.put(kind, tree);
+                }
+                return new Object[] {ontology, terms, OntologySource.describeMissingImports(
+                        OntologySource.missingImportsOf(ontology)), trees};
             }
 
             @Override
+            protected void process(List<Integer> percents) {
+                window.progress(percents.get(percents.size() - 1));
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
             protected void done() {
                 ticking.stop();
                 loading = null;
-                load.setText("Load");
+                window.loading(false);
+                window.progressDone();
+                Map<SourceHierarchy.Kind, SourceHierarchy> trees;
                 try {
                     Object[] result = get();
                     loaded = (OWLOntology) result[0];
                     index = (TermSearch) result[1];
+                    trees = (Map<SourceHierarchy.Kind, SourceHierarchy>) result[3];
                     List<String> said = new ArrayList<String>(notes);
                     if (result[2] != null) {
                         said.add(result[2] + ".");
@@ -621,68 +543,22 @@ public class FindTermsAction extends ProtegeOWLAction {
                     for (String note : said) {
                         shown.append(shown.length() > 6 ? "<br>" : "").append(escape(note));
                     }
-                    missingImports.setText(shown.append("</html>").toString());
-                    missingImports.setVisible(!said.isEmpty());
+                    window.notes(said.isEmpty() ? null : shown.append("</html>").toString());
                     loadedFrom = text;
                 } catch (Exception failed) {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
-                    status.setText("<html>Could not load it. " + escape(cause.getMessage())
+                    window.status("<html>Could not load it. " + escape(cause.getMessage())
                             + "</html>");
                     return;
                 }
-                chosen.clear();
-                chosenChanged();
-                search.setEnabled(true);
-                search.setText("");
-                refilter();
-                search.requestFocusInWindow();
+                // Each load starts a new list, as before 1.157.0; I3 keeps the others (Task 7).
+                for (ChosenTerms.Source before : chosen.sources()) {
+                    chosen.removeSource(before);
+                }
+                window.show(index, trees, chosen.sourceFor(loaded, text));
+                window.search().requestFocusInWindow();
             }
         }.execute();
-    }
-
-    private void refilter() {
-        if (index == null) {
-            return;
-        }
-        String query = search.getText();
-        List<TermSearch.Term> shown = index.find(query, SHOWN, obsolete.isSelected());
-        found.show(shown);
-        int total = index.count(query, obsolete.isSelected());
-        String name = loaded.getOntologyID().getOntologyIRI().isPresent()
-                ? loaded.getOntologyID().getOntologyIRI().get().toString() : loadedFrom;
-        status.setText(index.size() + " terms in " + name + ". "
-                + (query.trim().isEmpty() ? "Type to search their labels."
-                        : total == 0 ? "Nothing is called that - try part of a word."
-                        : total > shown.size() ? "Showing the best " + shown.size() + " of "
-                                + total + " - type more to narrow it."
-                        : total + " found."));
-    }
-
-    private void chosenChanged() {
-        chosenList.clear();
-        for (TermSearch.Term term : chosen.values()) {
-            chosenList.addElement(chosenText(term));
-        }
-        importButton.setEnabled(!chosen.isEmpty());
-        String counted = chosen.size() + " term" + (chosen.size() == 1 ? "" : "s");
-        importButton.setText(targetImport != null
-                ? (chosen.isEmpty() ? "Add the chosen terms to " + targetImport
-                        : "Add " + counted + " to " + targetImport)
-                : chosen.isEmpty() ? "Import the chosen terms..." : "Import " + counted + "...");
-        found.fireTableDataChanged();
-    }
-
-    private static String chosenText(TermSearch.Term term) {
-        return term.getLabel() + "  (" + term.getShortIri() + ")";
-    }
-
-    private String iriOfChosen(String shown) {
-        for (TermSearch.Term term : chosen.values()) {
-            if (shown.equals(chosenText(term))) {
-                return term.getIri();
-            }
-        }
-        return null;
     }
 
     /** Hands the chosen terms to Import terms, with the ontology already loaded. */
@@ -692,28 +568,32 @@ public class FindTermsAction extends ProtegeOWLAction {
      * behind "Advanced...", where Import terms' own dialog has them.
      */
     private void importChosen() {
-        if (chosen.isEmpty() || loaded == null) {
+        List<ChosenTerms.Source> sources = chosen.sources();
+        if (sources.isEmpty()) {
             return;
         }
+        // One source until several are imported in one run (I3, Task 8).
+        ChosenTerms.Source from = sources.get(0);
         if (addToImport != null) {
             Map<IRI, String> labels = new LinkedHashMap<IRI, String>();
-            for (TermSearch.Term term : chosen.values()) {
-                labels.put(IRI.create(term.getIri()), term.getLabel());
+            for (IRI term : from.terms()) {
+                labels.put(term, index == null ? TermSearch.localName(term.toString())
+                        : index.labelOf(term));
             }
             dialog.dispose();
-            addToImport.add(labels, loaded, loadedFrom);
+            addToImport.add(labels, from.ontology(), from.address());
             return;
         }
         String[] options = {"Add them", "Advanced...", "Cancel"};
-        int answer = JOptionPane.showOptionDialog(dialog, whatAddingWrites(), "Add "
-                + chosen.size() + (chosen.size() == 1 ? " term" : " terms"),
+        int answer = JOptionPane.showOptionDialog(dialog, whatAddingWrites(from), "Add "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.of(from.count(), "term", "terms"),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
                 options[0]);
         if (answer != 0 && answer != 1) {
             return;
         }
         StringBuilder terms = new StringBuilder();
-        for (String iri : chosen.keySet()) {
+        for (IRI iri : from.terms()) {
             terms.append(iri).append('\n');
         }
         dialog.dispose();
@@ -724,7 +604,7 @@ public class FindTermsAction extends ProtegeOWLAction {
         } catch (Exception cannot) {
             throw new IllegalStateException(cannot);
         }
-        importer.seedWithLoaded(loadedFrom, terms.toString().trim(), loaded);
+        importer.seedWithLoaded(from.address(), terms.toString().trim(), from.ontology());
         if (answer == 0) {
             importer.withoutAsking();
         }
@@ -732,7 +612,9 @@ public class FindTermsAction extends ProtegeOWLAction {
     }
 
     /** What "Add them" will do, file by file, for the confirmation. */
-    private String whatAddingWrites() {
+    private String whatAddingWrites(ChosenTerms.Source from) {
+        OWLOntology loaded = from.ontology();
+        String loadedFrom = from.address();
         OWLOntology yours = getOWLModelManager().getActiveOntology();
         java.io.File editFile = null;
         try {
@@ -748,9 +630,9 @@ public class FindTermsAction extends ProtegeOWLAction {
         String name = ImportTermsAction.moduleNameFor(
                 editFile == null ? null : ReleaseAction.projectRootOf(editFile), loaded,
                 loadedFrom);
-        StringBuilder text = new StringBuilder("Add " + chosen.size()
-                + (chosen.size() == 1 ? " term" : " terms") + " from " + name
-                + " to your ontology.\n\n");
+        StringBuilder text = new StringBuilder("Add "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.of(from.count(), "term", "terms")
+                + " from " + name + " to your ontology.\n\n");
         if (editFile == null) {
             return text.append("Your ontology has not been saved yet, so there is nowhere to put "
                     + "the import. Save it first (File > Save as...), then add the terms.")
@@ -807,95 +689,5 @@ public class FindTermsAction extends ProtegeOWLAction {
                 + "  - have ODK's own refresh build the module from that list:\n"
                 + "      " + de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE.words()
                 + " (Advanced... offers ODK's other kinds)\n";
-    }
-
-    /**
-     * The terms found, with a box to tick each one - none for a term that is already the
-     * project's, which imported again would be a second copy of what it has (F8 tries it).
-     */
-    static final class FoundModel extends AbstractTableModel {
-        private static final long serialVersionUID = 1L;
-        private final String[] columns = {"", "Label", "Kind", "Term", "Definition"};
-        private final Set<String> alreadyYours;
-        private final Map<String, TermSearch.Term> chosen;
-        private final java.util.function.Supplier<String> query;
-        private final Runnable chosenChanged;
-        private List<TermSearch.Term> rows = new ArrayList<TermSearch.Term>();
-
-        /**
-         * @param alreadyYours  the IRIs of the project's own terms and its imports'
-         * @param chosen        the terms ticked, by IRI: what the boxes show and change
-         * @param query         what was searched for, which the label column names
-         * @param chosenChanged told after a box changed
-         */
-        FoundModel(Set<String> alreadyYours, Map<String, TermSearch.Term> chosen,
-                java.util.function.Supplier<String> query, Runnable chosenChanged) {
-            this.alreadyYours = alreadyYours;
-            this.chosen = chosen;
-            this.query = query;
-            this.chosenChanged = chosenChanged;
-        }
-
-        void show(List<TermSearch.Term> shown) {
-            rows = shown;
-            fireTableDataChanged();
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return columns.length;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return columns[column];
-        }
-
-        @Override
-        public Class<?> getColumnClass(int column) {
-            return column == 0 ? Boolean.class : String.class;
-        }
-
-        @Override
-        public boolean isCellEditable(int row, int column) {
-            return column == 0 && !alreadyYours.contains(rows.get(row).getIri());
-        }
-
-        TermSearch.Term termAt(int row) {
-            return rows.get(row);
-        }
-
-        @Override
-        public Object getValueAt(int row, int column) {
-            TermSearch.Term term = rows.get(row);
-            switch (column) {
-                case 0:
-                    return chosen.containsKey(term.getIri());
-                case 1:
-                    return shownLabel(term, query.get(), alreadyYours.contains(term.getIri()));
-                case 2:
-                    return term.getKind();
-                case 3:
-                    return term.getShortIri();
-                default:
-                    return term.getDefinition();
-            }
-        }
-
-        @Override
-        public void setValueAt(Object value, int row, int column) {
-            TermSearch.Term term = rows.get(row);
-            if (Boolean.TRUE.equals(value)) {
-                chosen.put(term.getIri(), term);
-            } else {
-                chosen.remove(term.getIri());
-            }
-            chosenChanged.run();
-        }
     }
 }

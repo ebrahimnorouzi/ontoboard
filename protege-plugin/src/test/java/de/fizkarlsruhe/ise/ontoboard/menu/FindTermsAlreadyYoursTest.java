@@ -6,9 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.robot.TermSearch;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import javax.swing.JTable;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -26,7 +24,7 @@ class FindTermsAlreadyYoursTest {
 
     private static final String MINI = "https://example.org/mini/";
 
-    private static int rowOf(FindTermsAction.FoundModel model, String iri) {
+    private static int rowOf(FindTermsWindow.FoundModel model, String iri) {
         for (int row = 0; row < model.getRowCount(); row++) {
             if (model.termAt(row).getIri().equals(iri)) {
                 return row;
@@ -47,9 +45,10 @@ class FindTermsAlreadyYoursTest {
                     df.getOWLLiteral(term[1])));
         }
         List<TermSearch.Term> found = TermSearch.of(source).find("egg", 10, false);
-        Map<String, TermSearch.Term> chosen = new LinkedHashMap<String, TermSearch.Term>();
-        FindTermsAction.FoundModel model = new FindTermsAction.FoundModel(
-                Collections.singleton(MINI + "EGG"), chosen, () -> "egg", () -> { });
+        ChosenTerms chosen = new ChosenTerms();
+        ChosenTerms.Source from = chosen.sourceFor(source, "https://example.org/mini.owl");
+        FindTermsWindow.FoundModel model = new FindTermsWindow.FoundModel(
+                Collections.singleton(MINI + "EGG"), chosen, () -> from, () -> "egg", () -> { });
         model.show(found);
         JTable table = new JTable(model);
         int yours = rowOf(model, MINI + "EGG");
@@ -62,6 +61,6 @@ class FindTermsAlreadyYoursTest {
         assertTrue(table.editCellAt(other, 0), "another term's box is there");
         table.getCellEditor().cancelCellEditing();
         model.setValueAt(Boolean.TRUE, other, 0);
-        assertEquals(Collections.singleton(MINI + "PAN"), chosen.keySet());
+        assertEquals(Collections.singleton(IRI.create(MINI + "PAN")), from.terms());
     }
 }
