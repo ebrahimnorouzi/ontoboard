@@ -84,7 +84,18 @@ public final class SheetAudit {
          * or a different type, for one identifier, in two files neither author can see from the
          * other. Which one is right is not a tool's decision, so nothing is suggested.
          */
-        CONFLICTING_DEFINITION
+        CONFLICTING_DEFINITION,
+        /**
+         * A heading names its property by a label no property of its kind has, or by a prefix
+         * nobody declares (1.157.0, N20). In an {@code I} column the build leaves the column out
+         * without a word; in an annotation column it stops at each row.
+         */
+        UNKNOWN_HEADING_PROPERTY,
+        /**
+         * A heading names its property by a label two properties of its kind share (1.157.0,
+         * N20). The build takes one of them, without a word.
+         */
+        SHARED_HEADING_PROPERTY_LABEL
     }
 
     /** One thing found, where it is, and what to do. */
@@ -516,6 +527,49 @@ public final class SheetAudit {
                 }
             }
         }
+        return findings;
+    }
+
+    /**
+     * The headings of one sheet whose property names none, or two (1.157.0, N20): whole-column
+     * findings, on row 0, as {@link Kind#UNUSED_COLUMN} is. Resolved as the build resolves them,
+     * against {@code context}; nothing without one.
+     */
+    public static List<Finding> headingProperties(String sheetName, List<List<String>> rows,
+            HeadingProperty.Context context) {
+        List<Finding> findings = new ArrayList<Finding>();
+        if (rows == null || rows.size() < 2 || context == null) {
+            return findings;
+        }
+        String sheet = sheetName == null || sheetName.trim().isEmpty() ? "this sheet"
+                : sheetName.trim();
+        for (TemplateColumns.Column column : TemplateColumns.of(rows).getColumns()) {
+            HeadingProperty property = HeadingProperty.resolve(column, context);
+            if (property.problem() == null) {
+                continue;
+            }
+            findings.add(new Finding(property.state() == HeadingProperty.State.SHARED
+                    ? Kind.SHARED_HEADING_PROPERTY_LABEL : Kind.UNKNOWN_HEADING_PROPERTY, sheet,
+                    0, column.getNumber(), column.getHeading(), column.getSpec(),
+                    property.problem(), ""));
+        }
+        return findings;
+    }
+
+    /**
+     * What is wrong with one sheet's whole columns (1.157.0, N23): those whose data the
+     * template row throws away, and the headings whose property names none or two.
+     */
+    public static List<Finding> wholeColumns(String sheetName, List<List<String>> rows,
+            HeadingProperty.Context context) {
+        List<Finding> findings = new ArrayList<Finding>();
+        if (rows == null || rows.size() < 2) {
+            return findings;
+        }
+        String sheet = sheetName == null || sheetName.trim().isEmpty() ? "this sheet"
+                : sheetName.trim();
+        unusedColumns(sheet, rows, TemplateColumns.of(rows), findings);
+        findings.addAll(headingProperties(sheetName, rows, context));
         return findings;
     }
 

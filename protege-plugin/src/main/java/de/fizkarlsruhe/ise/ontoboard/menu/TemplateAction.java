@@ -190,7 +190,7 @@ public class TemplateAction extends OntoBoardAction {
         if (outcome == Outcome.CHECK) {
             return result.summary(describe(sheet) + " Nothing was changed.").build();
         }
-        return add(ontology, sheet, rows, result);
+        return add(ontology, sheet, rows, sheets, result);
     }
 
     /** Every problem, with its row and column, so the whole sheet can be fixed in one pass. */
@@ -221,16 +221,21 @@ public class TemplateAction extends OntoBoardAction {
 
     /**
      * Builds the sheet into the ontology, through the model manager so that undo works, and
-     * replacing what its earlier builds added that it no longer says (E6, 1.156.0).
+     * replacing what its earlier builds added that it no longer says (E6, 1.156.0). A graph's
+     * first record reads the folder's other sheets too (N57, 1.157.0).
      */
     private OperationResult add(OWLOntology ontology, TemplateSheet.Result sheet,
-            List<List<String>> rows, OperationResult.Builder result) {
+            List<List<String>> rows, Map<String, List<List<String>>> folder,
+            OperationResult.Builder result) {
         File graphFile = fileOf(ontology);
         String key = sheetKey(graphFile, file);
+        File chosen = file;
         Plan plan = buildInto(ontology, graphFile,
                 Collections.singletonMap(key, sheet.getOntology()),
                 Collections.singletonMap(key, SheetRows.of(rows, prefixesOf(ontology), sheet)),
-                ProvenanceSettings.load(), askedInDialogs(), throughProtege(), result);
+                ProvenanceSettings.load(), askedInDialogs(), throughProtege(), result,
+                goneFrom(graphFile), false,
+                () -> unbuiltBeside(ontology, prefixesOf(ontology), graphFile, folder, chosen));
         if (plan == null) {
             return result.build();
         }
@@ -317,6 +322,8 @@ public class TemplateAction extends OntoBoardAction {
 
     /** The preview's first column. */
     static final String TAKES_AWAY = "Takes away";
+    /** The preview's first column for what a sheet that is gone built (N56, 1.157.0). */
+    static final String TAKES_AWAY_GONE = "Takes away - built by a sheet that is gone";
     static final String ADDS = "Adds";
 
     /** What a build asks the person: the action asks in dialogs, a test answers. */
@@ -378,14 +385,16 @@ public class TemplateAction extends OntoBoardAction {
         private final List<Change> changedByHand;
         private final List<OWLOntologyChange> changes;
         private final BuildRecord recordAfter;
+        private final Set<String> goneSheets;
 
         Plan(List<Change> additions, List<Change> removals, List<Change> changedByHand,
-                List<OWLOntologyChange> changes, BuildRecord recordAfter) {
+                List<OWLOntologyChange> changes, BuildRecord recordAfter, Set<String> goneSheets) {
             this.additions = Collections.unmodifiableList(additions);
             this.removals = Collections.unmodifiableList(removals);
             this.changedByHand = Collections.unmodifiableList(changedByHand);
             this.changes = Collections.unmodifiableList(changes);
             this.recordAfter = recordAfter;
+            this.goneSheets = Collections.unmodifiableSet(new LinkedHashSet<String>(goneSheets));
         }
 
         /** What the sheets add, each with its sheet and row. */
@@ -425,6 +434,14 @@ public class TemplateAction extends OntoBoardAction {
         /** What the record holds once the changes are applied. */
         BuildRecord recordAfter() {
             return recordAfter;
+        }
+
+        /**
+         * The recorded sheets whose files are gone, which this build - of a whole folder - lets
+         * go: what only they built is among the removals (N56, 1.157.0).
+         */
+        Set<String> goneSheets() {
+            return goneSheets;
         }
     }
 
@@ -499,6 +516,37 @@ public class TemplateAction extends OntoBoardAction {
             Map<String, SheetRows> rowsBySheet, ProvenanceSettings settings, Questions questions,
             java.util.function.Consumer<List<OWLOntologyChange>> apply,
             OperationResult.Builder result) {
+        return buildInto(graph, graphFile, builtBySheet, rowsBySheet, settings, questions, apply,
+                result, sheet -> false, false, Collections::<String, OWLOntology>emptyMap);
+    }
+
+    /**
+     * Builds the sheets' output into the graph, as above, with what the action knows of the
+     * sheets' files (findings 8 and 9 of the 1.156.0 review, N56, N57, 1.157.0).
+     *
+     * <ul>
+     * <li>A recorded sheet whose file is gone was deleted, or moved. A build of the whole folder
+     * takes away what only it built - shown first, under its own heading - and lets it go from the
+     * record; what a sheet built now still says is that sheet's, so a sheet moved keeps it under
+     * its new path. A build of one sheet leaves it, and says so.</li>
+     * <li>A name in another case for the same file - typed so on Windows - is the same sheet: the
+     * record keeps one entry, under the name built now.</li>
+     * <li>A graph's first record, when the person takes what the sheets produce as theirs, reads
+     * every sheet of the folder, so that no sheet's axioms are taken for another's; only the
+     * sheets asked for are built into the graph.</li>
+     * </ul>
+     *
+     * @param gone whether a recorded sheet's file is gone: {@link #goneFrom}
+     * @param wholeFolder whether every sheet of the folder is built now
+     * @param unbuiltBeside what the folder's other sheets produce, read and not built; asked for
+     *                      only by a graph's first record, when the person says yes
+     */
+    static Plan buildInto(OWLOntology graph, File graphFile, Map<String, OWLOntology> builtBySheet,
+            Map<String, SheetRows> rowsBySheet, ProvenanceSettings settings, Questions questions,
+            java.util.function.Consumer<List<OWLOntologyChange>> apply,
+            OperationResult.Builder result, java.util.function.Predicate<String> gone,
+            boolean wholeFolder,
+            java.util.function.Supplier<Map<String, OWLOntology>> unbuiltBeside) {
         Map<String, OWLOntology> built = new LinkedHashMap<String, OWLOntology>();
         for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
             if (sheet.getValue() != null) {
@@ -519,16 +567,31 @@ public class TemplateAction extends OntoBoardAction {
                         + "the sheets are built again.");
             }
         }
+        // A name in another case for the same file is the same sheet (N56, 1.157.0).
+        boolean joined = keep && sameSheetsJoined(record, built.keySet(), graphFile);
         boolean asked = false;
         if (keep && !record.exists()) {
             int already = alreadyInTheGraph(graph, built);
             if (already > 0) {
                 asked = true;
                 if (questions.takeAsTheirs(already)) {
-                    record = adopted(graph, built, record);
-                    result.note(Counted.of(already, "axiom", "axioms") + " the sheets produce, "
-                            + "which the graph already had, are recorded as theirs: a build takes "
-                            + "one away when its sheet stops saying it.");
+                    // N57 (1.157.0): every sheet of the folder is read, so that an axiom two
+                    // sheets say is recorded as both's, and one dropping it leaves it to the other.
+                    Map<String, OWLOntology> every = new LinkedHashMap<String, OWLOntology>(built);
+                    for (Map.Entry<String, OWLOntology> other : unbuiltBeside.get().entrySet()) {
+                        if (other.getValue() != null && !every.containsKey(other.getKey())) {
+                            every.put(other.getKey(), other.getValue());
+                        }
+                    }
+                    record = adopted(graph, every, record);
+                    int unbuilt = every.size() - built.size();
+                    result.note(Counted.of(alreadyInTheGraph(graph, every), "axiom", "axioms")
+                            + " the sheets produce, which the graph already had, are recorded as "
+                            + "theirs: a build takes one away when its sheet stops saying it."
+                            + (unbuilt == 0 ? "" : " The folder's other "
+                                    + Counted.of(unbuilt, "sheet", "sheets") + " "
+                                    + Counted.word(unbuilt, "was", "were")
+                                    + " read for the record, and not built."));
                 } else {
                     result.note("The axioms the sheets produce, which the graph already had, stay "
                             + "as they are, whatever the sheets say later; what this build adds is "
@@ -536,7 +599,20 @@ public class TemplateAction extends OntoBoardAction {
                 }
             }
         }
-        Plan plan = planFor(graph, built, rowsBySheet, record, settings);
+        // N56 (1.157.0): a recorded sheet whose file is gone. A build of the folder takes away
+        // what only it built; a build of one sheet leaves it, and says so below.
+        Set<String> goneSheets = new LinkedHashSet<String>();
+        if (keep) {
+            Set<String> recorded = new LinkedHashSet<String>(record.sheets());
+            recorded.addAll(record.sheetsThatTookAway());
+            for (String sheet : recorded) {
+                if (!built.containsKey(sheet) && gone.test(sheet)) {
+                    goneSheets.add(sheet);
+                }
+            }
+        }
+        Plan plan = planFor(graph, built, rowsBySheet, record, settings,
+                wholeFolder ? goneSheets : Collections.<String>emptySet());
         if (!plan.changes().isEmpty()) {
             if (!plan.removals().isEmpty() && !questions.apply(plan)) {
                 result.summary("Nothing was changed.");
@@ -550,21 +626,40 @@ public class TemplateAction extends OntoBoardAction {
         }
         // Written when it changed: what a build took away is let go by the first build that finds
         // it gone, which changes nothing else.
-        if (keep && (asked || !plan.changes().isEmpty() || !plan.changedByHand().isEmpty()
-                || !plan.recordAfter().sameAs(record))) {
+        if (keep && (asked || joined || !plan.changes().isEmpty()
+                || !plan.changedByHand().isEmpty() || !plan.recordAfter().sameAs(record))) {
             writeRecord(recordFile, plan.recordAfter(), result);
         } else if (recordFile == null && !plan.changes().isEmpty()) {
             result.note("What each sheet added is not recorded: the graph has not been saved to "
                     + "a file. Save it, and the next build keeps a record beside it.");
         }
+        List<Change> unsaid = new ArrayList<Change>();
+        List<Change> ofGone = new ArrayList<Change>();
+        for (Change removal : plan.removals()) {
+            (plan.goneSheets().contains(removal.getSheet()) ? ofGone : unsaid).add(removal);
+        }
         listIn(result, "Taken away, as the sheets no longer say "
-                + (plan.removals().size() == 1 ? "it" : "them"), plan.removals(), graph);
+                + (unsaid.size() == 1 ? "it" : "them"), unsaid, graph);
+        listIn(result, "Taken away, built by a sheet that is gone", ofGone, graph);
         listIn(result, Counted.of(plan.changedByHand().size(), "axiom", "axioms")
                 + " the sheets built before, and no longer say, had been changed by hand - "
                 + (plan.changedByHand().size() == 1 ? "it is" : "they are") + " no longer in "
                 + "the graph - and " + Counted.word(plan.changedByHand().size(), "was", "were")
                 + " left as " + (plan.changedByHand().size() == 1 ? "it is" : "they are"),
                 plan.changedByHand(), graph);
+        if (!wholeFolder) {
+            for (String sheet : goneSheets) {
+                for (OWLAxiom axiom : record.addedBy(sheet)) {
+                    if (graph.containsAxiom(axiom)) {
+                        result.note("The record holds what " + sheet + " built, whose file is "
+                                + "gone. This build, of one sheet, leaves it; '"
+                                + Outcome.FOLDER.getLabel() + "' offers to take away what it "
+                                + "built and no other sheet says.");
+                        break;
+                    }
+                }
+            }
+        }
         return plan;
     }
 
@@ -588,6 +683,23 @@ public class TemplateAction extends OntoBoardAction {
      */
     static Plan planFor(OWLOntology graph, Map<String, OWLOntology> builtBySheet,
             Map<String, SheetRows> rowsBySheet, BuildRecord record, ProvenanceSettings settings) {
+        return planFor(graph, builtBySheet, rowsBySheet, record, settings,
+                Collections.<String>emptySet());
+    }
+
+    /**
+     * What building the sheets changes, as above, when the whole folder is built and some recorded
+     * sheets' files are gone (N56, 1.157.0). A sheet that is gone says nothing, so its claims no
+     * longer hold: what it built that the graph has and no sheet built now says is taken away; what
+     * a sheet built now says is that sheet's. The record lets it go, keeping what it takes away now
+     * until a later build finds it gone, as for every sheet - so that after Undo, the build again
+     * takes it away again.
+     *
+     * @param goneSheets the recorded sheets whose files are gone; none for a build of one sheet
+     */
+    static Plan planFor(OWLOntology graph, Map<String, OWLOntology> builtBySheet,
+            Map<String, SheetRows> rowsBySheet, BuildRecord record, ProvenanceSettings settings,
+            Set<String> goneSheets) {
         Map<String, OWLOntology> built = new LinkedHashMap<String, OWLOntology>();
         for (Map.Entry<String, OWLOntology> sheet : builtBySheet.entrySet()) {
             if (sheet.getValue() != null) {
@@ -621,7 +733,8 @@ public class TemplateAction extends OntoBoardAction {
                         byHand.add(new Change(sheet, row, axiom));
                     }
                 } else if (!rows.wasPartlyRead(row)
-                        && !claimedElsewhere(sheet, axiom, built, record) && removed.add(axiom)) {
+                        && !claimedElsewhere(sheet, axiom, built, record, goneSheets)
+                        && removed.add(axiom)) {
                     removals.add(new Change(sheet, row, axiom));
                 }
             }
@@ -633,8 +746,23 @@ public class TemplateAction extends OntoBoardAction {
                 }
                 int row = rows.rowOf(axiom);
                 if (!rows.wasPartlyRead(row)
-                        && !claimedElsewhere(sheet, axiom, built, record) && removed.add(axiom)) {
+                        && !claimedElsewhere(sheet, axiom, built, record, goneSheets)
+                        && removed.add(axiom)) {
                     removals.add(new Change(sheet, row, axiom));
+                }
+            }
+        }
+
+        // What only a sheet that is gone built (N56, 1.157.0): it says nothing now. What it took
+        // away and the graph has again goes again, as for a sheet built now.
+        for (String sheet : goneSheets) {
+            Set<OWLAxiom> its = new LinkedHashSet<OWLAxiom>(record.addedBy(sheet));
+            its.addAll(record.takenAwayBy(sheet));
+            for (OWLAxiom axiom : its) {
+                if (graph.containsAxiom(axiom)
+                        && !claimedElsewhere(sheet, axiom, built, record, goneSheets)
+                        && removed.add(axiom)) {
+                    removals.add(new Change(sheet, 0, axiom));
                 }
             }
         }
@@ -694,6 +822,18 @@ public class TemplateAction extends OntoBoardAction {
             }
             after.setTakenAwayBy(sheet, gone);
         }
+        // A sheet that is gone is let go: what it takes away now is kept until a later build
+        // finds it gone from the graph, as for every sheet.
+        for (String sheet : goneSheets) {
+            after.setAddedBy(sheet, Collections.<OWLAxiom>emptySet());
+            Set<OWLAxiom> taken = new LinkedHashSet<OWLAxiom>();
+            for (Change removal : removals) {
+                if (removal.getSheet().equals(sheet)) {
+                    taken.add(removal.getAxiom());
+                }
+            }
+            after.setTakenAwayBy(sheet, taken);
+        }
 
         sortByRow(removals);
         sortByRow(byHand);
@@ -716,7 +856,7 @@ public class TemplateAction extends OntoBoardAction {
             }
         }
         sortByRow(listed);
-        return new Plan(listed, removals, byHand, changes, after);
+        return new Plan(listed, removals, byHand, changes, after, goneSheets);
     }
 
     /** How many of the axioms the sheets produce the graph already has. */
@@ -766,17 +906,32 @@ public class TemplateAction extends OntoBoardAction {
                 + Counted.of(axioms, "axiom", "axioms") + " the sheets produce "
                 + Counted.word(axioms, "is", "are") + " in it already.\n\n"
                 + "Taken as the sheets': when a sheet stops saying one, a later build takes it "
-                + "away - a corrected label replaces the old one.\n"
+                + "away - a corrected label replaces the old one. The first build reads every "
+                + "sheet in the folder for this, so that no sheet's axioms are taken for "
+                + "another's, and builds only the sheets asked for.\n"
                 + "Left as they are: they stay, whatever the sheets say, as before 1.156.0; what "
                 + "this build adds is the sheets'.";
     }
 
-    /** The preview's rows: what is taken away first, each with its row, then what is added. */
+    /**
+     * The preview's rows: what is taken away first, each with its row; then what a sheet that is
+     * gone built; then what is added.
+     */
     static List<String[]> previewRows(Plan plan,
             java.util.function.Function<OWLAxiom, String> render) {
         List<String[]> rows = new ArrayList<String[]>();
         for (Change removal : plan.removals()) {
-            rows.add(new String[] {TAKES_AWAY, removal.where(), render.apply(removal.getAxiom())});
+            if (!plan.goneSheets().contains(removal.getSheet())) {
+                rows.add(new String[] {TAKES_AWAY, removal.where(),
+                        render.apply(removal.getAxiom())});
+            }
+        }
+        // What a sheet that is gone built, under its own heading (N56, 1.157.0).
+        for (Change removal : plan.removals()) {
+            if (plan.goneSheets().contains(removal.getSheet())) {
+                rows.add(new String[] {TAKES_AWAY_GONE, removal.where(),
+                        render.apply(removal.getAxiom())});
+            }
         }
         for (Change addition : plan.additions()) {
             rows.add(new String[] {ADDS, addition.where(), render.apply(addition.getAxiom())});
@@ -786,10 +941,21 @@ public class TemplateAction extends OntoBoardAction {
 
     /** What the preview says above its list. */
     static String previewSummary(Plan plan) {
-        return "Building the sheets again takes away "
-                + Counted.of(plan.removals().size(), "axiom", "axioms")
-                + " the sheets no longer say, and adds " + plan.added() + ". What goes is listed "
-                + "first, with the row it is about."
+        int ofGone = 0;
+        for (Change removal : plan.removals()) {
+            if (plan.goneSheets().contains(removal.getSheet())) {
+                ofGone++;
+            }
+        }
+        int unsaid = plan.removals().size() - ofGone;
+        String what = ofGone == 0
+                ? Counted.of(unsaid, "axiom", "axioms") + " the sheets no longer say"
+                : unsaid == 0
+                        ? Counted.of(ofGone, "axiom", "axioms") + " built by a sheet that is gone"
+                        : Counted.of(unsaid, "axiom", "axioms") + " the sheets no longer say and "
+                                + ofGone + " built by a sheet that is gone";
+        return "Building the sheets again takes away " + what + ", and adds " + plan.added()
+                + ". What goes is listed first, with the row it is about."
                 + (plan.changedByHand().isEmpty() ? ""
                         : " " + Counted.of(plan.changedByHand().size(), "axiom", "axioms")
                                 + " the sheets built had been changed by hand, and "
@@ -814,10 +980,10 @@ public class TemplateAction extends OntoBoardAction {
 
     /**
      * Whether another sheet has a claim on the axiom: one built now that says it, or one not built
-     * now whose record holds it - it may well still say it.
+     * now whose record holds it - it may well still say it - unless its file is gone (N56).
      */
     private static boolean claimedElsewhere(String sheet, OWLAxiom axiom,
-            Map<String, OWLOntology> builtBySheet, BuildRecord record) {
+            Map<String, OWLOntology> builtBySheet, BuildRecord record, Set<String> goneSheets) {
         for (String other : builtBySheet.keySet()) {
             if (!other.equals(sheet) && says(other, axiom, builtBySheet)) {
                 return true;
@@ -825,7 +991,7 @@ public class TemplateAction extends OntoBoardAction {
         }
         for (String other : record.sheets()) {
             if (!other.equals(sheet) && !builtBySheet.containsKey(other)
-                    && record.addedBy(other).contains(axiom)) {
+                    && !goneSheets.contains(other) && record.addedBy(other).contains(axiom)) {
                 return true;
             }
         }
@@ -1053,6 +1219,114 @@ public class TemplateAction extends OntoBoardAction {
         }
     }
 
+    /**
+     * Whether a recorded sheet's file is gone - deleted, or moved away: it is not at its path from
+     * the graph's folder (N56, 1.157.0). A sheet not built this time is there. On Windows a path in
+     * another case names the same file, as the file system says.
+     */
+    static java.util.function.Predicate<String> goneFrom(File graphFile) {
+        final File folder = graphFile == null ? null : graphFile.getAbsoluteFile().getParentFile();
+        return sheet -> folder != null && !sheetFile(folder, sheet).isFile();
+    }
+
+    /** The file a record's sheet names: by its path from the graph's folder, or its whole path. */
+    private static File sheetFile(File folder, String sheet) {
+        File whole = new File(sheet);
+        return whole.isAbsolute() ? whole : new File(folder, sheet);
+    }
+
+    /**
+     * Puts what the record holds for a name in another case of a sheet built now - the same file,
+     * its name typed another way on Windows - under the name built now: one sheet, one entry
+     * (N56, 1.157.0). Where the file system tells the cases apart they are two files, and stay two
+     * sheets.
+     *
+     * @return whether the record changed
+     */
+    static boolean sameSheetsJoined(BuildRecord record, Set<String> built, File graphFile) {
+        File folder = graphFile == null ? null : graphFile.getAbsoluteFile().getParentFile();
+        if (folder == null) {
+            return false;
+        }
+        boolean joined = false;
+        Set<String> recorded = new LinkedHashSet<String>(record.sheets());
+        recorded.addAll(record.sheetsThatTookAway());
+        for (String sheet : built) {
+            for (String other : recorded) {
+                if (other.equals(sheet) || !other.equalsIgnoreCase(sheet)
+                        || !sameFile(sheetFile(folder, other), sheetFile(folder, sheet))) {
+                    continue;
+                }
+                Set<OWLAxiom> added = new LinkedHashSet<OWLAxiom>(record.addedBy(other));
+                added.addAll(record.addedBy(sheet));
+                Set<OWLAxiom> takenAway = new LinkedHashSet<OWLAxiom>(record.takenAwayBy(other));
+                takenAway.addAll(record.takenAwayBy(sheet));
+                record.setAddedBy(other, null);
+                record.setTakenAwayBy(other, null);
+                record.setAddedBy(sheet, added);
+                record.setTakenAwayBy(sheet, takenAway);
+                joined = true;
+            }
+        }
+        return joined;
+    }
+
+    private static boolean sameFile(File one, File other) {
+        try {
+            return java.nio.file.Files.isSameFile(one.toPath(), other.toPath());
+        } catch (IOException | java.nio.file.InvalidPathException notThere) {
+            return false;
+        }
+    }
+
+    /**
+     * What the other sheets of the chosen sheet's folder produce, read as the folder's build reads
+     * them and not built into the graph, keyed as the record keys them: for a graph's first
+     * record (N57, 1.157.0).
+     */
+    static Map<String, OWLOntology> unbuiltBeside(OWLOntology graph, Map<String, String> prefixes,
+            File graphFile, Map<String, List<List<String>>> folder, File chosen) {
+        File directory = chosen.getAbsoluteFile().getParentFile();
+        Map<String, OWLOntology> outputs = new LinkedHashMap<String, OWLOntology>();
+        for (Map.Entry<String, TemplateSheet.Result> sheet : TemplateSheet.runAll(folder, graph,
+                prefixes, "http://www.ontoboard.org/template/").entrySet()) {
+            if (!sheet.getKey().equals(chosen.getName())
+                    && !sheet.getValue().isTemplateUnusable()) {
+                outputs.put(sheetKey(graphFile, new File(directory, sheet.getKey())),
+                        sheet.getValue().getOntology());
+            }
+        }
+        return outputs;
+    }
+
+    /**
+     * The preview's table: its first column as wide as its longest heading - the one for what a
+     * sheet that is gone built is long (N56, 1.157.0) - and the axioms taking the rest.
+     */
+    static javax.swing.JTable previewTable(List<String[]> rows) {
+        javax.swing.table.DefaultTableModel model = new javax.swing.table.DefaultTableModel(
+                rows.toArray(new Object[0][]), new Object[] {"", "Where", "Axiom"}) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        javax.swing.JTable table = new javax.swing.JTable(model);
+        table.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_LAST_COLUMN);
+        java.awt.FontMetrics metrics = table.getFontMetrics(table.getFont());
+        int heading = 80;
+        for (String[] row : rows) {
+            heading = Math.max(heading, metrics.stringWidth(row[0]) + 16);
+        }
+        table.getColumnModel().getColumn(0).setMinWidth(heading);
+        table.getColumnModel().getColumn(0).setPreferredWidth(heading);
+        table.getColumnModel().getColumn(1).setPreferredWidth(200);
+        table.getColumnModel().getColumn(2).setPreferredWidth(Math.max(240, 520 - heading));
+        return table;
+    }
+
     /** The person's answers, asked in dialogs over Protégé's window. */
     private Questions askedInDialogs() {
         return new Questions() {
@@ -1099,21 +1373,7 @@ public class TemplateAction extends OntoBoardAction {
                         return getOWLModelManager().getRendering(axiom);
                     }
                 });
-        javax.swing.table.DefaultTableModel model = new javax.swing.table.DefaultTableModel(
-                rows.toArray(new Object[0][]), new Object[] {"", "Where", "Axiom"}) {
-            private static final long serialVersionUID = 1L;
-
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return false;
-            }
-        };
-        javax.swing.JTable table = new javax.swing.JTable(model);
-        table.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_LAST_COLUMN);
-        table.getColumnModel().getColumn(0).setPreferredWidth(80);
-        table.getColumnModel().getColumn(1).setPreferredWidth(200);
-        table.getColumnModel().getColumn(2).setPreferredWidth(440);
-        javax.swing.JScrollPane list = new javax.swing.JScrollPane(table);
+        javax.swing.JScrollPane list = new javax.swing.JScrollPane(previewTable(rows));
         list.setPreferredSize(new java.awt.Dimension(720, 260));
         javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.BorderLayout(0, 8));
         panel.add(ReleaseAction.wrapped(previewSummary(plan)), java.awt.BorderLayout.NORTH);
@@ -1219,6 +1479,37 @@ public class TemplateAction extends OntoBoardAction {
             OWLOntology ontology, OperationResult.Builder result) {
         warnAmbiguous(sheets, ontology, result);
         warnDatatypesWrittenTwice(sheets, building, result);
+        warnSilentHeadings(sheets, building, ontology, result);
+    }
+
+    /**
+     * A heading whose property ROBOT passes over without a word (1.157.0, N20): in an {@code I}
+     * column a label nobody has, or a prefix nobody declares, leaves the column out; a label two
+     * properties share takes one of them. The rest ROBOT reports itself, on each row, so they
+     * are not said twice. Said of the sheets being built.
+     */
+    private static void warnSilentHeadings(Map<String, List<List<String>>> sheets,
+            String building, OWLOntology ontology, OperationResult.Builder result) {
+        de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty.Context context =
+                de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty.Context.of(ontology, sheets,
+                        TemplateSheet.prefixesOf(ontology));
+        for (Map.Entry<String, List<List<String>>> sheet : sheets.entrySet()) {
+            if ((building != null && !building.equals(sheet.getKey()))
+                    || sheet.getValue() == null || sheet.getValue().size() < 2) {
+                continue;
+            }
+            for (de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns.Column column
+                    : de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns.of(sheet.getValue())
+                            .getColumns()) {
+                de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty property =
+                        de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty.resolve(column,
+                                context);
+                if (property.silentInTheBuild()) {
+                    result.warn(sheet.getKey() + ", column \"" + column.getHeading() + "\" ("
+                            + column.getSpec() + "): " + property.problem());
+                }
+            }
+        }
     }
 
     /**
@@ -1362,7 +1653,8 @@ public class TemplateAction extends OntoBoardAction {
                     sheet.getValue()));
         }
         Plan plan = buildInto(ontology, graphFile, bySheet, rowsBySheet, ProvenanceSettings.load(),
-                askedInDialogs(), throughProtege(), result);
+                askedInDialogs(), throughProtege(), result, goneFrom(graphFile), true,
+                Collections::<String, OWLOntology>emptyMap);
         if (plan == null) {
             return result.build();
         }
@@ -1433,18 +1725,13 @@ public class TemplateAction extends OntoBoardAction {
                 + "from.").build();
     }
 
-    /** The editing ontology's prefixes, so a project's own CURIEs resolve in a template. */
+    /**
+     * The editing ontology's prefixes, so a project's own CURIEs resolve in a template. Its
+     * manager is Protégé's, so this is what Protégé's format gives (1.157.0: shared with the
+     * sheet editor's heading check and graph, which must read what this build reads).
+     */
     private Map<String, String> prefixesOf(OWLOntology ontology) {
-        try {
-            org.semanticweb.owlapi.model.OWLDocumentFormat format =
-                    getOWLModelManager().getOWLOntologyManager().getOntologyFormat(ontology);
-            if (format != null && format.isPrefixOWLOntologyFormat()) {
-                return format.asPrefixOWLOntologyFormat().getPrefixName2PrefixMap();
-            }
-        } catch (RuntimeException noPrefixes) {
-            // A format without prefixes is not a problem; the OBO ones are still there.
-        }
-        return new LinkedHashMap<String, String>();
+        return TemplateSheet.prefixesOf(ontology);
     }
 
     /**

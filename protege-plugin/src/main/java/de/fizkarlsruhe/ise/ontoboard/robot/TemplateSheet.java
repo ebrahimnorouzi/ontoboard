@@ -640,6 +640,29 @@ public final class TemplateSheet {
 
     private static Map<String, String> builtIn;
 
+    /**
+     * The editing ontology's own prefixes, as its document format gives them - Protégé's
+     * spelling, {@code "obo:"} - so a project's CURIEs resolve in a template. What
+     * <i>Build from sheets...</i> builds with, and so what anything that must agree with that
+     * build reads (1.157.0: moved here from {@code TemplateAction}). Empty for a format without
+     * prefixes; ROBOT's own are added by the build either way.
+     */
+    public static Map<String, String> prefixesOf(OWLOntology ontology) {
+        if (ontology == null) {
+            return new LinkedHashMap<String, String>();
+        }
+        try {
+            org.semanticweb.owlapi.model.OWLDocumentFormat format =
+                    ontology.getOWLOntologyManager().getOntologyFormat(ontology);
+            if (format != null && format.isPrefixOWLOntologyFormat()) {
+                return format.asPrefixOWLOntologyFormat().getPrefixName2PrefixMap();
+            }
+        } catch (RuntimeException noPrefixes) {
+            // A format without prefixes is not a problem; the OBO ones are still there.
+        }
+        return new LinkedHashMap<String, String>();
+    }
+
     /** The build itself; {@link #run} adds the advice. */
     private static Result build(String name, List<List<String>> rows, OWLOntology context,
             Map<String, String> prefixes, IRI outputIri, Names names) {

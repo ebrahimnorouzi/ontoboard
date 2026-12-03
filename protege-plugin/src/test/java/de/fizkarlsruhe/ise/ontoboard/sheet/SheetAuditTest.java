@@ -6,8 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLObjectProperty;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 
 /**
  * Everything wrong, odd or probably-a-mistake in a sheet.
@@ -437,5 +446,58 @@ class SheetAuditTest {
                 Arrays.asList("Max Planck Institute", "Helmholtz Association")));
         assertEquals("", SheetAudit.closestTo("iron", Arrays.asList("iron ore")),
                 "a name too short to compare must not be guessed at");
+    }
+
+    // ---------- a heading's property (1.157.0, N20) ----------
+
+    /** An ontology with two object properties called "has part", and none "denotes nothing". */
+    private static HeadingProperty.Context headings() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        OWLOntology ontology = manager.createOntology(IRI.create("http://example.org/o"));
+        for (String name : new String[] {"p1", "p2"}) {
+            OWLObjectProperty property = df.getOWLObjectProperty(
+                    IRI.create("http://example.org/o#" + name));
+            manager.addAxiom(ontology, df.getOWLDeclarationAxiom(property));
+            manager.addAxiom(ontology, df.getOWLAnnotationAssertionAxiom(df.getRDFSLabel(),
+                    property.getIRI(), df.getOWLLiteral("has part")));
+        }
+        Map<String, String> prefixes = new LinkedHashMap<String, String>();
+        prefixes.put("ex:", "http://example.org/o#");
+        return HeadingProperty.Context.of(ontology,
+                Collections.<String, List<List<String>>>emptyMap(), prefixes);
+    }
+
+    @Test
+    void anUnknownHeadingPropertyIsAWholeColumnFinding() throws Exception {
+        List<List<String>> rows = sheet(
+                new String[] {"ID", "Label", "Kind", "Denoted by"},
+                new String[] {"ID", "LABEL", "TYPE", "I 'denotes nothing'"},
+                new String[] {"ex:a", "a", "ex:Thing", "ex:b"});
+
+        List<SheetAudit.Finding> found = SheetAudit.headingProperties("things", rows, headings());
+
+        assertEquals(1, found.size(), found.toString());
+        SheetAudit.Finding finding = found.get(0);
+        assertEquals(SheetAudit.Kind.UNKNOWN_HEADING_PROPERTY, finding.getKind());
+        assertEquals(0, finding.getRow(), "the whole column");
+        assertEquals(4, finding.getColumn());
+        assertTrue(finding.getMessage().contains("'denotes nothing'"), finding.getMessage());
+        assertTrue(finding.getMessage().contains("leaves this column out"), finding.getMessage());
+    }
+
+    @Test
+    void aSharedHeadingLabelNamesBothProperties() throws Exception {
+        List<List<String>> rows = sheet(
+                new String[] {"ID", "Label", "Parts"},
+                new String[] {"ID", "LABEL", "I 'has part'"},
+                new String[] {"ex:a", "a", "ex:b"});
+
+        List<SheetAudit.Finding> found = SheetAudit.headingProperties("things", rows, headings());
+
+        assertEquals(1, found.size(), found.toString());
+        assertEquals(SheetAudit.Kind.SHARED_HEADING_PROPERTY_LABEL, found.get(0).getKind());
+        assertTrue(found.get(0).getMessage().contains("ex:p1")
+                && found.get(0).getMessage().contains("ex:p2"), found.get(0).getMessage());
     }
 }

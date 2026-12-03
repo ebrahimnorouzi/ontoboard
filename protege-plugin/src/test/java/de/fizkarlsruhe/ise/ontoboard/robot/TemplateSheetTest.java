@@ -1042,4 +1042,121 @@ class TemplateSheetTest {
         assertTrue(built.get("menu.tsv").getProblems().isEmpty(),
                 built.get("menu.tsv").getProblems().toString());
     }
+
+    // ---------- a heading's property, as ROBOT reads it (1.157.0, N20's table) ----------
+
+    /** Declares {@code entity} in {@code into}, with a label. */
+    private static void declared(OWLOntology into, org.semanticweb.owlapi.model.OWLEntity entity,
+            String label) {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager = into.getOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        manager.addAxiom(into, df.getOWLDeclarationAxiom(entity));
+        manager.addAxiom(into, df.getOWLAnnotationAssertionAxiom(df.getRDFSLabel(),
+                entity.getIRI(), df.getOWLLiteral(label)));
+    }
+
+    /** Two things, a with a value in the column under test, b without. */
+    private TemplateSheet.Result withHeading(String spec, String value) throws Exception {
+        declared(context, context.getOWLOntologyManager().getOWLDataFactory()
+                .getOWLClass(IRI.create(NS + "Thing")), "thing");
+        return run(
+                tabs("ID", "Label", "Kind", "Value"),
+                tabs("ID", "LABEL", "TYPE", spec),
+                tabs("ex:a", "a", "ex:Thing", value),
+                tabs("ex:b", "b", "ex:Thing", ""));
+    }
+
+    /** The assertions about a that the column under test made: no label, no type. */
+    private static java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> madeAboutA(
+            TemplateSheet.Result result) {
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> made =
+                new java.util.HashSet<org.semanticweb.owlapi.model.OWLAxiom>();
+        IRI a = IRI.create(NS + "a");
+        for (org.semanticweb.owlapi.model.OWLAxiom axiom : result.getOntology().getAxioms()) {
+            if (axiom instanceof org.semanticweb.owlapi.model.OWLPropertyAssertionAxiom
+                    && a.equals(((org.semanticweb.owlapi.model.OWLPropertyAssertionAxiom<?, ?>)
+                            axiom).getSubject().asOWLNamedIndividual().getIRI())) {
+                made.add(axiom);
+            } else if (axiom instanceof org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom
+                    && a.equals(((org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom) axiom)
+                            .getSubject())
+                    && !((org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom) axiom)
+                            .getProperty().isLabel()) {
+                made.add(axiom);
+            }
+        }
+        return made;
+    }
+
+    private static void saysNothing(TemplateSheet.Result result) {
+        assertTrue(result.getProblems().isEmpty(), result.getProblems().toString());
+        assertTrue(result.getWarnings().isEmpty(), result.getWarnings().toString());
+    }
+
+    @Test
+    void aPropertyByLabelBuildsAsItsCurieDoes() throws Exception {
+        org.semanticweb.owlapi.model.OWLOntologyManager manager = context.getOWLOntologyManager();
+        OWLOntology imported = manager.createOntology(IRI.create("http://example.org/imported"));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(context, manager
+                .getOWLDataFactory().getOWLImportsDeclaration(
+                        IRI.create("http://example.org/imported"))));
+        declared(imported, manager.getOWLDataFactory().getOWLObjectProperty(
+                IRI.create(NS + "denotedBy")), "denoted by");
+
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> byLabel =
+                madeAboutA(withHeading("I 'denoted by'", "ex:b"));
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> byCurie =
+                madeAboutA(withHeading("I ex:denotedBy", "ex:b"));
+
+        assertEquals(1, byLabel.size(), byLabel.toString());
+        assertEquals(byCurie, byLabel);
+    }
+
+    @Test
+    void aPropertyLabelNobodyHasBuildsNothingAndSaysNothing() throws Exception {
+        TemplateSheet.Result result = withHeading("I 'denotes nothing'", "ex:b");
+
+        assertTrue(madeAboutA(result).isEmpty(), madeAboutA(result).toString());
+        saysNothing(result);
+    }
+
+    @Test
+    void anUnquotedLabelNobodyHasBuildsNothingAndSaysNothing() throws Exception {
+        TemplateSheet.Result result = withHeading("I denotesNothing", "ex:b");
+
+        assertTrue(madeAboutA(result).isEmpty(), madeAboutA(result).toString());
+        saysNothing(result);
+    }
+
+    @Test
+    void aPropertyLabelTwoShareBuildsOneOfThemAndSaysNothing() throws Exception {
+        OWLDataFactory df = context.getOWLOntologyManager().getOWLDataFactory();
+        declared(context, df.getOWLObjectProperty(IRI.create(NS + "p1")), "has part");
+        declared(context, df.getOWLObjectProperty(IRI.create(NS + "p2")), "has part");
+
+        TemplateSheet.Result result = withHeading("I 'has part'", "ex:b");
+
+        assertEquals(1, madeAboutA(result).size(), madeAboutA(result).toString());
+        saysNothing(result);
+    }
+
+    @Test
+    void anUndeclaredPrefixInAnIHeadingBuildsNothingAndSaysNothing() throws Exception {
+        TemplateSheet.Result result = withHeading("I foo:bar", "ex:b");
+
+        assertTrue(madeAboutA(result).isEmpty(), madeAboutA(result).toString());
+        saysNothing(result);
+    }
+
+    @Test
+    void anAnnotationLabelTwoShareBuildsOneOfThemAndSaysNothing() throws Exception {
+        OWLDataFactory df = context.getOWLOntologyManager().getOWLDataFactory();
+        declared(context, df.getOWLAnnotationProperty(IRI.create(NS + "n1")), "shared note");
+        declared(context, df.getOWLAnnotationProperty(IRI.create(NS + "n2")), "shared note");
+
+        TemplateSheet.Result result = withHeading("A 'shared note'", "hello");
+
+        assertEquals(1, madeAboutA(result).size(), madeAboutA(result).toString());
+        saysNothing(result);
+    }
 }
