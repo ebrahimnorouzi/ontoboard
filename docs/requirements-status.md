@@ -10,7 +10,7 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | A diagram of the ontology you can arrange, in Protégé | Yes | The **OntoBoard** tab: drag, group, frame, align, zoom, search |
 | Interactive editing | Yes | An arrow drawn becomes an axiom |
 | Properties, individuals and inferences shown | Yes | Inferred edges drawn apart, each explainable |
-| It should look like Miro | Partly | Legend, colours, guides, pinned tooltips, layouts - a Swing board, not a web whiteboard |
+| It should look like Miro | Partly | Legend, colours by namespace or kind, guides, pinned tooltips, labels you can drag, three arrangements - a Swing board, not a web whiteboard |
 | Export the diagram; layout saved | Yes | PNG, SVG, DOT; per ontology |
 
 ## 2. ODK projects
@@ -20,7 +20,9 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | Create a project without Docker | Yes | **Project → New ODK project…** - ODK v1.6.1's own seed |
 | Open an existing project | Yes | **Project → Open existing ODK project…**, **Open from GitHub…** |
 | Edit `<ontology>-odk.yaml` in Protégé | Yes | **Project → Project configuration…**, with ODK's own description of each key |
+| Find the terms to import | Yes | **Reuse → Find terms in another ontology…** - by kind and in its hierarchy, whole branches, from several ontologies at once; the terms keep their annotations |
 | Declare imports and their module types | Yes | **Reuse → Import terms from a list…**, **Reuse → Refresh imports…** |
+| See what each import brings | Yes | **Reuse → Imports graph…** - each import's terms, axioms, method, source, repository and version, and where imports overlap |
 | ODK's `make` targets | Yes | **Build and release → Build…** - by OntoBoard itself, in ODK's container or with ODK's tools |
 | Run your own scripts | Yes | **Project → Project scripts…** - read, edit, make and run them |
 | ID ranges | Yes | **Project → ID ranges…** |
@@ -51,9 +53,10 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | Asked for | Status | Where |
 |---|---|---|
 | A graph from ROBOT templates | Yes | **Knowledge graph → Build from sheets…** |
-| Edit sheets inside Protégé | Yes | **Knowledge graph → Edit sheets**: cells, fill-down, undo, completion, findings marked in the cell |
+| Edit sheets inside Protégé | Yes | **Knowledge graph → Edit sheets**: cells, fill-down, undo, suggestions as you type, findings marked in the cell |
+| The sheets' graph, with or without the ontology | Yes | *Graph* in **Knowledge graph → Edit sheets** - unsaved edits included, nothing written |
 | Identifiers generated | Yes | *Generate IRIs...* - ID range, numbering, timestamp, UUID, slug |
-| Edit the template rows | Yes | Checked against ROBOT's own validation as you type |
+| Edit the template rows | Yes | Checked against ROBOT's own validation as you type; forms and properties suggested, and a property the build cannot find marked on its column |
 | An Excel workbook | Partly | *Import Excel…* reads `.xlsx` into `.tsv`; it does not write `.xlsx` |
 | Who added what, when | Yes | *Record who*, and **Record who edits terms…** for terms |
 
@@ -61,7 +64,7 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 
 | Asked for | Status | Where |
 |---|---|---|
-| A design-pattern library, with MWO, PMDco and NFDIcore | Yes | **Reuse → Pattern library…** - 162 patterns |
+| A design-pattern library, with MWO, PMDco and NFDIcore | Yes | **Reuse → Pattern library…** - 162 patterns, filtered by publisher, category and domain, each with its source, reference and licence |
 | Search, suggestions, your own patterns | Partly | Suggestions saturate on a large ontology |
 | DOSDP templates | Partly | Built as ODK builds them; nothing writes or edits one |
 
