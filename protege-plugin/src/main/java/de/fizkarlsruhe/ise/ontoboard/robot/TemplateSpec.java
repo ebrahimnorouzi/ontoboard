@@ -412,6 +412,45 @@ public final class TemplateSpec {
      * {@code PI} is absent for the same reason on a data property. Both still parse and are left
      * alone where a sheet already has them.
      */
+    /**
+     * The template string with its property replaced (F3, 1.157.0, N23): what the template row's
+     * property search writes. The {@code >} before the keyword, the keyword, a datatype after
+     * {@code ^^}, a language tag after {@code @} and {@code SPLIT=} stay as they were; what came
+     * after the keyword - the old property, or the start of a search - goes.
+     *
+     * @param property as it is to be written: {@code 'denoted by'}, or {@code obo:IAO_0000235}
+     */
+    public static String withProperty(String spec, String property) {
+        String text = spec == null ? "" : spec.trim();
+        StringBuilder depth = new StringBuilder();
+        while (text.startsWith(">")) {
+            depth.append('>');
+            text = text.substring(1).trim();
+        }
+        String split = "";
+        int splitAt = text.indexOf("SPLIT=");
+        if (splitAt >= 0) {
+            split = " " + text.substring(splitAt).trim();
+            text = text.substring(0, splitAt).trim();
+        }
+        int space = text.indexOf(' ');
+        String keyword = space > 0 ? text.substring(0, space) : text;
+        String old = space > 0 ? text.substring(space + 1).trim() : "";
+        String tail = "";
+        int caret = old.indexOf("^^");
+        if (caret >= 0) {
+            tail = old.substring(caret);
+        } else {
+            int at = old.lastIndexOf('@');
+            if (at > 0 && at < old.length() - 1
+                    && old.substring(at + 1).matches("[A-Za-z][A-Za-z0-9-]*")
+                    && (old.charAt(at - 1) == '\'' || old.indexOf(' ') < 0)) {
+                tail = old.substring(at);
+            }
+        }
+        return depth + keyword + " " + property + tail + split;
+    }
+
     public static List<Form> forms() {
         List<Form> forms = new ArrayList<Form>();
         forms.add(new Form("The row itself", "ID",

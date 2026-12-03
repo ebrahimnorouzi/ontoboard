@@ -1,0 +1,172 @@
+OntoBoard 1.157.0 - host smoke receipt
+
+The features asked for: Find terms by kind and in its hierarchy, from several ontologies at once,
+whole branches chosen, the terms keeping their annotations; what each import brings; a sheet's
+cell that suggests as you type, its heading's property resolved, and the sheets drawn as a graph;
+every arrangement routed, with fill and outline by namespace or by kind, the line labels' size,
+the open board in Board settings' preview, and labels that can be dragged; the project's scripts in
+a window; the pattern library filtered, each pattern with its source, reference and licence. And
+four defects the 1.156.0 review found. See WHAT THIS RELEASE ADDS.
+
+Produced on Windows 11 Pro (10.0.26100) with tools/smoke.ps1 and -Dontoboard.selftest=true, the
+verdict read from what Protege logged, in throwaway copies of the study's copies of the
+maintainer's Protege 5.6.9 and 5.5.0, each with this jar the only ontoboard-*.jar in plugins; the
+maintainer's own installs were not read. And on Ubuntu 22.04 in WSL2 with tools/smoke.sh under
+xvfb-run, in fresh installs of Protege's own Linux downloads. smoke.ps1 ran under Windows
+PowerShell 5.1 with -WaitSeconds 300, smoke.sh with --wait 300, and neither opened an ontology.
+
+  2026-12-03  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-03  Windows  Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx500M  PASS  check 11/11
+  2026-12-03  Windows  Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-03  Linux    Protege 5.6.9  OWL API 4.5.29  JRE 11.0.25+9 -Xmx2G    PASS  check 11/11  test 12/12
+  2026-12-03  Linux    Protege 5.5.0  OWL API 4.5.9   JRE 1.8.0_121 -Xmx2G    PASS  check 11/11  test 12/12
+
+The self-test's summary starts with the version it tested: "OntoBoard 1.157.0: 12 of 12 checks
+ran - 9 menu items, ODK's test run by OntoBoard itself and 2 tabs". Its item "Build (nothing
+installed)" makes a project from ODK v1.6.1's templates and runs ODK's test on it by OntoBoard
+itself - the reasoner, ODK's five checks, the quality report and the OWL profile - without
+starting any program: 1,654 ms in the copy of 5.6.9 on Windows and 1,112 ms in 5.5.0; 750 ms in
+5.6.9 on Linux and 1,124 ms in 5.5.0. In the Windows copy of 5.5.0 two other plugins of the
+install, cellfie 2.2.4 and swrltab 2.1.3, failed to install; neither is OntoBoard's.
+
+The bundle's manifest is 1.156.0's but for the version: the same 261 package imports, the same 102
+entries on the bundle's class path - 101 libraries and its own classes - and the same 34 exported
+packages.
+
+By hand, every window this release changed, in isolated copies of Protege 5.6.9: on Windows, a
+copy of the study's copy of the maintainer's install, with its own home and preferences, with the
+first candidate of this release (sha256 9c97bcd9...); on Linux, Protege's own Linux download in
+WSL, under Xvfb, in DejaVu Sans, with the second (sha256 7086350f...).
+
+  2026-12-03  Find terms in another ontology...: the tabs with their counts, the hierarchy beside
+              each table, the term pane, a branch chosen whole, terms from BFO 2020 and IAO
+              chosen at once and listed by source; a source's group taken out, its ticks gone,
+              and a term ticked after it counted.
+  2026-12-03  Imports overview and Imports graph, one selection between them.
+  2026-12-03  The sheet editor: a heading's property, a column's offers, suggestions as you type
+              - Enter keeps what was typed until a line is chosen - the heading rows, and the
+              graph pane, which says a sheet of 520 rows is too many to draw, and leaves no box
+              of the sheet before.
+  2026-12-03  The board: Outline, Hierarchical and Circle, with no box on another and no line
+              through a box; fill and outline by namespace and by kind; small and large line
+              labels; Board settings' preview of the open board; a label dragged, and kept after
+              a restart.
+  2026-12-03  Project scripts: a script saved with LF, and a run's consent with its whole
+              command. The pattern library: filters, groups, and a pattern's source, reference
+              and licence.
+  2026-12-03  Relate to another term..., cancelled: no box left behind. Build from sheets...'
+              preview of a deleted sheet: its 1,560 axioms offered to go, under their own
+              heading.
+  2026-12-03  A release Protege was closed during: the question at the next opening, its 8
+              files; Later; a change after it named as changed since, and kept; Put them back
+              restoring the 8 byte for byte.
+  2026-12-03  On Linux, the same windows drawn whole, but for the minors the release's record
+              keeps: the heading row's list of forms is 607 px in a window of 560, and long names
+              are cut in the pattern list and the Imports graph's table.
+
+The hand checks found two defects. Several sources in one import put a term from IAO into BFO's
+module, which ODK then built without it; and Board settings' OK and Cancel lay under the taskbar
+of a short screen, 1,920 x 1,080 at 150 %. Both are fixed, each with a test that failed first. The
+first was checked again on Windows with the second candidate: IAO's term in a module of its own.
+The second took two: held to the screen's height in the second candidate, the dialog was still
+centred on the board, its bottom under the taskbar; this jar places it inside the screen's usable
+part, checked again on Windows:
+
+  2026-12-03  More > Board settings..., Protege's window at the top of a screen 672 px high above
+              its taskbar: the dialog at x 0, y 11, 996 x 661, OK and Cancel at y 630 to 654 -
+              above the taskbar.
+
+The study's two scenarios, rehearsed through Protege's menus and forms on 2026-12-03, in copies
+of the study's Protege 5.6.9 at -Xmx500M, as a double-clicked Protege.exe has it, on Windows,
+each from a new ODK project to its releases 1.0.0 and 1.1.0, with the facilitator's
+checks of the files: the egg boiling scenario, all 10 tasks passed; the pizzeria on BFO 2020 and
+NFDIcore, all 10 tasks passed. T4 chose its terms in Find terms' tabs - the pizzeria's has
+continuant part among the object properties - and saw them in its list of chosen terms, as the
+guides now say. No ERROR in Protege's log in either; Protege's No Id Range Found came up in no
+task. They ran with the second candidate; this jar differs from it in Board settings' dialog alone,
+its height and its place, which no task of the study opens.
+
+The jar: sha256 62f97d3877cf174dab23381bf3b9169c52188c61820e0a3c980a67d62694bd67, 68,735,991 bytes,
+built on Windows by mvn -o -B clean package in a copy of this release's tree, which no IDE watched;
+it is the jar the smoke runs. The unit suite in that build, on Java 11: 6,975 tests, 0 failures, 0
+errors, 35 skipped; the build would have run a failing test once more, and none failed. The scaled
+run, 30 tests at a scale of 1.5, 0 failures. The jar's own tests, run against it afterwards: 27
+tests, 0 failures. The 35 skips: five of those 27, which a clean build reaches before the jar exists;
+ReleaseWorkflowTest's receipt test, before this receipt was written; the live tests without what
+they need - the collaboration server's 12 (no node_modules), DOSDP-Tools' 3 (not installed), the
+real projects' further development, 2 (asked for by a property), and one case each of
+RealProjectsLiveTest and MigrationLiveTest; PinchZoomTest, on a Mac only; the file-system cases
+that run on CI's Linux job - KoncludeTest's and SettingsPanelTest's, ConversationRecorderTest's 3
+and ScriptTextTest's 2, which need an executable bit; and two tests that draw pictures only when
+asked.
+
+The release checks ran on this jar's tree: the board drawn as GitHub's Linux runner draws it, in
+DejaVu Sans - the layout and canvas tests, 89 classes, 615 tests, 0 failures; the dialogs measured
+in DejaVu Sans, 36 classes, 446 tests, 0 failures, 3 skipped; the fonts taken in every report. On
+the first candidate's tree, StartPanelTest failed once in them and passed alone and in the whole
+check again: a race under load, its panel unchanged since 1.156.0. On Java 8, Protege 5.5.0's own
+1.8.0_121: the licences, the release, the sheets, the export, the imports, Find terms, the pattern
+library and the project scripts, 1,200 tests, 2 skipped, 1.8 in every report - in two runs, each
+with one failure that the other run passed. In the first, OdkReleaseTest's
+theChosenReasonerReachesOdk: Windows refused for a moment to copy a file the test had just written
+to releases/1.0.0; alone, it passed three times. In the second, ExportRightAfterAClickTest: a line
+the click shows was exported without a route of its own, its search out of its time; alone, it
+passed eight times. This release's router takes about 30 % more processor time than 1.156.0's for
+each line a click shows - measured on Java 8 with ClickRoutingTimeTest's board, whose lines all
+came routed in both - so a loaded machine runs it out of its time sooner.
+
+
+WHAT THIS RELEASE ADDS
+
+- Find terms in another ontology: a tab for each kind of term, each with the source's hierarchy
+  beside its search, a term pane, whole branches chosen at once and ranges ticked; terms chosen
+  from several ontologies stay chosen while another loads, and come in in one run; imported terms
+  keep their annotations, definitions among them, and what a module left out is said; where a
+  source was read from, and its repository, checked on GitHub and GitLab.
+- Imports overview counts each import's terms and axioms, and Imports graph shows what each
+  import brings - its terms, method, source, repository and version - and where imports overlap.
+- Sheets: a heading's property is resolved, and a heading that names none is said rather than
+  left out of the build; a column offers what fits it; a cell suggests as you type, with nothing
+  chosen until a person moves to a line; the heading rows are edited as headings; the sheets are
+  drawn as a graph in the sheet editor - unsaved edits included, nothing written, at most 500
+  boxes.
+- The board: every arrangement is routed by the board's router - Outline, Hierarchical and
+  Circle, each named for what it is for; Organic and Grid are taken out. Fill and outline go by
+  namespace or by kind, line labels are small, normal or large with room kept round them, Board
+  settings previews the open board, and a label can be dragged and keeps its place.
+- Project scripts: a project's scripts are files, edited and run in a window, on this machine or
+  in ODK's container, each run with the command shown first.
+- The pattern library: filtered by publisher, category and domain, grouped, each pattern with
+  its source, reference and licence.
+- Four defects of the 1.156.0 review: a box Relate to another term put on the board comes off when
+  nothing is related; a sheet deleted or moved takes its axioms out of the graph; a graph's first
+  record reads every sheet of its folder; and a release Protege was closed during is said when the
+  project opens again, its files offered back. And a tag whose version is not the pom's now stops
+  the build at once.
+- The documentation's pattern pages are drawn with OntoInk 0.8.2: BFO's anonymous classes in
+  Manchester syntax, and nothing lying on anything else.
+- A review of the whole branch found no critical defect, three important and eleven minor; seven
+  were fixed, four of them raised from minor by their effect, each with a test that failed first,
+  and one more found while fixing them; the seven others wait, said in the release's record. The
+  release checks in DejaVu Sans found two more, in Board settings' width and the arrangements'
+  measure, both settled before the first candidate. The hand checks of every window this release
+  changed found two more in it - a term from a source built on another went into that other's
+  module, and Board settings' OK and Cancel lay under the taskbar of a short screen - both fixed
+  with a test that failed first: the first in the second candidate, the second, which took two
+  jars, in this one, the third. docs/fixed.md has the entries marked 1.157.0.
+
+
+WHAT THIS RECEIPT DOES NOT COVER
+
+- macOS: this jar was not loaded on a Mac here; CI's smoke-macos job loads it in Protege 5.6.9 for
+  macOS on the pull request, and test-macos runs the unit suite there.
+- Real mouse input: the scripted runs send events to the components directly; focus, drag, the
+  hover and the native file dialogs were not exercised with a real mouse on this jar.
+- Display scaling at 125 % and 150 % on Windows with a real pointer: the windows this release
+  changed are tested at a scale of 1.5 in the unit suite's scaled run.
+- Tests with a time budget: four of them, new in this release, time single runs, and others give
+  the board's router a budget. Four such tests have failed on this machine while other programs
+  loaded it - SheetSuggestionsTest and SourceHierarchyTest of the new ones, and PatternBoardsTest
+  and ExportRightAfterAClickTest of the router's - and passed alone. A red one on a slower runner
+  is run again before anything else is done. So is a test that fails on a file Windows refused
+  for a moment, just after it was written: three did here, and passed again.

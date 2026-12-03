@@ -651,7 +651,7 @@ public final class ReleaseRun {
         String prefix = prefixOf(projectRoot, repositoryRoot);
         for (String listed : status.getUntracked()) {
             String path = inProject(listed, prefix);
-            if (path != null) {
+            if (path != null && !isTheMark(path)) {
                 found.add(path);
             }
         }
@@ -794,8 +794,8 @@ public final class ReleaseRun {
         List<String> leftOut = new ArrayList<String>();
         for (String listed : status.getUntracked()) {
             String path = inProject(listed, prefix);
-            if (path == null) {
-                // Elsewhere in the repository: not the release's to speak of.
+            if (path == null || isTheMark(path)) {
+                // Elsewhere in the repository: not the release's to speak of; nor its own mark.
                 continue;
             }
             String folder = path.endsWith("/") ? path : path + "/";
@@ -834,6 +834,11 @@ public final class ReleaseRun {
             return listed.substring(prefix.length());
         }
         return listed.endsWith("/") && prefix.startsWith(listed) ? listed : null;
+    }
+
+    /** A release's mark (N58, 1.157.0): its own, never committed, and never said left out. */
+    private static boolean isTheMark(String path) {
+        return path.equals(ReleaseSnapshot.MARK) || path.endsWith("/" + ReleaseSnapshot.MARK);
     }
 
     private static boolean isScratch(String path) {

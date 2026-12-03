@@ -83,6 +83,8 @@ public class ImportedTermsAction extends ProtegeOWLAction {
     private JButton stop;
     /** D20: shown while the imports give some classes two definitions in the release. */
     private JButton keepOne;
+    /** N13 (H3, 1.157.0): which annotations of its source a module left out. */
+    private JButton leftOut;
     private ImportedTerms.TwoDefinitions twoDefinitions;
     private WebOntology.Attempt working;
     private File projectRoot;
@@ -259,11 +261,16 @@ public class ImportedTermsAction extends ProtegeOWLAction {
         rebuild.addActionListener(e -> rebuildSelected());
         showIt = new JButton("Show in Protege");
         showIt.addActionListener(e -> showInProtege());
+        leftOut = new JButton("What was left out?");
+        leftOut.setToolTipText("The annotations this import's source gives its chosen terms that "
+                + "ODK did not keep, read from ODK's copy of the source - and Keep them");
+        leftOut.addActionListener(e -> whatWasLeftOut());
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         actions.add(add);
         actions.add(remove);
         actions.add(rebuild);
         actions.add(showIt);
+        actions.add(leftOut);
 
         JPanel right = new JPanel(new BorderLayout(0, 6));
         JPanel top = new JPanel(new BorderLayout(0, 4));
@@ -377,6 +384,10 @@ public class ImportedTermsAction extends ProtegeOWLAction {
             if (source.getFrom() != null) {
                 text.append(", from ").append(escape(source.getFrom()));
             }
+            if (source.getRepository() != null) {
+                // I1 (1.157.0): where the source is kept, as its term list records it.
+                text.append(", kept at ").append(escape(source.getRepository()));
+            }
             text.append(" (").append(source.getMethod().getLabel()).append(").");
             // Said first, for a pattern's module too: after Edit > Undo of an import, its row
             // read as if it were imported - a tester's finding.
@@ -390,6 +401,15 @@ public class ImportedTermsAction extends ProtegeOWLAction {
             } else if (source.getFrom() == null) {
                 text.append(" Its term list does not say where it comes from, so it cannot be "
                         + "rebuilt here.");
+            }
+        }
+        // H3 (1.157.0): what ODK keeps of the terms' annotations, said of every module it builds.
+        String config = odkConfiguration();
+        if (source.getModule() != null && source.getPattern() == null && config != null) {
+            try {
+                text.append(" ").append(escape(odkKeeps(config, source.getName())));
+            } catch (RuntimeException unreadable) {
+                // A configuration that cannot be read says nothing here; the release says it.
             }
         }
         // D20 (1.156.0): said of the import, not left to a tooltip.
@@ -430,6 +450,219 @@ public class ImportedTermsAction extends ProtegeOWLAction {
         rebuild.setEnabled(idle && editable);
         remove.setEnabled(idle && editable && table.getSelectedRowCount() > 0);
         showIt.setEnabled(table.getSelectedRowCount() == 1);
+        // An import ODK does not build has nothing left out by ODK's list: the heading says so.
+        String config = source == null ? null : odkConfiguration();
+        leftOut.setEnabled(idle && source != null && source.getModule() != null
+                && source.getPattern() == null && config != null
+                && !keptAsItIs(config, source.getName()));
+    }
+
+    /** The ODK project's configuration, as text; null where the project has none. */
+    private String odkConfiguration() {
+        File yaml = ontologyDirectory == null ? null
+                : de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.yamlIn(ontologyDirectory);
+        try {
+            return yaml == null ? null : read(yaml);
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * What ODK keeps of an import's terms' annotations, in one sentence (H3) - of an import it
+     * does not build, that its terms keep what they were cut with.
+     */
+    static String odkKeeps(String config, String importId) {
+        if (keptAsItIs(config, importId)) {
+            return "ODK does not build this import (module_type: custom): its terms keep the "
+                    + "annotations they were cut with.";
+        }
+        if (!de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.strips(config)) {
+            return "ODK keeps every annotation of its terms "
+                    + "(import_group.strip_annotation_properties is false).";
+        }
+        List<String> kept = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(config);
+        String listed = kept.size() <= 1 ? String.join("", kept)
+                : String.join(", ", kept.subList(0, kept.size() - 1)) + " and "
+                        + kept.get(kept.size() - 1);
+        return "ODK keeps " + listed + " of its terms' annotations, for every import, and strips "
+                + "the rest.";
+    }
+
+    /**
+     * Whether ODK leaves this import as it is - declared custom, as a file source and a pattern
+     * are - so that its list strips nothing of it (Phase 1's hand check: Imported terms said ODK
+     * stripped a file source's terms, and that a refresh would download its source).
+     */
+    static boolean keptAsItIs(String config, String importId) {
+        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Product product =
+                de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.named(
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.declaredIn(config),
+                        importId);
+        return product != null && "custom".equals(product.getModuleType());
+    }
+
+    /**
+     * What What was left out? found, in words (N13): what ODK's list names already is marked -
+     * the module's next refresh brings it - and Keep them is offered for the rest alone.
+     */
+    static String leftOutMessage(String name, java.util.Map<org.semanticweb.owlapi.model.IRI,
+            Integer> found, int chosen, Set<org.semanticweb.owlapi.model.IRI> onTheList) {
+        if (found.isEmpty()) {
+            return name + " keeps every annotation its source gives its "
+                    + de.fizkarlsruhe.ise.ontoboard.Counted.of(chosen, "chosen term",
+                            "chosen terms") + ".";
+        }
+        StringBuilder said = new StringBuilder(name + " left out these annotations, which its "
+                + "source gives its terms:\n");
+        for (java.util.Map.Entry<org.semanticweb.owlapi.model.IRI, Integer> each
+                : found.entrySet()) {
+            said.append("  ").append(de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations
+                    .written(each.getKey())).append(" - on ").append(each.getValue())
+                    .append(" of ").append(de.fizkarlsruhe.ise.ontoboard.Counted.of(chosen,
+                            "chosen term", "chosen terms"))
+                    .append(onTheList.contains(each.getKey()) ? " - on ODK's list already" : "")
+                    .append('\n');
+        }
+        List<String> toKeep = toKeep(found, onTheList);
+        String inLine = "bring the project's files in line with "
+                + "OntoBoard > Project > Update project files..."
+                + ", then refresh the imports with "
+                + "OntoBoard > Reuse > Refresh imports...";
+        if (toKeep.isEmpty()) {
+            return said.append("\nAll of them are on ODK's list already, "
+                    + "import_group.annotation_properties, so ").append(name)
+                    .append(" keeps them from its next refresh: ").append(inLine).toString();
+        }
+        if (toKeep.size() == found.size()) {
+            return said.append("\nKeep them adds them to the project's "
+                    + "import_group.annotation_properties - ODK's one list for all imports - so "
+                    + "every import keeps them from its next refresh.").toString();
+        }
+        return said.append("\nKeep them adds ").append(String.join(", ", toKeep))
+                .append(" to the project's import_group.annotation_properties - ODK's one list "
+                        + "for all imports. ").append(name)
+                .append(" keeps what is on that list from its next refresh: ").append(inLine)
+                .toString();
+    }
+
+    /** What Keep them adds: what was left out and is not on ODK's list, as ROBOT reads it. */
+    static List<String> toKeep(java.util.Map<org.semanticweb.owlapi.model.IRI, Integer> found,
+            Set<org.semanticweb.owlapi.model.IRI> onTheList) {
+        List<String> toKeep = new ArrayList<String>();
+        for (org.semanticweb.owlapi.model.IRI property : found.keySet()) {
+            if (!onTheList.contains(property)) {
+                toKeep.add(de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.written(property));
+            }
+        }
+        return toKeep;
+    }
+
+    /**
+     * N13 (H3, 1.157.0): reads ODK's copy of the selected import's source and says which
+     * annotations its chosen terms carry there that the module lacks; Keep them adds them to the
+     * group's list, which ODK reads for every import.
+     */
+    private void whatWasLeftOut() {
+        final ImportedTerms.Source source = selected();
+        final String config = odkConfiguration();
+        if (source == null || source.getModule() == null || config == null) {
+            return;
+        }
+        final File mirror = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.mirrorOf(
+                projectRoot, source.getName());
+        if (mirror == null) {
+            JOptionPane.showMessageDialog(dialog, message(escape(source.getName() + "'s source "
+                    + "is not on this machine: ODK keeps it as src/ontology/mirror/"
+                    + source.getName() + ".owl after a refresh, which downloads it: "
+                    + "OntoBoard > Reuse > Refresh imports...")), "What was left out",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        final List<org.semanticweb.owlapi.model.IRI> chosen =
+                new ArrayList<org.semanticweb.owlapi.model.IRI>();
+        for (ImportedTerms.Term term : source.getTerms()) {
+            if (term.isRemovable()) {
+                chosen.add(term.getIri());
+            }
+        }
+        leftOut.setEnabled(false);
+        status.setText("Reading " + mirror.getName() + ", ODK's copy of the source...");
+        new javax.swing.SwingWorker<java.util.Map<org.semanticweb.owlapi.model.IRI, Integer>,
+                Void>() {
+            @Override
+            protected java.util.Map<org.semanticweb.owlapi.model.IRI, Integer> doInBackground()
+                    throws Exception {
+                OWLOntology read = de.fizkarlsruhe.ise.ontoboard.robot.OntologySource.loadFile(
+                        org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager(),
+                        mirror);
+                OWLOntology module = source.getOntology() != null ? source.getOntology()
+                        : de.fizkarlsruhe.ise.ontoboard.robot.OntologySource.loadFile(
+                                org.semanticweb.owlapi.apibinding.OWLManager
+                                        .createOWLOntologyManager(),
+                                source.getModule().getModuleFile());
+                return de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.leftOut(read, module,
+                        chosen);
+            }
+
+            @Override
+            protected void done() {
+                status.setText(" ");
+                enableButtons();
+                java.util.Map<org.semanticweb.owlapi.model.IRI, Integer> found;
+                try {
+                    found = get();
+                } catch (Exception failed) {
+                    Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
+                    JOptionPane.showMessageDialog(dialog, message(escape("Could not read "
+                            + mirror.getName() + ": " + cause.getMessage())),
+                            "What was left out", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                Set<org.semanticweb.owlapi.model.IRI> listed;
+                try {
+                    listed = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.onTheList(config,
+                            found.keySet());
+                } catch (RuntimeException unreadable) {
+                    listed = java.util.Collections.<org.semanticweb.owlapi.model.IRI>emptySet();
+                }
+                String said = escape(leftOutMessage(source.getName(), found, chosen.size(),
+                        listed)).replace("\n", "<br>");
+                List<String> written = toKeep(found, listed);
+                if (written.isEmpty()) {
+                    JOptionPane.showMessageDialog(dialog, message(said), "What was left out",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
+                Object[] options = {"Keep them", "Close"};
+                if (JOptionPane.showOptionDialog(dialog, message(said), "What was left out",
+                        JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
+                        options[1]) != 0) {
+                    return;
+                }
+                File yaml = de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.yamlIn(
+                        ontologyDirectory);
+                String result;
+                try {
+                    String before = read(yaml);
+                    String after = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.withKept(
+                            before, written);
+                    de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.writeIfUnchanged(yaml,
+                            before, after);
+                    result = "Kept for every import: " + String.join(", ", written) + ", in "
+                            + yaml.getName() + "'s import_group.annotation_properties. To have "
+                            + "them, bring the project's files in line with "
+                            + "OntoBoard > Project > Update project files..., then refresh the "
+                            + "imports with OntoBoard > Reuse > Refresh imports...";
+                } catch (IOException | RuntimeException unwritten) {
+                    result = "Nothing was written to " + yaml.getName() + ": "
+                            + unwritten.getMessage();
+                }
+                JOptionPane.showMessageDialog(dialog, message(escape(result)),
+                        "What was left out", JOptionPane.INFORMATION_MESSAGE);
+                showSelected();
+            }
+        }.execute();
     }
 
     private List<ImportedTerms.Term> selectedTerms() {

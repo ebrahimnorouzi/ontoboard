@@ -7,6 +7,7 @@
   "competency_questions": "What is the title and DOI of a given resource, and which abbreviation stands for that title?; Which version number, licence and code repository are recorded for a given piece of software?; Which document describes a given resource, and which part of that document is the one that covers it?",
   "pattern_iri": "https://ontoboard.org/patterns/mwo-resource-description.owl",
   "source": "https://ise-fizkarlsruhe.github.io/mwo/docs/patterns/",
+  "reference": "Hossein Beygi Nasrabadi, Jörg Waitelonis, Ebrahim Norouzi, Kostiantyn Hubaiev, Harald Sack. NFDI MatWerk Ontology (mwo). Revision: v3.0.2. Retrieved from: http://purls.helmholtz-metadaten.de/mwo/3.0.2",
   "collection": "mwo",
   "publisher": "ise-fizkarlsruhe.github.io",
   "extracted_from": "mwo",

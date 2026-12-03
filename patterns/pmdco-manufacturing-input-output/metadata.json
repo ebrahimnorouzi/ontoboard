@@ -6,7 +6,7 @@
   "domain": "manufacturing",
   "competency_questions": "What does this manufacturing process consume and what does it produce? Which plan specification does it follow? Are the input and the outputs states of the same underlying material? What length does each output have, and at which time?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-manufacturing-input-output.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-4-a-manufacturing-process-with-its-input-and-outputs",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

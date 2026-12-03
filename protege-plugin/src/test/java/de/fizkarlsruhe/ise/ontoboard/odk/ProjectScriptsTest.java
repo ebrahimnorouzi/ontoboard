@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -17,9 +20,10 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Finding a project's own scripts, and working out what would run each one.
  *
- * <p>They are not peripheral to an ODK build: a real Makefile sets
- * {@code SHELL = $(SCRIPTSDIR)/run-command.sh}, so every recipe line already executes through
- * one. And on a real project they are container-only - its three scripts need
+ * <p>An ODK Makefile sets {@code SHELL = $(SCRIPTSDIR)/run-command.sh} when {@code ODK_DEBUG=yes},
+ * so with debugging on every recipe line runs through one; OntoBoard's builds pass
+ * {@code ODK_DEBUG=no} (1.157.0). And on a real project they are container-only - its three
+ * scripts need
  * {@code /usr/bin/time}, {@code /tools/odk.py} and {@code amm}, none of which exists on a
  * developer's machine - so the interesting question is never "can we exec this here".
  */
@@ -401,5 +405,146 @@ class ProjectScriptsTest {
             }
         }
         throw new AssertionError(name + " not among " + scripts);
+    }
+
+    // ---------- what each is for (1.157.0, F5) ----------
+
+    private static final String TIDY = "#!/bin/sh\n"
+            + "# Sorts the term list. Run it before a release.\n#\n# Usage: sh tidy.sh\n"
+            + "set -e\nsort terms.txt\n";
+
+    /** A script's header comment, under its #! line, says what it is for. */
+    @Test
+    void aScriptSaysWhatItIsForInItsHeader(@TempDir File root) throws Exception {
+        ProjectScripts.Script tidy = ProjectScripts.in(projectWith(root, "tidy.sh", TIDY)).get(0);
+
+        assertEquals("Sorts the term list. Run it before a release.\n\nUsage: sh tidy.sh",
+                tidy.about());
+        assertFalse(tidy.odks());
+        assertTrue(tidy.isRunnable());
+    }
+
+    /** The list shows the header's first sentence; a header with none, its first line. */
+    @Test
+    void theListShowsTheFirstSentence(@TempDir File root) throws Exception {
+        File ontology = projectWith(root, "tidy.sh", TIDY,
+                "plain.py", "#!/usr/bin/env python3\n# Counts the classes\nprint(1)\n");
+
+        List<ProjectScripts.Script> scripts = ProjectScripts.in(ontology);
+
+        assertEquals("Counts the classes", byName(scripts, "plain.py").purpose());
+        assertEquals("Sorts the term list.", byName(scripts, "tidy.sh").purpose());
+    }
+
+    @Test
+    void aScriptWithoutAHeaderSaysHowToGiveItOne(@TempDir File root) throws Exception {
+        ProjectScripts.Script bare = ProjectScripts.in(projectWith(root, "bare.sh",
+                "#!/bin/sh\necho hi\n")).get(0);
+
+        assertEquals("No description yet", bare.purpose());
+        assertTrue(bare.about().contains("a comment at the top, under the #! line"), bare.about());
+    }
+
+    /** ODK's own carry no comment: OntoBoard says what each is, by its name. */
+    @Test
+    void odksOwnScriptsAreSaidAsSuch(@TempDir File root) throws Exception {
+        File ontology = projectWith(root,
+                "run-command.sh", "#!/bin/sh\nODK_DEBUG_FILE=${ODK_DEBUG_FILE:-debug.log}\n"
+                        + "/usr/bin/time /bin/sh \"$@\"\n",
+                "update_repo.sh", "#!/bin/sh\nexec /tools/odk.py update\n",
+                "validate_id_ranges.sc", "import java.io.File\n");
+
+        List<ProjectScripts.Script> scripts = ProjectScripts.in(ontology);
+
+        for (ProjectScripts.Script script : scripts) {
+            assertTrue(script.odks(), script.getName());
+        }
+        assertTrue(byName(scripts, "run-command.sh").purpose().startsWith("ODK's debugging shell"));
+        assertTrue(byName(scripts, "update_repo.sh").purpose().startsWith("ODK's repository update"));
+        assertTrue(byName(scripts, "validate_id_ranges.sc").purpose()
+                .startsWith("ODK's check of the ID ranges"));
+    }
+
+    /** ODK's debugging shell is make's, one recipe line at a time: not offered to Run. */
+    @Test
+    void runCommandIsNotRunOnItsOwn(@TempDir File root) throws Exception {
+        ProjectScripts.Script shell = ProjectScripts.in(projectWith(root, "run-command.sh",
+                "#!/bin/sh\n/usr/bin/time /bin/sh \"$@\"\n")).get(0);
+
+        assertFalse(shell.isRunnable());
+        assertTrue(shell.getWhyNotRunnable().contains("ODK_DEBUG"), shell.getWhyNotRunnable());
+    }
+
+    /** A project's own header wins over ODK's text, for a script that kept ODK's name. */
+    @Test
+    void aScriptsOwnHeaderWinsOverOdksText(@TempDir File root) throws Exception {
+        ProjectScripts.Script update = ProjectScripts.in(projectWith(root, "update_repo.sh",
+                "#!/bin/sh\n# Pulls the shared terms.\ngit pull\n")).get(0);
+
+        assertEquals("Pulls the shared terms.", update.purpose());
+    }
+
+    // ---------- finding the route, off the event thread (1.157.0, N44) ----------
+
+    /** A machine made in the test: what it was asked, and the commands it answers. */
+    private static ProcessRunner.Runner answering(final List<List<String>> asked,
+            final String... answers) {
+        return (directory, command, minutes, sink) -> {
+            asked.add(command);
+            boolean answered = Arrays.asList(answers).contains(String.join(" ", command));
+            return new ProcessRunner.Outcome(answered ? 0 : 1, Collections.<String>emptyList(),
+                    false);
+        };
+    }
+
+    /**
+     * A shell is asked to run "exit 0", never --version: Debian's and Ubuntu's /bin/sh is dash,
+     * which has no --version, so the machine's own route was never offered there (N44).
+     */
+    @Test
+    void aShellIsProbedByRunningIt() {
+        List<List<String>> asked = new ArrayList<List<String>>();
+        assertTrue(ScriptRun.probe("sh", answering(asked, "sh -c exit 0")), "dash answers this");
+        assertTrue(ScriptRun.probe("bash", answering(asked, "bash -c exit 0")));
+        assertTrue(ScriptRun.probe("python3", answering(asked, "python3 --version")));
+        assertFalse(ScriptRun.probe("perl", answering(asked)), "nothing answers");
+
+        assertEquals(Arrays.asList("sh", "-c", "exit 0"), asked.get(0));
+        assertEquals(Arrays.asList("python3", "--version"), asked.get(2));
+    }
+
+    /**
+     * The route is found with the runner given - by whoever calls it, off the event thread - and
+     * a machine with nothing but a shell runs a shell script there.
+     */
+    @Test
+    void theRouteIsFoundWithTheRunnerItIsGiven(@TempDir File root) throws Exception {
+        File ontology = projectWith(root, "tidy.sh", "#!/bin/sh\necho tidy\n");
+        ProjectScripts.Script tidy = ProjectScripts.in(ontology).get(0);
+        List<List<String>> asked = new ArrayList<List<String>>();
+
+        ScriptRun.Prepared here = ScriptRun.prepare(tidy, ontology, Arrays.asList("one"), null,
+                answering(asked, "sh -c exit 0"));
+
+        assertNull(here.refusal());
+        assertEquals(ScriptRun.Route.HOST, here.plan().getRoute());
+        assertEquals(Arrays.asList("sh", tidy.getFile().getAbsolutePath(), "one"),
+                here.plan().getCommand());
+        assertTrue(asked.contains(Arrays.asList("sh", "-c", "exit 0")), asked.toString());
+
+        ScriptRun.Prepared nowhere = ScriptRun.prepare(tidy, ontology,
+                Collections.<String>emptyList(), null, answering(asked));
+        assertEquals(ScriptRun.Route.NOT_RUNNABLE, nowhere.plan().getRoute());
+        assertTrue(nowhere.refusal().contains("Nothing here can run tidy.sh"), nowhere.refusal());
+    }
+
+    /** .gitkeep and its like are not scripts. */
+    @Test
+    void hiddenFilesAreLeftOut(@TempDir File root) throws Exception {
+        List<ProjectScripts.Script> scripts = ProjectScripts.in(projectWith(root,
+                ".gitkeep", "", "a.sh", "#!/bin/sh\n"));
+
+        assertEquals(1, scripts.size());
+        assertEquals("a.sh", scripts.get(0).getName());
     }
 }

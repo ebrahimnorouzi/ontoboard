@@ -6,7 +6,7 @@
   "domain": "general",
   "competency_questions": "Over which temporal interval did this process occur? When did it start and when did it end? Which objects participated in it?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-process-temporal-dimensions.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-2a-temporal-dimensions-of-a-process",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

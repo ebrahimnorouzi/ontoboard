@@ -159,6 +159,22 @@ public final class ImportModules {
      */
     public static String nameFor(File projectRoot, String before, String recognisable,
             java.util.Collection<String> sources, java.util.function.Predicate<IRI> fromSource) {
+        return nameFor(projectRoot, before, recognisable, sources, fromSource, fromSource);
+    }
+
+    /**
+     * The same, with what is the source's own (1.157.0's hand check on Windows, Task 51): a list
+     * named for neither this source nor its old name is taken by its terms only when most of them
+     * are the source's own. A source declares the terms of what it is built on - IAO declares
+     * BFO's - and took BFO's list, and NFDIcore's, as its own: its term went into a module ODK then
+     * built from BFO, without it.
+     *
+     * @param ownTerm whether a term is the source's own; null to judge by {@code fromSource}
+     */
+    public static String nameFor(File projectRoot, String before, String recognisable,
+            java.util.Collection<String> sources, java.util.function.Predicate<IRI> fromSource,
+            java.util.function.Predicate<IRI> ownTerm) {
+        java.util.function.Predicate<IRI> byTerms = ownTerm != null ? ownTerm : fromSource;
         String fresh = recognisable == null || recognisable.isEmpty() ? before : recognisable;
         if (projectRoot == null) {
             return fresh;
@@ -208,7 +224,7 @@ public final class ImportModules {
         for (File list : lists) {
             try {
                 if (patternIn(list) == null
-                        && Boolean.TRUE.equals(holdsTermsOf(list, fromSource))) {
+                        && Boolean.TRUE.equals(holdsTermsOf(list, byTerms))) {
                     return nameOfList(list);
                 }
             } catch (IOException unreadable) {
@@ -538,7 +554,23 @@ public final class ImportModules {
      */
     public static File writeTerms(File projectRoot, String name, List<IRI> terms, String source,
             String pattern, java.util.Map<IRI, String> labels) throws IOException {
+        return writeTerms(projectRoot, name, terms, source, pattern, labels, null);
+    }
+
+    /** The comment that records the source's repository, followed by its address (I1). */
+    public static final String REPOSITORY_LINE = "# Repository:";
+
+    /**
+     * The same, with the source's repository recorded beside its source (I1, 1.157.0): checked
+     * to exist when it was found, and kept here so the import says where its source is kept. A
+     * list rewritten without one keeps the one it had.
+     */
+    public static File writeTerms(File projectRoot, String name, List<IRI> terms, String source,
+            String pattern, java.util.Map<IRI, String> labels, String repository)
+            throws IOException {
         File file = termsFileFor(projectRoot, name);
+        String kept = repository != null && !repository.trim().isEmpty() ? repository.trim()
+                : file.isFile() ? repositoryIn(file) : null;
         File directory = file.getParentFile();
         if (directory != null && !directory.isDirectory() && !directory.mkdirs()) {
             throw new IOException("Could not create " + directory.getAbsolutePath());
@@ -548,6 +580,9 @@ public final class ImportModules {
         text.append("# Terms extracted into ").append(name).append(MODULE_SUFFIX).append('\n');
         if (source != null && !source.trim().isEmpty()) {
             text.append("# Source: ").append(source.trim()).append('\n');
+        }
+        if (kept != null) {
+            text.append(REPOSITORY_LINE).append(' ').append(kept).append('\n');
         }
         if (pattern != null && !pattern.trim().isEmpty()) {
             text.append(PATTERN_LINE).append(' ').append(pattern.trim()).append('\n');
@@ -672,6 +707,53 @@ public final class ImportModules {
             }
         }
         return null;
+    }
+
+    /** The repository a term list records for its source, or null when it records none (I1). */
+    public static String repositoryIn(File termsFile) throws IOException {
+        if (termsFile == null || !termsFile.isFile()) {
+            return null;
+        }
+        String text = new String(Files.readAllBytes(termsFile.toPath()), StandardCharsets.UTF_8);
+        for (String line : text.split("\r?\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith(REPOSITORY_LINE)) {
+                String repository = trimmed.substring(REPOSITORY_LINE.length()).trim();
+                return repository.isEmpty() ? null : repository;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A term list's text with its repository line set (I1, 1.157.0): replaced where it has one,
+     * added after its {@code # Source:} line - or its first line - where it has none, and every
+     * other line as it was, for a list a person edited. Unchanged for null.
+     */
+    public static String withRepository(String listText, String repository) {
+        if (repository == null || repository.trim().isEmpty()) {
+            return listText;
+        }
+        String newline = listText.contains("\r\n") ? "\r\n" : "\n";
+        String line = REPOSITORY_LINE + " " + repository.trim();
+        List<String> lines = new ArrayList<String>(
+                java.util.Arrays.asList(listText.split("\r?\n", -1)));
+        int after = -1;
+        for (int at = 0; at < lines.size(); at++) {
+            String trimmed = lines.get(at).trim();
+            if (trimmed.startsWith(REPOSITORY_LINE)) {
+                lines.set(at, line);
+                return String.join(newline, lines);
+            }
+            if (trimmed.startsWith("# Source:")) {
+                after = at;
+            }
+        }
+        if (after < 0) {
+            after = !lines.isEmpty() && lines.get(0).trim().startsWith("#") ? 0 : -1;
+        }
+        lines.add(after + 1, line);
+        return String.join(newline, lines);
     }
 
     /**

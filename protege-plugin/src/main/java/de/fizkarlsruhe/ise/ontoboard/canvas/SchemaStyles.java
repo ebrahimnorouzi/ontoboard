@@ -415,6 +415,16 @@ public final class SchemaStyles {
         derivedTail(inferredType);
         sheet.putCellStyle(INFERRED_TYPE, inferredType);
 
+        // Every line's label in the look's size (1.157.0, H6). The router measures them in it too:
+        // see SchemaGraph.labelMetrics.
+        int labels = BoardLook.labelSize(look);
+        for (String[] line : BoardLook.LINES) {
+            Map<String, Object> style = sheet.getStyles().get(line[0]);
+            if (style != null) {
+                style.put(mxConstants.STYLE_FONTSIZE, labels);
+            }
+        }
+
         sheet.putCellStyle(OBJECT_PROPERTY_NODE, shaped(hexagon(fill(look, OBJECT_PROPERTY_NODE),
                 stroke(look, OBJECT_PROPERTY_NODE)), look, OBJECT_PROPERTY_NODE));
         sheet.putCellStyle(DATA_PROPERTY_NODE, shaped(hexagon(fill(look, DATA_PROPERTY_NODE),

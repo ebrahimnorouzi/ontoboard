@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.odk;
 
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -93,7 +94,112 @@ public final class ScriptRun {
         }
     }
 
+    /**
+     * What running a script takes, found on this machine (1.157.0, N44): the plan, why the image
+     * is not the project's own ODK when it runs in one that is not, or why it cannot run here.
+     */
+    public static final class Prepared {
+        private final Plan plan;
+        private final String imageNote;
+        private final String refusal;
+
+        public Prepared(Plan plan, String imageNote, String refusal) {
+            this.plan = plan;
+            this.imageNote = imageNote;
+            this.refusal = refusal;
+        }
+
+        public Plan plan() {
+            return plan;
+        }
+
+        /** Why the image is not the project's own ODK; null when it is, or there is none. */
+        public String imageNote() {
+            return imageNote;
+        }
+
+        /** Why it cannot run here, and what would let it; null when it can. */
+        public String refusal() {
+            return refusal;
+        }
+    }
+
+    /** Asked to run {@code exit 0}, not to say their version. */
+    private static final java.util.Set<String> SHELLS = new java.util.HashSet<String>(
+            Arrays.asList("sh", "bash", "dash", "ash", "ksh", "mksh", "zsh"));
+
     private ScriptRun() {
+    }
+
+    /**
+     * Whether this interpreter runs here (1.157.0, N44). A shell is asked to run
+     * {@code exit 0}: Debian's and Ubuntu's {@code /bin/sh} is dash, which has no
+     * {@code --version} and failed that probe, so a script was never offered the machine's own
+     * route there. Any other interpreter is asked for its version.
+     */
+    public static boolean probe(String interpreter, ProcessRunner.Runner runner) {
+        if (interpreter == null) {
+            return false;
+        }
+        List<String> asked = SHELLS.contains(interpreter)
+                ? Arrays.asList(interpreter, "-c", "exit 0")
+                : Arrays.asList(interpreter, "--version");
+        try {
+            return runner.run(null, asked, 1, null).isSuccess();
+        } catch (java.io.IOException notThere) {
+            return false;
+        } catch (RuntimeException notThere) {
+            return false;
+        }
+    }
+
+    /**
+     * Finds where a script runs on this machine, and the command (1.157.0, N44): in the
+     * project's image under a container runtime, else in the native ODK environment, else with
+     * its interpreter here. It runs programs to find out, each given a minute, so it is called
+     * off the event thread: the drop-down asked on it, and Protege stood still meanwhile.
+     *
+     * @param activationScript the native ODK environment's activation script, or null
+     * @param runner           what runs the probes
+     */
+    public static Prepared prepare(ProjectScripts.Script script, File ontologyDirectory,
+            List<String> arguments, File activationScript, ProcessRunner.Runner runner) {
+        String runtime = MakeRun.containerRuntime(runner);
+        // The image for this project that is on this machine, or none: a runtime handed a name
+        // it does not have downloads it, five gigabytes, without a word.
+        OdkImage.Choice image = runtime == null ? null
+                : OdkImage.forProject(ontologyDirectory, OdkImage.probe(runtime, runner));
+        String reference = image == null ? null : image.reference();
+        // The interpreter is asked only when the machine's own route is the one left.
+        boolean inTheContainer = reference != null
+                && ProjectScripts.containerPathOf(script.getFile(), ontologyDirectory) != null;
+        boolean onPath = !inTheContainer && activationScript == null
+                && probe(script.getInterpreter(), runner);
+        Plan plan = planFor(script, ontologyDirectory, runtime, activationScript, onPath,
+                arguments, reference,
+                reference == null ? OdkContainer.Host.unknown()
+                        : OdkContainer.Host.detect(runtime, runner),
+                reference == null ? null : passThroughRunSh());
+        if (plan.getRoute() == Route.NOT_RUNNABLE) {
+            // A runtime but no image: the image is the reason, and its note says what to do.
+            return new Prepared(plan, null,
+                    image != null && reference == null ? image.note() : plan.getAdvice());
+        }
+        // Why the image is not the project's own ODK, when it is not.
+        return new Prepared(plan, plan.getRoute() == Route.IN_CONTAINER && image != null
+                ? image.note() : null, null);
+    }
+
+    /**
+     * The pass-through run.sh for the container, or null when it cannot be written: the script
+     * then runs as it did before there was one.
+     */
+    private static File passThroughRunSh() {
+        try {
+            return OdkContainer.passThroughStub();
+        } catch (RuntimeException cannotWrite) {
+            return null;
+        }
     }
 
     /**

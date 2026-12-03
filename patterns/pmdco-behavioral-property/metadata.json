@@ -6,7 +6,7 @@
   "domain": "materials",
   "competency_questions": "Which properties of a material show themselves only under particular circumstances? In which process is a behavioral property realized? What value and unit specify a behavioral property such as yield strength or melting point?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-behavioral-property.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-6b-behavoiral-property",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

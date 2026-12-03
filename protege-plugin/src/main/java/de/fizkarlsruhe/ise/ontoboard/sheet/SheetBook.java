@@ -212,6 +212,11 @@ public final class SheetBook {
     private OWLOntology ontology;
     private String ontologyName = "the open ontology";
     private LabelIndex index;
+    /** The properties the headings may name (1.157.0, N20), kept until the index goes. */
+    private HeadingProperty.Context headings;
+    /** What cells offer (1.157.0, N21): the ontology's part kept, the sheets' part redone. */
+    private SheetSuggestions suggestions;
+    private boolean sheetsChanged;
 
     private SheetBook() {
     }
@@ -279,6 +284,8 @@ public final class SheetBook {
         sheets.put(name, sheet);
         index = null;
         contradictions = null;
+        headings = null;
+        sheetsChanged = true;
         return sheet;
     }
 
@@ -321,12 +328,20 @@ public final class SheetBook {
 
     public SheetBook against(OWLOntology open, String name) {
         this.ontology = open;
+        this.suggestions = null;
         if (name != null && !name.trim().isEmpty()) {
             this.ontologyName = name.trim();
         }
         index = null;
         contradictions = null;
+        headings = null;
+        sheetsChanged = true;
         return this;
+    }
+
+    /** The ontology the sheets are checked against - the open one - or null for none. */
+    public OWLOntology getOntology() {
+        return ontology;
     }
 
     public List<Sheet> getSheets() {
@@ -606,6 +621,8 @@ public final class SheetBook {
         sheet.unsaved = true;
         index = null;
         contradictions = null;
+        headings = null;
+        sheetsChanged = true;
         Change change = new Change(sheet.name, what, undo);
         if (group != null) {
             // Inside a gesture. Held aside rather than put in the history, so that forty rows
@@ -689,6 +706,8 @@ public final class SheetBook {
         change.undo.run();
         index = null;
         contradictions = null;
+        headings = null;
+        sheetsChanged = true;
         return change.sheet;
     }
 
@@ -815,6 +834,7 @@ public final class SheetBook {
         }
         List<SheetAudit.Finding> found =
                 new ArrayList<SheetAudit.Finding>(SheetAudit.of(sheet.name, sheet.rows, index()));
+        found.addAll(SheetAudit.headingProperties(sheet.name, sheet.rows, headings()));
         // The cross-sheet contradictions that land in THIS sheet, so the grid marks the cell
         // and the count in the status line is the whole truth about the sheet somebody is
         // looking at. A sheet cannot find these on its own: the other row is in another file.
@@ -845,11 +865,87 @@ public final class SheetBook {
         return contradictions;
     }
 
+    /**
+     * What the headings may name as their property, read from the ontology, its imports and
+     * the sheets as the build reads them; null without an ontology, which skips the check as
+     * a missing index skips the references (1.157.0, N20).
+     */
+    private HeadingProperty.Context headings() {
+        if (ontology == null) {
+            return null;
+        }
+        if (headings == null) {
+            Map<String, List<List<String>>> everything =
+                    new LinkedHashMap<String, List<List<String>>>();
+            for (Sheet sheet : sheets.values()) {
+                everything.put(sheet.name, sheet.rows);
+            }
+            headings = HeadingProperty.Context.of(ontology, everything,
+                    de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet.prefixesOf(ontology));
+        }
+        return headings;
+    }
+
+    /**
+     * What a cell of a sheet's column offers for what was typed (F3, 1.157.0, N21).
+     *
+     * @param column from 1, as a spreadsheet counts
+     */
+    public List<SheetSuggestions.Suggestion> suggestionsFor(String sheetName, int column,
+            String typed, int limit) {
+        Sheet sheet = sheets.get(sheetName);
+        if (sheet == null) {
+            return Collections.<SheetSuggestions.Suggestion>emptyList();
+        }
+        return suggestions().forColumn(sheet.getColumns().at(column), typed, limit);
+    }
+
+    /**
+     * The terms cells are offered: the ontology's built once - about 0.3 s for 50,000 classes,
+     * on the first suggestion - and again only after the ontology changes; the sheets' rows
+     * read again after an edit.
+     */
+    public SheetSuggestions suggestions() {
+        if (suggestions == null || sheetsChanged) {
+            Map<String, List<List<String>>> everything =
+                    new LinkedHashMap<String, List<List<String>>>();
+            for (Sheet sheet : sheets.values()) {
+                everything.put(sheet.name, sheet.rows);
+            }
+            suggestions = suggestions == null ? SheetSuggestions.of(ontology, everything,
+                    de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet.prefixesOf(ontology))
+                    : suggestions.withSheets(everything);
+            sheetsChanged = false;
+        }
+        return suggestions;
+    }
+
+    /**
+     * The open ontology has changed - an axiom added in Protege - so what the cells offer, and
+     * what the headings may name, are read again when next asked for (1.157.0).
+     */
+    public void ontologyChanged() {
+        suggestions = null;
+        headings = null;
+    }
+
+    /**
+     * The findings about one sheet's whole columns (1.157.0, N23): columns whose data the
+     * template row throws away, and headings whose property names none or two. Cheap enough
+     * to ask while painting the heading rows.
+     */
+    public List<SheetAudit.Finding> columnFindings(String sheetName) {
+        Sheet sheet = sheets.get(sheetName);
+        return sheet == null ? Collections.<SheetAudit.Finding>emptyList()
+                : SheetAudit.wholeColumns(sheet.name, sheet.rows, headings());
+    }
+
     /** Everything wrong with every sheet. */
     public List<SheetAudit.Finding> auditAll() {
         List<SheetAudit.Finding> found = new ArrayList<SheetAudit.Finding>();
         for (Sheet sheet : sheets.values()) {
             found.addAll(SheetAudit.of(sheet.name, sheet.rows, index()));
+            found.addAll(SheetAudit.headingProperties(sheet.name, sheet.rows, headings()));
         }
         found.addAll(contradictions());
         return found;

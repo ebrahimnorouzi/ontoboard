@@ -151,9 +151,21 @@ public final class GitRepo {
         return Arrays.asList("git", "commit", "-m", message.trim());
     }
 
-    /** Stages everything first; git has no single command for "commit what I see". */
+    /**
+     * A release's mark, {@code ReleaseSnapshot.MARK}: named here, as this package reads nothing of
+     * odk's, and checked against it with real git by GitRepoTest.
+     */
+    private static final String RELEASE_MARK = ".ontoboard-release-unfinished.json";
+
+    /**
+     * Stages everything first; git has no single command for "commit what I see". Everything but a
+     * release's mark, in any folder (1.157.0's review, finding 3): it lies beside the edit file
+     * while a release kept behind runs, and after Later, and a Commit put it in the repository -
+     * every colleague who opened the project was then asked about a release that did not finish.
+     * The commit runs at the repository's top, so {@code .} is all of it.
+     */
     public static List<String> stageCommand() {
-        return Arrays.asList("git", "add", "-A");
+        return Arrays.asList("git", "add", "-A", "--", ".", ":(exclude)*" + RELEASE_MARK);
     }
 
     /**

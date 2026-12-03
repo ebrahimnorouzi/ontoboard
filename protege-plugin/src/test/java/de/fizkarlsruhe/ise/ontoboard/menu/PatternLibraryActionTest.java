@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.pattern.DesignPattern;
@@ -158,5 +159,26 @@ class PatternLibraryActionTest {
             ids.add(pattern.getId());
         }
         return ids;
+    }
+
+    /** N48 (1.157.0): the count says how many of all are shown when the list is narrowed. */
+    @Test
+    void theCountSaysHowManyAreShown() {
+        assertEquals("162 patterns", PatternLibraryAction.countText(162, 162, 0));
+        assertEquals("162 patterns + 3 of your own", PatternLibraryAction.countText(165, 162, 3));
+        assertEquals("12 of 165 patterns shown", PatternLibraryAction.countText(12, 162, 3));
+        assertEquals("1 of 162 patterns shown", PatternLibraryAction.countText(1, 162, 0));
+    }
+
+    /** N52 (1.157.0): a link where no browser opens says so, and the address is then shown. */
+    @Test
+    void aLinkWithNoBrowserShowsTheAddress() {
+        assertNull(PatternLibraryAction.whyNotOpened("https://example.org/p", uri -> true));
+        assertEquals("This desktop cannot open a browser from Protege.",
+                PatternLibraryAction.whyNotOpened("https://example.org/p", uri -> false));
+        assertEquals("Could not open a browser (no handler).",
+                PatternLibraryAction.whyNotOpened("https://example.org/p", uri -> {
+                    throw new java.io.IOException("no handler");
+                }));
     }
 }

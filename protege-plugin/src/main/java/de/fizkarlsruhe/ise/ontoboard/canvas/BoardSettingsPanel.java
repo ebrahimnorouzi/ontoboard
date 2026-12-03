@@ -80,13 +80,39 @@ public final class BoardSettingsPanel extends JPanel {
 
     private final JRadioButton mine = new JRadioButton("All my ontologies");
     private final JRadioButton theProject = new JRadioButton("This project (shared through git)");
+    /** The namespaces on the board: each one's name here, its outline and its chosen fill. */
+    private final Map<String, String> namespaceNames;
+    private final Map<String, String> outlines;
+    private final Map<String, String> fills;
+
     private final SchemaGraph preview = new SchemaGraph();
+    /** The open board's preview (1.157.0, H6); null for the sample, on a board with no terms. */
+    private BoardPreview board;
     private final Projection sample = sample();
     private final CanvasLayout sampleLayout = sampleLayout();
 
     public BoardSettingsPanel(Map<String, String> person, Map<String, String> project,
             boolean projectPossible) {
+        this(person, project, projectPossible, java.util.Collections.<String, String>emptyMap(),
+                java.util.Collections.<String, String>emptyMap(),
+                java.util.Collections.<String, String>emptyMap());
+    }
+
+    /**
+     * With the namespaces on the board (1.157.0, H6), each to have its outline and its fill
+     * changed: kept with the board, whichever look is edited.
+     *
+     * @param names each namespace on the board, to what it is called here: its prefix, or its IRI
+     * @param outlines each one's outline, as the board has it
+     * @param fills the fills somebody chose, by namespace
+     */
+    public BoardSettingsPanel(Map<String, String> person, Map<String, String> project,
+            boolean projectPossible, Map<String, String> names, Map<String, String> outlines,
+            Map<String, String> fills) {
         super(new BorderLayout(8, 8));
+        this.namespaceNames = new LinkedHashMap<String, String>(names);
+        this.outlines = new LinkedHashMap<String, String>(outlines);
+        this.fills = new LinkedHashMap<String, String>(fills);
         this.person = new LinkedHashMap<String, String>(
                 BoardLook.defaults().withChanges(person).changes());
         this.project = new LinkedHashMap<String, String>(
@@ -95,13 +121,82 @@ public final class BoardSettingsPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
         add(scopeBar(), BorderLayout.NORTH);
-        JScrollPane form = new JScrollPane(form());
+        JScrollPane form = new FormPane(form());
         form.setBorder(BorderFactory.createEmptyBorder());
         form.getVerticalScrollBar().setUnitIncrement(16);
-        form.setPreferredSize(new Dimension(560, 560));
         add(form, BorderLayout.CENTER);
         add(previewPanel(), BorderLayout.EAST);
         showLook();
+    }
+
+    /** The form's least width, and its height: what does not fit below scrolls. */
+    private static final int FORM_W = 560;
+    private static final int FORM_H = 560;
+
+    /**
+     * What the dialog adds round the panel - its title bar, OK and Cancel, and their margins: 92 px
+     * on Windows at 100 % (a dialog 720 px high round a panel of 628), kept as 100.
+     */
+    public static final int DIALOG_CHROME = 100;
+
+    /** The least the panel is given, whatever the screen: the scope, and some of form and preview. */
+    private static final int LEAST_HIGH = 360;
+
+    /**
+     * Holds the panel to what a screen of {@code usableHeight} pixels - its height above the
+     * taskbar - leaves once the dialog's title bar and buttons are round it (Task 51's hand check):
+     * the dialog was 720 px high, and on 1920 x 1080 at 150 %, 672 px above the taskbar, OK and
+     * Cancel were under the taskbar. The form and the preview scroll instead.
+     */
+    public void fitScreenHeight(int usableHeight) {
+        Dimension wanted = getPreferredSize();
+        int most = Math.max(LEAST_HIGH, usableHeight - DIALOG_CHROME);
+        if (wanted.height > most) {
+            setPreferredSize(new Dimension(wanted.width, most));
+        }
+    }
+
+    /**
+     * Where a window goes so that all of it is inside {@code usable} - a screen above its taskbar
+     * (Task 52's re-check on Windows): as near where it was as can be; at the usable part's top left
+     * corner when it is bigger. Held to its height, the dialog was still centred on the board, and
+     * Java keeps a window inside the whole screen only: OK and Cancel were under the taskbar.
+     */
+    public static java.awt.Point placeInside(java.awt.Rectangle window, java.awt.Rectangle usable) {
+        int x = Math.max(usable.x, Math.min(window.x, usable.x + usable.width - window.width));
+        int y = Math.max(usable.y, Math.min(window.y, usable.y + usable.height - window.height));
+        return new java.awt.Point(x, y);
+    }
+
+    /** The part of a screen no taskbar or dock takes: where a window can be reached. */
+    public static java.awt.Rectangle usableScreen(java.awt.GraphicsConfiguration screen) {
+        java.awt.Rectangle all = screen.getBounds();
+        Insets taken = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(screen);
+        return new java.awt.Rectangle(all.x + taken.left, all.y + taken.top,
+                all.width - taken.left - taken.right, all.height - taken.top - taken.bottom);
+    }
+
+    /**
+     * The form's pane: as wide as the form and its scroll bar, so that no scroll bar runs across it
+     * in any font, and {@value #FORM_H} high. Held at 560 across, it fitted the form in Windows'
+     * fonts (517 px with the board's namespaces) but not in DejaVu Sans, as GitHub's Linux runner
+     * draws it: 643 px, 599 without them (Task 46).
+     */
+    private static final class FormPane extends JScrollPane {
+        FormPane(Component form) {
+            super(form);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            if (isPreferredSizeSet()) {
+                return super.getPreferredSize();
+            }
+            Insets insets = getInsets();
+            int across = getViewport().getView().getPreferredSize().width
+                    + getVerticalScrollBar().getPreferredSize().width + insets.left + insets.right;
+            return new Dimension(Math.max(FORM_W, across), FORM_H);
+        }
     }
 
     /** What the person's own look changes of the defaults, as edited. */
@@ -117,6 +212,50 @@ public final class BoardSettingsPanel extends JPanel {
     /** Whether the project's look is the one being edited. */
     public boolean forProject() {
         return forProject;
+    }
+
+    /**
+     * Previews the open board instead of the sample (1.157.0, H6): its terms selected, or those in
+     * view. Null keeps the sample.
+     */
+    public void previewTheBoard(BoardPreview open) {
+        board = open;
+        showLook();
+    }
+
+    /** The preview as drawn, for a test. */
+    SchemaGraph previewGraph() {
+        return preview;
+    }
+
+    /** Each namespace's outline, as edited: a copy, for the board to keep on OK. */
+    public Map<String, String> namespaceOutlines() {
+        return new LinkedHashMap<String, String>(outlines);
+    }
+
+    /** The fills chosen for namespaces, as edited: a copy, for the board to keep on OK. */
+    public Map<String, String> namespaceFills() {
+        return new LinkedHashMap<String, String>(fills);
+    }
+
+    /** The namespaces listed, by what they are called here, in order. */
+    List<String> namespacesShown() {
+        List<String> shown = new ArrayList<String>(namespaceNames.values());
+        java.util.Collections.sort(shown);
+        return shown;
+    }
+
+    /** Gives a namespace an outline, or a fill, as its colour button does. */
+    void setNamespaceColour(String namespace, boolean fill, String colour) {
+        (fill ? fills : outlines).put(namespace, colour);
+        repaint();
+        showLook();
+    }
+
+    /** A namespace's fill as drawn: the chosen one, or its outline's tint. */
+    private String fillOf(String namespace) {
+        String chosen = fills.get(namespace);
+        return chosen != null ? chosen : PrefixColours.tintOf(outlines.get(namespace));
     }
 
     /** Edits the project's look, or the person's; a board with no project file has only theirs. */
@@ -205,7 +344,8 @@ public final class BoardSettingsPanel extends JPanel {
             form.add(SchemaStyles.FRAME.equals(kind) || SchemaStyles.STICKY_NOTE.equals(kind)
                     ? new JLabel("") : colourButton(kind + ".fill", BOX_NAMES.get(kind) + " fill"), at);
             at.gridx = 2;
-            // On the board a class is outlined in its namespace's colour; the key shows this one.
+            // Drawn on the board while outlines say the kind; saying the namespace, a box takes its
+            // namespace's (1.157.0, H6).
             form.add(colourButton(kind + ".stroke", BOX_NAMES.get(kind) + " outline"), at);
             at.gridx = 3;
             // A class's rows and a defined class's badge are drawn in a rectangle.
@@ -213,6 +353,32 @@ public final class BoardSettingsPanel extends JPanel {
                     ? Arrays.asList("rectangle", "rounded") : BoardLook.SHAPES;
             form.add(choice(kind + ".shape", shapes, shapes), at);
             at.gridy++;
+        }
+
+        setting(form, at, "Outlines say", choice(BoardLook.OUTLINE_BY,
+                Arrays.asList("the namespace", "the kind"), Arrays.asList("namespace", "kind")),
+                "Each box outlined in its namespace's colour, or in its kind's from the list above.");
+        setting(form, at, "Fills say", choice(BoardLook.FILL_BY,
+                Arrays.asList("the kind", "the namespace"), Arrays.asList("kind", "namespace")),
+                "Each box filled in its kind's colour from the list above, or in its namespace's.");
+        if (!namespaceNames.isEmpty()) {
+            heading(form, at, "Namespaces", "Fill", "Outline", "");
+            List<Map.Entry<String, String>> named =
+                    new ArrayList<Map.Entry<String, String>>(namespaceNames.entrySet());
+            java.util.Collections.sort(named, (one, other) -> one.getValue().compareTo(other.getValue()));
+            for (Map.Entry<String, String> namespace : named) {
+                at.gridx = 0;
+                JLabel name = name(shortName(namespace.getValue()));
+                name.setToolTipText(namespace.getKey()
+                        + " - kept with this board, whichever look is edited.");
+                form.add(name, at);
+                at.gridx = 1;
+                form.add(namespaceButton(namespace.getKey(), true, namespace.getValue() + " fill"), at);
+                at.gridx = 2;
+                form.add(namespaceButton(namespace.getKey(), false,
+                        namespace.getValue() + " outline"), at);
+                at.gridy++;
+            }
         }
 
         heading(form, at, "Lines", "Colour", "Line", "");
@@ -244,6 +410,10 @@ public final class BoardSettingsPanel extends JPanel {
             at.gridy++;
         }
 
+        setting(form, at, "Line labels", choice(BoardLook.LABEL_SIZE,
+                Arrays.asList("normal", "small", "large"), Arrays.asList("normal", "small", "large")),
+                "How large every line's label is drawn. The boxes keep theirs.");
+
         heading(form, at, "Imported terms", "", "", "");
         at.gridx = 0;
         form.add(name("How solid, in %"), at);
@@ -266,15 +436,15 @@ public final class BoardSettingsPanel extends JPanel {
             algorithms.add(algorithm.name());
             algorithmNames.add(algorithm.getDisplayName());
         }
-        setting(form, at, "Lays itself out as", choice(BoardLook.ARRANGEMENT, algorithmNames, algorithms),
-                "The arrangement a new board, and a board that arranges itself, is laid out in.");
+        settingBelow(form, at, "Lays itself out as", choice(BoardLook.ARRANGEMENT, algorithmNames,
+                algorithms), "The arrangement a new board, and a board that arranges itself, is laid out in.");
         setting(form, at, "A tree runs", choice(BoardLook.DIRECTION,
                 Arrays.asList("down", "to the right"), Arrays.asList("down", "right")),
                 "Hierarchical: superclasses above their subclasses, or on their left.");
         setting(form, at, "Spacing", choice(BoardLook.SPACING,
                 Arrays.asList("normal", "compact", "roomy"), Arrays.asList("normal", "compact", "roomy")),
-                "How far apart Hierarchical, Organic, Circle and Grid stand boxes. The Outline keeps "
-                        + "its own.");
+                "How far apart the boxes stand, the Outline's columns and sections too. Roomy also"
+                        + " keeps other lines further from each label.");
         setting(form, at, "Properties", choice(BoardLook.PROPERTIES,
                 Arrays.asList("rows and arrows (UML-like)", "boxes of their own"), Arrays.asList("rows", "boxes")),
                 "A data property a row in its class's box and an object property its arrows, or "
@@ -326,6 +496,26 @@ public final class BoardSettingsPanel extends JPanel {
         at.gridy++;
     }
 
+    /**
+     * A setting whose choices are long: its name, and its list on the row below, across the whole
+     * form. The arrangements' names, each saying what it is for (1.157.0), took 405 px beside the
+     * first column in DejaVu Sans, as Linux draws it, and made the form 643 px in a pane of 560;
+     * the columns' own widths come to 542 (Task 46).
+     */
+    private static void settingBelow(JPanel form, GridBagConstraints at, String name,
+            JComboBox<String> box, String tip) {
+        at.gridx = 0;
+        JLabel label = name(name);
+        label.setToolTipText(tip);
+        form.add(label, at);
+        at.gridy++;
+        at.gridwidth = 4;
+        box.setToolTipText(tip);
+        form.add(box, at);
+        at.gridwidth = 1;
+        at.gridy++;
+    }
+
     /** A button showing a colour; a click asks for another. */
     private JButton colourButton(final String key, final String what) {
         final JButton button = new JButton();
@@ -340,6 +530,65 @@ public final class BoardSettingsPanel extends JPanel {
             }
         });
         controls.put(key, button);
+        return button;
+    }
+
+    /** The most characters a namespace's name takes in the form. */
+    private static final int LONGEST_NAME = 32;
+
+    /**
+     * A namespace's name short enough for the form (Task 31's hand check): without its scheme and
+     * its "www.", and when that is still long, its end from a slash, after an ellipsis - the end is
+     * what tells two of one site apart. The whole IRI is in the name's tooltip. Its whole IRI
+     * widened the form until a scroll bar ran under it.
+     */
+    static String shortName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String shown = name.replaceFirst("^https?://", "").replaceFirst("^www\\.", "");
+        if (shown.length() <= LONGEST_NAME) {
+            return shown;
+        }
+        String tail = shown.substring(shown.length() - (LONGEST_NAME - 1));
+        int slash = tail.indexOf('/');
+        return "\u2026" + (slash >= 0 && slash < tail.length() - 1 ? tail.substring(slash) : tail);
+    }
+
+    /** A button showing a namespace's fill or outline; a click asks for another. */
+    private JButton namespaceButton(final String namespace, final boolean fill, final String what) {
+        final JButton button = new JButton();
+        button.setMargin(new Insets(1, 1, 1, 1));
+        button.setIcon(new Icon() {
+            @Override
+            public void paintIcon(Component host, Graphics graphics, int x, int y) {
+                Color colour = decode(fill ? fillOf(namespace) : outlines.get(namespace));
+                graphics.setColor(colour == null ? Color.WHITE : colour);
+                graphics.fillRect(x, y, getIconWidth(), getIconHeight());
+                graphics.setColor(Color.GRAY);
+                graphics.drawRect(x, y, getIconWidth() - 1, getIconHeight() - 1);
+            }
+
+            @Override
+            public int getIconWidth() {
+                return 34;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 14;
+            }
+        });
+        button.setToolTipText(what);
+        button.addActionListener(a -> {
+            Color now = decode(fill ? fillOf(namespace) : outlines.get(namespace));
+            Color chosen = javax.swing.JColorChooser.showDialog(this, what,
+                    now == null ? Color.WHITE : now);
+            if (chosen != null) {
+                setNamespaceColour(namespace, fill, String.format("#%02X%02X%02X", chosen.getRed(),
+                        chosen.getGreen(), chosen.getBlue()));
+            }
+        });
         return button;
     }
 
@@ -378,11 +627,39 @@ public final class BoardSettingsPanel extends JPanel {
         } finally {
             showing = false;
         }
-        SchemaStyles.install(preview, previewLook());
-        preview.render(sample, sampleLayout);
-        preview.routeEdges();
+        if (board != null) {
+            board.drawIn(preview, previewLook());
+            fitThePreview();
+        } else {
+            preview.useLook(previewLook());
+            preview.render(sample, sampleLayout);
+            preview.routeEdges();
+        }
         preview.refresh();
     }
+
+    /** The preview's width and height, inside its border. */
+    private static final double PREVIEW_W = 370;
+    private static final double PREVIEW_H = 550;
+
+    /**
+     * The board's preview fitted to its pane, never drawn larger than the board draws it, nor
+     * smaller than half - the smallest the board shows, so that a label can be read. What does not
+     * fit then scrolls (Task 31's hand check: the pizzeria's was drawn at a quarter).
+     */
+    private void fitThePreview() {
+        preview.getView().setScale(1);
+        com.mxgraph.util.mxRectangle bounds = preview.getGraphBounds();
+        if (bounds == null || bounds.getWidth() <= 0 || bounds.getHeight() <= 0) {
+            return;
+        }
+        preview.getView().setScale(Math.max(SMALLEST_PREVIEW, Math.min(1, Math.min(
+                PREVIEW_W / (bounds.getX() + bounds.getWidth()),
+                PREVIEW_H / (bounds.getY() + bounds.getHeight())))));
+    }
+
+    /** The smallest the preview of the board is drawn: half, as the board itself. */
+    private static final double SMALLEST_PREVIEW = 0.5;
 
     private JPanel previewPanel() {
         JPanel panel = new JPanel(new BorderLayout(0, 4));

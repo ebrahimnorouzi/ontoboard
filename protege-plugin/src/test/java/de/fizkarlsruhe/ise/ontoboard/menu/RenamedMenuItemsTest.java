@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
  * No message names a menu item by the name 1.155.0 took from it. The Spreadsheets menu became
  * Knowledge graph - Sheet editor became Edit sheets, Template... became Build from sheets... -
  * and a message that still says "Template..." sends people to an item the menu no longer has
- * (the 1.155.0 review's M11). MenuPathsInMessagesTest follows "OntoBoard &gt; ..." paths; a bare
+ * (the 1.155.0 review's M11); 1.157.0 renamed Run a project script... to Project scripts... (F5).
+ * MenuPathsInMessagesTest follows "OntoBoard &gt; ..." paths; a bare
  * item name in a sentence is not one, so this looks for the old names themselves: in every
  * string of the plugin's own code, and in the generator of the playground deck, which reads
  * the menu from plugin.xml and stops on a name it does not find.
@@ -24,7 +25,9 @@ import org.junit.jupiter.api.Test;
 class RenamedMenuItemsTest {
 
     private static final List<String> OLD_NAMES = Arrays.asList("Template...", "Template…",
-            "Sheet editor", "Spreadsheets >", "Spreadsheets &gt;", "Spreadsheets ->");
+            "Sheet editor", "Spreadsheets >", "Spreadsheets &gt;", "Spreadsheets ->",
+            // 1.157.0: the drop-down became a window, Project scripts... (F5).
+            "Run a project script...", "Run a project script…");
 
     /** A Java string literal; escapes inside it are kept as they are written. */
     private static final Pattern JAVA_STRING = Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"");

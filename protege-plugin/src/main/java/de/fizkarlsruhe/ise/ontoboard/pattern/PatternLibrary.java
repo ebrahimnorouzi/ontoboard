@@ -216,7 +216,7 @@ public final class PatternLibrary {
             // THE COMPETENCY QUESTIONS ARE SEARCHED TOO, because they are the one field written
             // in the words somebody arrives with. A curator does not search for "behavioral" or
             // for a pattern's id; they search for "who works for which organization", which is
-            // what actingfor's coversRequirements says almost verbatim. 123 of the 163 patterns
+            // what actingfor's coversRequirements says almost verbatim. 161 of the 162 patterns
             // carry questions, and leaving them out meant the library could not be searched by
             // the question it exists to answer.
             String haystack = (pattern.getId() + " " + pattern.getName() + " "

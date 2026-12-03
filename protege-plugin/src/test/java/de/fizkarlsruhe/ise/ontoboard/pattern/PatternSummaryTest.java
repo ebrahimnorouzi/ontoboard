@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.pattern;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -123,5 +124,67 @@ class PatternSummaryTest {
     void theDataCannotWriteHtml() {
         assertTrue(PatternSummary.escape("a <b> & c").equals("a &lt;b&gt; &amp; c"),
                 PatternSummary.escape("a <b> & c"));
+    }
+
+    // ---------- 1.157.0: the source, the reference and the licence (N52) ----------
+
+    private static DesignPattern linked(String source, String reference, String licence) {
+        return new DesignPattern("p", "P", "odp", "example.org", "structural", "general", "", "",
+                "", "").withLinks(source, reference, licence);
+    }
+
+    /** The publisher's page, by its host, and a copy the Internet Archive keeps: ODP's does not answer. */
+    @Test
+    void theSourceIsALinkWithAnArchivedCopy() throws Exception {
+        DesignPattern actingfor = PatternLibrary.find("actingfor");
+        String html = PatternSummary.asHtml(actingfor, PatternLibrary.contentsOf(actingfor));
+
+        assertTrue(html.contains("Published at <a href=\"https://ontologydesignpatterns.org/wiki/"
+                + "Submissions:ActingFor\">ontologydesignpatterns.org</a>"), html);
+        assertTrue(html.contains("<a href=\"https://web.archive.org/web/2025/https://"
+                + "ontologydesignpatterns.org/wiki/Submissions:ActingFor\">an archived copy</a>"),
+                html);
+    }
+
+    @Test
+    void aReferenceIsLinkedWhenItHasAnAddress() {
+        String linked = PatternSummary.provenance(linked("https://example.org/p",
+                "A paper: https://doi.org/10.1/x", ""));
+        assertTrue(linked.contains("Reference: A paper: <a href=\"https://doi.org/10.1/x\">"
+                + "https://doi.org/10.1/x</a>"), linked);
+
+        String plain = PatternSummary.provenance(linked("https://example.org/p",
+                "ISO 21838-2:2020", ""));
+        assertTrue(plain.contains("Reference: ISO 21838-2:2020"), plain);
+        assertFalse(plain.contains("href=\"ISO"), plain);
+    }
+
+    @Test
+    void noReferenceIsSaid() {
+        assertTrue(PatternSummary.provenance(linked("https://example.org/p", "", ""))
+                .contains("The publisher states no reference."));
+    }
+
+    @Test
+    void theLicenceIsNamedAndLinked() {
+        String said = PatternSummary.provenance(linked("https://example.org/p", "",
+                "https://creativecommons.org/licenses/by/4.0/"));
+        assertTrue(said.contains("Licence: <a href=\"https://creativecommons.org/licenses/by/4.0/"
+                + "\">CC BY 4.0</a>"), said);
+    }
+
+    @Test
+    void noLicenceIsSaid() {
+        assertTrue(PatternSummary.provenance(linked("https://example.org/p", "", ""))
+                .contains("No licence found: the publisher states none."));
+    }
+
+    /** Your own pattern is a file on this machine: no published page, reference or licence line. */
+    @Test
+    void yourOwnPatternSaysItsFile(@org.junit.jupiter.api.io.TempDir java.io.File dir) {
+        DesignPattern mine = new DesignPattern("mine", "Mine", "yours", "example.org",
+                "uncategorised", "general", "", "", "", "", new java.io.File(dir, "mine.owl"));
+
+        assertEquals("", PatternSummary.provenance(mine));
     }
 }

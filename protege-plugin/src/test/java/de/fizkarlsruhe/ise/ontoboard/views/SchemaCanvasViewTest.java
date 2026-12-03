@@ -39,6 +39,19 @@ class SchemaCanvasViewTest {
      * without eliding would only move the problem: the layout would clip mid-word, with nothing on
      * screen to say anything had been cut.
      */
+    /**
+     * A board whose settings ask for an arrangement 1.157.0 took out says so, once, and what it is
+     * laid out by instead (H7).
+     */
+    @Test
+    void anArrangementTakenOutIsSaidWithWhatTheBoardUsesInstead() {
+        assertEquals("This board's settings ask for Organic, which OntoBoard 1.157.0 took out: it"
+                + " could not keep lines off labels. The board is laid out by Outline; More > Board"
+                + " settings... chooses another arrangement.",
+                SchemaCanvasView.arrangementTakenOut("Organic",
+                        de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLayouts.Algorithm.SECTIONS));
+    }
+
     @Test
     void aLongLabelIsElidedRatherThanClipped() {
         assertEquals("", SchemaCanvasView.elide(null, 14));
@@ -98,6 +111,7 @@ class SchemaCanvasViewTest {
         layout.notes.add(note);
 
         layout.prefixColors.put("ex", "#FF0000");
+        layout.prefixFills.put("ex", "#FFEEDD");
         return layout;
     }
 
@@ -116,6 +130,7 @@ class SchemaCanvasViewTest {
         assertTrue(layout.frames.isEmpty(), "frames from the previous ontology must not survive");
         assertTrue(layout.notes.isEmpty(), "notes from the previous ontology must not survive");
         assertTrue(layout.prefixColors.isEmpty(), "prefix colors from the previous ontology must not survive");
+        assertTrue(layout.prefixFills.isEmpty(), "prefix fills from the previous ontology must not survive");
     }
 
     /**

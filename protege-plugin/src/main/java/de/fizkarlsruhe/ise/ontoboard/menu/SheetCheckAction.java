@@ -144,8 +144,15 @@ public class SheetCheckAction extends OntoBoardAction {
         }
 
         List<SheetAudit.Finding> findings = new ArrayList<SheetAudit.Finding>();
+        // 1.157.0, N20: what each heading names as its property, as the build resolves it.
+        de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty.Context headings = ontology == null
+                ? null : de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty.Context.of(ontology,
+                        sheets, de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet.prefixesOf(
+                                ontology));
         for (Map.Entry<String, List<List<String>>> each : sheets.entrySet()) {
             findings.addAll(SheetAudit.of(each.getKey(), each.getValue(), index));
+            findings.addAll(SheetAudit.headingProperties(each.getKey(), each.getValue(),
+                    headings));
         }
 
         result.note("Sheets: " + sheets.size());
@@ -305,6 +312,10 @@ public class SheetCheckAction extends OntoBoardAction {
                 return "column is ignored";
             case DATATYPE_TWICE:
                 return "datatype written twice";
+            case UNKNOWN_HEADING_PROPERTY:
+                return "heading's property not found";
+            case SHARED_HEADING_PROPERTY_LABEL:
+                return "heading's property is two";
             default:
                 return kind.name();
         }

@@ -217,6 +217,41 @@ class BoardHistoryTest {
         assertEquals(10, copy.nodes.get("a").x, 1e-9);
     }
 
+    /** The fills somebody chose for namespaces go back and forth with the board (1.157.0, H6). */
+    @Test
+    void aCopyCarriesThePrefixFills() {
+        CanvasLayout board = boardWith("a");
+        board.prefixFills.put("http://example.org/", "#FFEEDD");
+
+        CanvasLayout copy = board.copy();
+        CanvasLayout other = boardWith("b");
+        other.copyFrom(copy);
+
+        assertNotSame(board.prefixFills, copy.prefixFills);
+        assertEquals("#FFEEDD", copy.prefixFills.get("http://example.org/"));
+        assertEquals("#FFEEDD", other.prefixFills.get("http://example.org/"));
+    }
+
+    /** A label's kept place goes back and forth with the board: Undo takes a drag back. */
+    @Test
+    void aSnapshotCarriesTheLabels() {
+        CanvasLayout board = boardWith("a");
+        CanvasLayout.LabelLayout place = new CanvasLayout.LabelLayout();
+        place.x = 12;
+        place.y = 34;
+        place.ends = new double[] {1, 2, 3, 4, 5, 6, 7, 8};
+        board.labels.put("rel|1", place);
+
+        CanvasLayout copy = board.copy();
+        place.x = 99;
+        CanvasLayout other = boardWith("b");
+        other.copyFrom(copy);
+
+        assertNotSame(board.labels, copy.labels);
+        assertEquals(12, copy.labels.get("rel|1").x, 1e-9);
+        assertEquals(12, other.labels.get("rel|1").x, 1e-9);
+    }
+
     @Test
     void copyKeepsEverythingWorthKeeping() {
         CanvasLayout board = boardWith("a", "b");

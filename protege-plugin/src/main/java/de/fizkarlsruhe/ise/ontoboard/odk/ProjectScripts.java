@@ -16,9 +16,10 @@ import java.util.Locale;
  * <p>Asked for directly: "it should be possible that users have scripts and it should be run
  * everything inside the protege". Nothing in the plugin read, listed or ran them.
  *
- * <p><b>They are not peripheral.</b> A real ODK Makefile sets
- * {@code SHELL = $(SCRIPTSDIR)/run-command.sh}, so every recipe line of a 767-line build already
- * executes through a script in this directory. Running one by hand is the same kind of act as
+ * <p><b>They are not peripheral.</b> An ODK Makefile sets
+ * {@code SHELL = $(SCRIPTSDIR)/run-command.sh} when {@code ODK_DEBUG=yes}, so with debugging on
+ * every recipe line runs through a script in this directory (OntoBoard's builds pass
+ * {@code ODK_DEBUG=no}: corrected in 1.157.0). Running one by hand is the same kind of act as
  * running a target.
  *
  * <p><b>And on a real project they are container-only.</b> Measured on the one this was built
@@ -49,12 +50,47 @@ public final class ProjectScripts {
         private final String interpreter;
         private final boolean crlf;
         private final String whyNotRunnable;
+        private final String about;
 
         Script(File file, String interpreter, boolean crlf, String whyNotRunnable) {
+            this(file, interpreter, crlf, whyNotRunnable, null);
+        }
+
+        Script(File file, String interpreter, boolean crlf, String whyNotRunnable, String about) {
             this.file = file;
             this.interpreter = interpreter;
             this.crlf = crlf;
             this.whyNotRunnable = whyNotRunnable;
+            this.about = about;
+        }
+
+        /**
+         * What it is for (1.157.0, F5): its header comment - the comment under its #! line - or,
+         * for ODK's own, which carry none, OntoBoard's words; else how to give it one.
+         */
+        public String about() {
+            if (about != null) {
+                return about;
+            }
+            String[] odks = ODKS.get(getName());
+            return odks != null ? odks[1] : NO_DESCRIPTION;
+        }
+
+        /** The first sentence of {@link #about}, for the list. */
+        public String purpose() {
+            if (about == null) {
+                String[] odks = ODKS.get(getName());
+                return odks != null ? odks[0] : "No description yet";
+            }
+            String line = about.split("\n", 2)[0].trim();
+            int end = line.indexOf(". ");
+            String sentence = end < 0 ? line : line.substring(0, end + 1);
+            return sentence.length() <= 100 ? sentence : sentence.substring(0, 99) + "\u2026";
+        }
+
+        /** Whether it is one of the scripts ODK puts in a project. */
+        public boolean odks() {
+            return ODKS.containsKey(getName());
         }
 
         public File getFile() {
@@ -98,6 +134,37 @@ public final class ProjectScripts {
         }
     }
 
+    /** What a script with no header comment is told. */
+    static final String NO_DESCRIPTION = "No description yet: a comment at the top, under the #! "
+            + "line, says what a script is for.";
+
+    /**
+     * ODK's own scripts, which carry no comment, by name: the line for the list, and the whole
+     * description (1.157.0, F5).
+     */
+    private static final java.util.Map<String, String[]> ODKS = odks();
+
+    private static java.util.Map<String, String[]> odks() {
+        java.util.Map<String, String[]> odks = new java.util.LinkedHashMap<String, String[]>();
+        odks.put(RUN_COMMAND, new String[] {
+            "ODK's debugging shell, used by make only with ODK_DEBUG=yes",
+            "ODK's debugging shell. With ODK_DEBUG=yes, every recipe line of the Makefile runs "
+                    + "through it and is timed into debug.log; OntoBoard's builds pass "
+                    + "ODK_DEBUG=no and do not use it. It is not run on its own."});
+        odks.put("update_repo.sh", new String[] {
+            "ODK's repository update, from older ODK.",
+            "ODK's repository update, from older ODK. "
+                    + "OntoBoard > Project > Update project files... does this now."});
+        odks.put("validate_id_ranges.sc", new String[] {
+            "ODK's check of the ID ranges, from older ODK.",
+            "ODK's check of the ID ranges file, from older ODK: an Ammonite script, run by amm, "
+                    + "which only ODK's container has."});
+        return java.util.Collections.unmodifiableMap(odks);
+    }
+
+    /** ODK's debugging shell, which make runs a recipe line at a time. */
+    static final String RUN_COMMAND = "run-command.sh";
+
     private ProjectScripts() {
     }
 
@@ -122,7 +189,8 @@ public final class ProjectScripts {
         }
         List<File> files = new ArrayList<File>();
         for (File candidate : found) {
-            if (candidate.isFile()) {
+            // A hidden file - .gitkeep, .DS_Store - is not a script (1.157.0).
+            if (candidate.isFile() && !candidate.getName().startsWith(".")) {
                 files.add(candidate);
             }
         }
@@ -139,8 +207,11 @@ public final class ProjectScripts {
         return Collections.unmodifiableList(scripts);
     }
 
-    /** The scripts directory, honouring a {@code SCRIPTSDIR} the Makefile declares. */
-    static File directoryFor(File ontologyDirectory) {
+    /**
+     * The scripts directory, honouring a {@code SCRIPTSDIR} the Makefile declares; null when
+     * there is no project around the ontology. It need not exist yet.
+     */
+    public static File directoryFor(File ontologyDirectory) {
         if (ontologyDirectory == null) {
             return null;
         }
@@ -206,23 +277,66 @@ public final class ProjectScripts {
         return null;
     }
 
-    /** One file: its interpreter, its line endings, and whether this can offer to run it. */
+    /**
+     * One file: its interpreter, its line endings, what it is for, and whether this can offer to
+     * run it.
+     */
     static Script describe(File file) {
-        String firstLine = firstLineOf(file);
+        String head = headOf(file);
+        String firstLine = head == null ? null : head.split("\n", 2)[0];
         boolean crlf = firstLine != null && firstLine.endsWith("\r");
+        String about = head == null ? null : headerOf(head);
+        // ODK's debugging shell is make's, a recipe line at a time (1.157.0).
+        String notOnItsOwn = RUN_COMMAND.equals(file.getName()) && about == null
+                ? "ODK's debugging shell is make's: with ODK_DEBUG=yes it runs each recipe line "
+                        + "of the Makefile. It is not a script to run on its own."
+                : null;
         String shebang = interpreterFromShebang(firstLine);
         if (shebang != null) {
-            return new Script(file, shebang, crlf, null);
+            return new Script(file, shebang, crlf, notOnItsOwn, about);
         }
         String name = file.getName().toLowerCase(Locale.ROOT);
         for (String[] pair : BY_EXTENSION) {
             if (name.endsWith(pair[0])) {
-                return new Script(file, pair[1], crlf, null);
+                return new Script(file, pair[1], crlf, notOnItsOwn, about);
             }
         }
         return new Script(file, null, crlf,
                 "OntoBoard cannot tell what would run this: it has no #! line and no extension "
-                        + "it recognises. Give it a shebang, or run it yourself.");
+                        + "it recognises. Give it a shebang, or run it yourself.", about);
+    }
+
+    /**
+     * The comment under a script's #! line, up to the first line that is not a comment - '#' for
+     * the shells, Python, Perl and Ruby, '//' for Ammonite - its lines kept, a blank comment line
+     * kept as a blank line. Null when there is none (1.157.0, F5).
+     */
+    static String headerOf(String head) {
+        String[] lines = head.split("\r?\n", -1);
+        java.util.List<String> kept = new ArrayList<String>();
+        for (int at = lines.length > 0 && lines[0].startsWith("#!") ? 1 : 0; at < lines.length;
+                at++) {
+            String line = lines[at].trim();
+            String said;
+            if (line.startsWith("#") && !line.startsWith("#!")) {
+                said = line.substring(1).trim();
+            } else if (line.startsWith("//")) {
+                said = line.substring(2).trim();
+            } else {
+                break;
+            }
+            // An editor's mode line says nothing about the script.
+            if (said.contains("-*-")) {
+                continue;
+            }
+            if (!said.isEmpty() || !kept.isEmpty() && !kept.get(kept.size() - 1).isEmpty()) {
+                kept.add(said);
+            }
+        }
+        while (!kept.isEmpty() && kept.get(kept.size() - 1).isEmpty()) {
+            kept.remove(kept.size() - 1);
+        }
+        return kept.isEmpty() ? null : String.join("\n", kept);
     }
 
     /**
@@ -248,20 +362,21 @@ public final class ProjectScripts {
         return slash < 0 ? program : program.substring(slash + 1);
     }
 
-    /** The first line, with its line ending kept, or null when the file cannot be read. */
-    private static String firstLineOf(File file) {
+    /**
+     * The file's first 4 KB, its line endings kept, or null when it cannot be read: its first
+     * line, and the header comment under it.
+     */
+    private static String headOf(File file) {
         try {
-            byte[] head = new byte[512];
-            int read;
+            byte[] head = new byte[4096];
+            int read = 0;
             try (java.io.InputStream stream = Files.newInputStream(file.toPath())) {
-                read = stream.read(head);
+                for (int got; read < head.length
+                        && (got = stream.read(head, read, head.length - read)) > 0;) {
+                    read += got;
+                }
             }
-            if (read <= 0) {
-                return "";
-            }
-            String text = new String(head, 0, read, StandardCharsets.UTF_8);
-            int newline = text.indexOf('\n');
-            return newline < 0 ? text : text.substring(0, newline);
+            return read <= 0 ? "" : new String(head, 0, read, StandardCharsets.UTF_8);
         } catch (IOException unreadable) {
             return null;
         }

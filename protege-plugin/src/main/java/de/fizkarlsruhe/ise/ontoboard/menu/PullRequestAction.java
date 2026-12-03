@@ -24,7 +24,8 @@ import java.util.Map;
  * operation in OntoBoard that other people see the moment it happens - it sends mail, it appears
  * on a board, it asks for somebody's time. So the exact command is on screen and
  * {@code gh pr create --dry-run} has already validated the branch, the base and the remote before
- * anything is announced. The same rule <i>Run a project script…</i> follows, for the same reason.
+ * anything is announced. <i>Project scripts…</i> follows the same rule to run a script, for the
+ * same reason.
  */
 public class PullRequestAction extends OntoBoardAction {
 

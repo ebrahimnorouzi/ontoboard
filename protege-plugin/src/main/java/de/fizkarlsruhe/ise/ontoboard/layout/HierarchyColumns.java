@@ -88,6 +88,15 @@ public final class HierarchyColumns {
      */
     public static Placed place(List<Term> terms, Map<String, String> parent, double left,
             double top) {
+        return place(terms, parent, left, top, COLUMNS);
+    }
+
+    /**
+     * The same, {@code columns} apart instead of {@link #COLUMNS} (1.157.0, H6): the board's
+     * spacing gives the Outline's labels room between its columns.
+     */
+    public static Placed place(List<Term> terms, Map<String, String> parent, double left,
+            double top, double columns) {
         Map<String, Term> byId = new LinkedHashMap<String, Term>();
         for (Term term : terms) {
             byId.put(term.id, term);
@@ -118,19 +127,19 @@ public final class HierarchyColumns {
         List<Block> all = new ArrayList<Block>();
         Collections.sort(roots, BY_LABEL);
         for (Term root : roots) {
-            all.add(block(root, children, reached));
+            all.add(block(root, children, reached, columns));
         }
         // Only a cycle reaches here: its members still have to be on the board.
         for (Term term : byId.values()) {
             if (!reached.contains(term.id)) {
-                all.add(block(term, new HashMap<String, List<Term>>(), reached));
+                all.add(block(term, new HashMap<String, List<Term>>(), reached, columns));
             }
         }
 
         double area = 0;
         double tallest = 0;
         for (Block block : all) {
-            area += (block.w + COLUMNS) * (block.h + SIBLINGS);
+            area += (block.w + columns) * (block.h + SIBLINGS);
             tallest = Math.max(tallest, block.h);
         }
         // As tall as the tallest tree, rounded up to half a column: exactly as tall, the limit
@@ -145,24 +154,25 @@ public final class HierarchyColumns {
             double y = top;
             double width = 0;
             for (Block block : column) {
-                put(block, x, y, placed);
+                put(block, x, y, placed, columns);
                 y += block.h + SIBLINGS;
                 width = Math.max(width, block.w);
             }
             placed.right = Math.max(placed.right, x + width);
             placed.bottom = Math.max(placed.bottom, y - SIBLINGS);
-            x += width + COLUMNS;
+            x += width + columns;
         }
         return placed;
     }
 
-    private static Block block(Term term, Map<String, List<Term>> children, Set<String> reached) {
+    private static Block block(Term term, Map<String, List<Term>> children, Set<String> reached,
+            double columns) {
         Block block = new Block(term);
         reached.add(term.id);
         List<Block> under = new ArrayList<Block>();
         for (Term child : children.getOrDefault(term.id, Collections.<Term>emptyList())) {
             if (!reached.contains(child.id)) {
-                under.add(block(child, children, reached));
+                under.add(block(child, children, reached, columns));
             }
         }
         block.w = term.w;
@@ -172,10 +182,10 @@ public final class HierarchyColumns {
             // to a subtree, came out 17,000px wide and 700 tall.
             double area = 0;
             for (Block one : under) {
-                area += (one.w + COLUMNS) * (one.h + SIBLINGS);
+                area += (one.w + columns) * (one.h + SIBLINGS);
             }
             block.columns.addAll(filled(under, Math.max(COLUMN_HEIGHT, inSteps(area))));
-            double across = -COLUMNS;
+            double across = -columns;
             double down = 0;
             for (List<Block> column : block.columns) {
                 double width = 0;
@@ -184,7 +194,7 @@ public final class HierarchyColumns {
                     width = Math.max(width, one.w);
                     height += one.h + SIBLINGS;
                 }
-                across += width + COLUMNS;
+                across += width + columns;
                 down = Math.max(down, height);
             }
             block.w = Math.max(term.w, INDENT + across);
@@ -251,7 +261,7 @@ public final class HierarchyColumns {
         return Math.floor(Math.sqrt(area / ASPECT) / step) * step;
     }
 
-    private static void put(Block block, double x, double y, Placed placed) {
+    private static void put(Block block, double x, double y, Placed placed, double columns) {
         placed.positions.put(block.term.id, new double[] {x, y});
         placed.right = Math.max(placed.right, x + block.term.w);
         placed.bottom = Math.max(placed.bottom, y + block.term.h);
@@ -261,11 +271,11 @@ public final class HierarchyColumns {
             double cy = top;
             double width = 0;
             for (Block one : column) {
-                put(one, cx, cy, placed);
+                put(one, cx, cy, placed, columns);
                 cy += one.h + SIBLINGS;
                 width = Math.max(width, one.w);
             }
-            cx += width + COLUMNS;
+            cx += width + columns;
         }
     }
 

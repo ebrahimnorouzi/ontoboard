@@ -25,6 +25,41 @@ public class CanvasLayout {
     public Map<String, String> prefixColors = new LinkedHashMap<>();
 
     /**
+     * The fill somebody chose for a namespace's boxes, by namespace (1.157.0, H6). Only chosen ones:
+     * every other namespace is filled with its outline's tint, worked out the same every time. Left
+     * out of the file while there are none, so a board stays as 1.156.0 wrote it.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    public Map<String, String> prefixFills = new LinkedHashMap<>();
+
+    /**
+     * The labels somebody put where they wanted them, by line (1.157.0, H6) - see
+     * {@link LabelPlaces}. Left out of the file while there are none.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    public Map<String, LabelLayout> labels = new LinkedHashMap<>();
+
+    /**
+     * Where somebody put a line's label: its chip's centre, and where the line's two ends stood
+     * then - the source's x, y, w and h, then the target's.
+     */
+    public static class LabelLayout {
+        public double x;
+        public double y;
+        public double[] ends;
+
+        public LabelLayout copy() {
+            LabelLayout copy = new LabelLayout();
+            copy.x = x;
+            copy.y = y;
+            copy.ends = ends == null ? null : ends.clone();
+            return copy;
+        }
+    }
+
+    /**
      * Whether the board shows the whole ontology, new terms included as they are made. True for
      * every board created since 1.131.0; absent - null - on a board saved before, which was
      * chosen term by term and keeps what it shows.
@@ -89,6 +124,12 @@ public class CanvasLayout {
             copy.notes.add(note == null ? null : note.copy());
         }
         copy.prefixColors = new LinkedHashMap<>(prefixColors);
+        copy.prefixFills = new LinkedHashMap<>(prefixFills);
+        copy.labels = new LinkedHashMap<>();
+        for (Map.Entry<String, LabelLayout> label : labels.entrySet()) {
+            copy.labels.put(label.getKey(), label.getValue() == null ? null
+                    : label.getValue().copy());
+        }
         copy.showsEverything = showsEverything;
         copy.arrangedByHand = arrangedByHand;
         copy.hidden = new ArrayList<>(hidden);
@@ -122,6 +163,10 @@ public class CanvasLayout {
         notes.addAll(snapshot.notes);
         prefixColors.clear();
         prefixColors.putAll(snapshot.prefixColors);
+        prefixFills.clear();
+        prefixFills.putAll(snapshot.prefixFills);
+        labels.clear();
+        labels.putAll(snapshot.labels);
         showsEverything = snapshot.showsEverything;
         // Copied since 1.135.1: without it, Arrange > Outline and then Undo brought the hand-made
         // arrangement back with the flag cleared, and the next new class arranged it away again.

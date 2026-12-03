@@ -49,7 +49,7 @@ pages as in [`docs/`](docs/): [the guide](docs/guide.md), [getting started](docs
 
 ## Status
 
-Actively developed: about 6,500 unit tests, and a receipt per release in
+Actively developed: about 7,000 unit tests, and a receipt per release in
 [`protege-plugin/tools/smoke-receipt/`](protege-plugin/tools/smoke-receipt/).
 
 | | Windows | Linux | macOS |

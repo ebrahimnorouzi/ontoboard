@@ -69,6 +69,14 @@ public final class TermSearch {
         private final boolean obsolete;
         private final boolean described;
         private String shortIri;
+        /**
+         * Its names as a search compares them, lower-cased once (N2, 1.157.0): the labels - or the
+         * name it is shown under, when it has none - its synonyms, and its IRI. Lower-casing each
+         * of them on every keystroke made one search over ChEBI lite take 2.4 s.
+         */
+        private final String[] foldedNames;
+        private final String[] foldedSynonyms;
+        private final String foldedIri;
 
         Term(String iri, String label, List<String> labels, String kind, String definition,
                 List<String> synonyms, boolean obsolete, boolean described) {
@@ -81,6 +89,17 @@ public final class TermSearch {
             this.obsolete = obsolete;
             this.described = described;
             this.shortIri = localName(iri);
+            this.foldedNames = folded(labels.isEmpty() ? Collections.singletonList(label) : labels);
+            this.foldedSynonyms = folded(synonyms);
+            this.foldedIri = iri.toLowerCase(Locale.ROOT);
+        }
+
+        private static String[] folded(List<String> names) {
+            String[] folded = new String[names.size()];
+            for (int i = 0; i < folded.length; i++) {
+                folded[i] = names.get(i).toLowerCase(Locale.ROOT);
+            }
+            return folded;
         }
 
         /** Every label it has, in every language, the one shown first. */
@@ -97,7 +116,10 @@ public final class TermSearch {
             return label;
         }
 
-        /** "Class", "Object property", "Data property" or "Individual". */
+        /**
+         * "Class", "Object property", "Data property" or "Individual"; also "Annotation property"
+         * in a search made by {@link TermSearch#ofEveryKind}.
+         */
         public String getKind() {
             return kind;
         }
@@ -171,19 +193,89 @@ public final class TermSearch {
                 : folded.contains(wanted) ? 2 : -1;
     }
 
+    /**
+     * What one search found (N2, 1.157.0): the terms to show, best first, and how many of each kind
+     * it found and there are - Find terms' tabs say both - counted in the same pass.
+     */
+    public static final class Found {
+        private final List<Term> terms;
+        private final Map<String, Integer> counts;
+        private final Map<String, Integer> totals;
+
+        Found(List<Term> terms, Map<String, Integer> counts, Map<String, Integer> totals) {
+            this.terms = Collections.unmodifiableList(terms);
+            this.counts = counts;
+            this.totals = totals;
+        }
+
+        /** The terms to show, best first, at most the limit asked for. */
+        public List<Term> terms() {
+            return terms;
+        }
+
+        /** How many of this kind the search found, without the limit; null for every kind. */
+        public int count(String kind) {
+            return sumOf(counts, kind);
+        }
+
+        /** How many of this kind there are to search; null for every kind. */
+        public int total(String kind) {
+            return sumOf(totals, kind);
+        }
+
+        private static int sumOf(Map<String, Integer> byKind, String kind) {
+            if (kind != null) {
+                Integer one = byKind.get(kind);
+                return one == null ? 0 : one;
+            }
+            int all = 0;
+            for (int each : byKind.values()) {
+                all += each;
+            }
+            return all;
+        }
+    }
+
     private final List<Term> terms;
+    private final Map<String, Term> byIri = new HashMap<String, Term>();
+    private final Map<String, Integer> totals = new HashMap<String, Integer>();
 
     private TermSearch(List<Term> terms) {
         this.terms = terms;
+        for (Term term : terms) {
+            byIri.put(term.iri, term);
+            Integer before = totals.get(term.kind);
+            totals.put(term.kind, before == null ? 1 : before + 1);
+        }
     }
 
     /** Every class, property and individual of {@code source}, its imports included. */
     public static TermSearch of(OWLOntology source) {
+        return of(source, false);
+    }
+
+    /**
+     * Every class, object, data and annotation property and individual of {@code source}, its
+     * imports included: Find terms' five tabs (F4, 1.157.0). Kept apart from {@link #of}, which the
+     * assistant completes names from, so its candidates stay what they were.
+     */
+    public static TermSearch ofEveryKind(OWLOntology source) {
+        return of(source, true);
+    }
+
+    /** Terms made elsewhere, in the order {@link #of} gives them: what a test of size makes up. */
+    static TermSearch ofTerms(List<Term> made) {
+        List<Term> terms = new ArrayList<Term>(made);
+        Collections.sort(terms, ORDER);
+        return new TermSearch(terms);
+    }
+
+    private static TermSearch of(OWLOntology source, boolean annotationProperties) {
         List<Term> terms = new ArrayList<Term>();
         Set<IRI> seen = new java.util.HashSet<IRI>();
         Map<String, Integer> namespaces = new HashMap<String, Integer>();
         for (OWLEntity entity : source.getSignature(Imports.INCLUDED)) {
-            String kind = kindOf(entity);
+            String kind = kindOf(entity, annotationProperties);
             if (kind == null || entity.isBuiltIn() || !seen.add(entity.getIRI())) {
                 continue;
             }
@@ -206,23 +298,38 @@ public final class TermSearch {
                 term.shortIri = withoutScheme(term.iri);
             }
         }
-        // What the ontology describes before what it only mentions, each alphabetically: the
-        // order an empty search lists them in, and the order within each kind of match.
-        Collections.sort(terms, new Comparator<Term>() {
-            @Override
-            public int compare(Term one, Term other) {
-                if (one.described != other.described) {
-                    return one.described ? -1 : 1;
-                }
-                return one.label.compareToIgnoreCase(other.label);
-            }
-        });
+        Collections.sort(terms, ORDER);
         return new TermSearch(terms);
     }
+
+    /**
+     * What the ontology describes before what it only mentions, each alphabetically: the order an
+     * empty search lists them in, and the order within each kind of match.
+     */
+    private static final Comparator<Term> ORDER = new Comparator<Term>() {
+        @Override
+        public int compare(Term one, Term other) {
+            if (one.described != other.described) {
+                return one.described ? -1 : 1;
+            }
+            return one.label.compareToIgnoreCase(other.label);
+        }
+    };
 
     /** How many terms there are to search. */
     public int size() {
         return terms.size();
+    }
+
+    /** The term with this IRI, or null when there is none to search. */
+    public Term termFor(IRI iri) {
+        return iri == null ? null : byIri.get(iri.toString());
+    }
+
+    /** What the term with this IRI is shown as: its label, or its IRI's local name. */
+    public String labelOf(IRI iri) {
+        Term term = termFor(iri);
+        return term != null ? term.label : iri == null ? "" : localName(iri.toString());
     }
 
     /**
@@ -230,17 +337,40 @@ public final class TermSearch {
      * lists terms alphabetically. Obsolete terms only when asked for.
      */
     public List<Term> find(String query, int limit, boolean withObsolete) {
+        return search(query, null, limit, withObsolete).terms();
+    }
+
+    /** How many terms {@code query} finds, without the limit. */
+    public int count(String query, boolean withObsolete) {
+        return search(query, null, 0, withObsolete).count(null);
+    }
+
+    /**
+     * The terms {@code query} finds of one kind, best first, at most {@code limit} of them, and
+     * how many it finds of every kind - in one pass over the names lower-cased when the terms
+     * were made (N2, 1.157.0).
+     *
+     * @param kind "Class", "Object property" and so on, as {@link Term#getKind} says it; null for
+     *     every kind
+     */
+    public Found search(String query, String kind, int limit, boolean withObsolete) {
         String wanted = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<List<Term>> ranks = new ArrayList<List<Term>>();
         for (int rank = 0; rank < 5; rank++) {
             ranks.add(new ArrayList<Term>());
         }
+        Map<String, Integer> counts = new HashMap<String, Integer>();
         for (Term term : terms) {
             if (term.obsolete && !withObsolete) {
                 continue;
             }
             int rank = rankOf(term, wanted);
-            if (rank >= 0) {
+            if (rank < 0) {
+                continue;
+            }
+            Integer before = counts.get(term.kind);
+            counts.put(term.kind, before == null ? 1 : before + 1);
+            if (kind == null || kind.equals(term.kind)) {
                 ranks.get(rank).add(term);
             }
         }
@@ -248,17 +378,12 @@ public final class TermSearch {
         for (List<Term> rank : ranks) {
             for (Term term : rank) {
                 if (found.size() >= limit) {
-                    return found;
+                    return new Found(found, counts, totals);
                 }
                 found.add(term);
             }
         }
-        return found;
-    }
-
-    /** How many terms {@code query} finds, without the limit. */
-    public int count(String query, boolean withObsolete) {
-        return find(query, Integer.MAX_VALUE, withObsolete).size();
+        return new Found(found, counts, totals);
     }
 
     /**
@@ -272,9 +397,9 @@ public final class TermSearch {
         int best = -1;
         // A term with no label is ranked by the name it is shown under, its IRI's last part
         // (1.135.2 review): it fell behind every label that merely began with the words.
-        for (String label : term.labels.isEmpty() ? Collections.singletonList(term.label)
-                : term.labels) {
-            int rank = rankOfName(label, wanted);
+        for (String folded : term.foldedNames) {
+            int rank = folded.equals(wanted) ? 0 : folded.startsWith(wanted) ? 1
+                    : folded.contains(wanted) ? 2 : -1;
             if (rank >= 0 && (best < 0 || rank < best)) {
                 best = rank;
             }
@@ -282,15 +407,18 @@ public final class TermSearch {
         if (best >= 0) {
             return best;
         }
-        for (String synonym : term.synonyms) {
-            if (synonym.toLowerCase(Locale.ROOT).contains(wanted)) {
+        for (String synonym : term.foldedSynonyms) {
+            if (synonym.contains(wanted)) {
                 return 3;
             }
         }
-        return term.iri.toLowerCase(Locale.ROOT).contains(wanted) ? 4 : -1;
+        return term.foldedIri.contains(wanted) ? 4 : -1;
     }
 
-    private static String kindOf(OWLEntity entity) {
+    private static String kindOf(OWLEntity entity, boolean annotationProperties) {
+        if (annotationProperties && entity.isOWLAnnotationProperty()) {
+            return "Annotation property";
+        }
         if (entity.isOWLClass()) {
             return "Class";
         }

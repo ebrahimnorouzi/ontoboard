@@ -1,20 +1,10 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.mxgraph.util.mxPoint;
 import com.mxgraph.util.mxRectangle;
 import com.mxgraph.view.mxCellState;
-import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
-import de.fizkarlsruhe.ise.ontoboard.model.CanvasEdge;
-import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
-import de.fizkarlsruhe.ise.ontoboard.model.NodeKind;
-import de.fizkarlsruhe.ise.ontoboard.model.Projection;
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -184,80 +174,10 @@ class LabelsStayOffLinesAtEveryZoomTest {
 
     /** The board after that task, every line routed. */
     private static SchemaGraph routed(String task) throws Exception {
-        SchemaGraph graph = board("/fixture-egg-board-after-" + task + ".tsv");
+        SchemaGraph graph = StudyBoards.egg(task).graph;
         graph.routeEdges();
         graph.getView().validate();
         return graph;
-    }
-
-    /**
-     * Reads a board: frames, notes and boxes where they stood, in the order the projection had
-     * them - routes break ties by it - and the lines drawn.
-     */
-    private static SchemaGraph board(String resource) throws Exception {
-        Map<String, String> prefixes = new LinkedHashMap<String, String>();
-        List<CanvasNode> nodes = new ArrayList<CanvasNode>();
-        List<CanvasEdge> edges = new ArrayList<CanvasEdge>();
-        CanvasLayout layout = new CanvasLayout();
-        InputStream in = LabelsStayOffLinesAtEveryZoomTest.class.getResourceAsStream(resource);
-        assertNotNull(in, resource);
-        BufferedReader rows = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        try {
-            for (String row = rows.readLine(); row != null; row = rows.readLine()) {
-                String[] f = row.split("\t", -1);
-                if (f[0].equals("prefix")) {
-                    prefixes.put(f[1], f[2]);
-                } else if (f[0].equals("frame")) {
-                    CanvasLayout.FrameLayout frame = new CanvasLayout.FrameLayout();
-                    frame.id = f[1];
-                    frame.x = Double.parseDouble(f[2]);
-                    frame.y = Double.parseDouble(f[3]);
-                    frame.w = Double.parseDouble(f[4]);
-                    frame.h = Double.parseDouble(f[5]);
-                    frame.label = f[6];
-                    frame.pattern = f[7].isEmpty() ? null : f[7];
-                    layout.frames.add(frame);
-                } else if (f[0].equals("note")) {
-                    CanvasLayout.NoteLayout note = new CanvasLayout.NoteLayout();
-                    note.id = f[1];
-                    note.x = Double.parseDouble(f[2]);
-                    note.y = Double.parseDouble(f[3]);
-                    note.w = Double.parseDouble(f[4]);
-                    note.h = Double.parseDouble(f[5]);
-                    note.text = f[6].replace("\\n", "\n");
-                    layout.notes.add(note);
-                } else if (f[0].equals("box")) {
-                    String id = full(f[1], prefixes);
-                    CanvasNode node = new CanvasNode(id, NodeKind.valueOf(f[2]),
-                            f[8].replace("\\n", "\n"));
-                    node = f[9].isEmpty() ? node : node.withCurie(f[9]);
-                    nodes.add(f[3].equals("imported") ? node.asImported() : node);
-                    CanvasLayout.NodeLayout at = new CanvasLayout.NodeLayout(
-                            Double.parseDouble(f[4]), Double.parseDouble(f[5]));
-                    at.w = Double.parseDouble(f[6]);
-                    at.h = Double.parseDouble(f[7]);
-                    layout.nodes.put(id, at);
-                    layout.onCanvas.add(id);
-                } else if (f[0].equals("line")) {
-                    edges.add(new CanvasEdge(full(f[1], prefixes), full(f[3], prefixes),
-                            full(f[4], prefixes), f[5].replace("\\n", "\n"),
-                            CanvasEdge.Kind.valueOf(f[2])));
-                }
-            }
-        } finally {
-            rows.close();
-        }
-        SchemaGraph graph = new SchemaGraph();
-        graph.render(new Projection(nodes, edges), layout);
-        return graph;
-    }
-
-    private static String full(String text, Map<String, String> prefixes) {
-        String full = text;
-        for (Map.Entry<String, String> prefix : prefixes.entrySet()) {
-            full = full.replace(prefix.getKey(), prefix.getValue());
-        }
-        return full;
     }
 
     private static List<Object> linesDrawn(SchemaGraph graph) {

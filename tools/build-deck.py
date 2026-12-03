@@ -1532,8 +1532,8 @@ def main():
          "and acted on", "Driven", True),
         ("src/sparql/", "Your own checks: " + path("SPARQL...", full=False)
          + " runs them as make sparql_test does", "Driven", True),
-        ("src/scripts/", path("Run a project script...", full=False)
-         + " lists them and runs one, with arguments", "Driven", True),
+        ("src/scripts/", path("Project scripts...", full=False)
+         + " lists them with what each is for, edits one and runs it", "Driven", True),
         ("src/templates/", "ROBOT templates: opened in the OntoBoard Sheets tab, built by "
          + path("Build from sheets...", full=False), "Driven", True),
         ("src/metadata/", "The OBO Foundry entry: " + path("Check project metadata", full=False)

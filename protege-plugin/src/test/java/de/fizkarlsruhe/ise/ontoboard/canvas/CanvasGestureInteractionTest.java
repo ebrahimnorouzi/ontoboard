@@ -156,13 +156,28 @@ class CanvasGestureInteractionTest {
         component.getViewport().setViewPosition(new Point(0, 0));
         room();
         Point before = onScreen(B);
+        String was = where();
 
         graph.getModel().setGeometry(graph.getCellForId(A), new mxGeometry(-300, -500, 160, 60));
         room();
 
         Point after = onScreen(B);
-        assertEquals(before.x, after.x, 1, "the board slid sideways: " + before + " -> " + after);
-        assertEquals(before.y, after.y, 1, "the board slid up or down: " + before + " -> " + after);
+        // Failed once, on GitHub's Linux runner (PR #46): B 325 and 525 px off, the shift whole,
+        // as if the viewport had not followed it. Not reproduced here, under a flood of layouts
+        // on the event thread or otherwise: the message says where everything stood.
+        String states = "; before " + was + ", after " + where();
+        assertEquals(before.x, after.x, 1, "the board slid sideways: " + before + " -> " + after
+                + states);
+        assertEquals(before.y, after.y, 1, "the board slid up or down: " + before + " -> " + after
+                + states);
+    }
+
+    /** The view's translate, the viewport's position, and the board's size and preferred size. */
+    private String where() {
+        return "translate " + graph.getView().getTranslate() + ", viewport at "
+                + component.getViewport().getViewPosition() + ", board "
+                + component.getGraphControl().getSize() + " of "
+                + component.getGraphControl().getPreferredSize();
     }
 
     /** And after that shift, a click still lands on the term it is over. */

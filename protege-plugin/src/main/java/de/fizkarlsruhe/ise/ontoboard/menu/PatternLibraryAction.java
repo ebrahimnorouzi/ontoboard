@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import de.fizkarlsruhe.ise.ontoboard.pattern.ContributedPatterns;
 import de.fizkarlsruhe.ise.ontoboard.pattern.DesignPattern;
+import de.fizkarlsruhe.ise.ontoboard.pattern.PatternFilters;
 import de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary;
 import de.fizkarlsruhe.ise.ontoboard.pattern.PatternOrder;
 import de.fizkarlsruhe.ise.ontoboard.pattern.PatternRecommender;
@@ -37,7 +38,7 @@ import org.protege.editor.owl.ui.action.ProtegeOWLAction;
 import org.semanticweb.owlapi.model.IRI;
 
 /**
- * OntoBoard &gt; Reuse &gt; Pattern library... - the 159 design patterns shipped in the plugin,
+ * OntoBoard &gt; Reuse &gt; Pattern library... - the design patterns shipped in the plugin,
  * and any of the user's own.
  *
  * <p><b>Your own patterns, from a folder, with no rebuild.</b> The library used to be exactly
@@ -77,7 +78,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
     /**
      * The orderings offered, with the suggestions first.
      *
-     * <p>First because 159 patterns is too many to browse when you want one, and the ontology
+     * <p>First because 162 patterns are too many to browse when you want one, and the ontology
      * in front of somebody is the best evidence of what they are modelling.
      */
     static final String SUGGESTED = "Suggested for this ontology";
@@ -142,6 +143,11 @@ public class PatternLibraryAction extends ProtegeOWLAction {
     private File contributedRoot = null;
 
     private JLabel counts;
+    /** The filters beside the search (N48, 1.157.0). */
+    private PatternFilterBar filters;
+    /** At each index that starts a group, its header (N49); empty when the list is not grouped. */
+    private java.util.SortedMap<Integer, String> groupHeaders =
+            new java.util.TreeMap<Integer, String>();
     private JButton problems;
 
     private void show() {
@@ -166,6 +172,13 @@ public class PatternLibraryAction extends ProtegeOWLAction {
 
         details = new JEditorPane("text/html", "");
         details.setEditable(false);
+        // The source, the reference and the licence are links (N52, 1.157.0).
+        details.addHyperlinkListener(event -> {
+            if (event.getEventType() == javax.swing.event.HyperlinkEvent.EventType.ACTIVATED
+                    && event.getDescription() != null) {
+                openOrShow(event.getDescription(), "Open the page");
+            }
+        });
         details.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
         search = new JTextField();
@@ -199,6 +212,14 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         top.add(new JLabel("Search"), BorderLayout.WEST);
         top.add(search, BorderLayout.CENTER);
         top.add(grouping, BorderLayout.EAST);
+        // The filters (N48, 1.157.0), under the search they narrow with.
+        filters = new PatternFilterBar(this::refill);
+        JPanel filterRow = new JPanel(new BorderLayout());
+        filterRow.setBorder(BorderFactory.createEmptyBorder(0, 2, 6, 8));
+        filterRow.add(filters.component(), BorderLayout.WEST);
+        JPanel north = new JPanel(new BorderLayout());
+        north.add(top, BorderLayout.NORTH);
+        north.add(filterRow, BorderLayout.SOUTH);
 
         JPanel right = new JPanel(new BorderLayout());
         JScrollPane detailsPane = new JScrollPane(details);
@@ -311,7 +332,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         buttons.add(close);
 
         JPanel content = new JPanel(new BorderLayout());
-        content.add(top, BorderLayout.NORTH);
+        content.add(north, BorderLayout.NORTH);
         content.add(split, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
         dialog.setContentPane(content);
@@ -356,24 +377,55 @@ public class PatternLibraryAction extends ProtegeOWLAction {
             // the list is the only way here, and there is nothing to report on.
             return;
         }
-        String why = "This desktop cannot open a browser from Protege.";
+        openOrShow(url, "Report a problem with this pattern");
+    }
+
+    /** What opens a page: the desktop's browser, or false where there is none. */
+    interface Browser {
+        boolean browse(java.net.URI page) throws Exception;
+    }
+
+    /** The desktop's browser, where Java can reach one. */
+    private static final Browser DESKTOP = page -> {
+        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop()
+                .isSupported(java.awt.Desktop.Action.BROWSE)) {
+            java.awt.Desktop.getDesktop().browse(page);
+            return true;
+        }
+        return false;
+    };
+
+    /** Why a page did not open, or null when it did. */
+    static String whyNotOpened(String url, Browser browser) {
         try {
-            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop()
-                    .isSupported(java.awt.Desktop.Action.BROWSE)) {
-                java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
-                return;
+            if (browser.browse(new java.net.URI(url))) {
+                return null;
             }
+            return "This desktop cannot open a browser from Protege.";
         } catch (Exception cannotOpen) {
             // Some of these carry no message at all, and "null" in a dialog explains nothing.
-            why = "Could not open a browser (" + (cannotOpen.getMessage() == null
+            return "Could not open a browser (" + (cannotOpen.getMessage() == null
                     ? cannotOpen.getClass().getSimpleName() : cannotOpen.getMessage()) + ").";
+        }
+    }
+
+    /**
+     * Opens a page in the browser, or shows its address, selected, to copy.
+     *
+     * <p>The guard {@code TrackerItemAction} and {@code WidocoAction} use: {@code Desktop} is
+     * missing on some Linux desktops, and a link that appears to do nothing is the worst outcome.
+     */
+    private void openOrShow(String url, String title) {
+        String why = whyNotOpened(url, DESKTOP);
+        if (why == null) {
+            return;
         }
         JTextField address = new JTextField(url, 48);
         address.setEditable(false);
         address.selectAll();
         JOptionPane.showMessageDialog(dialog,
-                new Object[] {why + " The form is at this address - copy it:", address},
-                "Report a problem with this pattern", JOptionPane.INFORMATION_MESSAGE);
+                new Object[] {why + " The page is at this address - copy it:", address},
+                title, JOptionPane.INFORMATION_MESSAGE);
     }
 
     /** Whether there is an ontology with enough in it for a suggestion to mean anything. */
@@ -398,8 +450,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         everything.addAll(contributed.getPatterns());
 
         int yours = contributed.getPatterns().size();
-        counts.setText(PatternLibrary.all().size() + " patterns"
-                + (yours == 0 ? "" : " + " + yours + " of your own"));
+        counts.setText(countText(everything.size(), PatternLibrary.all().size(), yours));
         int wrong = contributed.getProblems().size();
         problems.setText(wrong == 1 ? "1 problem..." : wrong + " problems...");
         problems.setVisible(wrong > 0);
@@ -479,7 +530,19 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         rescan();
     }
 
-    /** Rebuilds the list for the current search and grouping. */
+    /**
+     * What the count under the list says (N48): how many patterns there are, or, when the search or
+     * a filter narrows the list, how many of all are shown.
+     */
+    static String countText(int shown, int library, int yours) {
+        int all = library + yours;
+        if (shown < all) {
+            return shown + " of " + all + " patterns shown";
+        }
+        return library + " patterns" + (yours == 0 ? "" : " + " + yours + " of your own");
+    }
+
+    /** Rebuilds the list for the current search, filters and grouping. */
     private void refill() {
         DefaultListModel<DesignPattern> model =
                 (DefaultListModel<DesignPattern>) patterns.getModel();
@@ -493,31 +556,42 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         // ontology that is no longer open.
         reasons = new java.util.HashMap<String, String>();
         foundBy = new java.util.HashMap<String, String>();
-        List<DesignPattern> matching = PatternLibrary.matching(everything, search.getText());
+        // The filters (N48) narrow what the search finds, both kinds of find.
+        List<DesignPattern> matching = PatternFilters.apply(
+                PatternLibrary.matching(everything, search.getText()), filters.chosen());
         String ordering = String.valueOf(grouping.getSelectedItem());
         boolean searching = !search.getText().trim().isEmpty();
         List<DesignPattern> ordered = SUGGESTED.equals(ordering)
                 ? suggestedThenTheRest(suggested(matching), matching, searching)
                 : PatternOrder.sorted(matching, ordering);
         // A pattern whose name is what was searched for comes first, as the row selected below.
-        for (DesignPattern pattern : searching
-                ? PatternLibrary.nameMatchesFirst(ordered, search.getText()) : ordered) {
-            model.addElement(pattern);
-        }
+        List<DesignPattern> listed = new ArrayList<DesignPattern>(searching
+                ? PatternLibrary.nameMatchesFirst(ordered, search.getText()) : ordered);
         // Then the patterns found only by what their terms are called, below everything found by
         // its name or description, and each saying which of its terms it was found by.
-        for (DesignPattern pattern : PatternOrder.sorted(
-                PatternLibrary.matchingByTerms(everything, search.getText()),
+        for (DesignPattern pattern : PatternOrder.sorted(PatternFilters.apply(
+                PatternLibrary.matchingByTerms(everything, search.getText()), filters.chosen()),
                 SUGGESTED.equals(ordering) ? PatternOrder.BY_PUBLISHER : ordering)) {
-            model.addElement(pattern);
+            listed.add(pattern);
             foundBy.put(pattern.getId(), "Found by its terms: " + String.join(", ",
                     PatternLibrary.termsMatching(pattern, search.getText())) + ".");
         }
+        // The groups' headers (N49), set before the rows so the list measures them with them. Not
+        // while a search is typed: the list is then in the order of what fits it best.
+        groupHeaders = searching ? new java.util.TreeMap<Integer, String>()
+                : PatternOrder.headers(listed, ordering);
+        for (DesignPattern pattern : listed) {
+            model.addElement(pattern);
+        }
+        filters.recount(everything, search.getText());
+        counts.setText(countText(model.size(), PatternLibrary.all().size(),
+                contributed == null ? 0 : contributed.getPatterns().size()));
         if (!model.isEmpty()) {
             patterns.setSelectedIndex(0);
         } else {
             details.setText("<html><body style='font-family:sans-serif'><p>"
-                    + (SUGGESTED.equals(String.valueOf(grouping.getSelectedItem())) && !searching
+                    + (filters.nothingShown() != null ? escape(filters.nothingShown())
+                        : SUGGESTED.equals(String.valueOf(grouping.getSelectedItem())) && !searching
                         ? "Nothing in the library shares enough vocabulary with this ontology to "
                           + "be worth suggesting. Try another ordering and browse."
                         : "Nothing matches.")
@@ -937,8 +1011,46 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         }
     }
 
-    /** Renders a pattern as its name, with the grouping key and a duplicate note beside it. */
-    private static final class PatternRenderer extends javax.swing.DefaultListCellRenderer {
+    /**
+     * Renders a pattern as its name, with the grouping key and a duplicate note beside it - and,
+     * above the first pattern of a group, the group's header (N49, 1.157.0). The list holds only
+     * patterns, so selecting, the keys and the details work as they did; a click on a header
+     * selects the group's first pattern.
+     */
+    private final class PatternRenderer implements javax.swing.ListCellRenderer<DesignPattern> {
+        private final Row row = new Row();
+        private final JPanel headed = new JPanel(new BorderLayout());
+        private final JLabel header = new JLabel();
+
+        PatternRenderer() {
+            header.setFont(header.getFont().deriveFont(java.awt.Font.BOLD));
+            header.setOpaque(true);
+            header.setBackground(new java.awt.Color(0xEE, 0xF1, 0xF5));
+            header.setForeground(new java.awt.Color(0x3A, 0x45, 0x52));
+            header.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, new java.awt.Color(0xD5, 0xDA, 0xE1)),
+                    BorderFactory.createEmptyBorder(5, 4, 4, 4)));
+            headed.add(header, BorderLayout.NORTH);
+        }
+
+        @Override
+        public java.awt.Component getListCellRendererComponent(
+                JList<? extends DesignPattern> list, DesignPattern value, int index,
+                boolean selected, boolean focused) {
+            java.awt.Component drawn = row.getListCellRendererComponent(list, value, index,
+                    selected, focused);
+            String title = groupHeaders.get(index);
+            if (title == null) {
+                return drawn;
+            }
+            header.setText(title);
+            headed.add(drawn, BorderLayout.CENTER);
+            return headed;
+        }
+    }
+
+    /** A pattern's row: its name, and its grouping key and any duplicate note under it. */
+    private static final class Row extends javax.swing.DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
 
         @Override

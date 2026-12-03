@@ -3,6 +3,32 @@
 The defects fixed in each release, newest first. Each release's notes on
 [the releases page](https://github.com/ebrahimnorouzi/ontoboard/releases) say more.
 
+## 1.157.0
+
+- After *Arrange* with *Hierarchical* or *Circle*, no line was routed: lines ran through boxes, and labels lay away from their lines.
+- Terms imported from BFO 2020 into an ODK project lost their definitions, which BFO writes as `skos:definition`, though *Find terms in another ontology* had shown them.
+- Loading a second ontology in *Find terms in another ontology* emptied the list of terms chosen from the first.
+- Each key typed in the search of *Find terms in another ontology* kept Protégé from answering for about five seconds on ChEBI lite.
+- A sheet's `I` column whose heading named a property by a label nobody has, or with a prefix nobody declares, was left out of the build without a word.
+- A sheet's column whose heading named its property by a label two properties share was built with one of them, without a word.
+- The label of a loop on a box with no side free, such as "∀ continuant part of" on continuant, lay across the box's edge.
+- In *Board settings*, the outline given to a kind of box never showed: its namespace's colour was drawn over it.
+- A class that can have no instances was filled pale red in the *Legend*, but not on the board.
+- The *Legend* listed namespaces with nothing on the board, which an exported picture's key left out.
+- Closing Protégé during a release left the files its run had changed, and the next start said nothing of them.
+- A sheet deleted from its folder, or moved to another, left what it had built in the graph, and an axiom it shared with another sheet could never go.
+- In a graph built before 1.156.0, a sheet left out of the first build had no claim, so an axiom it stated went when another sheet dropped it.
+- A class chosen from beyond the board in *Relate to another term* stayed on the board when no relation was made.
+- In the ODK form of *Import terms from a list*, *Annotations to keep* did nothing for an import of ODK's default kind.
+- For an ontology too large for Protégé's memory, *Find terms in another ontology* gave only Java's out-of-memory message.
+- In the sheet editor, a column's heading and template string were edited as its cells are, some with a list of names, and the list of template forms never showed.
+- In a sheet's cell, completion showed two terms with one label as two identical lines.
+- *Run a project script* kept Protégé from answering while it looked for where the script could run.
+- On Debian and Ubuntu, *Run a project script* never offered to run an `sh` script on the machine itself: their `/bin/sh` has no `--version`.
+- The tooltip of *Pattern library* said 159 patterns; the library held 162.
+- The pattern library named two redirect services, w3id.org and purl.org, as the publishers of six projects.
+- The documentation site's pattern pages drew BFO's anonymous classes as boxes named by blank nodes, with nodes and labels lying on each other.
+
 ## 1.156.0
 
 - In *Run self-test*, the tab's row said that opening or closing it threw a `NoClassDefFoundError`, and nothing a participant could act on.

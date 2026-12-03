@@ -179,9 +179,10 @@ class PatternLibraryTest {
     void theyGroupByPublisher() {
         Map<String, List<DesignPattern>> groups = PatternLibrary.byPublisher();
 
-        assertEquals(16, groups.size(),
-                "twelve behind the ODP portal, the three pattern pages harvested in 1.87.0, "
-                        + "and basic-formal-ontology.org for the four extracted in 1.96.0");
+        assertEquals(20, groups.size(),
+                "the hosts behind the ODP portal, the three pattern pages harvested in 1.87.0, "
+                        + "basic-formal-ontology.org for the four extracted in 1.96.0, and since "
+                        + "1.157.0 (N50) the projects behind w3id.org and purl.org by name");
         assertTrue(groups.containsKey("ontologydesignpatterns.org"));
         // The airline patterns' was "unknown" until 1.135.1 gave them back their IRI.
         assertFalse(groups.containsKey(PatternIndex.UNKNOWN_PUBLISHER));

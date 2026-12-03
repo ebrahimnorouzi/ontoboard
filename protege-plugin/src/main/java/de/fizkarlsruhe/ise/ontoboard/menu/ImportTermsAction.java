@@ -182,6 +182,98 @@ public class ImportTermsAction extends OntoBoardAction {
     private volatile String seededPattern = null;
     private volatile OWLOntology seededOntology = null;
 
+    /** One source of several imported in one run (I3, 1.157.0): where from, which terms. */
+    static final class Seed {
+        private final String source;
+        private final String terms;
+        private final OWLOntology loaded;
+
+        /**
+         * @param source where it was read from, as typed
+         * @param terms  its terms, one IRI a line
+         * @param loaded the ontology as Find terms read it, so it is not read again
+         */
+        Seed(String source, String terms, OWLOntology loaded) {
+            this.source = source == null ? "" : source;
+            this.terms = terms == null ? "" : terms;
+            this.loaded = loaded;
+        }
+    }
+
+    /**
+     * The annotation properties to keep in ODK's group list, as ROBOT reads them (H3, 1.157.0):
+     * Find terms' ticks, or the form's "Annotations to keep" for an import whose own list ODK
+     * would not read. Empty for none.
+     */
+    private volatile List<String> annotationsToKeep = java.util.Collections.<String>emptyList();
+
+    /** Keeps these annotation properties in the project's group list with the import (H3). */
+    void keepAnnotations(List<String> written) {
+        this.annotationsToKeep = written == null ? java.util.Collections.<String>emptyList()
+                : new ArrayList<String>(written);
+    }
+
+    /**
+     * Each source's repository, by the address it is read from: checked to exist where it was
+     * found, and kept in its terms file (I1, N17).
+     */
+    private final Map<String, String> repositories =
+            new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+    /** Keeps {@code repository} in the terms file of the import read from {@code source}. */
+    void repositoryOf(String source, String repository) {
+        if (source != null && repository != null) {
+            repositories.put(source, repository);
+        }
+    }
+
+    /** Several sources to import in one run, each as its own import; null for one. */
+    private volatile List<Seed> several = null;
+
+    /**
+     * Seeds the run with several sources from Find terms, each imported as its own module and
+     * terms file in one run, with one summary (N9). It runs without the form: the form is for one
+     * source at a time.
+     */
+    void seedWithSeveral(List<Seed> seeds) {
+        this.several = new ArrayList<Seed>(seeds);
+        if (!seeds.isEmpty()) {
+            seedWithLoaded(seeds.get(0).source, seeds.get(0).terms, seeds.get(0).loaded);
+        }
+        withoutAsking();
+    }
+
+    /**
+     * An import whose ODK steps - the update, and ODK's refresh of it - wait until every source's
+     * own steps are done (N9): its own result, and what the steps need.
+     */
+    private static final class Pending {
+        final OperationResult.Builder result;
+        final TermExtract.Result extracted;
+        final IRI moduleIri;
+        final java.util.List<IRI> requestedTerms;
+        final File target;
+        final File editFile;
+        final boolean declared;
+        final String moduleName;
+
+        Pending(OperationResult.Builder result, TermExtract.Result extracted, IRI moduleIri,
+                java.util.List<IRI> requestedTerms, File target, File editFile, boolean declared,
+                String moduleName) {
+            this.result = result;
+            this.extracted = extracted;
+            this.moduleIri = moduleIri;
+            this.requestedTerms = requestedTerms;
+            this.target = target;
+            this.editFile = editFile;
+            this.declared = declared;
+            this.moduleName = moduleName;
+        }
+    }
+
+    /** The imports of this run that wait for ODK's steps; null outside a run. */
+    private volatile List<Pending> pending = null;
+
     /** The library pattern being imported, or null when the import is not one. */
     private String patternBeingImported() {
         return seededPattern != null && seededSource.equals(sourceText) ? seededPattern : null;
@@ -225,11 +317,78 @@ public class ImportTermsAction extends OntoBoardAction {
                 sources.add(source.getOntologyID().getVersionIRI().get().toString());
             }
         }
-        // What the source declares tells its lists from another's, whatever address each recorded.
+        // What the source declares tells its lists from another's, whatever address each recorded;
+        // a list named for no source of this one is taken only by the source's own terms.
         return ImportModules.nameFor(projectRoot, TermExtract.shortNameOf(source),
                 TermExtract.recognisableNameOf(source), sources, source == null ? null
                         : iri -> source.containsEntityInSignature(iri,
-                                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED));
+                                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED),
+                ownTermsOf(source));
+    }
+
+    /**
+     * Whether a term is the source's own: declared by it, and under its own prefix (1.157.0's hand
+     * check on Windows, Task 51). A source declares the terms of what it is built on too - IAO
+     * declares BFO's - and judged by those, IAO's term went into BFO's module, which ODK then built
+     * from BFO without it. Null without a source.
+     */
+    static java.util.function.Predicate<org.semanticweb.owlapi.model.IRI> ownTermsOf(
+            final OWLOntology source) {
+        if (source == null) {
+            return null;
+        }
+        final String prefix = ownPrefixOf(source);
+        return iri -> (prefix == null || iri.toString().startsWith(prefix))
+                && source.containsEntityInSignature(iri,
+                        org.semanticweb.owlapi.model.parameters.Imports.INCLUDED);
+    }
+
+    /** An OBO ontology's IRI, its id: obo/iao.owl, obo/bfo/2020/bfo.owl. */
+    private static final java.util.regex.Pattern OBO_ONTOLOGY = java.util.regex.Pattern.compile(
+            "^(https?://purl\\.obolibrary\\.org/obo/)([A-Za-z][A-Za-z0-9]*)(?:/.*)?\\.owl$");
+
+    /** An OBO term's IRI: its id's prefix, IAO_ of IAO_0000310. */
+    private static final java.util.regex.Pattern OBO_TERM =
+            java.util.regex.Pattern.compile("^(https?://purl\\.obolibrary\\.org/obo/[A-Za-z][A-Za-z0-9]*_)\\d+$");
+
+    /**
+     * Where the source's own terms are: for an OBO ontology its id, upper-cased, as
+     * {@code .../obo/IAO_} for {@code .../obo/iao.owl}; otherwise its ontology IRI, as NFDIcore's
+     * terms are under {@code https://nfdi.fiz-karlsruhe.de/ontology}. Where it declares nothing
+     * there, the space most of what it declares itself is in; null when it declares nothing.
+     */
+    static String ownPrefixOf(OWLOntology source) {
+        java.util.Set<org.semanticweb.owlapi.model.OWLEntity> own = source.getSignature(
+                org.semanticweb.owlapi.model.parameters.Imports.EXCLUDED);
+        if (source.getOntologyID().getOntologyIRI().isPresent()) {
+            String id = source.getOntologyID().getOntologyIRI().get().toString();
+            java.util.regex.Matcher obo = OBO_ONTOLOGY.matcher(id);
+            String prefix = obo.matches()
+                    ? obo.group(1) + obo.group(2).toUpperCase(java.util.Locale.ROOT) + "_"
+                    : id.replaceAll("[#/]+$", "");
+            for (org.semanticweb.owlapi.model.OWLEntity entity : own) {
+                if (entity.getIRI().toString().startsWith(prefix)) {
+                    return prefix;
+                }
+            }
+        }
+        java.util.Map<String, Integer> spaces = new java.util.HashMap<String, Integer>();
+        for (org.semanticweb.owlapi.model.OWLEntity entity : own) {
+            if (entity.isBuiltIn()) {
+                continue;
+            }
+            String iri = entity.getIRI().toString();
+            java.util.regex.Matcher term = OBO_TERM.matcher(iri);
+            String space = term.matches() ? term.group(1) : entity.getIRI().getNamespace();
+            spaces.merge(space, 1, Integer::sum);
+        }
+        String most = null;
+        for (java.util.Map.Entry<String, Integer> space : spaces.entrySet()) {
+            if (most == null || space.getValue() > spaces.get(most)) {
+                most = space.getKey();
+            }
+        }
+        return most;
     }
 
     /**
@@ -343,7 +502,7 @@ public class ImportTermsAction extends OntoBoardAction {
         values.put(OPTION_BRANCHES, "");
         values.put(OPTION_MARK_SOURCE, "false");
         values.put(OPTION_COPY_HEADER, "false");
-        values.put(OPTION_ANNOTATION_PROPERTIES, "");
+        values.put(OPTION_ANNOTATION_PROPERTIES, String.join("\n", annotationsToKeep));
         values.put(OPTION_BASE_IRIS, "");
         values.put(OPTION_LARGE, "false");
         values.put(OPTION_GZIPPED, "false");
@@ -388,8 +547,17 @@ public class ImportTermsAction extends OntoBoardAction {
             kind = kindByLabel(values.get(OPTION_KIND));
             method = slmeMethodOf(kind);
             extractOptions = TermExtract.Options.defaults().withIndividuals(individuals);
+            // N12 (H3, 1.157.0): ODK v1.6.1 reads an import's own annotation_properties only for
+            // a special product; for any other the group's list is the one that counts.
+            List<String> asked = lines(values.get(OPTION_ANNOTATION_PROPERTIES));
+            String config = configurationText();
+            boolean ownListCounts = config != null && de.fizkarlsruhe.ise.ontoboard.odk
+                    .ImportAnnotations.wouldBeSpecial(config, kind.odkName(), kind.slmeMethod(),
+                            flag(values, OPTION_LARGE));
+            annotationsToKeep = ownListCounts ? java.util.Collections.<String>emptyList() : asked;
             odkFields = ImportProducts.OdkFields.none().withIndividuals(individuals)
-                    .withAnnotationProperties(lines(values.get(OPTION_ANNOTATION_PROPERTIES)))
+                    .withAnnotationProperties(ownListCounts ? asked
+                            : java.util.Collections.<String>emptyList())
                     .withBaseIris(lines(values.get(OPTION_BASE_IRIS)))
                     .large(flag(values, OPTION_LARGE)).gzipped(flag(values, OPTION_GZIPPED))
                     .usingTheBase(flag(values, OPTION_USE_BASE))
@@ -495,6 +663,19 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /** Whether the active ontology is the edit file of an ODK project. */
+    /** The ODK project's configuration, as text; null where there is none to read. */
+    private String configurationText() {
+        try {
+            File editFile = fileOf(getOWLModelManager().getActiveOntology());
+            File yaml = editFile == null ? null
+                    : OdkBuildSettings.yamlIn(editFile.getAbsoluteFile().getParentFile());
+            return yaml == null ? null : new String(java.nio.file.Files.readAllBytes(
+                    yaml.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
     private boolean inAnOdkProject() {
         try {
             File editFile = fileOf(getOWLModelManager().getActiveOntology());
@@ -755,8 +936,66 @@ public class ImportTermsAction extends OntoBoardAction {
             + "mirror_from - any source but its OBO PURL: mirror_from wins, and ODK downloads "
             + "it as it is.";
 
+    /**
+     * Imports the source the form or Find terms gave - or, from Find terms, several sources, each
+     * as its own import, in one run with one summary (N9, I3 1.157.0): each source's own steps in
+     * turn, then the project's files brought in line and ODK's refreshes, once for all of them.
+     * One source goes the same way, and says what it always said.
+     */
     @Override
-    protected OperationResult run(OWLOntology ontology) {
+    protected OperationResult run(final OWLOntology ontology) {
+        final List<Seed> all = several != null && several.size() > 1 ? several
+                : java.util.Collections.<Seed>singletonList(null);
+        pending = new ArrayList<Pending>();
+        try {
+            return SeveralImports.run(operationName(), all, new SeveralImports.Step<Seed>() {
+                @Override
+                public SeveralImports.One importOne(Seed seed) {
+                    if (seed != null) {
+                        take(seed);
+                    }
+                    OperationResult done = runOne(ontology);
+                    if (done == null) {
+                        Pending waiting = pending.get(pending.size() - 1);
+                        return new SeveralImports.One(waiting.moduleName, waiting.result, true);
+                    }
+                    return new SeveralImports.One(moduleName != null ? moduleName : nameOf(seed),
+                            done.toBuilder(), false);
+                }
+
+                @Override
+                public String nameOf(Seed seed) {
+                    if (seed == null) {
+                        return sourceText;
+                    }
+                    return seed.loaded != null ? TermExtract.shortNameOf(seed.loaded)
+                            : seed.source;
+                }
+            }, (waiting, said) -> finishOdkImports(ontology, waiting, said),
+                    BackgroundRun::abandoned);
+        } finally {
+            pending = null;
+        }
+    }
+
+    /** Puts one of several sources where the steps read it, as the form puts one source. */
+    private void take(Seed seed) {
+        sourceText = seed.source;
+        termsText = seed.terms;
+        termFileText = "";
+        seededSource = seed.source;
+        seededTerms = seed.terms;
+        seededOntology = seed.loaded;
+        seededPattern = null;
+        moduleName = null;
+    }
+
+    /**
+     * One source's own steps: read it, extract, write the module, check it, write its terms file
+     * and declare its product. In an ODK project the import then waits for ODK's steps, and this
+     * returns null with it among the {@link #pending}.
+     */
+    private OperationResult runOne(OWLOntology ontology) {
         OperationResult.Builder result = OperationResult.of(operationName());
 
         IRI sourceIri = OntologySource.toIri(sourceText);
@@ -772,9 +1011,36 @@ public class ImportTermsAction extends OntoBoardAction {
         } else if (source != null) {
             result.note("Source: " + sourceIri + " (already open)");
         } else {
+            de.fizkarlsruhe.ise.ontoboard.robot.WebOntology.Attempt reading =
+                    new de.fizkarlsruhe.ise.ontoboard.robot.WebOntology.Attempt();
             source = OntologySource.loadLeavingOutMissingImports(
-                    OWLManager.createOWLOntologyManager(), sourceIri);
+                    OWLManager.createOWLOntologyManager(), sourceIri, reading, null, null);
             result.note("Source: " + sourceIri);
+            // I1 (N15): where it was read from, after its redirects - w3id's address for PMDco
+            // is read from the github.io file it redirects to.
+            if (reading.readFrom() != null && !reading.readFrom().equals(sourceIri.toString())) {
+                result.note(sourceIri + " was read from " + reading.readFrom() + ".");
+            }
+            // I1 (N16, N17): its repository, checked before it is kept.
+            de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository found =
+                    de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.of(sourceIri.toString(),
+                            reading.readFrom(), source);
+            if (found != null && found.basis() != de.fizkarlsruhe.ise.ontoboard.robot
+                    .SourceRepository.Basis.W3ID_RULES && !repositories.containsKey(sourceText)) {
+                de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check checked =
+                        de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.check(
+                                found.address(), 5000);
+                if (checked.state() == de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check
+                        .State.EXISTS) {
+                    repositories.put(sourceText, found.address());
+                    result.note("Repository: " + found.address() + ".");
+                } else {
+                    result.note("Repository: " + found.address() + " - not kept, as it "
+                            + (checked.state() == de.fizkarlsruhe.ise.ontoboard.robot
+                                    .SourceRepository.Check.State.MISSING ? "is not there"
+                                    : "could not be checked") + ": " + checked.why());
+                }
+            }
         }
         String missingImports = OntologySource.describeMissingImports(
                 OntologySource.missingImportsOf(source));
@@ -1185,8 +1451,10 @@ public class ImportTermsAction extends OntoBoardAction {
         }
 
         if (odk) {
-            return importedIntoAnOdkProject(extracted, result, ontology, moduleIri, source,
-                    requestedTerms, target, editFile, declared);
+            // ODK's steps wait until every source's own are done (N9, I3 1.157.0).
+            pending.add(new Pending(result, extracted, moduleIri, requestedTerms, target, editFile,
+                    declared, moduleName(source)));
+            return null;
         }
         result.note("Imported as " + wireUp(result, ontology, moduleIri, target, false));
         return result.summary(moduleSummary(extracted.getAxiomCount(),
@@ -1194,62 +1462,163 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /**
-     * How an import ends in an ODK project: the project's files follow its configuration, and
-     * ODK builds the module.
+     * How imports end in an ODK project: the project's files follow its configuration, and ODK
+     * builds each module.
      *
      * <p>What a person does by hand there is three steps: the product into the configuration,
      * ODK's update ({@code update_repo}), ODK's refresh of that import. The first is done by
-     * now. The second is {@link ConfigSync}: the Makefile learns the product, and the catalog
-     * entry and the edit file's import are ODK's own - so where it ran, nothing is wired up
-     * here by hand. The third is ODK's own {@code refresh-<id>}: the module in the project is
-     * then what ODK's refresh builds from the term list, not what OntoBoard extracted, and
-     * the next refresh or release changes it only where its source has changed.
+     * now, for each source. The second is {@link ConfigSync}, run once for all of them: the
+     * Makefile learns the products, and the catalog entries and the edit file's imports are
+     * ODK's own - so where it ran, nothing is wired up here by hand. The third is ODK's own
+     * {@code refresh-<id>} for each: the module in the project is then what ODK's refresh builds
+     * from the term list, not what OntoBoard extracted, and the next refresh or release changes
+     * it only where its source has changed.
      *
      * <p>Where a step cannot run, what was done before it stands, and the result says what
      * brings the rest: OntoBoard's own extraction is a module that works, wired up by hand
      * as in a project of the older layout.
      *
-     * @param declared whether the product was written into the configuration just now
+     * @param said where what is done once is said: the one import's own result, when there is one
      */
-    private OperationResult importedIntoAnOdkProject(TermExtract.Result extracted,
-            OperationResult.Builder result, OWLOntology ontology, IRI moduleIri,
-            OWLOntology source, java.util.List<IRI> requestedTerms, File target, File editFile,
-            boolean declared) {
-        ConfigSync.Done synced = null;
+    private void finishOdkImports(OWLOntology ontology, List<SeveralImports.One> waiting,
+            OperationResult.Builder said) {
+        List<Pending> finishing = new ArrayList<Pending>();
+        for (SeveralImports.One one : waiting) {
+            for (Pending each : pending) {
+                if (each.result == one.result()) {
+                    finishing.add(each);
+                }
+            }
+        }
+        boolean anyDeclared = false;
+        File editFile = null;
+        for (Pending each : finishing) {
+            anyDeclared |= each.declared;
+            editFile = each.editFile;
+        }
+        boolean listChanged = editFile != null && !annotationsToKeep.isEmpty()
+                && keptInTheGroupList(editFile, said);
+        ConfigSync.Done synced = anyDeclared || listChanged
+                ? bringInLine(ontology, editFile, said) : null;
+        // Protege read the edit file again, if the files were brought in line: an import wired up
+        // by hand after that goes into the ontology as it has it now.
+        OWLOntology now = synced != null && synced.inLine()
+                ? getOWLModelManager().getActiveOntology() : ontology;
+        for (Pending each : finishing) {
+            moduleName = each.moduleName;
+            finishOdkImport(each, each.declared ? ontology : now, each.declared ? synced : null);
+        }
+        if (listChanged) {
+            sayTwoDefinitions(editFile, said);
+        }
+    }
+
+    /**
+     * Adds {@link #annotationsToKeep} to the group's {@code annotation_properties}, where ODK
+     * reads the list for every import it builds by its pattern rule (H3, N10).
+     *
+     * @return whether the configuration changed
+     */
+    private boolean keptInTheGroupList(File editFile, OperationResult.Builder result) {
+        File yaml = OdkBuildSettings.yamlIn(editFile.getAbsoluteFile().getParentFile());
+        if (yaml == null) {
+            result.warn("The annotations to keep were not written: the project's configuration "
+                    + "could not be found beside " + editFile.getName() + ".");
+            return false;
+        }
+        try {
+            String before = new String(java.nio.file.Files.readAllBytes(yaml.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String after = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.withKept(before,
+                    annotationsToKeep);
+            if (after.equals(before)) {
+                return false;
+            }
+            List<String> added = new ArrayList<String>(
+                    de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(after));
+            added.removeAll(de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(before));
+            OdkBuildSettings.writeIfUnchanged(yaml, before, after);
+            result.wrote(yaml);
+            result.note("Kept for every import: " + String.join(", ", added) + " - added to "
+                    + yaml.getName() + "'s import_group.annotation_properties, the one list ODK "
+                    + "keeps annotations by for all imports. The other imports keep them from "
+                    + "their next refresh (OntoBoard > Reuse > Refresh imports...).");
+            return true;
+        } catch (IOException | RuntimeException unwritten) {
+            result.warn("The annotations to keep were not written to " + yaml.getName() + ": "
+                    + unwritten.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * After annotations were kept: the terms that now have two definitions, one from each of two
+     * imports (D20, N14), and where one of them is kept.
+     */
+    private void sayTwoDefinitions(File editFile, OperationResult.Builder result) {
+        try {
+            OWLOntology now = getOWLModelManager().getActiveOntology();
+            ImportedTerms.TwoDefinitions two = ImportedTerms.twoDefinitionsIn(ImportedTerms.of(now,
+                    projectRootFor(now), editFile.getAbsoluteFile().getParentFile()));
+            if (two != null && two.count() > 0) {
+                // ODK keeps one list for all imports, so a property kept for one is kept for
+                // all: Keep one definition says what can still be done, and what cannot.
+                result.warn(de.fizkarlsruhe.ise.ontoboard.Counted.of(two.count(), "term has",
+                        "terms have") + " two definitions now, one from each of two imports: "
+                        + two.describe() + ". OntoBoard > Reuse > Imported terms... shows them; "
+                        + "its Keep one definition... says which of the two ODK can leave out.");
+            }
+        } catch (RuntimeException unread) {
+            result.note("Whether a term now has two definitions could not be read: "
+                    + unread.getMessage());
+        }
+    }
+
+    /** ODK's update, once: the project's files follow its configuration. */
+    private ConfigSync.Done bringInLine(OWLOntology ontology, File editFile,
+            OperationResult.Builder result) {
+        boolean unsaved = bringInLineLater
+                || getOWLModelManager().getDirtyOntologies().contains(ontology);
+        ConfigSync.Done synced = ConfigSync.run(getOWLWorkspace(), getOWLModelManager(), editFile,
+                unsaved ? de.fizkarlsruhe.ise.ontoboard.odk.OdkSync.later("The ontology has "
+                        + "changes that are not saved, and bringing the project's files in line "
+                        + "rewrites the edit file and reads it again, so that was left for now")
+                        : ConfigSync.wayFor(editFile));
+        ConfigSync.tell(result, synced);
+        return synced;
+    }
+
+    /**
+     * One import's end, after the files were brought in line or could not be.
+     *
+     * @param synced what bringing the files in line did, when this import's product was declared
+     *               just now; null otherwise
+     */
+    private void finishOdkImport(Pending one, OWLOntology ontology, ConfigSync.Done synced) {
+        OperationResult.Builder result = one.result;
         // The IRI the import is under: the module's own, or the one the edit file imports its
         // file by already (Phase 7, nfdicore).
-        IRI importedAs = moduleIri;
-        if (declared) {
-            boolean unsaved = bringInLineLater
-                    || getOWLModelManager().getDirtyOntologies().contains(ontology);
-            synced = ConfigSync.run(getOWLWorkspace(), getOWLModelManager(), editFile, unsaved
-                    ? de.fizkarlsruhe.ise.ontoboard.odk.OdkSync.later("The ontology has changes "
-                            + "that are not saved, and bringing the project's files in line "
-                            + "rewrites the edit file and reads it again, so that was left for "
-                            + "now")
-                    : ConfigSync.wayFor(editFile));
-            ConfigSync.tell(result, synced);
-        }
+        IRI importedAs = one.moduleIri;
         if (synced != null && synced.inLine()) {
             // ODK's update wrote the catalog entry and the import, and Protege read the edit
             // file again with them. What it has open of the module's own file - from an import
             // that was there before - is brought up to the file as well.
             for (String why : protegeReadsAgain().readAgain(
-                    java.util.Collections.singletonList(target)).notRead()) {
+                    java.util.Collections.singletonList(one.target)).notRead()) {
                 result.warn(why);
             }
         } else {
             // Nothing changed in the configuration, or the files could not follow it now.
-            importedAs = wireUp(result, ontology, moduleIri, target, true);
+            importedAs = wireUp(result, ontology, one.moduleIri, one.target, true);
         }
-        java.util.List<IRI> found = new ArrayList<IRI>(requestedTerms);
-        found.removeAll(extracted.getMissing());
-        int built = builtByOdk(result, editFile, moduleName(source), found, target,
+        java.util.List<IRI> found = new ArrayList<IRI>(one.requestedTerms);
+        found.removeAll(one.extracted.getMissing());
+        int built = builtByOdk(result, one.editFile, one.moduleName, found, one.target,
                 synced == null || synced.inLine());
-        int axioms = built < 0 ? extracted.getAxiomCount() : built;
+        int axioms = built < 0 ? one.extracted.getAxiomCount() : built;
         result.note("Imported as " + importedAs);
-        return result.summary(moduleSummary(axioms,
-                extracted.getRequested() - extracted.getMissing().size())).build();
+        result.summary(moduleSummary(axioms,
+                one.extracted.getRequested() - one.extracted.getMissing().size()));
     }
 
     /**
@@ -1828,7 +2197,8 @@ public class ImportTermsAction extends OntoBoardAction {
                 for (IRI term : terms) {
                     labels.put(term, labelIn(source, term));
                 }
-                String after = ImportedTerms.withTerms(before, labels);
+                String after = ImportModules.withRepository(
+                        ImportedTerms.withTerms(before, labels), repositories.get(sourceText));
                 if (!after.equals(before)) {
                     java.nio.file.Files.write(existing.toPath(),
                             after.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1841,7 +2211,8 @@ public class ImportTermsAction extends OntoBoardAction {
                 labels.put(term, labelIn(source, term));
             }
             File written = ImportModules.writeTerms(projectRoot, moduleName(source),
-                    terms, recordedSource(source, sourceIri, pattern), pattern, labels);
+                    terms, recordedSource(source, sourceIri, pattern), pattern, labels,
+                    pattern == null ? repositories.get(sourceText) : null);
             result.wrote(written);
         } catch (IOException cannotWrite) {
             result.warn("Wrote the module but could not write its term list: "

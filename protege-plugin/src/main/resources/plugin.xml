@@ -174,9 +174,9 @@
 
   <extension id="menu.OntoBoard.project.scripts"
              point="org.protege.editor.core.application.EditorKitMenuAction">
-    <name value="Run a project script..."/>
-    <toolTip value="Run one of the scripts in the project's src/scripts directory"/>
-    <class value="de.fizkarlsruhe.ise.ontoboard.odk.RunScriptAction"/>
+    <name value="Project scripts..."/>
+    <toolTip value="The project's scripts in src/scripts: what each is for, its text to read and edit, a new one, and Run"/>
+    <class value="de.fizkarlsruhe.ise.ontoboard.menu.ProjectScriptsAction"/>
     <path value="ontoboard.menu.OntoBoard.project/SlotC-B"/>
     <editorKitId value="OWLEditorKit"/>
   </extension>
@@ -193,7 +193,7 @@
   <extension id="menu.OntoBoard.robot.patterns"
              point="org.protege.editor.core.application.EditorKitMenuAction">
     <name value="Pattern library..."/>
-    <toolTip value="Browse the 159 bundled ontology design patterns, and your own, and import terms from one"/>
+    <toolTip value="Browse the bundled ontology design patterns, and your own, and import terms from one"/>
     <class value="de.fizkarlsruhe.ise.ontoboard.menu.PatternLibraryAction"/>
     <path value="ontoboard.menu.OntoBoard.reuse/SlotA-A"/>
     <editorKitId value="OWLEditorKit"/>

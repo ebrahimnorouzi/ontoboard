@@ -51,6 +51,46 @@ class GitRepoTest {
         assertTrue(GitRepo.stageCommand().contains("-A"), GitRepo.stageCommand().toString());
     }
 
+    /**
+     * OntoBoard's Commit stages everything but a release's mark (1.157.0's review, finding 3). The
+     * mark lies beside the edit file while a release kept behind runs, and after Later; with
+     * {@code git add -A} a Commit put it in the repository, and every colleague who opened the
+     * project was asked about a release that did not finish. Run with real git.
+     */
+    @Test
+    void committingNeverStagesAReleasesMark(@TempDir File repository) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(de.fizkarlsruhe.ise.ontoboard.proc
+                .ProcessRunner.isAvailable(de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.real(),
+                        "git", "--version"), "git is not installed");
+        String mark = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseSnapshot.MARK;
+        assertTrue(runGit(repository, "init", "-q").isSuccess());
+        File beside = new File(repository, "src/ontology/" + mark);
+        Files.createDirectories(beside.getParentFile().toPath());
+        Files.write(beside.toPath(), "{}".getBytes("UTF-8"));
+        Files.write(new File(repository, mark).toPath(), "{}".getBytes("UTF-8"));
+        Files.write(new File(repository, "src/ontology/notes.txt").toPath(),
+                "a new file".getBytes("UTF-8"));
+
+        de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Outcome staged =
+                de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.real().run(repository,
+                        GitRepo.stageCommand(), 1, null);
+        assertTrue(staged.isSuccess(), staged.getOutput().toString());
+
+        List<String> cached = runGit(repository, "diff", "--cached", "--name-only").getOutput();
+        assertTrue(cached.contains("src/ontology/notes.txt"), "the new file is staged: " + cached);
+        for (String path : cached) {
+            assertFalse(path.endsWith(mark), "the mark is never staged: " + cached);
+        }
+    }
+
+    private static de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Outcome runGit(File folder,
+            String... arguments) throws Exception {
+        List<String> command = new java.util.ArrayList<String>(Arrays.asList("git", "-c",
+                "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.autocrlf=false"));
+        command.addAll(Arrays.asList(arguments));
+        return de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.real().run(folder, command, 1, null);
+    }
+
     @Test
     void aCommitWithoutAMessageIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> GitRepo.commitCommand(""));

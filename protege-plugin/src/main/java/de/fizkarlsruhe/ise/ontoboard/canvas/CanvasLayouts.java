@@ -2,9 +2,6 @@ package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import com.mxgraph.layout.hierarchical.mxHierarchicalLayout;
 import com.mxgraph.layout.mxCircleLayout;
-import com.mxgraph.layout.mxEdgeLabelLayout;
-import com.mxgraph.layout.mxFastOrganicLayout;
-import com.mxgraph.layout.mxIGraphLayout;
 import com.mxgraph.model.mxGeometry;
 import com.mxgraph.model.mxGraphModel;
 import java.util.ArrayList;
@@ -19,21 +16,6 @@ import javax.swing.SwingConstants;
 /** Automatic arrangements, mapping the retired web app's layout menu onto JGraphX. */
 public final class CanvasLayouts {
 
-    /**
-     * JGraphX ships no grid layout at all: {@code mxStackLayout} is a single-row/column
-     * stack with no wrapping capability (no {@code setWrap} method exists on it, despite
-     * some documentation implying otherwise). GRID is therefore implemented here as a
-     * small custom wrapping arrangement rather than delegating to a library class.
-     *
-     * <p>The column count is derived from how many terms there are - see {@link #gridColumns}.
-     * It was a fixed four until 1.64.0, which is defensible for a dozen terms and wrong for
-     * anything bigger: 120 terms in four columns is a 3000px-tall strip, which is the
-     * hierarchy's own failure rotated ninety degrees.
-     */
-    private static final double GRID_GAP = 40;
-    private static final double DEFAULT_NODE_WIDTH = 160;
-    private static final double DEFAULT_NODE_HEIGHT = 60;
-
     /** Where the board's top-left term sits after any arrangement. */
     private static final double MARGIN = 40;
 
@@ -44,16 +26,20 @@ public final class CanvasLayouts {
     private static final double LOOSE_PITCH_Y = 100;
 
     /**
-     * Names match the web app's menu so existing users recognise them. Outline's name said
-     * "properties apart" until a property whose domain names one class on the board came to stand
-     * beside that class (1.135.1); its first word, by which the docs reach it, stays.
+     * Each name keeps its first word, by which the docs and the status line reach it, and says what
+     * the arrangement is for (1.157.0, H7). Outline's said "properties apart" until a property whose
+     * domain names one class on the board came to stand beside that class (1.135.1).
+     *
+     * <p>Organic and Grid were taken out in 1.157.0 (H7), measured with every arrangement routed by
+     * the board's router: on the pizzeria Grid left 37 of 42 labels with another line through them,
+     * in every run, and Organic, which starts from random places, came out differently each time,
+     * over the mark in four runs of five. A look that still asks for one lays the board out by the
+     * Outline; see {@link BoardLook#takenOut}.
      */
     public enum Algorithm {
         SECTIONS("Outline - classes as a tree, properties by their class"),
-        HIERARCHICAL("Hierarchical (SubClassOf tree)"),
-        ORGANIC("Organic (force-directed)"),
-        CIRCLE("Circle"),
-        GRID("Grid");
+        HIERARCHICAL("Hierarchical - the SubClassOf tree, in layers"),
+        CIRCLE("Circle - every related term on one ring");
 
         private final String displayName;
 
@@ -72,6 +58,15 @@ public final class CanvasLayouts {
     }
 
     private CanvasLayouts() {
+    }
+
+    /**
+     * How far apart a look stands the Outline's columns and sections (1.157.0, H6). Compact is 0.8
+     * here rather than 0.6: the Outline's gaps are where its labels go.
+     */
+    public static double outlineSpacing(BoardLook look) {
+        String spacing = look == null ? null : look.get(BoardLook.SPACING);
+        return "compact".equals(spacing) ? 0.8 : "roomy".equals(spacing) ? 1.5 : 1.0;
     }
 
     /** How far apart a look stands boxes: a share of the board's own spacing (1.155.0). */
@@ -149,7 +144,7 @@ public final class CanvasLayouts {
      * <p>The library layouts take a parent rather than a vertex list, so their reach cannot be
      * restricted up front. Annotation positions are therefore snapshotted and put back afterwards,
      * which works identically for every algorithm and needs no knowledge of what each does.
-     * {@link #applyGrid} builds its own vertex list and filters instead.
+     * {@link #applyCircle} picks its own terms instead.
      *
      * <p>The order of the three steps at the end is load-bearing. Annotations are restored
      * <em>before</em> {@link #parkUnconnected}, so the block of loose terms is placed relative to
@@ -173,10 +168,26 @@ public final class CanvasLayouts {
      * The same in a look's direction and spacing (1.155.0): a Hierarchical tree runs down or to
      * the right, and the four library arrangements stand their boxes closer or further apart. The
      * Outline keeps its own measured spacing.
+     *
+     * <p>Every arrangement leaves the board routed by its own router, as the Outline always has
+     * (1.157.0, H7). The four library arrangements left their lines unrouted - plain connectors
+     * through boxes, Hierarchical's along lanes it gave them - and their labels where JGraphX's
+     * label layout had pushed them: measured on the egg study board, every one of 24 labels off its
+     * line and 77 lines through boxes, under each of the four. The maintainer found it on their own
+     * board: only the Outline gave one to work on.
      */
     public static int apply(SchemaGraph graph, Algorithm algorithm, BoardLook look) {
+        return apply(graph, algorithm, look, true);
+    }
+
+    /**
+     * The same, routing the lines afterwards only when {@code route}: a caller about to draw the
+     * board again routes once then, as {@link #applySections(SchemaGraph, java.util.Set, boolean)}
+     * lets it for the Outline.
+     */
+    public static int apply(SchemaGraph graph, Algorithm algorithm, BoardLook look, boolean route) {
         if (algorithm == Algorithm.SECTIONS) {
-            applySections(graph);
+            applySections(graph, null, route, look);
             return 0;
         }
         final Set<Object> staying = new HashSet<Object>();
@@ -198,18 +209,15 @@ public final class CanvasLayouts {
                     annotations.put(vertex, (mxGeometry) geometry.clone());
                 }
             }
-            if (algorithm == Algorithm.GRID) {
-                applyGrid(graph, staying, spacing(look));
-            } else if (algorithm == Algorithm.CIRCLE) {
+            if (algorithm == Algorithm.CIRCLE) {
                 applyCircle(graph, staying, spacing(look));
             } else {
-                createLibraryLayout(graph, algorithm, staying, look)
-                        .execute(graph.getDefaultParent());
+                hierarchy(graph, staying, look).execute(graph.getDefaultParent());
             }
             for (Map.Entry<Object, mxGeometry> kept : annotations.entrySet()) {
                 graph.getModel().setGeometry(kept.getKey(), kept.getValue());
             }
-            dropBendsNotRoutedNow(graph, staying, algorithm == Algorithm.HIERARCHICAL);
+            dropBendsNotRoutedNow(graph, staying);
             double[] underFrames = underFrames(frames);
             if (underFrames != null) {
                 moveArrangedTo(graph, staying, underFrames);
@@ -220,16 +228,10 @@ public final class CanvasLayouts {
             graph.getModel().endUpdate();
         }
 
-        // Outside the update, and in a second one of its own: mxEdgeLabelLayout reads mxCellState,
-        // so the view has to be valid before it runs. It writes an offset into each EDGE's geometry
-        // and never a vertex's, so no saved board is touched - and it is the only layout in the jar
-        // that does not call setEdgeStyleEnabled, so it cannot undo the routing turned on above.
-        graph.getView().revalidate();
-        graph.getModel().beginUpdate();
-        try {
-            new mxEdgeLabelLayout(graph).execute(graph.getDefaultParent());
-        } finally {
-            graph.getModel().endUpdate();
+        // The board's router places every label, as after the Outline (1.157.0, H7). JGraphX's
+        // label layout ran here, and its offsets kept each label wherever it had pushed it.
+        if (route) {
+            graph.routeEdges();
         }
         return staying.size();
     }
@@ -274,7 +276,7 @@ public final class CanvasLayouts {
             }
             arranged.add(vertex);
             // Not from a term nothing relates to: parkUnconnected places those afterwards, and
-            // Organic and Circle leave them where they stood - a class made beside a frame at the
+            // Circle leaves them where they stood - a class made beside a frame at the
             // top of the board started the arrangement at y=959 rather than 440 (1.135.1 review).
             if (graph.getModel().getEdgeCount(vertex) == 0) {
                 continue;
@@ -303,25 +305,21 @@ public final class CanvasLayouts {
     }
 
     /**
-     * Takes the bends off every line this arrangement moved an end of without routing it (1.135.1
-     * review). Hierarchical routes only the lines between the terms it arranges, and Circle and
-     * Grid route none: an arrow from a moved term into a frame kept the bends of the arrangement
-     * before and was drawn through where that term had stood - on a board of over 150 lines, whose
-     * relations are never routed, for good - and after Hierarchical then Circle or Grid every line
-     * ran along Hierarchical's lanes. Without bends a line takes the board's own connector, as
-     * every line does after an arrangement until the board routes it.
-     *
-     * @param routedBetweenArranged whether the layout routed the lines between two arranged terms
+     * Takes the bends off every line this arrangement moved an end of (1.135.1 review; 1.157.0, H7).
+     * An arrow from a moved term into a frame kept the bends of the arrangement before and was drawn
+     * through where that term had stood - on a board of over 150 lines, whose relations are never
+     * routed, for good. Hierarchical's own bends go too: a line with bends is drawn through them
+     * rather than along the route the board's router gives it, and its label is not placed by it.
+     * Without bends a line takes the board's own connector until the board routes it.
      */
-    private static void dropBendsNotRoutedNow(SchemaGraph graph, Set<Object> staying,
-            boolean routedBetweenArranged) {
+    private static void dropBendsNotRoutedNow(SchemaGraph graph, Set<Object> staying) {
         for (Object edge : mxGraphModel.getChildCells(graph.getModel(), graph.getDefaultParent(),
                 false, true)) {
             Object source = graph.getModel().getTerminal(edge, true);
             Object target = graph.getModel().getTerminal(edge, false);
             boolean sourceMoved = source != null && !staying.contains(source);
             boolean targetMoved = target != null && !staying.contains(target);
-            if (!sourceMoved && !targetMoved || routedBetweenArranged && sourceMoved && targetMoved) {
+            if (!sourceMoved && !targetMoved) {
                 continue;
             }
             mxGeometry geometry = graph.getModel().getGeometry(edge);
@@ -426,6 +424,12 @@ public final class CanvasLayouts {
      */
     public static List<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Section> applySections(
             SchemaGraph graph, java.util.Set<String> staying, boolean route) {
+        return applySections(graph, staying, route, BoardLook.defaults());
+    }
+
+    /** The same, in a look's spacing (1.157.0, H6). */
+    public static List<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Section> applySections(
+            SchemaGraph graph, java.util.Set<String> staying, boolean route, BoardLook look) {
         List<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Section> sections;
         Map<String, double[]> before = boxesOf(graph);
         // Read off the whole board, the classes in frames too: a property stands beside its class
@@ -509,7 +513,7 @@ public final class CanvasLayouts {
                     de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.plan(
                             new ArrayList<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Term>(
                                     terms.values()), edges, MARGIN, top, framesRight, MARGIN,
-                            beside);
+                            beside, outlineSpacing(look));
             for (Map.Entry<String, double[]> placed : plan.positions.entrySet()) {
                 Object cell = cells.get(placed.getKey());
                 mxGeometry moved = (mxGeometry) graph.getModel().getGeometry(cell).clone();
@@ -823,83 +827,52 @@ public final class CanvasLayouts {
         return SchemaGraph.isAnnotationId(graph.getIdForCell(vertex));
     }
 
-    private static mxIGraphLayout createLibraryLayout(SchemaGraph graph, Algorithm algorithm,
-            final Set<Object> staying, BoardLook look) {
+    /**
+     * The SubClassOf tree in layers, in the look's direction and spacing, leaving out what stays in
+     * a frame and what is not a term.
+     */
+    private static mxHierarchicalLayout hierarchy(SchemaGraph graph, final Set<Object> staying,
+            BoardLook look) {
         final double spacing = spacing(look);
         // Aliased because mxGraphLayout has its own protected field called `graph`, of type mxGraph,
-        // which shadows this parameter inside the anonymous subclasses below.
+        // which shadows this parameter inside the anonymous subclass below.
         final SchemaGraph board = graph;
-        switch (algorithm) {
-            case ORGANIC: {
-                // mxOrganicLayout seeds from the positions it finds and never re-centres, so it
-                // amplifies whatever it starts from: measured on a 300-node board it produced
-                // 41334x9819 starting at x=7835. mxFastOrganicLayout gives 8230x3510 at the origin
-                // in half the time, and is still force-directed, which is what the menu promises.
-                // Annotations are excluded from the simulation explicitly, rather than only being
-                // put back afterwards. A force-directed layout treats every vertex as a body that
-                // repels the others, so a note left in it would arrange the diagram around
-                // something that is not part of the ontology, and the restore afterwards would
-                // hide that it had.
-                //
-                // Measured honestly: mxFastOrganicLayout's own isVertexIgnored already excludes a
-                // vertex with no connections, which every note and frame is, so today this changes
-                // nothing. It is here so the property is guaranteed by this code rather than by a
-                // library's incidental behaviour, and so the same override can be written for any
-                // layout added later that does not happen to share it.
-                mxFastOrganicLayout organic = new mxFastOrganicLayout(graph) {
+        // SOUTH, because SchemaGraph draws a subclass edge from the subclass TO the
+        // superclass and mxGraphHierarchyModel ranks by following edges source to target.
+        // With the default NORTH that put the leaves at the top and owl:Thing at the
+        // bottom - upside down against every ontology tool there is, and the single most
+        // visible thing wrong with this canvas.
+        mxHierarchicalLayout tree =
+                new mxHierarchicalLayout(graph,
+                        "right".equals(look.get(BoardLook.DIRECTION))
+                                ? SwingConstants.EAST : SwingConstants.SOUTH) {
                     @Override
                     public boolean isVertexIgnored(Object vertex) {
                         return super.isVertexIgnored(vertex) || isAnnotation(board, vertex)
                                 || staying.contains(vertex);
                     }
-                };
-                organic.setForceConstant(240 * spacing);
-                organic.setMinDistanceLimit(90);
-                organic.setInitialTemp(260);
-                organic.setMaxIterations(500);
-                organic.setDisableEdgeStyle(false);
-                return organic;
-            }
-            case HIERARCHICAL:
-            default: {
-                // SOUTH, because SchemaGraph draws a subclass edge from the subclass TO the
-                // superclass and mxGraphHierarchyModel ranks by following edges source to target.
-                // With the default NORTH that put the leaves at the top and owl:Thing at the
-                // bottom - upside down against every ontology tool there is, and the single most
-                // visible thing wrong with this canvas.
-                mxHierarchicalLayout tree =
-                        new mxHierarchicalLayout(graph,
-                                "right".equals(look.get(BoardLook.DIRECTION))
-                                        ? SwingConstants.EAST : SwingConstants.SOUTH) {
-                            @Override
-                            public boolean isVertexIgnored(Object vertex) {
-                                return super.isVertexIgnored(vertex) || isAnnotation(board, vertex)
-                                        || staying.contains(vertex);
-                            }
 
-                            // This layout takes its terms from here and never asks isVertexIgnored,
-                            // so without this a frame's terms were ranked with the rest and notes and
-                            // frames each took a slot of their own (1.135.1).
-                            @Override
-                            public Set<Object> filterDescendants(Object cell) {
-                                Set<Object> found = super.filterDescendants(cell);
-                                found.removeIf(vertex -> isAnnotation(board, vertex)
-                                        || staying.contains(vertex));
-                                return found;
-                            }
-                        };
-                tree.setIntraCellSpacing(24 * spacing);
-                tree.setInterRankCellSpacing(120 * spacing);
-                tree.setInterHierarchySpacing(120 * spacing);
-                tree.setParallelEdgeSpacing(20);
-                // The stylesheet has asked for orthogonal edges since the first version and has
-                // never once got them: mxGraphHierarchyModel.createInternalCells stamps
-                // noEdgeStyle=1 onto every edge while isDisableEdgeStyle() is true, which is the
-                // default. Every arrow on every board has been a diagonal sweep because of it.
-                tree.setDisableEdgeStyle(false);
-                return tree;
-            }
-        }
+                    // This layout takes its terms from here and never asks isVertexIgnored,
+                    // so without this a frame's terms were ranked with the rest and notes and
+                    // frames each took a slot of their own (1.135.1).
+                    @Override
+                    public Set<Object> filterDescendants(Object cell) {
+                        Set<Object> found = super.filterDescendants(cell);
+                        found.removeIf(vertex -> isAnnotation(board, vertex)
+                                || staying.contains(vertex));
+                        return found;
+                    }
+                };
+        tree.setIntraCellSpacing(24 * spacing);
+        tree.setInterRankCellSpacing(120 * spacing);
+        tree.setInterHierarchySpacing(120 * spacing);
+        tree.setParallelEdgeSpacing(20);
+        // mxGraphHierarchyModel.createInternalCells stamps noEdgeStyle=1 onto every edge
+        // while isDisableEdgeStyle() is true, which is the default: every arrow was a
+        // diagonal sweep, and since 1.157.0 it would also keep the board's router from
+        // drawing the line. The bends this layout gives are dropped (H7).
+        tree.setDisableEdgeStyle(false);
+        return tree;
     }
 
     /**
@@ -1066,71 +1039,5 @@ public final class CanvasLayouts {
         }
         double radius = Math.max(200 * spacing, terms.size() * pitch * spacing / (2 * Math.PI));
         new mxCircleLayout(graph).circle(terms.toArray(), radius, MARGIN, MARGIN);
-    }
-
-    /**
-     * How many columns a grid of this many terms should use.
-     *
-     * <p>A block roughly 16:9, rather than a fixed count. Four columns is defensible for a dozen
-     * terms and wrong for anything larger - 120 terms in four columns is a 3000px strip, which is
-     * exactly the failure the hierarchy had, rotated ninety degrees.
-     *
-     * <p>Package-private and pure so it can be tested at the sizes that matter rather than only at
-     * the one the test fixture happens to use.
-     */
-    static int gridColumns(int vertexCount, double dx, double dy) {
-        if (vertexCount <= 0 || dx <= 0 || dy <= 0) {
-            return 1;
-        }
-        int columns = (int) Math.ceil(Math.sqrt(vertexCount * (dy / dx) * 1.78));
-        return Math.max(1, Math.min(vertexCount, columns));
-    }
-
-    /**
-     * Places every vertex at {@code (col * dx, row * dy)}, wrapping at {@link #gridColumns}
-     * columns. Vertices are iterated in {@code getChildVertices}' order, which is the order they
-     * were inserted into the model by {@link SchemaGraph#render} - stable and deterministic, unlike
-     * a hash-based iteration order would be.
-     *
-     * <p>The row/column pitch ({@code dx}/{@code dy}) is derived from the largest width/height
-     * actually present among the graph's own cells (falling back to the defaults
-     * {@link SchemaGraph} itself uses when a cell somehow has no geometry), so a canvas with resized
-     * nodes still gets a non-overlapping grid. Column and row indices are always {@code >= 0}, so
-     * every coordinate this produces is non-negative before {@link #normalise} shifts it.
-     */
-    private static void applyGrid(SchemaGraph graph, Set<Object> staying, double spacing) {
-        // Terms only, and not those in a frame. An annotation left in this list would take a grid
-        // cell and be moved into it.
-        List<Object> terms = new ArrayList<Object>();
-        for (Object vertex : graph.getChildVertices(graph.getDefaultParent())) {
-            if (!isAnnotation(graph, vertex) && !staying.contains(vertex)) {
-                terms.add(vertex);
-            }
-        }
-        Object[] vertices = terms.toArray();
-
-        double pitchWidth = DEFAULT_NODE_WIDTH;
-        double pitchHeight = DEFAULT_NODE_HEIGHT;
-        for (Object vertex : vertices) {
-            mxGeometry geometry = graph.getModel().getGeometry(vertex);
-            if (geometry != null) {
-                pitchWidth = Math.max(pitchWidth, geometry.getWidth());
-                pitchHeight = Math.max(pitchHeight, geometry.getHeight());
-            }
-        }
-        double dx = pitchWidth + GRID_GAP * spacing;
-        double dy = pitchHeight + GRID_GAP * spacing;
-        int columns = gridColumns(vertices.length, dx, dy);
-
-        for (int i = 0; i < vertices.length; i++) {
-            Object vertex = vertices[i];
-            mxGeometry existing = graph.getModel().getGeometry(vertex);
-            double w = existing != null ? existing.getWidth() : DEFAULT_NODE_WIDTH;
-            double h = existing != null ? existing.getHeight() : DEFAULT_NODE_HEIGHT;
-
-            int column = i % columns;
-            int row = i / columns;
-            graph.getModel().setGeometry(vertex, new mxGeometry(column * dx, row * dy, w, h));
-        }
     }
 }

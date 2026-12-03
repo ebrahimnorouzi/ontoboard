@@ -25,11 +25,22 @@ The grouping beside it:
 local names in another namespace (worth half) - and offers the five best with at least two shared
 terms. OWL's, RDF's and SKOS's own terms do not count.
 
+Under the search, **Publisher**, **Category** and **Domain** narrow the list. Each drop-down lists
+its values with the number of patterns each would show under the search and the other two, and
+**Show all** clears the three. By publisher, by collection and by category, the list is grouped:
+a header names each group and says how many patterns it holds, while nothing is typed in the
+search.
+
 ## Read the pattern's page
 
 Each pattern's page has a **Should you use this one?** table: its size, the ontologies it imports
 (**Brings in**), what a reasoner says about it, any duplicate in the library, and links to its
 source and an archived copy.
+
+In the plugin, the details under a pattern's name say where it was published, with a link to the
+page and to an archived copy, the reference its publisher states, and its licence. Where the
+publisher states no reference or no licence, they say that. `patterns/references.tsv` and
+`patterns/licences.tsv` record where each was looked for.
 
 ## What the reasoner checked
 

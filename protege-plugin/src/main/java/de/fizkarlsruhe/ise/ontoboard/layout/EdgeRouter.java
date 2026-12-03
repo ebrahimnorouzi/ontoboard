@@ -426,6 +426,22 @@ public final class EdgeRouter {
      */
     static Map<String, Route> route(List<Box> boxes, List<Box> frames, List<Link> links,
             long deadline, long wallCap) {
+        return route(boxes, frames, links, deadline, wallCap, Collections.<double[]>emptyList());
+    }
+
+    /**
+     * The same, round labels somebody put where they wanted them (1.157.0, H6): each, x1, y1, x2,
+     * y2, is an obstacle. The other labels are placed round it, and lines keep off it as they keep
+     * off a loop's.
+     */
+    public static Map<String, Route> routeAround(List<Box> boxes, List<Box> frames,
+            List<Link> links, long deadline, List<double[]> kept) {
+        return route(boxes, frames, links, deadline,
+                System.nanoTime() + wallTimeFor(deadline - now()), kept);
+    }
+
+    private static Map<String, Route> route(List<Box> boxes, List<Box> frames, List<Link> links,
+            long deadline, long wallCap, List<double[]> kept) {
         Map<String, Box> byId = new HashMap<String, Box>();
         Map<String, Integer> numbers = new HashMap<String, Integer>();
         for (Box box : boxes) {
@@ -450,6 +466,9 @@ public final class EdgeRouter {
         if (grid != null) {
             grid.wallCap = wallCap;
             grid.keepOffHeads = true;
+            for (double[] chip : kept) {
+                grid.cover(chip, 1);
+            }
         }
         List<Drawn> drawn = new ArrayList<Drawn>();
         Map<String, Integer> loops = new HashMap<String, Integer>();
@@ -498,8 +517,12 @@ public final class EdgeRouter {
             int owner = numbers.get(link.target);
             List<double[]> lane = frameOf(source, frames) == frameOf(target, frames)
                     ? treeLane(source, target, boxes) : null;
+            // Nor under a loop's label, drawn before it (1.157.0, H7): a lane was refused only for
+            // meeting another line, and on the pizzeria arranged by Hierarchical one ran up through
+            // the label of zero-dimensional temporal region's loop.
             if (lane != null && grid != null
-                    && grid.clashes(polyline(source, lane, target), owner)) {
+                    && (grid.clashes(polyline(source, lane, target), owner)
+                            || grid.underALabel(polyline(source, lane, target)))) {
                 lane = null;
             }
             if (lane == null) {
@@ -540,7 +563,7 @@ public final class EdgeRouter {
             grid.rerouteWhatRunsTogether(searched, drawn, frames, deadline,
                     grid.work + Math.max(grid.work, MOST_STEPS), boxes);
         }
-        placeLabels(drawn, boxes, frames);
+        placeLabels(drawn, boxes, frames, kept);
         Map<String, Route> routes = new LinkedHashMap<String, Route>();
         for (Drawn line : drawn) {
             routes.put(line.link.id, new Route(line));
@@ -869,8 +892,10 @@ public final class EdgeRouter {
                 return bends;
             }
         }
+        // Out far enough that its label, centred on the far stretch, keeps 2px clear of the box
+        // (1.157.0, H6): 20px out, it lay across the box's edge.
         List<double[]> bends = new ArrayList<double[]>();
-        double out = box.right() + STUB + before * APART;
+        double out = box.right() + Math.max(STUB, w / 2 + 2) + before * APART;
         double reach = Math.min(box.h / 2 - 2, 8 + before * 4);
         bends.add(new double[] {out, cy - reach});
         bends.add(new double[] {out, cy + reach});
@@ -992,7 +1017,8 @@ public final class EdgeRouter {
      * line routed later could run under it, and lines were not looked at anyway. Twice: a label
      * that found no clear place the first time looks again once all the others have one.
      */
-    private static void placeLabels(List<Drawn> drawn, List<Box> boxes, List<Box> frames) {
+    private static void placeLabels(List<Drawn> drawn, List<Box> boxes, List<Box> frames,
+            List<double[]> kept) {
         List<Drawn> labelled = new ArrayList<Drawn>();
         for (Drawn line : drawn) {
             if (line.link.labelW > 0 && line.points.length >= 2) {
@@ -1007,8 +1033,10 @@ public final class EdgeRouter {
                     continue;
                 }
                 chips[k] = null;
+                List<double[]> around = new ArrayList<double[]>(kept);
+                around.addAll(Arrays.asList(chips));
                 double[] spot = bestSpot(labelled.get(k).points, labelled.get(k).link, drawn,
-                        labelled.get(k), boxes, frames, Arrays.asList(chips));
+                        labelled.get(k), boxes, frames, around);
                 labelled.get(k).labelAt = spot[0];
                 costs[k] = spot[1];
                 chips[k] = new double[] {spot[2], spot[3], spot[4], spot[5]};
@@ -1638,6 +1666,22 @@ public final class EdgeRouter {
          */
         boolean clashes(double[][] points, int owner) {
             return together(points, owner, 0);
+        }
+
+        /** Whether any point of these lines lies under a label already placed: a loop's. */
+        boolean underALabel(double[][] points) {
+            for (int k = 1; k < points.length; k++) {
+                int[] step = steps(points[k - 1], points[k]);
+                if (step == null) {
+                    continue;
+                }
+                for (int s = step[1]; s <= step[2]; s += step[3]) {
+                    if (covered[s] > 0 || covered[s + step[3]] > 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private boolean together(double[][] points, int owner, int self) {

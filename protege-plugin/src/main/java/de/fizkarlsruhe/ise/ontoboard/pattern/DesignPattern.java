@@ -24,6 +24,9 @@ public final class DesignPattern {
     private final java.util.List<String> termIris;
     private final java.io.File file;
     private java.util.List<String> termLabels = java.util.Collections.<String>emptyList();
+    private String source = "";
+    private String reference = "";
+    private String licence = "";
 
     DesignPattern(String id, String name, String collection, String publisher, String category,
             String domain, String sameAs, String description, String competencyQuestions,
@@ -86,6 +89,37 @@ public final class DesignPattern {
         return this;
     }
 
+    /**
+     * The publisher's page for the pattern, or empty (1.157.0, N51). Curated in its
+     * metadata.json: a collection's one page narrowed to the pattern's own anchor where the page
+     * has one.
+     */
+    public String getSource() {
+        return source;
+    }
+
+    /**
+     * The citation the publisher states for the pattern or the ontology it comes from, as the page
+     * words it, with its address when it gives one; empty when none is stated or the page could
+     * not be read. patterns/references.tsv records which, and where.
+     */
+    public String getReference() {
+        return reference;
+    }
+
+    /** The licence the pattern file's own header states, as an IRI, or empty. */
+    public String getLicence() {
+        return licence;
+    }
+
+    /** This pattern, with its source, reference and licence. Set once, as the library is read. */
+    DesignPattern withLinks(String source, String reference, String licence) {
+        this.source = source == null ? "" : source.trim();
+        this.reference = reference == null ? "" : reference.trim();
+        this.licence = licence == null ? "" : licence.trim();
+        return this;
+    }
+
     /** The directory name, which is also the resource path and the stable identifier. */
     public String getId() {
         return id;
@@ -99,7 +133,7 @@ public final class DesignPattern {
      * Where OntoBoard got the pattern - the collection it was harvested from.
      *
      * <p>Separate from {@link #getPublisher()} because they are different facts and the library
-     * currently makes them look like one. 123 of the 163 patterns were harvested from the ODP
+     * currently makes them look like one. 122 of the 162 patterns were harvested from the ODP
      * portal, so their {@code collection} is {@code odp} - the other 40 come from BFO, MWO,
      * NFDIcore and PMDco - but the portal is a catalogue of submissions, and the patterns in it
      * were published by thirteen different places. Grouping by the harvest would put most of

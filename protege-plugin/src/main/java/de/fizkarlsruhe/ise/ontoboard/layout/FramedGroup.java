@@ -38,9 +38,9 @@ public final class FramedGroup {
      * <p><b>40, because that is what the rest of the board uses.</b> Reported as "so compact and
      * lots of concepts are packed", and measuring it showed the imported frame was the only
      * multi-node placement on the canvas that was tighter than every other one. {@code
-     * CanvasLayouts} uses {@code GRID_GAP = 40}, {@code LOOSE_PITCH_X = 200} with {@code
+     * CanvasLayouts} uses {@code LOOSE_PITCH_X = 200} with {@code
      * LOOSE_PITCH_Y = 100}, {@code NODE_PITCH = 200} and {@code RING_GAP = 200} - all of which are
-     * a 160x60 node with 40 around it. The grid layout, the unconnected-terms block, the circle,
+     * a 160x60 node with 40 around it. The unconnected-terms block, the circle,
      * the expand-neighbours rings and a drag from Protégé's tree therefore all land on a 200x100
      * stride. This was 28, giving 188x88: 30% less clear space, and the only stride off the
      * canvas's 20px snap grid, so a pattern's nodes lined up with nothing else on the board and
@@ -160,6 +160,19 @@ public final class FramedGroup {
     public static Placement plan(String label, List<String> iris, CanvasLayout existing,
             Map<String, double[]> sizes, Map<String, String> parents, Map<String, String> names,
             Map<String, List<PropertiesBeside.Item>> beside) {
+        return plan(label, iris, existing, sizes, parents, names, beside, 1);
+    }
+
+    /**
+     * The same, its boxes {@code spacing} times as far apart (1.157.0, H6): the board's spacing,
+     * 0.8 compact to 1.5 roomy, as the Outline's. On a board of patterns the frames are most of
+     * the board, and a spacing that left them as they were gave their labels no room (Task 31's
+     * hand check). A property keeps its gap beside its class, which is how the board knows it
+     * stands there.
+     */
+    public static Placement plan(String label, List<String> iris, CanvasLayout existing,
+            Map<String, double[]> sizes, Map<String, String> parents, Map<String, String> names,
+            Map<String, List<PropertiesBeside.Item>> beside, double spacing) {
         Map<String, CanvasLayout.NodeLayout> placed =
                 new LinkedHashMap<String, CanvasLayout.NodeLayout>();
         List<String> already = new ArrayList<String>();
@@ -179,7 +192,8 @@ public final class FramedGroup {
         }
         Map<String, List<PropertiesBeside.Item>> besideHere = besideFresh(fresh, existing, beside);
         if (anyIsAParent(fresh, parents)) {
-            return asHierarchy(label, fresh, already, existing, sizes, parents, names, besideHere);
+            return asHierarchy(label, fresh, already, existing, sizes, parents, names, besideHere,
+                    spacing);
         }
 
         int columns = columnsFor(fresh.size());
@@ -195,11 +209,12 @@ public final class FramedGroup {
             rowH[at / columns] = Math.max(rowH[at / columns],
                     Math.ceil((size == null ? NODE_H : size[1]) / 20) * 20);
         }
-        double innerW = (columns - 1) * GAP;
+        double gap = GAP * spacing;
+        double innerW = (columns - 1) * gap;
         for (double w : columnW) {
             innerW += w;
         }
-        double innerH = (rows - 1) * GAP;
+        double innerH = (rows - 1) * gap;
         for (double h : rowH) {
             innerH += h;
         }
@@ -219,11 +234,11 @@ public final class FramedGroup {
             int row = at / columns;
             double x = frame.x + PADDING;
             for (int before = 0; before < column; before++) {
-                x += columnW[before] + GAP;
+                x += columnW[before] + gap;
             }
             double y = frame.y + PADDING + LABEL_BAND;
             for (int before = 0; before < row; before++) {
-                y += rowH[before] + GAP;
+                y += rowH[before] + gap;
             }
             double[] size = sizes.get(fresh.get(at));
             CanvasLayout.NodeLayout node = new CanvasLayout.NodeLayout(x, y);
@@ -313,7 +328,8 @@ public final class FramedGroup {
 
     private static Placement asHierarchy(String label, List<String> fresh, List<String> already,
             CanvasLayout existing, Map<String, double[]> sizes, Map<String, String> parents,
-            Map<String, String> names, Map<String, List<PropertiesBeside.Item>> beside) {
+            Map<String, String> names, Map<String, List<PropertiesBeside.Item>> beside,
+            double spacing) {
         List<HierarchyColumns.Term> terms = new ArrayList<HierarchyColumns.Term>();
         Map<String, double[]> size = new LinkedHashMap<String, double[]>();
         Map<String, Map<String, double[]>> stacks = new HashMap<String, Map<String, double[]>>();
@@ -325,7 +341,8 @@ public final class FramedGroup {
             terms.add(new HierarchyColumns.Term(iri, names.containsKey(iri) ? names.get(iri) : iri,
                     block[0], block[1]));
         }
-        HierarchyColumns.Placed inside = HierarchyColumns.place(terms, parents, 0, 0);
+        HierarchyColumns.Placed inside = HierarchyColumns.place(terms, parents, 0, 0,
+                HierarchyColumns.COLUMNS * spacing);
         double innerW = inside.right;
         double innerH = inside.bottom;
         double[] origin = freeSpotFor(existing, innerW + 2 * PADDING,

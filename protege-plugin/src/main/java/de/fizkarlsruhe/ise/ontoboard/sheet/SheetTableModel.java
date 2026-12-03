@@ -139,6 +139,15 @@ public final class SheetTableModel extends AbstractTableModel {
     // ---------------------------------------------------------------- findings
 
     /** Re-runs the audit for this sheet and indexes it by cell. */
+    /**
+     * What a cell of this column offers for what was typed (F3, 1.157.0, N21): by kind, from
+     * the ontology, its imports and the sheets, unsaved edits included.
+     */
+    public List<SheetSuggestions.Suggestion> suggestionsFor(int column, String typed,
+            int limit) {
+        return book.suggestionsFor(sheetName, column + 1, typed, limit);
+    }
+
     public void refreshFindings() {
         findings.clear();
         for (SheetAudit.Finding finding : book.audit(sheetName)) {

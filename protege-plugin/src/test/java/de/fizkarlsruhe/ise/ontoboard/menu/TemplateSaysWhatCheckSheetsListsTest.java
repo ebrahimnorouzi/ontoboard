@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet;
+import de.fizkarlsruhe.ise.ontoboard.sheet.HeadingProperty;
 import de.fizkarlsruhe.ise.ontoboard.sheet.LabelIndex;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import java.util.ArrayList;
@@ -240,5 +242,58 @@ class TemplateSaysWhatCheckSheetsListsTest {
                 TemplateAction.addedSummary(1, 1, 1, 1));
         assertEquals("Added 2,400 axioms from 2 of 3 sheets.", TemplateAction.addedSummary(2400,
                 2, 3, 0));
+    }
+
+    // ---------- a heading's property (1.157.0, N20) ----------
+
+    /** One sheet whose fourth column has the heading under test. */
+    private static Map<String, List<List<String>>> withAHeading(String spec) {
+        Map<String, List<List<String>>> sheets = new LinkedHashMap<String, List<List<String>>>();
+        sheets.put("specimens.tsv", sheet(
+                new String[] {"ID", "Type", "Name", "Value"},
+                new String[] {"ID", "TYPE", "AL rdfs:label@en", spec},
+                new String[] {EX + "s1", "plan", "Ada", EX + "s2"}));
+        return sheets;
+    }
+
+    /** What Check sheets... lists of the sheets' headings. */
+    private List<SheetAudit.Finding> headingsListed(Map<String, List<List<String>>> sheets) {
+        HeadingProperty.Context context = HeadingProperty.Context.of(ontology, sheets,
+                TemplateSheet.prefixesOf(ontology));
+        List<SheetAudit.Finding> found = new ArrayList<SheetAudit.Finding>();
+        for (Map.Entry<String, List<List<String>>> sheet : sheets.entrySet()) {
+            found.addAll(SheetAudit.headingProperties(sheet.getKey(), sheet.getValue(),
+                    context));
+        }
+        return found;
+    }
+
+    /** What Template... says before it builds them. */
+    private String templateLog(Map<String, List<List<String>>> sheets) {
+        OperationResult.Builder result = OperationResult.of("Template");
+        TemplateAction.warnAboutTheSheets(sheets, null, ontology, result);
+        return String.join("\n", result.summary("done").build().getLog());
+    }
+
+    /** ROBOT leaves the column out without a word: both say so. */
+    @Test
+    void aSilentHeadingPropertyIsWarnedByBothAlike() {
+        Map<String, List<List<String>>> sheets = withAHeading("I 'denotes nothing'");
+
+        List<SheetAudit.Finding> listed = headingsListed(sheets);
+        assertEquals(1, listed.size(), listed.toString());
+        assertEquals(SheetAudit.Kind.UNKNOWN_HEADING_PROPERTY, listed.get(0).getKind());
+        String said = templateLog(sheets);
+        assertTrue(said.contains("'denotes nothing'") && said.contains("leaves this column out"),
+                said);
+    }
+
+    /** ROBOT reports this one on each row already: listed, and not warned of twice. */
+    @Test
+    void anAnnotationLabelNobodyHasIsListedButNotWarnedTwice() {
+        Map<String, List<List<String>>> sheets = withAHeading("A 'nobody has this'");
+
+        assertEquals(1, headingsListed(sheets).size());
+        assertFalse(templateLog(sheets).contains("'nobody has this'"), templateLog(sheets));
     }
 }

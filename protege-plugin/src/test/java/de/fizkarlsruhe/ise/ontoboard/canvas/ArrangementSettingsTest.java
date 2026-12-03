@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mxgraph.model.mxGeometry;
@@ -10,6 +11,7 @@ import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
 import de.fizkarlsruhe.ise.ontoboard.model.NodeKind;
 import de.fizkarlsruhe.ise.ontoboard.model.Projection;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +88,29 @@ class ArrangementSettingsTest {
         for (String name : new String[] {"Agent", "Person", "Robot", "Company"}) {
             assertEquals(at(before, name).toString(), at(now, name).toString(), name);
         }
+    }
+
+    /**
+     * A look saved with an arrangement 1.157.0 took out - a person's, or a project's - lays the
+     * board out by what remains, the Outline unless something else is asked for, and the board can
+     * say which was asked for (H7).
+     */
+    @Test
+    void aLookNamingAnArrangementTakenOutFallsBackToTheOutline() {
+        java.util.Map<String, String> organic =
+                Collections.singletonMap(BoardLook.ARRANGEMENT, "ORGANIC");
+        java.util.Map<String, String> grid = Collections.singletonMap(BoardLook.ARRANGEMENT, "GRID");
+        java.util.Map<String, String> circle =
+                Collections.singletonMap(BoardLook.ARRANGEMENT, "CIRCLE");
+
+        assertEquals("SECTIONS", BoardLook.effective(organic, null).get(BoardLook.ARRANGEMENT));
+        assertEquals("Organic", BoardLook.takenOut(organic, null));
+        assertEquals("Grid", BoardLook.takenOut(circle, grid), "the project's asks");
+        assertEquals("CIRCLE", BoardLook.effective(circle, grid).get(BoardLook.ARRANGEMENT),
+                "and the person's is what remains");
+        assertNull(BoardLook.takenOut(grid, circle), "the project's is one there is");
+        assertNull(BoardLook.takenOut(circle, null));
+        assertNull(BoardLook.takenOut(null, null));
     }
 
     @Test

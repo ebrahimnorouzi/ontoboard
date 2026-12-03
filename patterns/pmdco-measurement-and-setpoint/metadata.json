@@ -6,7 +6,7 @@
   "domain": "measurement",
   "competency_questions": "What was measured, by which assay, and what value came out? Which quality is a measurement datum about? What is the required or target value of a property, as opposed to the observed one? Which specification datum does a quality concretize, and which plan specification does the process realize?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-measurement-and-setpoint.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-7-measurement-and-setpoint",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

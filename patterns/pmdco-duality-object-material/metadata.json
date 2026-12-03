@@ -6,7 +6,7 @@
   "domain": "materials",
   "competency_questions": "Which material is this object made of? Which qualities does an entity bear as a portion of matter (chemical composition) versus as an object (mass)? Which of an entity's qualities scale with its size and which do not?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-duality-object-material.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-1-duality-of-object-and-material",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

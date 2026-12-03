@@ -245,4 +245,23 @@ class HierarchyColumnsTest {
             }
         }
     }
+
+    /**
+     * The gap between two columns of trees is the one asked for (1.157.0, H6): the board's spacing
+     * gives the Outline's labels room between its columns.
+     */
+    @Test
+    void theGapBetweenColumnsIsTheOneGiven() {
+        java.util.List<HierarchyColumns.Term> tall = java.util.Arrays.asList(
+                new HierarchyColumns.Term("a", "a", 160, 400),
+                new HierarchyColumns.Term("b", "b", 160, 400));
+        java.util.Map<String, String> none = java.util.Collections.<String, String>emptyMap();
+
+        HierarchyColumns.Placed normal = HierarchyColumns.place(tall, none, 0, 0);
+        HierarchyColumns.Placed roomy = HierarchyColumns.place(tall, none, 0, 0, 180);
+
+        org.junit.jupiter.api.Assertions.assertEquals(160 + HierarchyColumns.COLUMNS,
+                normal.positions.get("b")[0], 1e-9, "two columns, the usual gap");
+        org.junit.jupiter.api.Assertions.assertEquals(160 + 180, roomy.positions.get("b")[0], 1e-9);
+    }
 }

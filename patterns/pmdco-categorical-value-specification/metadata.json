@@ -6,7 +6,7 @@
   "domain": "materials",
   "competency_questions": "What non-numeric value does this material characteristic take? Which categorical value specification specifies the value of a given quality, and which entity is it about?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-categorical-value-specification.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-8b-and-expressing-a-categorical-value",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

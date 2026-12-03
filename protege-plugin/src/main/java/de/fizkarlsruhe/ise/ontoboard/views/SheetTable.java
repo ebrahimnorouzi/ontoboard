@@ -1,15 +1,11 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
-import de.fizkarlsruhe.ise.ontoboard.sheet.LabelIndex;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetTableModel;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.util.List;
 import javax.swing.DefaultCellEditor;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -47,9 +43,6 @@ import javax.swing.table.TableColumn;
 public final class SheetTable extends JTable {
 
     private static final long serialVersionUID = 1L;
-
-    /** How many names to offer. More than a screenful is a list nobody reads. */
-    private static final int MOST_COMPLETIONS = 12;
 
     /**
      * The tint for a cell with something wrong.
@@ -331,11 +324,11 @@ public final class SheetTable extends JTable {
     }
 
     /**
-     * A completing combo where the column names a term, a plain field where it holds text.
+     * A cell that suggests where the column names a term, a plain field where it holds text.
      *
-     * <p>The combo is editable, so a name nobody has used yet can still be typed - which is the
-     * case that leads to creating it. A closed dropdown would make the 123 unresolved
-     * references on the real sheets impossible to enter in the first place.
+     * <p>Any text can still be typed and kept, so a name nobody has used yet can be entered -
+     * which is the case that leads to creating it. A closed dropdown would make the 123
+     * unresolved references on the real sheets impossible to enter in the first place.
      */
     private TableCellEditor editorFor(final int column) {
         if (!sheet.namesATerm(column)) {
@@ -343,37 +336,10 @@ public final class SheetTable extends JTable {
             field.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 3, 0, 3));
             return new DefaultCellEditor(field);
         }
-        final JComboBox<String> combo = new JComboBox<String>();
-        combo.setEditable(true);
-        final JTextField editor = (JTextField) combo.getEditor().getEditorComponent();
-        editor.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 3, 0, 3));
-        // Offer names when the box is opened rather than on every keystroke: rebuilding the
-        // list under somebody's fingers moves what they were about to click on.
-        combo.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent event) {
-                if (!"comboBoxEdited".equals(event.getActionCommand())) {
-                    return;
-                }
-                offer(combo, editor.getText(), column);
-            }
-        });
-        return new DefaultCellEditor(combo);
-    }
-
-    /** Fills the dropdown with what matches, newest query wins. */
-    private void offer(JComboBox<String> combo, String typed, int column) {
-        combo.removeAllItems();
-        List<LabelIndex.Entry> found = sheet.completionsFor(column, typed, MOST_COMPLETIONS);
-        for (LabelIndex.Entry entry : found) {
-            combo.addItem(entry.getLabel());
-        }
-        combo.getEditor().setItem(typed);
-    }
-
-    /** The names on offer for a cell, which a test can ask for without opening a dropdown. */
-    public List<LabelIndex.Entry> completionsFor(int row, int column, String typed) {
-        return sheet.completionsFor(column, typed, MOST_COMPLETIONS);
+        // F3 (1.157.0, N22): suggestions as you type, by what each term is and what the
+        // column wants - no longer every label of every kind, and only on Enter.
+        return SuggestingEditor.forCells(typed -> sheet.suggestionsFor(column, typed,
+                SuggestingEditor.MOST));
     }
 
     @Override

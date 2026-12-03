@@ -70,13 +70,49 @@ public final class BoardLook {
     /** Whether a property is a row and its arrows, UML-like, or a box of its own: rows or boxes. */
     public static final String PROPERTIES = "board.properties";
 
-    /** The values each of the four board settings takes, the default first. */
+    /** Whether a box's outline says its namespace or its kind (1.157.0, H6): namespace or kind. */
+    public static final String OUTLINE_BY = "board.outlineBy";
+
+    /** Whether a box's fill says its kind or its namespace (1.157.0, H6): kind or namespace. */
+    public static final String FILL_BY = "board.fillBy";
+
+    /** How large every line's label is drawn (1.157.0, H6): normal, small or large. */
+    public static final String LABEL_SIZE = "lines.labelSize";
+
+    /** The values each of the board settings takes, the default first. */
     static final String[][] BOARD = {
-        {ARRANGEMENT, "SECTIONS", "HIERARCHICAL", "ORGANIC", "CIRCLE", "GRID"},
+        {ARRANGEMENT, "SECTIONS", "HIERARCHICAL", "CIRCLE"},
         {DIRECTION, "down", "right"},
         {SPACING, "normal", "compact", "roomy"},
         {PROPERTIES, "rows", "boxes"},
+        {OUTLINE_BY, "namespace", "kind"},
+        {FILL_BY, "kind", "namespace"},
+        {LABEL_SIZE, "normal", "small", "large"},
     };
+
+    /**
+     * The arrangements 1.157.0 took out (H7), by the word a look keeps, to the name the board gave
+     * them: with every line routed they still could not keep lines off the labels.
+     */
+    private static final Map<String, String> TAKEN_OUT = takenOutNames();
+
+    private static Map<String, String> takenOutNames() {
+        Map<String, String> names = new LinkedHashMap<String, String>();
+        names.put("ORGANIC", "Organic");
+        names.put("GRID", "Grid");
+        return Collections.unmodifiableMap(names);
+    }
+
+    /**
+     * The name of the arrangement 1.157.0 took out that a kept look asks for - the project's look,
+     * which wins, or else the person's - or null when it asks for one there is, or for none. Such a
+     * look is drawn as if it asked for nothing: {@link #with} takes no value a board cannot draw.
+     */
+    public static String takenOut(Map<String, String> person, Map<String, String> project) {
+        String asked = project != null && project.get(ARRANGEMENT) != null
+                ? project.get(ARRANGEMENT) : person == null ? null : person.get(ARRANGEMENT);
+        return asked == null ? null : TAKEN_OUT.get(asked.trim());
+    }
 
     private static final BoardLook DEFAULTS = build();
 
@@ -103,6 +139,12 @@ public final class BoardLook {
             values.put(setting[0], setting[1]);
         }
         return new BoardLook(values);
+    }
+
+    /** A line label's size in this look, in points: 11, 12 or 14 (1.157.0, H6). */
+    public static int labelSize(BoardLook look) {
+        String size = look.get(LABEL_SIZE);
+        return "small".equals(size) ? 11 : "large".equals(size) ? 14 : 12;
     }
 
     /** 1.154.0's board. */

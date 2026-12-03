@@ -165,12 +165,14 @@ class CanvasZoomTest {
         for (String said : new String[] {"Fitted the selection to the window at 120%.",
             "Fitted 3 selected to the window at 80%.",
             "Fitted the frame Measurement and setpoint to the window at 64%.",
-            "Arranged and fitted to the window at 31%: Hierarchical (SubClassOf tree).",
-            "Arranged and fitted to the window at 31%: Organic (force-directed)."
+            "Arranged and fitted to the window at 31%: Hierarchical - the SubClassOf tree, in"
+                    + " layers.",
+            "Arranged and fitted to the window at 31%: Circle - every related term on one ring."
                     + " The 4 terms inside frames stay where they are.",
-            "Arranged, at 50% so it can be read; Fit shows all of it: Grid."
-                    + " The term inside a frame stays where it is.",
-            "Arranged, at 50% so it can be read; Fit shows all of it: Circle.",
+            "Arranged, at 50% so it can be read; Fit shows all of it: Hierarchical - the"
+                    + " SubClassOf tree, in layers. The term inside a frame stays where it is.",
+            "Arranged, at 50% so it can be read; Fit shows all of it: Circle - every related"
+                    + " term on one ring.",
             CanvasZoom.fitted("the frame Heated to 100%", 0.64), CanvasZoom.zoomed(0.31)}) {
             assertEquals("Zoomed to 90%.", CanvasZoom.afterZoom(said, 0.9), said);
         }

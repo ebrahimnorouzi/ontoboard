@@ -8,6 +8,7 @@ import de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetFix;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetGraph;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetLocation;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetProvenance;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetTableModel;
@@ -76,6 +77,18 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     private static final long serialVersionUID = 1L;
 
     private final JTabbedPane sheets = new JTabbedPane();
+
+    /** Where the sheets sit: alone, or beside their graph (F2, 1.157.0, N25). */
+    private final JPanel centre = new JPanel(new java.awt.BorderLayout());
+    /** Shows the sheets' graph beside them, and hides it. */
+    private final javax.swing.JToggleButton graphToggle = new javax.swing.JToggleButton("Graph");
+    /** The graph of the sheets; made when first shown. */
+    private SheetGraphPanel graphPane;
+    private javax.swing.JSplitPane split;
+    /** The rows, copied on the event thread for the build, which runs off it. */
+    private volatile Map<String, List<List<String>>> graphRows =
+            new LinkedHashMap<String, List<List<String>>>();
+    private volatile OWLOntology graphOntology;
     private final JLabel status = new JLabel(" ");
     private final JPanel fixes = new JPanel();
     private final JTextField search = new JTextField(16);
@@ -134,6 +147,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         }
     };
 
+    /**
+     * Hears an axiom change in the open ontology, so that what the cells offer, and what the
+     * headings may name, are read again (F3, 1.157.0). Marking them is all it does: the
+     * reading waits for the next suggestion or check.
+     */
+    private final org.semanticweb.owlapi.model.OWLOntologyChangeListener ontologyChanges =
+            changes -> book.ontologyChanged();
+
     /** Where the last search landed, so the next press moves on rather than finding it again. */
     private SheetBook.Match lastFound;
 
@@ -156,6 +177,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         try {
             buildView();
             getOWLModelManager().addListener(ontologyListener);
+            getOWLModelManager().addOntologyChangeListener(ontologyChanges);
         } catch (RuntimeException | Error broke) {
             ViewHealth.failed(getClass().getSimpleName(), broke);
             throw broke;
@@ -169,7 +191,9 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         north.add(toolbar(), BorderLayout.NORTH);
         north.add(dataBar(), BorderLayout.SOUTH);
         add(north, BorderLayout.NORTH);
-        add(sheets, BorderLayout.CENTER);
+        centre.add(sheets, BorderLayout.CENTER);
+        add(centre, BorderLayout.CENTER);
+        makeGraphPane();
 
         JPanel bottom = new JPanel(new BorderLayout());
         fixes.setLayout(new javax.swing.BoxLayout(fixes, javax.swing.BoxLayout.X_AXIS));
@@ -376,6 +400,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     @Override
     protected void disposeOWLView() {
         getOWLModelManager().removeListener(ontologyListener);
+        getOWLModelManager().removeOntologyChangeListener(ontologyChanges);
         // Unsaved edits are deliberately not written here: closing a view is not consent.
     }
 
@@ -440,8 +465,16 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                     @Override
                     public void actionPerformed(ActionEvent event) {
                         recheck();
+                        if (graphShowing()) {
+                            redrawGraph();
+                        }
                     }
                 }));
+        graphToggle.setToolTipText("Shows the graph of the sheets beside them - only what they "
+                + "make, or with the ontology's classes above - drawn again after a save or a "
+                + "check. A click on a box goes to its row.");
+        graphToggle.addActionListener(event -> showGraph(graphToggle.isSelected()));
+        bar.add(graphToggle);
         bar.addSeparator();
         bar.add(where);
         return bar;
@@ -994,6 +1027,10 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 return "near-miss names";
             case QUOTED_REFERENCE:
                 return "quoted names";
+            case UNKNOWN_HEADING_PROPERTY:
+                return "headings naming no property";
+            case SHARED_HEADING_PROPERTY_LABEL:
+                return "headings naming two properties";
             default:
                 return kind.name().toLowerCase().replace('_', ' ');
         }
@@ -1438,6 +1475,108 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             said = "Nothing had changed.";
         }
         say(said);
+        if (!written.isEmpty() && graphShowing()) {
+            redrawGraph();
+        }
+    }
+
+    // ---------------------------------------------------------------- the sheets' graph
+
+    /**
+     * Shows the sheets' graph beside them, or hides it (F2, 1.157.0, N25). Inside this view, not
+     * a second Protege view: the Edit sheets tab holds one, and Protege drops a second placed
+     * beside it.
+     */
+    private void showGraph(boolean shown) {
+        graphToggle.setSelected(shown);
+        centre.removeAll();
+        if (shown) {
+            if (graphPane == null) {
+                makeGraphPane();
+            }
+            split.setLeftComponent(sheets);
+            split.setRightComponent(graphPane);
+            centre.add(split, BorderLayout.CENTER);
+            if (split.getDividerLocation() <= 0 && centre.getWidth() > 0) {
+                split.setDividerLocation((int) (centre.getWidth() * 0.6));
+            }
+        } else {
+            centre.add(sheets, BorderLayout.CENTER);
+        }
+        centre.revalidate();
+        centre.repaint();
+        if (shown) {
+            redrawGraph();
+        }
+    }
+
+    /** The graph pane and its split: made with the view, built and drawn only when shown. */
+    private void makeGraphPane() {
+        graphPane = new SheetGraphPanel(this::buildGraph, this::goToRow, this::shownSheet);
+        split = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT);
+        split.setResizeWeight(0.6);
+        split.setContinuousLayout(true);
+    }
+
+    private boolean graphShowing() {
+        return graphPane != null && graphToggle.isSelected();
+    }
+
+    /** Copies the rows here, on the event thread, and has the graph build them off it. */
+    private void redrawGraph() {
+        Map<String, List<List<String>>> copied = new LinkedHashMap<String, List<List<String>>>();
+        for (SheetBook.Sheet sheet : book.getSheets()) {
+            List<List<String>> rows = new ArrayList<List<String>>();
+            for (List<String> row : sheet.getRows()) {
+                rows.add(new ArrayList<String>(row));
+            }
+            copied.put(sheet.getName(), rows);
+        }
+        graphRows = copied;
+        // The ontology the book is checked against: the open one, as the view opened it.
+        graphOntology = book.getOntology();
+        graphPane.redraw();
+    }
+
+    /** The build, off the event thread, of the rows last copied. */
+    private SheetGraph buildGraph() {
+        OWLOntology ontology = graphOntology;
+        return SheetGraph.build(graphRows, ontology,
+                de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet.prefixesOf(ontology));
+    }
+
+    /** Goes to a row of a sheet: its tab, and the row's identifier (N29). */
+    private void goToRow(SheetGraph.SheetRow row) {
+        for (int at = 0; at < sheets.getTabCount(); at++) {
+            if (sheets.getTitleAt(at).equals(row.sheet())) {
+                sheets.setSelectedIndex(at);
+            }
+        }
+        SheetTable table = tableFor(row.sheet());
+        if (table == null || row.row() < SheetBook.FIRST_DATA_ROW) {
+            return;
+        }
+        SheetBook.Sheet sheet = book.get(row.sheet());
+        de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns.Column id = sheet == null ? null
+                : sheet.getColumns().firstOf(
+                        de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns.Kind.ID);
+        table.goTo(row.row(), id == null ? 1 : id.getNumber());
+    }
+
+    /** The sheet in front, by name; null when none is open. */
+    private String shownSheet() {
+        int at = sheets.getSelectedIndex();
+        return at < 0 ? null : sheets.getTitleAt(at);
+    }
+
+    /** For tests: the graph pane, once made. */
+    SheetGraphPanel graphPane() {
+        return graphPane;
+    }
+
+    /** For tests: the grid in front. */
+    SheetTable shownTable() {
+        return selectedTableOrNull();
     }
 
     // ---------------------------------------------------------------- provenance

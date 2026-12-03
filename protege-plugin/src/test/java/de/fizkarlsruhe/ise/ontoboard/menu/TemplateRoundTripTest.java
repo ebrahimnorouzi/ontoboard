@@ -149,6 +149,47 @@ class TemplateRoundTripTest {
                 }, result);
     }
 
+    /**
+     * Builds as the action does, with what it knows of the folder (N56, N57): which recorded
+     * sheets are gone, whether the whole folder is built, and the sheets beside the graph that
+     * are not built now.
+     */
+    private TemplateAction.Plan build(Map<String, List<List<String>>> sheets,
+            java.util.function.Predicate<String> gone, boolean wholeFolder,
+            Map<String, List<List<String>>> beside) {
+        Map<String, TemplateSheet.Result> built =
+                TemplateSheet.runAll(sheets, graph, prefixes, null);
+        Map<String, OWLOntology> bySheet = new LinkedHashMap<String, OWLOntology>();
+        Map<String, TemplateAction.SheetRows> rowsBySheet =
+                new LinkedHashMap<String, TemplateAction.SheetRows>();
+        for (Map.Entry<String, TemplateSheet.Result> sheet : built.entrySet()) {
+            bySheet.put(sheet.getKey(), sheet.getValue().getOntology());
+            rowsBySheet.put(sheet.getKey(), TemplateAction.SheetRows.of(
+                    sheets.get(sheet.getKey()), prefixes, sheet.getValue()));
+        }
+        result = OperationResult.of("Build from sheets");
+        return TemplateAction.buildInto(graph, graphFile, bySheet, rowsBySheet, settings,
+                questions, changes -> {
+                    applied.add(changes);
+                    manager.applyChanges(changes);
+                }, result, gone, wholeFolder, () -> outputsOf(beside));
+    }
+
+    /** What each sheet produces, read and not built into the graph. */
+    private Map<String, OWLOntology> outputsOf(Map<String, List<List<String>>> sheets) {
+        Map<String, OWLOntology> outputs = new LinkedHashMap<String, OWLOntology>();
+        for (Map.Entry<String, TemplateSheet.Result> sheet
+                : TemplateSheet.runAll(sheets, graph, prefixes, null).entrySet()) {
+            outputs.put(sheet.getKey(), sheet.getValue().getOntology());
+        }
+        return outputs;
+    }
+
+    private OWLAxiom isA(String type, String id) {
+        return factory.getOWLClassAssertionAxiom(factory.getOWLClass(IRI.create(PIZZA + type)),
+                factory.getOWLNamedIndividual(IRI.create(KG + id)));
+    }
+
     private TemplateAction.Plan buildCities(String... dataRows) {
         List<String> lines = new ArrayList<String>(Arrays.asList(CITY_HEADINGS, CITY_TEMPLATE));
         lines.addAll(Arrays.asList(dataRows));
@@ -389,6 +430,196 @@ class TemplateRoundTripTest {
         assertTrue(plan.removals().isEmpty(), plan.removals().toString());
         assertEquals(new HashSet<String>(Arrays.asList("Berlin", "Berlim")),
                 labelsOf("PB_0000101"));
+    }
+
+    // ---------- 1.157.0: a deleted sheet (finding 8, N56); a graph's first record (finding 9, N57)
+
+    private static final String HEADINGS = "ID\tType\tName";
+    private static final String TEMPLATE = "ID\tTYPE\tA rdfs:label";
+
+    /** The folder's build takes away what only a sheet that is gone built, and lets it go. */
+    @Test
+    void aDeletedSheetsAxiomsAreOfferedToGoWhenTheFolderIsBuilt() throws Exception {
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice"),
+                PEOPLE, rows(HEADINGS, TEMPLATE, "kg:PB_0000401\tpz:Person\tCarol")));
+        assertTrue(graph.containsAxiom(isA("Baker", "PB_0000301")));
+
+        // The bakers' sheet is deleted, and the folder - the people's sheet now - is built.
+        TemplateAction.Plan plan = build(sheets(PEOPLE, rows(HEADINGS, TEMPLATE,
+                "kg:PB_0000401\tpz:Person\tCarol")), BAKERS::equals, true, sheets());
+
+        assertFalse(graph.containsAxiom(isA("Baker", "PB_0000301")),
+                "what only the deleted sheet built is gone");
+        assertFalse(mentions("PB_0000301"));
+        assertTrue(mentions("PB_0000401"), "the people's sheet's is not");
+        assertEquals(Collections.singleton(BAKERS), plan.goneSheets());
+        boolean headed = false;
+        for (String[] row : TemplateAction.previewRows(plan, Object::toString)) {
+            headed |= TemplateAction.TAKES_AWAY_GONE.equals(row[0]) && BAKERS.equals(row[1]);
+        }
+        assertTrue(headed, "under its own heading in the preview");
+        assertFalse(BuildRecord.read(BuildRecord.fileFor(graphFile)).sheets().contains(BAKERS),
+                "and the record lets the sheet go");
+    }
+
+    /**
+     * What a sheet built now no longer says is its own to take away, on its row: a sheet that is
+     * gone has no claim that would keep it back for its own heading.
+     */
+    @Test
+    void aDeletedSheetsClaimDoesNotKeepWhatAnotherSheetDrops() throws Exception {
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice"),
+                PEOPLE, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Person\tAlice")));
+
+        // The bakers' sheet is deleted, and the people's now calls her Alicia.
+        TemplateAction.Plan plan = build(sheets(PEOPLE, rows(HEADINGS, TEMPLATE,
+                "kg:PB_0000301\tpz:Person\tAlicia")), BAKERS::equals, true, sheets());
+
+        assertEquals(Collections.singleton("Alicia"), labelsOf("PB_0000301"));
+        boolean onItsRow = false;
+        for (TemplateAction.Change removal : plan.removals()) {
+            onItsRow |= PEOPLE.equals(removal.getSheet()) && removal.getRow() == 3
+                    && removal.getAxiom().toString().contains("\"Alice\"");
+        }
+        assertTrue(onItsRow, "the people's sheet no longer says it: " + plan.removals());
+    }
+
+    /** A build of one sheet leaves what a sheet that is gone built, and says so. */
+    @Test
+    void aSheetBuiltAloneLeavesADeletedSheetsAxiomsAndSaysSo() throws Exception {
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice"),
+                PEOPLE, rows(HEADINGS, TEMPLATE, "kg:PB_0000401\tpz:Person\tCarol")));
+
+        build(sheets(PEOPLE, rows(HEADINGS, TEMPLATE, "kg:PB_0000401\tpz:Person\tCarol")),
+                BAKERS::equals, false, sheets());
+
+        assertTrue(graph.containsAxiom(isA("Baker", "PB_0000301")),
+                "not the sheet asked for, so not this build's to take away");
+        assertTrue(logOf().contains(BAKERS) && logOf().contains("whose file is gone"), logOf());
+        assertTrue(BuildRecord.read(BuildRecord.fileFor(graphFile)).sheets().contains(BAKERS),
+                "kept for the folder's build");
+    }
+
+    /** A sheet moved to another folder keeps what it still says, under its new path (T40-R1). */
+    @Test
+    void aMovedSheetKeepsWhatItStillSays() throws Exception {
+        String moved = "elsewhere/03_bakers.tsv";
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice")));
+
+        TemplateAction.Plan plan = build(sheets(moved, rows(HEADINGS, TEMPLATE,
+                "kg:PB_0000301\tpz:Baker\tAlice")), BAKERS::equals, true, sheets());
+
+        assertTrue(graph.containsAxiom(isA("Baker", "PB_0000301")), "the moved sheet says it");
+        assertTrue(plan.removals().isEmpty(), plan.removals().toString());
+        BuildRecord record = BuildRecord.read(BuildRecord.fileFor(graphFile));
+        assertTrue(record.addedBy(moved).contains(isA("Baker", "PB_0000301")),
+                "its now, under its new path");
+        assertFalse(record.sheets().contains(BAKERS));
+    }
+
+    /** On Windows, a sheet's name typed in another case is the same sheet: one entry. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    void aNameTypedInAnotherCaseIsTheSameSheet() throws Exception {
+        File templates = new File(folder, "templates");
+        assertTrue(templates.mkdirs());
+        java.nio.file.Files.write(new File(templates, "bakers.tsv").toPath(), new byte[0]);
+        build(sheets("templates/Bakers.tsv", rows(HEADINGS, TEMPLATE,
+                "kg:PB_0000301\tpz:Baker\tAlice")));
+
+        build(sheets("templates/bakers.tsv", rows(HEADINGS, TEMPLATE,
+                "kg:PB_0000302\tpz:Baker\tBob")));
+
+        BuildRecord record = BuildRecord.read(BuildRecord.fileFor(graphFile));
+        assertEquals(Collections.singleton("templates/bakers.tsv"),
+                new HashSet<String>(record.sheets()), "one sheet, one entry");
+        assertFalse(graph.containsAxiom(isA("Baker", "PB_0000301")),
+                "and Alice, whom the sheet no longer has, went with its first entry");
+    }
+
+    /**
+     * An old graph's first recorded build reads every sheet of its folder, so a sheet not built
+     * then still has its claim; and it builds only the sheet asked for into the graph.
+     */
+    @Test
+    void theFirstRecordedBuildClaimsForEverySheetInTheFolder() throws Exception {
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice"),
+                PEOPLE, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Person\tAlice")));
+        // As a graph built before 1.156.0 is: no record.
+        java.nio.file.Files.delete(BuildRecord.fileFor(graphFile).toPath());
+        adoptionAnswer = true;
+
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice")),
+                key -> false, false, sheets(PEOPLE, rows(HEADINGS, TEMPLATE,
+                        "kg:PB_0000301\tpz:Person\tAlice", "kg:PB_0000402\tpz:Person\tDora")));
+
+        assertEquals(1, adoptionAsked);
+        assertTrue(BuildRecord.read(BuildRecord.fileFor(graphFile)).sheets().contains(PEOPLE),
+                "the sheet beside it is recorded too");
+        assertFalse(mentions("PB_0000402"), "read for the record, not built into the graph");
+
+        // Later the bakers' sheet drops Alice, built alone: her name, the people's, stays.
+        build(sheets(BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000302\tpz:Baker\tBob")));
+
+        assertEquals(Collections.singleton("Alice"), labelsOf("PB_0000301"));
+        assertFalse(graph.containsAxiom(isA("Baker", "PB_0000301")));
+    }
+
+    /** A recorded sheet is gone when its file is not at its path from the graph's folder (N56). */
+    @Test
+    void aSheetIsGoneWhenItsFileIsNotAtItsPath() throws Exception {
+        File templates = new File(folder, "templates");
+        assertTrue(templates.mkdirs());
+        File bakers = new File(templates, "03_bakers.tsv");
+        java.nio.file.Files.write(bakers.toPath(), new byte[0]);
+        java.util.function.Predicate<String> gone = TemplateAction.goneFrom(graphFile);
+
+        assertFalse(gone.test(BAKERS), "there");
+        assertTrue(gone.test(PEOPLE), "not there");
+        assertFalse(gone.test(bakers.getAbsolutePath().replace(File.separatorChar, '/')),
+                "a sheet on another drive is known by its whole path");
+        assertEquals(!new File(templates, "03_BAKERS.tsv").exists(),
+                gone.test("templates/03_BAKERS.tsv"),
+                "a name in another case is the same file where the file system says so");
+        assertFalse(TemplateAction.goneFrom(null).test(BAKERS), "no graph file, no record");
+    }
+
+    /** The sheets beside the one built are read as the record knows them: by path (N57). */
+    @Test
+    void theSheetsBesideAreKeyedAsTheRecordKeysThem() throws Exception {
+        File templates = new File(folder, "templates");
+        assertTrue(templates.mkdirs());
+        File bakers = new File(templates, "03_bakers.tsv");
+        java.nio.file.Files.write(bakers.toPath(), (HEADINGS + "\n" + TEMPLATE
+                + "\nkg:PB_0000301\tpz:Baker\tAlice\n").getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(new File(templates, "10_people.tsv").toPath(), (HEADINGS + "\n"
+                + TEMPLATE + "\nkg:PB_0000401\tpz:Person\tCarol\n").getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+
+        Map<String, OWLOntology> others = TemplateAction.unbuiltBeside(graph, prefixes, graphFile,
+                TemplateAction.sheetsBeside(bakers, OperationResult.of("Build from sheets")),
+                bakers);
+
+        assertEquals(Collections.singleton(PEOPLE), others.keySet(), "not the one built");
+        assertTrue(others.get(PEOPLE).containsAxiom(isA("Person", "PB_0000401")));
+        assertFalse(mentions("PB_0000401"), "read, not built into the graph");
+    }
+
+    /** The preview's first column is as wide as its longest heading, the gone sheet's (N56). */
+    @Test
+    void thePreviewsFirstColumnFitsItsLongestHeading() {
+        List<String[]> rows = new ArrayList<String[]>();
+        rows.add(new String[] {TemplateAction.TAKES_AWAY_GONE, BAKERS, "Alice Type Baker"});
+        rows.add(new String[] {TemplateAction.ADDS, PEOPLE, "Carol Type Person"});
+        javax.swing.JTable table = TemplateAction.previewTable(rows);
+        table.setSize(700, 200);
+        table.doLayout();
+
+        int needed = table.getFontMetrics(table.getFont())
+                .stringWidth(TemplateAction.TAKES_AWAY_GONE);
+        int width = table.getColumnModel().getColumn(0).getWidth();
+        assertTrue(width > needed, width + " px for a heading " + needed + " px wide");
     }
 
     @Test
