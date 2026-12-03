@@ -105,6 +105,8 @@ public final class BoardSections {
     public static final class Plan {
         public final Map<String, double[]> positions = new LinkedHashMap<String, double[]>();
         public final List<Section> sections = new ArrayList<Section>();
+        /** How far apart the columns and the sections stand: the board's spacing (1.157.0, H6). */
+        double spacing = 1;
     }
 
     /** Between two columns of individuals. */
@@ -157,12 +159,24 @@ public final class BoardSections {
      */
     public static Plan plan(List<Term> terms, List<Edge> edges, double left, double top,
             double framesRight, double sectionsTop, Map<String, String> beside) {
+        return plan(terms, edges, left, top, framesRight, sectionsTop, beside, 1);
+    }
+
+    /**
+     * The same, its columns and sections {@code spacing} times as far apart (1.157.0, H6): 0.8 for a
+     * compact board, 1.5 for a roomy one. A property keeps its gap beside its class, which is how
+     * the board knows it stands there.
+     */
+    public static Plan plan(List<Term> terms, List<Edge> edges, double left, double top,
+            double framesRight, double sectionsTop, Map<String, String> beside, double spacing) {
         Map<String, Term> byId = new LinkedHashMap<String, Term>();
         for (Term term : terms) {
             byId.put(term.id, term);
         }
         Map<String, String> parent = parents(byId, edges);
         Plan plan = new Plan();
+        plan.spacing = spacing;
+        double apart = APART * spacing;
         Map<String, List<PropertiesBeside.Item>> besideHere =
                 new LinkedHashMap<String, List<PropertiesBeside.Item>>();
         Set<String> standBeside = new HashSet<String>();
@@ -200,7 +214,7 @@ public final class BoardSections {
         double right = tbox[2];
         double bottom = classes.isEmpty() ? top : tbox[3];
         if (!individuals.isEmpty()) {
-            double aboxTop = (classes.isEmpty() ? top : tbox[3]) + APART * 2;
+            double aboxTop = (classes.isEmpty() ? top : tbox[3]) + apart * 2;
             right = Math.max(right, placeIndividuals(individuals, parent, byId, plan, left,
                     aboxTop));
             for (Term individual : individuals) {
@@ -211,7 +225,7 @@ public final class BoardSections {
             }
         }
         double x = Math.max((classes.isEmpty() && individuals.isEmpty() ? left : right),
-                framesRight) + APART * 2;
+                framesRight) + apart * 2;
         double y = sectionsTop;
         List<List<Term>> laidOut = new ArrayList<List<Term>>();
         for (Object[] section : new Object[][] {
@@ -221,12 +235,12 @@ public final class BoardSections {
             if (members.isEmpty()) {
                 continue;
             }
-            double[] box = propertyForest(members, parent, edges, x + APART / 2, y + TITLE, plan);
-            double w = box[2] - x + APART / 2;
-            double h = box[3] - y + APART / 2;
+            double[] box = propertyForest(members, parent, edges, x + apart / 2, y + TITLE, plan);
+            double w = box[2] - x + apart / 2;
+            double h = box[3] - y + apart / 2;
             plan.sections.add(new Section((String) section[0], x, y, w, h));
             laidOut.add(members);
-            y += h + APART;
+            y += h + apart;
         }
         if (!plan.sections.isEmpty()) {
             putSectionsBelowIfThatFitsAScreen(plan, laidOut, left,
@@ -248,6 +262,7 @@ public final class BoardSections {
      */
     private static void putSectionsBelowIfThatFitsAScreen(Plan plan, List<List<Term>> members,
             double left, double classesRight, double classesBottom) {
+        double apart = APART * plan.spacing;
         double rightW = classesRight;
         double rightH = classesBottom;
         double belowW = left;
@@ -255,11 +270,11 @@ public final class BoardSections {
         for (Section section : plan.sections) {
             rightW = Math.max(rightW, section.x + section.w);
             rightH = Math.max(rightH, section.y + section.h);
-            belowW += section.w + APART;
+            belowW += section.w + apart;
             belowH = Math.max(belowH, section.h);
         }
-        belowW = Math.max(classesRight, belowW - APART);
-        belowH += classesBottom + APART;
+        belowW = Math.max(classesRight, belowW - apart);
+        belowH += classesBottom + apart;
         double asTheyAre = Math.max(rightW / SCREEN, rightH);
         double below = Math.max(belowW / SCREEN, belowH);
         if (below >= asTheyAre * 0.95) {
@@ -267,7 +282,7 @@ public final class BoardSections {
         }
         List<Section> moved = new ArrayList<Section>();
         double x = left;
-        double y = classesBottom + APART;
+        double y = classesBottom + apart;
         for (int at = 0; at < plan.sections.size(); at++) {
             Section section = plan.sections.get(at);
             double dx = x - section.x;
@@ -279,7 +294,7 @@ public final class BoardSections {
                 }
             }
             moved.add(new Section(section.label, x, y, section.w, section.h));
-            x += section.w + APART;
+            x += section.w + apart;
         }
         plan.sections.clear();
         plan.sections.addAll(moved);
@@ -466,7 +481,8 @@ public final class BoardSections {
             stacks.put(term.id, PropertiesBeside.stack(term.w, term.h, items, block));
             boxes.add(new HierarchyColumns.Term(term.id, term.label, block[0], block[1]));
         }
-        HierarchyColumns.Placed placed = HierarchyColumns.place(boxes, allParents, left, top);
+        HierarchyColumns.Placed placed = HierarchyColumns.place(boxes, allParents, left, top,
+                HierarchyColumns.COLUMNS * plan.spacing);
         plan.positions.putAll(placed.positions);
         for (Map.Entry<String, Map<String, double[]>> stack : stacks.entrySet()) {
             double[] at = placed.positions.get(stack.getKey());

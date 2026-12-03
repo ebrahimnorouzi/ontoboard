@@ -405,4 +405,30 @@ class FramedGroupTest {
             }
         }
     }
+
+    /**
+     * A pattern's frame stands its boxes as far apart as the board's spacing says (1.157.0, H6):
+     * roomy gave the Outline's columns room and left the frames as they were, and on a board of
+     * patterns that is most of the board (Task 31's hand check, the pizzeria).
+     */
+    @Test
+    void aRoomyFrameStandsItsBoxesFurtherApart() {
+        java.util.List<String> four = java.util.Arrays.asList("http://example.org/g#a",
+                "http://example.org/g#b", "http://example.org/g#c", "http://example.org/g#d");
+        java.util.Map<String, double[]> sizes = java.util.Collections.emptyMap();
+        java.util.Map<String, String> none = java.util.Collections.emptyMap();
+
+        FramedGroup.Placement normal = FramedGroup.plan("p", four, new CanvasLayout(), sizes, none,
+                none);
+        FramedGroup.Placement roomy = FramedGroup.plan("p", four, new CanvasLayout(), sizes, none,
+                none, java.util.Collections.<String, java.util.List<PropertiesBeside.Item>>emptyMap(),
+                1.5);
+
+        double normalGap = normal.getNodes().get("http://example.org/g#b").x
+                - normal.getNodes().get("http://example.org/g#a").x - FramedGroup.NODE_W;
+        double roomyGap = roomy.getNodes().get("http://example.org/g#b").x
+                - roomy.getNodes().get("http://example.org/g#a").x - FramedGroup.NODE_W;
+        org.junit.jupiter.api.Assertions.assertEquals(FramedGroup.GAP, normalGap, 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(FramedGroup.GAP * 1.5, roomyGap, 1e-9);
+    }
 }
