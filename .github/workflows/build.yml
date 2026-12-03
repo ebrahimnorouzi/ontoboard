@@ -26,6 +26,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A tag must be on its version's commit. 1.156.0's was put on 1.155.0's commit, and this
+      # workflow built it and passed: release.yml compares the two, but only once the release is
+      # published. This stops the tag's build at once, before anything is built (N59, 1.157.0);
+      # release.yml's step is the model.
+      - name: The tag must match the version in pom.xml
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: protege-plugin
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          pom=$(grep -m1 '^  <version>' pom.xml | sed 's/.*<version>\(.*\)<\/version>.*/\1/')
+          tag="${TAG#v}"
+          if [ "$pom" != "$tag" ]; then
+            echo "::error::Tag $TAG says $tag, pom.xml says $pom."
+            exit 1
+          fi
+          echo "Tag $TAG is the version in pom.xml, $pom."
+
       # Java 25 is the current LTS: the bundle targets the Java 8 API surface deliberately
       # (maven.compiler.release=8, asserted by BundleConfigurationTest), but the build itself and
       # robot-core's dependencies need a newer JDK to compile.
