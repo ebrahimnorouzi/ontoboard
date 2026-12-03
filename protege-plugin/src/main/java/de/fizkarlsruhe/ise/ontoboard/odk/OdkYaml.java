@@ -313,6 +313,89 @@ public final class OdkYaml {
     }
 
     /**
+     * Adds texts to a list, in the file's own spelling of it (H3, 1.157.0): to a block list each
+     * after the last, at its indentation ({@link #appendTo}); to a flow list by writing it again
+     * in flow form with them at its end; and where the key is not there, the key itself, at the
+     * indentation of the first key of the mapping it goes into, holding {@code absent} and then
+     * them as a flow list. A text the list has already is not added again.
+     *
+     * <p>{@code absent} is what the list means when the key is missing - ODK's default for it -
+     * because writing the key with the new texts alone would drop that default: three
+     * annotations ODK kept until then would be stripped on the next refresh.
+     *
+     * <p>A file whose every line ends in CRLF keeps doing so; any other is left as its lines are.
+     *
+     * @param path a list of texts: {@code import_group.annotation_properties}
+     * @throws UnreadableException when the key holds something that is not a list, or there is no
+     *     mapping to add it to
+     */
+    public static String withItemsAdded(String text, String path, java.util.List<String> absent,
+            java.util.List<String> items) {
+        boolean crlf = text.contains("\r\n")
+                && text.split("\n", -1).length - 1 == text.split("\r\n", -1).length - 1;
+        String lf = crlf ? text.replace("\r\n", "\n") : text;
+        String added = itemsAdded(lf, path, absent, items);
+        return crlf ? added.replace("\n", "\r\n") : added;
+    }
+
+    private static String itemsAdded(String text, String path, java.util.List<String> absent,
+            java.util.List<String> items) {
+        MappingNode root = rootOf(text);
+        Node node = resolve(root, path);
+        if (node instanceof SequenceNode) {
+            List<String> have = new ArrayList<String>();
+            for (Node item : ((SequenceNode) node).getValue()) {
+                if (item instanceof ScalarNode) {
+                    have.add(((ScalarNode) item).getValue());
+                }
+            }
+            List<String> adding = new ArrayList<String>();
+            for (String item : items) {
+                if (!have.contains(item) && !adding.contains(item)) {
+                    adding.add(item);
+                }
+            }
+            if (adding.isEmpty()) {
+                return text;
+            }
+            int start = clamp(text, node.getStartMark().getIndex());
+            if (start < text.length() && text.charAt(start) == '[') {
+                int end = clamp(text, node.getEndMark().getIndex());
+                List<String> all = new ArrayList<String>(have);
+                all.addAll(adding);
+                return text.substring(0, start) + scalarFor(flowList(all)) + text.substring(end);
+            }
+            String result = text;
+            for (String item : adding) {
+                result = appendTo(result, path, item);
+            }
+            return result;
+        }
+        if (node != null) {
+            throw new UnreadableException("'" + path + "' is not a list.");
+        }
+        int dot = path.lastIndexOf('.');
+        String parentPath = dot < 0 ? "" : path.substring(0, dot);
+        String key = path.substring(dot + 1);
+        Node parent = parentPath.isEmpty() ? root : resolve(root, parentPath);
+        if (!(parent instanceof MappingNode) || ((MappingNode) parent).getValue().isEmpty()) {
+            throw new UnreadableException("This file has no '" + parentPath + "' to add '" + key
+                    + "' to.");
+        }
+        Node firstKey = ((MappingNode) parent).getValue().get(0).getKeyNode();
+        int keyStart = clamp(text, firstKey.getStartMark().getIndex());
+        int lineStart = text.lastIndexOf('\n', Math.max(0, keyStart - 1)) + 1;
+        List<String> all = new ArrayList<String>(absent);
+        for (String item : items) {
+            if (!all.contains(item)) {
+                all.add(item);
+            }
+        }
+        return text.substring(0, lineStart) + indentOfLineAt(text, keyStart) + key + ": "
+                + scalarFor(flowList(all)) + "\n" + text.substring(lineStart);
+    }
+
+    /**
      * Adds a whole mapping item to a list - an {@code import_group.products} entry, say.
      *
      * <p>{@link #appendTo} adds a scalar, which is enough for {@code export_formats} and not for
