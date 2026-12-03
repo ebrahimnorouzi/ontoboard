@@ -203,9 +203,10 @@ public final class MakeRun {
      *
      * <p>Extracted so that running one of the project's own scripts uses the same mount, the
      * same working directory and the same heap settings as a build does, rather than a second
-     * composition that drifts from this one. The project's scripts are not peripheral: a real
-     * ODK Makefile sets {@code SHELL = $(SCRIPTSDIR)/run-command.sh}, so every recipe line in
-     * the build already runs through one.
+     * composition that drifts from this one. The project's scripts are not peripheral: an ODK
+     * Makefile sets {@code SHELL = $(SCRIPTSDIR)/run-command.sh} when {@code ODK_DEBUG=yes}, so
+     * with debugging on every recipe line runs through one (OntoBoard passes
+     * {@code ODK_DEBUG=no}).
      *
      * @param inContainer the command and its arguments, as the container will see them - paths
      *     must be the container's, so {@code /work/src/scripts/x.sh} rather than a host path
