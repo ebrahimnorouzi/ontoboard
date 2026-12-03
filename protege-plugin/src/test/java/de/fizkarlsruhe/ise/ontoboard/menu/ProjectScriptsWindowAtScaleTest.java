@@ -83,9 +83,18 @@ class ProjectScriptsWindowAtScaleTest {
         }
     }
 
+    /**
+     * At the size Project scripts... opens the window at: its opening size, or the screen's usable
+     * size where that is smaller. At 1,280 x 800 on GitHub's Mac runner the output was 96 px tall,
+     * where 1,280 x 680 had room: macOS fits a window to its screen after its first layout, and
+     * the output took all of the loss (PR #46).
+     */
     @Test
     void everyPartHasRoomAtTheOpeningSize() throws Exception {
-        opened(ProjectScriptsWindow.OPENING);
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getMaximumWindowBounds();
+        opened(new Dimension(Math.min(ProjectScriptsWindow.OPENING.width, usable.width),
+                Math.min(ProjectScriptsWindow.OPENING.height, usable.height)));
         hasRoom();
     }
 
