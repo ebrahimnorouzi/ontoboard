@@ -2,13 +2,14 @@ package de.fizkarlsruhe.ise.ontoboard.views;
 
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateSpec;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetSuggestions;
 import java.awt.Color;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.DefaultCellEditor;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -62,6 +63,10 @@ public final class SheetHeaderTable extends JTable {
     private final SheetBook book;
     private final String sheetName;
     private final Model model;
+    /** Row 1: the author's own heading, as plain text. */
+    private final TableCellEditor headingEditor;
+    /** Row 2: the template forms, then the properties a keyword takes (1.157.0, N23). */
+    private final SuggestingEditor<TemplateLine> templateEditor;
 
     public SheetHeaderTable(SheetBook book, String sheetName, SheetTable data) {
         this.book = book;
@@ -81,7 +86,23 @@ public final class SheetHeaderTable extends JTable {
         setSurrendersFocusOnKeystroke(true);
         setDefaultRenderer(Object.class, new Painted());
         setFillsViewportHeight(false);
-        configureEditors();
+        JTextField heading = new JTextField();
+        heading.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 3, 0, 3));
+        headingEditor = new DefaultCellEditor(heading);
+        templateEditor = new SuggestingEditor<TemplateLine>(new TemplateOffers());
+    }
+
+    /**
+     * Row 1's editor, or row 2's (1.157.0, N23).
+     *
+     * <p>Chosen here, by row, because the columns are the data grid's - one column model for
+     * both, so their widths cannot drift - and a column's own editor comes before a table's
+     * default. Without this both rows were edited with the data's editors: names offered for a
+     * reference column's heading, and the template forms never shown.
+     */
+    @Override
+    public TableCellEditor getCellEditor(int row, int column) {
+        return row == 0 ? headingEditor : templateEditor;
     }
 
     /** The two rows, read and written straight through the book so undo and save work. */
@@ -141,44 +162,106 @@ public final class SheetHeaderTable extends JTable {
     }
 
     /**
-     * Offers the legal template strings when row 2 is being edited.
-     *
-     * <p>Editable, so anything can still be typed - including the forms this plugin does not
-     * model, which are legal and which {@link TemplateColumns} deliberately calls OTHER rather
-     * than wrong. The list is there because the alternative is remembering that a language tag
-     * goes on {@code AL} and never on {@code A}, which is the mistake sitting in the production
-     * data twice.
+     * One line of row 2's list: a template form, or a property of the keyword's kind.
      */
-    public void configureEditors() {
-        setDefaultEditor(Object.class, specEditor());
+    static final class TemplateLine {
+        final TemplateSpec.Form form;
+        final SheetSuggestions.Suggestion property;
+
+        TemplateLine(TemplateSpec.Form form, SheetSuggestions.Suggestion property) {
+            this.form = form;
+            this.property = property;
+        }
     }
 
-    private TableCellEditor specEditor() {
-        final JComboBox<String> combo = new JComboBox<String>();
-        combo.setEditable(true);
-        for (TemplateSpec.Form form : TemplateSpec.forms()) {
-            if (!form.getSpec().isEmpty()) {
-                combo.addItem(form.getSpec());
+    /**
+     * What row 2 offers as somebody types (1.157.0, N23): the legal template strings - a
+     * language tag goes on {@code AL} and never on {@code A}, the mistake sitting in the
+     * production data twice - and, once a keyword that takes a property is followed by a space,
+     * the properties of its kind. Choosing a property writes the column's spec with it, keeping
+     * {@code >}, {@code ^^}, {@code @} and {@code SPLIT=} as they were. Anything can still be
+     * typed and kept, including the forms this plugin does not model.
+     */
+    private final class TemplateOffers implements SuggestingEditor.Offers<TemplateLine> {
+        @Override
+        public List<TemplateLine> offer(String typed) {
+            String text = typed == null ? "" : typed;
+            String rest = text.trim();
+            while (rest.startsWith(">")) {
+                rest = rest.substring(1).trim();
             }
+            int space = rest.indexOf(' ');
+            String keyword = space > 0 ? rest.substring(0, space) : rest;
+            List<TemplateLine> found = new ArrayList<TemplateLine>();
+            if (space > 0 && takesAProperty(keyword)) {
+                for (SheetSuggestions.Suggestion property : book.suggestions().properties(
+                        keyword, searched(rest.substring(space + 1)), SuggestingEditor.MOST)) {
+                    found.add(new TemplateLine(null, property));
+                }
+                return found;
+            }
+            String wanted = rest.toLowerCase(java.util.Locale.ROOT);
+            for (TemplateSpec.Form form : TemplateSpec.forms()) {
+                if (!form.getSpec().isEmpty() && form.getSpec().toLowerCase(java.util.Locale.ROOT)
+                        .contains(wanted)) {
+                    found.add(new TemplateLine(form, null));
+                }
+            }
+            return found;
         }
-        JTextField editor = (JTextField) combo.getEditor().getEditorComponent();
-        editor.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 3, 0, 3));
-        return new DefaultCellEditor(combo) {
-            private static final long serialVersionUID = 1L;
 
-            @Override
-            public Component getTableCellEditorComponent(JTable table, Object value,
-                    boolean selected, int row, int column) {
-                Component component =
-                        super.getTableCellEditorComponent(table, value, selected, row, column);
-                // Row 1 is a free-text heading: offering ROBOT's template strings there would be
-                // offering the wrong vocabulary for the cell.
-                combo.setEditable(true);
-                ((JTextField) combo.getEditor().getEditorComponent())
-                        .setText(value == null ? "" : value.toString());
-                return component;
+        @Override
+        public String label(TemplateLine line) {
+            return line.form != null ? line.form.getSpec() : line.property.label();
+        }
+
+        @Override
+        public String grey(TemplateLine line) {
+            if (line.form != null) {
+                String meaning = line.form.getMeaning();
+                return " - " + (meaning.length() <= 60 ? meaning : meaning.substring(0, 57)
+                        + "...");
             }
-        };
+            return " - " + line.property.kind().said() + " - " + line.property.source()
+                    + (line.property.why() == null ? ""
+                            : " - written as " + line.property.written());
+        }
+
+        @Override
+        public String why(TemplateLine line) {
+            return line.form != null ? line.form.getMeaning() : line.property.why();
+        }
+
+        @Override
+        public String written(TemplateLine line, String typed) {
+            return line.form != null ? line.form.getSpec()
+                    : TemplateSpec.withProperty(typed, line.property.written());
+        }
+    }
+
+    /** Whether a template keyword names a property after it. */
+    private static boolean takesAProperty(String keyword) {
+        return "I".equals(keyword) || "A".equals(keyword) || "AL".equals(keyword)
+                || "AT".equals(keyword) || "AI".equals(keyword);
+    }
+
+    /** What is being searched for after the keyword: without its datatype, tag, split or quotes. */
+    private static String searched(String afterTheKeyword) {
+        String text = afterTheKeyword;
+        int split = text.indexOf("SPLIT=");
+        if (split >= 0) {
+            text = text.substring(0, split);
+        }
+        int caret = text.indexOf("^^");
+        if (caret >= 0) {
+            text = text.substring(0, caret);
+        }
+        text = text.trim();
+        int at = text.lastIndexOf('@');
+        if (at > 0 && (text.charAt(at - 1) == '\'' || text.indexOf(' ') < 0)) {
+            text = text.substring(0, at);
+        }
+        return text.replace("'", "").trim();
     }
 
     // ---------------------------------------------------------------- what is wrong with it
@@ -194,6 +277,19 @@ public final class SheetHeaderTable extends JTable {
         SheetBook.Sheet sheet = book.get(sheetName);
         return sheet == null ? new ArrayList<TemplateSpec.Problem>()
                 : TemplateSpec.check(sheet.getRows());
+    }
+
+    /**
+     * What the audit finds of one whole column (1.157.0, N23): a heading whose property names
+     * none, or two, and a column whose data the template row throws away; null for nothing.
+     */
+    public SheetAudit.Finding columnFindingAt(int column) {
+        for (SheetAudit.Finding finding : book.columnFindings(sheetName)) {
+            if (finding.getColumn() == column) {
+                return finding;
+            }
+        }
+        return null;
     }
 
     /** The worst thing wrong with one column, or null. */
@@ -261,6 +357,10 @@ public final class SheetHeaderTable extends JTable {
                 }
             }
         }
+        SheetAudit.Finding finding = row == 1 ? columnFindingAt(model) : null;
+        if (finding != null) {
+            said.append("<br><br><b>The build:</b><br>").append(escape(finding.getMessage()));
+        }
         TemplateSpec.Problem problem = problemAt(model);
         if (problem != null) {
             said.append("<br><br><b>")
@@ -296,10 +396,12 @@ public final class SheetHeaderTable extends JTable {
                     focused, row, column);
             int model = table.convertColumnIndexToModel(column) + 1;
             TemplateSpec.Problem problem = problemAt(model);
+            boolean found = problem == null && row == 1 && columnFindingAt(model) != null;
             if (!selected) {
-                painted.setBackground(problem == null ? (row == 0 ? HEADING_ROW : SPEC_ROW)
-                        : problem.getSeverity() == TemplateSpec.Severity.BREAKS_THE_SHEET
-                                ? BREAKS_IT : DOES_NOTHING);
+                painted.setBackground(problem != null
+                        ? problem.getSeverity() == TemplateSpec.Severity.BREAKS_THE_SHEET
+                                ? BREAKS_IT : DOES_NOTHING
+                        : found ? DOES_NOTHING : row == 0 ? HEADING_ROW : SPEC_ROW);
             }
             painted.setFont(painted.getFont().deriveFont(
                     row == 0 ? java.awt.Font.BOLD : java.awt.Font.PLAIN));
@@ -345,7 +447,6 @@ public final class SheetHeaderTable extends JTable {
     /** Rebuilds for a sheet that has gained or lost a column. */
     public void refreshStructure() {
         model.fireTableStructureChanged();
-        configureEditors();
     }
 
     /** Moves to one of the two header rows, for a search that landed there. */

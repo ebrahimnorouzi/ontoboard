@@ -354,4 +354,29 @@ class TemplateSpecTest {
         }
         assertTrue(TemplateSpec.aboutSplit().contains("literally"));
     }
+
+    // ---------- the template row's property search writes the spec (1.157.0, N23) ----------
+
+    @Test
+    void aPropertyReplacesTheOneBeforeIt() {
+        assertEquals("I 'denoted by'", TemplateSpec.withProperty("I obo:IAO_0000235",
+                "'denoted by'"));
+        assertEquals("I 'denoted by'", TemplateSpec.withProperty("I deno", "'denoted by'"),
+                "what was typed so far is the property being searched for");
+        assertEquals("A obo:IAO_0000115", TemplateSpec.withProperty("A", "obo:IAO_0000115"),
+                "a keyword alone gets its property");
+    }
+
+    @Test
+    void theSpecKeepsItsSplitTypeAndDepth() {
+        assertEquals(">AT obo:IAO_0000115^^xsd:string SPLIT=|", TemplateSpec.withProperty(
+                ">AT 'x'^^xsd:string SPLIT=|", "obo:IAO_0000115"));
+        assertEquals("AL skos:prefLabel@en", TemplateSpec.withProperty("AL rdfs:label@en",
+                "skos:prefLabel"));
+        assertEquals("AL 'alternative label'@en", TemplateSpec.withProperty(
+                "AL 'my label'@en", "'alternative label'"),
+                "a language tag after a quoted label with a space stays");
+        assertEquals("I 'has part' SPLIT=,", TemplateSpec.withProperty("I ex:p SPLIT=,",
+                "'has part'"));
+    }
 }
