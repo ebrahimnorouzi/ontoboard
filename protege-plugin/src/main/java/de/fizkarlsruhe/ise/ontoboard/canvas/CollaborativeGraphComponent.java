@@ -316,4 +316,61 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
             }
         };
     }
+
+    /** Who keeps a label's place when one is dropped on the board (1.157.0, H6). */
+    public interface LabelDrop {
+        void dropped(String line, double x, double y);
+    }
+
+    private LabelDrop labelDrop;
+
+    /** Hands each label dropped on the board, and where, to {@code keeper}. */
+    public void whenALabelIsDropped(LabelDrop keeper) {
+        labelDrop = keeper;
+    }
+
+    /**
+     * A line's handler whose label, dragged and dropped, is handed on (1.157.0, H6). JGraphX wrote
+     * an offset into the line's geometry, and the board, which draws each label where its router
+     * placed it, would have drawn it back there.
+     *
+     * <p>Both of JGraphX's line handlers: it gives a loop, and a line drawn as an elbow, its elbow
+     * handler. Task 31's hand check dragged the label of "\u2200 continuant part of" on continuant,
+     * the maintainer's own case, and it went back.
+     */
+    @Override
+    public com.mxgraph.swing.handler.mxCellHandler createHandler(
+            com.mxgraph.view.mxCellState state) {
+        com.mxgraph.swing.handler.mxCellHandler handler = super.createHandler(state);
+        if (handler != null
+                && handler.getClass() == com.mxgraph.swing.handler.mxElbowEdgeHandler.class) {
+            return new com.mxgraph.swing.handler.mxElbowEdgeHandler(this, state) {
+                @Override
+                protected void moveLabelTo(com.mxgraph.view.mxCellState line, double x, double y) {
+                    dropLabel(line.getCell(), x, y);
+                }
+            };
+        }
+        if (handler != null
+                && handler.getClass() == com.mxgraph.swing.handler.mxEdgeHandler.class) {
+            return new com.mxgraph.swing.handler.mxEdgeHandler(this, state) {
+                @Override
+                protected void moveLabelTo(com.mxgraph.view.mxCellState line, double x, double y) {
+                    dropLabel(line.getCell(), x, y);
+                }
+            };
+        }
+        return handler;
+    }
+
+    /** A label dropped at ({@code x}, {@code y}) on this component, handed on on the board. */
+    void dropLabel(Object line, double x, double y) {
+        if (labelDrop == null || !(line instanceof com.mxgraph.model.mxICell)) {
+            return;
+        }
+        double scale = graph.getView().getScale() <= 0 ? 1 : graph.getView().getScale();
+        com.mxgraph.util.mxPoint translate = graph.getView().getTranslate();
+        labelDrop.dropped(((com.mxgraph.model.mxICell) line).getId(), x / scale - translate.getX(),
+                y / scale - translate.getY());
+    }
 }
