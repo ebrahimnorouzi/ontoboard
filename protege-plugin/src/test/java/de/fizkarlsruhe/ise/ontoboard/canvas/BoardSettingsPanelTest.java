@@ -240,6 +240,48 @@ class BoardSettingsPanelTest {
         assertTrue(wide <= room, "the form is " + wide + " px wide in " + room + " px");
     }
 
+    /**
+     * On a screen with 672 px above the taskbar - 1920 x 1080 at 150 % - Board settings fits, its
+     * OK and Cancel too (Task 51's hand check): its dialog was 720 px high, and the buttons were
+     * under the taskbar. The panel takes what is left once the dialog's title bar and buttons are
+     * round it; its form scrolls, and still needs no scroll bar across.
+     */
+    @Test
+    void onAScreenOf672PixelsTheDialogFits() {
+        BoardSettingsPanel panel = withTheNamespaces();
+        panel.fitScreenHeight(672);
+        int high = panel.getPreferredSize().height;
+        assertTrue(high + BoardSettingsPanel.DIALOG_CHROME <= 672, "the panel is " + high + " px high");
+
+        panel.setSize(panel.getPreferredSize());
+        layOut(panel);
+        javax.swing.JScrollPane form = formOf(panel);
+        int view = form.getViewport().getView().getPreferredSize().height;
+        assertTrue(form.getViewport().getExtentSize().height < view, "the form scrolls");
+        assertTrue(form.getViewport().getView().getPreferredSize().width
+                <= form.getViewport().getExtentSize().width, "and needs no scroll bar across");
+    }
+
+    /**
+     * The dialog is placed inside the screen's usable part, above its taskbar (Task 52's re-check
+     * on Windows): held to 662 px, it was still centred on the board, at y 58, and Java keeps a
+     * window inside the whole screen only - its bottom at 720, OK and Cancel under the taskbar at
+     * 672. On a second screen it stays on that screen.
+     */
+    @Test
+    void theDialogIsPlacedAboveTheTaskbar() {
+        java.awt.Point at = BoardSettingsPanel.placeInside(new java.awt.Rectangle(284, 58, 996, 662),
+                new java.awt.Rectangle(0, 0, 1280, 672));
+        assertEquals(new java.awt.Point(284, 10), at, "its bottom at 672");
+
+        assertEquals(new java.awt.Point(2204, 0), BoardSettingsPanel.placeInside(
+                new java.awt.Rectangle(2300, -20, 996, 662), new java.awt.Rectangle(1920, 0, 1280, 672)),
+                "on the second screen, inside it");
+        assertEquals(new java.awt.Point(300, 100), BoardSettingsPanel.placeInside(
+                new java.awt.Rectangle(300, 100, 996, 500), new java.awt.Rectangle(0, 0, 1920, 1040)),
+                "a dialog that fits stays where it is");
+    }
+
     private static BoardSettingsPanel withTheNamespaces() {
         Map<String, String> names = new LinkedHashMap<String, String>();
         Map<String, String> outlines = new LinkedHashMap<String, String>();

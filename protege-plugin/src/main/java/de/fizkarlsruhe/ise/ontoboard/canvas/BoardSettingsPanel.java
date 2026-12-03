@@ -134,6 +134,49 @@ public final class BoardSettingsPanel extends JPanel {
     private static final int FORM_H = 560;
 
     /**
+     * What the dialog adds round the panel - its title bar, OK and Cancel, and their margins: 92 px
+     * on Windows at 100 % (a dialog 720 px high round a panel of 628), kept as 100.
+     */
+    public static final int DIALOG_CHROME = 100;
+
+    /** The least the panel is given, whatever the screen: the scope, and some of form and preview. */
+    private static final int LEAST_HIGH = 360;
+
+    /**
+     * Holds the panel to what a screen of {@code usableHeight} pixels - its height above the
+     * taskbar - leaves once the dialog's title bar and buttons are round it (Task 51's hand check):
+     * the dialog was 720 px high, and on 1920 x 1080 at 150 %, 672 px above the taskbar, OK and
+     * Cancel were under the taskbar. The form and the preview scroll instead.
+     */
+    public void fitScreenHeight(int usableHeight) {
+        Dimension wanted = getPreferredSize();
+        int most = Math.max(LEAST_HIGH, usableHeight - DIALOG_CHROME);
+        if (wanted.height > most) {
+            setPreferredSize(new Dimension(wanted.width, most));
+        }
+    }
+
+    /**
+     * Where a window goes so that all of it is inside {@code usable} - a screen above its taskbar
+     * (Task 52's re-check on Windows): as near where it was as can be; at the usable part's top left
+     * corner when it is bigger. Held to its height, the dialog was still centred on the board, and
+     * Java keeps a window inside the whole screen only: OK and Cancel were under the taskbar.
+     */
+    public static java.awt.Point placeInside(java.awt.Rectangle window, java.awt.Rectangle usable) {
+        int x = Math.max(usable.x, Math.min(window.x, usable.x + usable.width - window.width));
+        int y = Math.max(usable.y, Math.min(window.y, usable.y + usable.height - window.height));
+        return new java.awt.Point(x, y);
+    }
+
+    /** The part of a screen no taskbar or dock takes: where a window can be reached. */
+    public static java.awt.Rectangle usableScreen(java.awt.GraphicsConfiguration screen) {
+        java.awt.Rectangle all = screen.getBounds();
+        Insets taken = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(screen);
+        return new java.awt.Rectangle(all.x + taken.left, all.y + taken.top,
+                all.width - taken.left - taken.right, all.height - taken.top - taken.bottom);
+    }
+
+    /**
      * The form's pane: as wide as the form and its scroll bar, so that no scroll bar runs across it
      * in any font, and {@value #FORM_H} high. Held at 560 across, it fitted the form in Windows'
      * fonts (517 px with the board's namespaces) but not in DejaVu Sans, as GitHub's Linux runner

@@ -412,6 +412,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
         graph = new SchemaGraph();
         graphComponent = new CollaborativeGraphComponent(graph);
+        // A label dragged somewhere stays there (1.157.0, H6).
+        ((CollaborativeGraphComponent) graphComponent).whenALabelIsDropped(this::keepLabel);
         // Turned on in installDragToConnect below, which also fixes the library default that would
         // have made a press on a node start a connection rather than move it.
         graphComponent.setToolTips(true);
@@ -917,8 +919,25 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * was "Individual" - and the obvious reading was wrong.
      */
     private void showLegend() {
-        JOptionPane.showMessageDialog(this, new LegendPanel(layout.prefixColors, effectiveLook()),
-                "What the diagram means", JOptionPane.PLAIN_MESSAGE);
+        JOptionPane.showMessageDialog(this, new LegendPanel(namespacesOnTheBoard(idsOnTheBoard()),
+                effectiveLook()), "What the diagram means", JOptionPane.PLAIN_MESSAGE);
+    }
+
+    /**
+     * The namespaces of these terms, with their colours as the board draws them (1.157.0, H6): the
+     * key lists only those on the board, as the exported key has since 1.156.0.
+     */
+    private java.util.List<de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.Namespace>
+            namespacesOnTheBoard(java.util.Collection<String> ids) {
+        return de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.namespaces(
+                de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.coloursIn(
+                        layout == null ? null : layout.prefixColors, ids),
+                prefixesByNamespace(), effectiveLook(), layout == null ? null : layout.prefixFills);
+    }
+
+    /** The ids of every box on the board. */
+    private java.util.List<String> idsOnTheBoard() {
+        return idsOf(graph.getChildVertices(graph.getDefaultParent()));
     }
 
     /**
@@ -3980,7 +3999,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             }
             de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup.Placement placement =
                     de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup.plan(
-                            pattern.getLabel(), members, row, sizes, parents, names, beside);
+                            pattern.getLabel(), members, row, sizes, parents, names, beside,
+                            CanvasLayouts.outlineSpacing(effectiveLook()));
             if (placement.isEmpty()) {
                 // No frame: every class is in an earlier one. Said so, rather than counted as in
                 // a frame that was never made.
@@ -5207,7 +5227,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                     null;
             try {
                 if (algorithm == CanvasLayouts.Algorithm.SECTIONS) {
-                    sections = CanvasLayouts.applySections(graph);
+                    sections = CanvasLayouts.applySections(graph, null, true, look);
                 } else {
                     keptInFrames = CanvasLayouts.apply(graph, algorithm, look);
                 }
@@ -5347,11 +5367,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         java.util.List<de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.Entry> entries =
                 withKey ? de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.entries(effectiveLook()) : null;
         java.util.List<de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.Namespace> namespaces =
-                withKey ? de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.namespaces(
-                        de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.coloursIn(
-                                layout == null ? null : layout.prefixColors,
-                                idsOf(CanvasExport.cellsFor(graph, area, shown, notes))),
-                        prefixesByNamespace()) : null;
+                withKey ? namespacesOnTheBoard(idsOf(CanvasExport.cellsFor(graph, area, shown,
+                        notes))) : null;
         try {
             if ("dot".equals(extension)) {
                 java.nio.file.Files.write(chooser.getSelectedFile().toPath(),
@@ -5801,6 +5818,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         layout.frames.clear();
         layout.notes.clear();
         layout.prefixColors.clear();
+        layout.prefixFills.clear();
     }
 
     /**
@@ -5896,6 +5914,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         if (!arranging) {
             graph.routeEdges();
             sayOnceIfNotAllRouted();
+            sayOnceIfArrangementTakenOut();
         }
         applyFocus();
         // What the Find box says is about the board as now drawn: an import that brought the term
@@ -5913,6 +5932,32 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * look like the board's best: on a board too large to route within the time a click may take,
      * a tester found new relations drawn straight through three boxes, and nothing said why.
      */
+    /** Whether the board has said that its settings ask for an arrangement taken out. */
+    private boolean saidArrangementTakenOut;
+
+    /**
+     * Says, once, that the board's settings ask for an arrangement 1.157.0 took out, and what lays
+     * the board out instead (H7). Last, after the routing's own line: it is the one to read.
+     */
+    private void sayOnceIfArrangementTakenOut() {
+        if (saidArrangementTakenOut) {
+            return;
+        }
+        String gone = BoardLook.takenOut(personLook(), layout == null ? null : layout.look);
+        if (gone != null) {
+            saidArrangementTakenOut = true;
+            setStatus(arrangementTakenOut(gone, arrangementOf(effectiveLook())));
+        }
+    }
+
+    /** What the board says when its settings ask for an arrangement 1.157.0 took out. */
+    static String arrangementTakenOut(String gone, CanvasLayouts.Algorithm instead) {
+        return "This board's settings ask for " + gone + ", which OntoBoard 1.157.0 took out: it"
+                + " could not keep lines off labels. The board is laid out by "
+                + instead.getDisplayName().split(" - ", 2)[0]
+                + "; More > Board settings... chooses another arrangement.";
+    }
+
     private void sayOnceIfNotAllRouted() {
         if (!saidNotAllRouted && !graph.isFullyRouted()) {
             saidNotAllRouted = true;
@@ -6051,7 +6096,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             refresh();
             BoardLook look = effectiveLook();
             if (arrangementOf(look) == CanvasLayouts.Algorithm.SECTIONS) {
-                sections = CanvasLayouts.applySections(graph, staying, false);
+                sections = CanvasLayouts.applySections(graph, staying, false, look);
             } else {
                 // The arrangement the board's look lays it out in (1.155.0): a pattern's frame
                 // keeps its terms, and the rest is arranged under the frames.
@@ -6292,7 +6337,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         if (look.equals(appliedLook)) {
             return false;
         }
-        de.fizkarlsruhe.ise.ontoboard.canvas.SchemaStyles.install(graph, look);
+        graph.useLook(look);
         appliedLook = look;
         return true;
     }
@@ -6314,24 +6359,90 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     private void showBoardSettings() {
         java.util.Map<String, String> project = layout.look == null
                 ? java.util.Collections.<String, String>emptyMap() : layout.look;
+        // The namespaces on the board, each by its prefix, with its colours (1.157.0, H6).
+        java.util.Map<String, String> outlines =
+                de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLegend.coloursIn(layout.prefixColors,
+                        idsOnTheBoard());
+        java.util.Map<String, String> prefixes = prefixesByNamespace();
+        java.util.Map<String, String> names = new java.util.LinkedHashMap<String, String>();
+        for (String namespace : outlines.keySet()) {
+            String prefix = prefixes == null ? null : prefixes.get(namespace);
+            names.put(namespace, prefix == null || prefix.trim().isEmpty() ? namespace : prefix + ":");
+        }
         de.fizkarlsruhe.ise.ontoboard.canvas.BoardSettingsPanel panel =
                 new de.fizkarlsruhe.ise.ontoboard.canvas.BoardSettingsPanel(personLook(), project,
-                        layoutFile != null);
-        if (JOptionPane.showConfirmDialog(this, panel, "Board settings", JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+                        layoutFile != null, names, outlines, layout.prefixFills);
+        panel.previewTheBoard(boardPreview());
+        // OK and Cancel above the taskbar on a short screen (Tasks 51 and 52's hand checks): the
+        // panel is held to the usable height of the screen the board is on, and the dialog is
+        // placed inside it - centred on the board, Java kept it inside the whole screen only.
+        java.awt.Rectangle usable = null;
+        try {
+            usable = de.fizkarlsruhe.ise.ontoboard.canvas.BoardSettingsPanel.usableScreen(
+                    getGraphicsConfiguration());
+            panel.fitScreenHeight(usable.height);
+        } catch (RuntimeException noScreen) {
+            // No screen to ask, HeadlessException among them: the panel keeps its own size.
+            usable = null;
+        }
+        JOptionPane pane = new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE,
+                JOptionPane.OK_CANCEL_OPTION);
+        javax.swing.JDialog asked = pane.createDialog(this, "Board settings");
+        if (usable != null) {
+            asked.setLocation(de.fizkarlsruhe.ise.ontoboard.canvas.BoardSettingsPanel.placeInside(
+                    asked.getBounds(), usable));
+        }
+        asked.setVisible(true);
+        asked.dispose();
+        Object answer = pane.getValue();
+        if (!(answer instanceof Integer) || ((Integer) answer).intValue() != JOptionPane.OK_OPTION) {
             return;
         }
         java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class).put(LOOK_PREFERENCE,
                 BoardLook.format(panel.personChanges()));
         java.util.Map<String, String> changed = panel.projectChanges();
-        if (!changed.equals(project)) {
-            rememberBoard("changing this project's board settings");
-            layout.look = changed.isEmpty() ? null : new java.util.LinkedHashMap<String, String>(changed);
+        boolean lookChanged = !changed.equals(project);
+        boolean recoloured = !panel.namespaceOutlines().equals(outlines)
+                || !panel.namespaceFills().equals(layout.prefixFills);
+        if (lookChanged || recoloured) {
+            rememberBoard(lookChanged ? "changing this project's board settings"
+                    : "changing the namespaces' colours");
+            if (lookChanged) {
+                layout.look = changed.isEmpty() ? null
+                        : new java.util.LinkedHashMap<String, String>(changed);
+            }
+            if (recoloured) {
+                layout.prefixColors.putAll(panel.namespaceOutlines());
+                layout.prefixFills.clear();
+                layout.prefixFills.putAll(panel.namespaceFills());
+            }
             saveLayoutTo(layoutFile);
         }
         refresh();
         setStatus(changed.isEmpty() ? "The board's settings are saved for all your ontologies."
                 : "The board's settings are saved - this project's in its sidecar, committed with it.");
+    }
+
+    /**
+     * Board settings' preview of this board (1.157.0, H6): the terms selected, or else those in
+     * the window, drawn as the board draws them in each look. Null without an ontology.
+     */
+    private de.fizkarlsruhe.ise.ontoboard.canvas.BoardPreview boardPreview() {
+        final OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        if (ontology == null) {
+            return null;
+        }
+        java.util.Set<String> selected = new java.util.HashSet<String>(
+                idsOf(graph.getSelectionCells()));
+        java.awt.Rectangle view = graphComponent.getViewport().getViewRect();
+        double scale = graph.getView().getScale() <= 0 ? 1 : graph.getView().getScale();
+        com.mxgraph.util.mxPoint translate = graph.getView().getTranslate();
+        com.mxgraph.util.mxRectangle inView = new com.mxgraph.util.mxRectangle(
+                view.x / scale - translate.getX(), view.y / scale - translate.getY(),
+                view.width / scale, view.height / scale);
+        final boolean expressions = showExpressions;
+        return de.fizkarlsruhe.ise.ontoboard.canvas.BoardPreview.of(graph, selected, inView,
+                (look, members) -> drawBoard(ontology, members, expressions, Drawing.from(look)));
     }
 
     /**
@@ -6533,7 +6644,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup.Placement placement =
                     de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup.plan(
                             arrival.getLabel(), arrived, layout, sizes,
-                            OntologyProjection.superclassesAmong(active, arrived), names);
+                            OntologyProjection.superclassesAmong(active, arrived), names,
+                            java.util.Collections.<String, java.util.List<
+                                    de.fizkarlsruhe.ise.ontoboard.layout.PropertiesBeside.Item>>emptyMap(),
+                            CanvasLayouts.outlineSpacing(effectiveLook()));
             if (placement.isEmpty()) {
                 if (!placement.getAlreadyOnTheBoard().isEmpty()) {
                     said.append(said.length() == 0 ? "" : " ").append("Every term of ")
@@ -7030,6 +7144,24 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                         geometry.getWidth(), geometry.getHeight() };
             }
         });
+        // A label put somewhere holds while its line's ends stay; one moved, it goes (1.157.0).
+        de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.dropMoved(layout, graph.lineEnds());
+    }
+
+    /**
+     * Keeps a label where somebody dropped it (1.157.0, H6), until a box its line hangs from moves.
+     * Undo takes it back.
+     */
+    private void keepLabel(String line, double x, double y) {
+        double[] ends = graph.endsOf(graph.getCellForId(line));
+        if (ends == null) {
+            return;
+        }
+        rememberBoard("moving a label");
+        de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.keep(layout, line, x, y, ends);
+        saveLayoutTo(layoutFile);
+        graph.routeEdges();
+        graph.refresh();
     }
 
     /** Where a cell is now, as {@code {x, y, w, h}}, or null when it is not on the board. */
@@ -7601,11 +7733,32 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         if (target == null) {
             return;
         }
-        // N8: a class chosen with the tick is put on the board, so the arrow has two ends there.
-        if (offTheBoard(target, onBoard)) {
-            membership.add(target.toString());
+        // N8: a class chosen with the tick is put on the board, so the arrow has two ends there -
+        // and N55 (1.157.0): it comes off again when no relation is made.
+        boolean offTheBoard = offTheBoard(target, onBoard);
+        if (!relateToChosen(membership, target.toString(), offTheBoard,
+                () -> relateWithObjectProperty(sourceIri, target.toString())) && offTheBoard) {
+            refresh();
         }
-        relateWithObjectProperty(sourceIri, target.toString());
+    }
+
+    /**
+     * Relates the source to a target chosen in Choose target (finding 13 of the 1.156.0 review,
+     * N55, 1.157.0). A class from beyond the board goes on it while the relation is asked, so the
+     * arrow has two ends there (N8), and comes off again when no relation is made: Cancel, or any
+     * other way out that writes nothing. It stayed on the board, a box nobody had asked for.
+     *
+     * @param relate asks for the relation and writes it; true when it was written
+     * @return whether the relation was written
+     */
+    static boolean relateToChosen(CanvasMembership membership, String target, boolean offTheBoard,
+            java.util.function.BooleanSupplier relate) {
+        CanvasMembership.Added added = offTheBoard ? membership.putOn(target) : null;
+        boolean related = relate.getAsBoolean();
+        if (!related && added != null) {
+            added.takeOff();
+        }
+        return related;
     }
 
     /** Choose target's dialogs: the chooser shown, and something said. A test answers them. */
@@ -7762,8 +7915,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * target from a list end at the same code. The alternative was a second copy of the property
      * picker, the minting of a new property, the EL profile warning and the provenance stamp - four
      * things that are subtle once and would be wrong in the copy.
+     *
+     * @return whether the relation was written; false for every way out that writes nothing
      */
-    private void relateWithObjectProperty(String sourceIri, String targetIri) {
+    private boolean relateWithObjectProperty(String sourceIri, String targetIri) {
         OWLOntology ontology = getOWLModelManager().getActiveOntology();
         OWLDataFactory factory = getOWLModelManager().getOWLDataFactory();
 
@@ -7779,7 +7934,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                             + "For an individual, use its type; for a property, its parent "
                             + "property - both are on the node menu.",
                     "Not two classes", JOptionPane.INFORMATION_MESSAGE);
-            return;
+            return false;
         }
         String sourceLabel = DisplayLabels.forEntity(ontology,
                 factory.getOWLClass(IRI.create(sourceIri)));
@@ -7791,7 +7946,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         RelationDialog.Choice choice = RelationDialog.ask(this, ontology,
                 factory.getOWLClass(IRI.create(sourceIri)), factory.getOWLClass(IRI.create(targetIri)));
         if (choice == null) {
-            return;
+            return false;
         }
 
         List<OWLOntologyChange> changes = new ArrayList<OWLOntologyChange>();
@@ -7806,7 +7961,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             TermMinter minter = afterClaimingARange(
                     TermMinter.forOntologyFile(currentOntologyFile, editorName()), "property");
             if (minter == null) {
-                return;
+                return false;
             }
             IRI propertyIri;
             try {
@@ -7815,10 +7970,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             } catch (IllegalArgumentException invalid) {
                 JOptionPane.showMessageDialog(this, invalid.getMessage(),
                         "Cannot use that name", JOptionPane.WARNING_MESSAGE);
-                return;
+                return false;
             } catch (IdRanges.NoRangeException cannotMint) {
                 explainNoRange(cannotMint.getMessage());
-                return;
+                return false;
             }
             // declare, not EntityFactory.declare: in numeric mode the typed text becomes the
             // rdfs:label, which is the only thing that makes MWO_0001000 readable afterwards.
@@ -7842,7 +7997,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 outsideProfile + "\n\nWrite it anyway?", "Outside the EL profile",
                 JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
                 != JOptionPane.YES_OPTION) {
-            return;
+            return false;
         }
         changes.add(new AddAxiom(ontology, relation));
         // The restriction is asserted about the source class, so the source is what changed.
@@ -7854,6 +8009,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         getOWLModelManager().applyChanges(changes);
         showTheRelationJustDrawn(sourceIri, targetIri, sourceLabel + " to " + targetLabel + " by "
                 + DisplayLabels.forEntity(ontology, property));
+        return true;
     }
 
     /**
