@@ -74,6 +74,9 @@ public class OntoBoardStartup extends OWLEditorKitHook {
                 // What is saved, for a release kept behind to name before it commits (1.155.0).
                 unwatch.add(SavesRecorded.watch(
                         (org.protege.editor.owl.OWLEditorKit) getEditorKit()));
+                // A release Protégé was closed during is said when its project opens (1.157.0).
+                unwatch.add(de.fizkarlsruhe.ise.ontoboard.menu.UnfinishedReleaseNotice.watch(
+                        (org.protege.editor.owl.OWLEditorKit) getEditorKit()));
             }
         } catch (Throwable neverLetThisStopProtege) {
             LOGGER.error("OntoBoard: imports left out by Protégé are not watched for",

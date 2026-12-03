@@ -1,10 +1,19 @@
 package de.fizkarlsruhe.ise.ontoboard.odk;
 
+import com.fasterxml.jackson.core.util.DefaultIndenter;
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -32,6 +41,12 @@ import java.util.TreeSet;
  * does not write them, and the person may save them while it runs. Copies are made with today's
  * dates, so a machine's cleanup of week-old temporary files cannot take them while the release
  * runs.
+ *
+ * <p>While a release has its copy it leaves a mark beside the edit file, {@value #MARK}: its
+ * version, when it started and where the copy is (finding 6 of the 1.156.0 review, N58, 1.157.0).
+ * The release takes it away when it ends, however it ends. A mark found when the project opens
+ * again is a release Protégé was closed during: the copy, opened again from its list of what it
+ * kept, offers the files back.
  */
 public final class ReleaseSnapshot {
 
@@ -49,6 +64,24 @@ public final class ReleaseSnapshot {
     /** Never read, wherever they are: git ignores them and make's clean empties them. */
     private static final Set<String> NEVER =
             new HashSet<String>(Arrays.asList("mirror", "tmp", "target", ".git"));
+
+    /**
+     * The mark of a release under way, beside the edit file (N58, 1.157.0): never kept, compared
+     * or put back, and never committed.
+     */
+    public static final String MARK = ".ontoboard-release-unfinished.json";
+
+    /** In the copy: each kept file's date and path, for a later start to open it again. */
+    static final String KEPT_LIST = ".ontoboard-release-copy.tsv";
+
+    /** The kept list's last line, before the number of files it lists. */
+    private static final String ENDS = "kept\t";
+
+    /** The marks of the releases this Protégé runs now: nothing asks about them. */
+    private static final Set<java.nio.file.Path> RUNNING =
+            Collections.synchronizedSet(new HashSet<java.nio.file.Path>());
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final File root;
     private final File ontology;
@@ -108,6 +141,7 @@ public final class ReleaseSnapshot {
                 }
                 snapshot.kept.add(path);
             }
+            snapshot.writeKeptList();
         } catch (IOException | RuntimeException cannotCopy) {
             snapshot.discard();
             throw cannotCopy;
@@ -180,6 +214,200 @@ public final class ReleaseSnapshot {
         return kept.contains(path) ? new File(folder, path) : null;
     }
 
+    // ------------------------------------------------------------------ the mark (N58, 1.157.0)
+
+    /**
+     * Marks the release this copy was taken for as under way: beside the edit file, a file says
+     * its version, when it started and where this copy is, so that a start after Protégé was
+     * closed during it can say so and offer its files back. Until {@link #unmark} takes the mark
+     * away the release runs, and nothing asks about it.
+     *
+     * @return the mark
+     * @throws IllegalStateException when the copy was taken without the edit file
+     */
+    public File mark(String version, long started) throws IOException {
+        if (editFile == null) {
+            throw new IllegalStateException("The copy was taken without the edit file to mark");
+        }
+        File mark = markBeside(editFile.toFile());
+        RUNNING.add(keyOf(mark));
+        try {
+            Mark.write(mark, version, started, folder, editFile.toFile());
+        } catch (IOException | RuntimeException notWritten) {
+            RUNNING.remove(keyOf(mark));
+            throw notWritten;
+        }
+        return mark;
+    }
+
+    /** The mark beside an edit file, there or not. */
+    public static File markBeside(File editFile) {
+        return new File(editFile.getAbsoluteFile().getParentFile(), MARK);
+    }
+
+    /** Takes a release's mark away, as the release ends however it ends: it runs no longer. */
+    public static void unmark(File mark) {
+        try {
+            Files.deleteIfExists(mark.toPath());
+        } catch (IOException | RuntimeException cannotDelete) {
+            mark.deleteOnExit();
+        }
+        RUNNING.remove(keyOf(mark));
+    }
+
+    /** Whether the release that wrote the mark runs in this Protégé now. */
+    public static boolean isRunning(File mark) {
+        return RUNNING.contains(keyOf(mark));
+    }
+
+    private static java.nio.file.Path keyOf(File mark) {
+        return mark.getAbsoluteFile().toPath().normalize();
+    }
+
+    /**
+     * A release's copy, opened again by a later start from its list of what it kept and when each
+     * file had last changed. Null when it is gone or no longer whole - the system cleans its
+     * temporary folder - as a copy that lost files would put back too little, and take a file it
+     * no longer holds for one the run made, and delete it.
+     *
+     * @param folder the copy, as the release's mark names it
+     */
+    public static ReleaseSnapshot reopen(File projectRoot, File srcOntology, File editFile,
+            File folder) {
+        File list = new File(folder, KEPT_LIST);
+        if (!list.isFile()) {
+            return null;
+        }
+        ReleaseSnapshot snapshot = new ReleaseSnapshot(projectRoot, srcOntology, folder,
+                editFile);
+        try {
+            List<String> lines = Files.readAllLines(list.toPath(), StandardCharsets.UTF_8);
+            // The list ends with how many files it lists: one cut short is not whole.
+            int listed = lines.size() - 1;
+            if (listed < 0 || !lines.get(listed).equals(ENDS + listed)) {
+                return null;
+            }
+            for (String line : lines.subList(0, listed)) {
+                int tab = line.indexOf('\t');
+                if (tab <= 0 || !new File(folder, line.substring(tab + 1)).isFile()) {
+                    return null;
+                }
+                String path = line.substring(tab + 1);
+                snapshot.kept.add(path);
+                snapshot.dates.put(path, java.nio.file.attribute.FileTime.fromMillis(
+                        Long.parseLong(line.substring(0, tab))));
+            }
+        } catch (IOException | RuntimeException notWhole) {
+            return null;
+        }
+        return snapshot;
+    }
+
+    /** Writes the copy's list of what it kept, each with its date; its last line, how many. */
+    private void writeKeptList() throws IOException {
+        StringBuilder lines = new StringBuilder();
+        for (String path : kept) {
+            lines.append(dates.get(path).toMillis()).append('\t').append(path).append('\n');
+        }
+        lines.append(ENDS).append(kept.size()).append('\n');
+        Files.write(new File(folder, KEPT_LIST).toPath(),
+                lines.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** What a release's mark says: its version, when it began, its copy, and the edit file. */
+    public static final class Mark {
+        /** What the mark says of itself, to whoever opens it. */
+        private static final String ABOUT = "OntoBoard: a release of this project began and "
+                + "has not finished. The release takes this file away when it ends; if Protégé "
+                + "was closed during it, OntoBoard asks about it when the project opens again.";
+
+        private final File file;
+        private final String version;
+        private final long started;
+        private final File copy;
+        private final File editFile;
+
+        private Mark(File file, String version, long started, File copy, File editFile) {
+            this.file = file;
+            this.version = version;
+            this.started = started;
+            this.copy = copy;
+            this.editFile = editFile;
+        }
+
+        /**
+         * Writes a mark: UTF-8, LF. The edit file by its name, as it is beside the mark; the copy
+         * by its whole path, in the system's temporary folder.
+         */
+        public static void write(File file, String version, long started, File copy,
+                File editFile) throws IOException {
+            ObjectNode root = MAPPER.createObjectNode();
+            root.put("about", ABOUT);
+            root.put("version", version);
+            root.put("started", OffsetDateTime.ofInstant(Instant.ofEpochMilli(started),
+                    ZoneId.systemDefault()).toString());
+            root.put("copy", copy.getAbsolutePath());
+            root.put("editFile", editFile.getName());
+            DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
+            printer.indentObjectsWith(new DefaultIndenter("  ", "\n"));
+            Files.write(file.toPath(), (MAPPER.writer(printer).writeValueAsString(root) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+
+        /**
+         * The mark in the file; null when there is none.
+         *
+         * @throws IOException when there is one, and it cannot be read
+         */
+        public static Mark read(File file) throws IOException {
+            if (!file.isFile()) {
+                return null;
+            }
+            JsonNode root = MAPPER.readTree(file);
+            for (String field : new String[] {"version", "started", "copy", "editFile"}) {
+                if (root == null || !root.path(field).isTextual()
+                        || root.path(field).asText().isEmpty()) {
+                    throw new IOException(file.getName() + " says no " + field);
+                }
+            }
+            try {
+                return new Mark(file, root.path("version").asText(),
+                        OffsetDateTime.parse(root.path("started").asText()).toInstant()
+                                .toEpochMilli(),
+                        new File(root.path("copy").asText()),
+                        new File(file.getAbsoluteFile().getParentFile(),
+                                root.path("editFile").asText()));
+            } catch (java.time.format.DateTimeParseException notATime) {
+                throw new IOException(file.getName() + " says no time it began", notATime);
+            }
+        }
+
+        /** The mark's file. */
+        public File file() {
+            return file;
+        }
+
+        /** The version the release was making. */
+        public String version() {
+            return version;
+        }
+
+        /** When the release began, as the system's clock counts. */
+        public long started() {
+            return started;
+        }
+
+        /** Where the release kept its copy of what it may rewrite. */
+        public File copy() {
+            return copy;
+        }
+
+        /** The project's edit file, beside the mark. */
+        public File editFile() {
+            return editFile;
+        }
+    }
+
     // ------------------------------------------------------------------ where a release writes
 
     private List<File> candidates() {
@@ -199,6 +427,7 @@ public final class ReleaseSnapshot {
             }
         }
         found.removeIf(this::thePersons);
+        found.removeIf(ReleaseSnapshot::ours);
         Collections.sort(found);
         return found;
     }
@@ -216,6 +445,11 @@ public final class ReleaseSnapshot {
         String name = file.getName();
         return name.endsWith(".ontoboard.json") || name.endsWith(".ontoboard-look.json")
                 || name.endsWith(".ontoboard-built.json");
+    }
+
+    /** OntoBoard's own files of a release: its mark, and a copy's list. Never a release's. */
+    private static boolean ours(File file) {
+        return file.getName().equals(MARK) || file.getName().equals(KEPT_LIST);
     }
 
     private static void filesIn(File folder, boolean whole, List<File> found) {

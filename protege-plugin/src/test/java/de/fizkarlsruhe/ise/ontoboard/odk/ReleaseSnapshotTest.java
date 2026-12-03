@@ -173,6 +173,63 @@ class ReleaseSnapshotTest {
         }
     }
 
+    /**
+     * N58 (1.157.0): a later start opens the copy again from its list - what it kept, and when
+     * each file had last changed - and puts back as the release would have, dates and all.
+     */
+    @Test
+    void aCopyIsOpenedAgainFromItsList() throws IOException {
+        File module = new File(ontology, "imports/bfo_import.owl");
+        FileTime then = FileTime.fromMillis(System.currentTimeMillis() - 3L * 24 * 3600 * 1000);
+        Files.setLastModifiedTime(module.toPath(), then);
+        File edit = new File(ontology, "egg-edit.owl");
+        ReleaseSnapshot taken = ReleaseSnapshot.take(root, ontology, edit);
+        try {
+            write(module, "bfo module, refreshed");
+            write(new File(root, "egg.obo"), "format-version: 1.2");
+
+            ReleaseSnapshot again = ReleaseSnapshot.reopen(root, ontology, edit, taken.folder());
+
+            assertEquals(relative(taken.changed()), relative(again.changed()));
+            again.restore();
+            assertEquals("bfo module, old", read(module));
+            assertEquals(then.toMillis(), Files.getLastModifiedTime(module.toPath()).toMillis(),
+                    "with the date it had");
+            assertFalse(new File(root, "egg.obo").exists(), "a file the run made is gone");
+        } finally {
+            taken.discard();
+        }
+    }
+
+    /**
+     * N58: a copy the system's cleanup took a file from is not opened again - it would put back
+     * too little, and take the file it lost for one the run made, and delete it - nor is one whose
+     * list is cut short.
+     */
+    @Test
+    void aCopyThatIsNotWholeIsNotOpenedAgain() throws IOException {
+        File edit = new File(ontology, "egg-edit.owl");
+        ReleaseSnapshot taken = ReleaseSnapshot.take(root, ontology, edit);
+        try {
+            File list = new File(taken.folder(), ReleaseSnapshot.KEPT_LIST);
+            List<String> lines = Files.readAllLines(list.toPath(), StandardCharsets.UTF_8);
+            Files.write(list.toPath(), lines.subList(0, lines.size() - 1), StandardCharsets.UTF_8);
+            org.junit.jupiter.api.Assertions.assertNull(
+                    ReleaseSnapshot.reopen(root, ontology, edit, taken.folder()),
+                    "its list cut short");
+
+            Files.write(list.toPath(), lines, StandardCharsets.UTF_8);
+            org.junit.jupiter.api.Assertions.assertNotNull(
+                    ReleaseSnapshot.reopen(root, ontology, edit, taken.folder()), "whole again");
+            Files.delete(new File(taken.folder(), "src/ontology/imports/iao_import.owl").toPath());
+            org.junit.jupiter.api.Assertions.assertNull(
+                    ReleaseSnapshot.reopen(root, ontology, edit, taken.folder()),
+                    "a file it kept gone");
+        } finally {
+            taken.discard();
+        }
+    }
+
     private List<String> relative(List<File> files) {
         List<String> names = new ArrayList<String>();
         for (File file : files) {

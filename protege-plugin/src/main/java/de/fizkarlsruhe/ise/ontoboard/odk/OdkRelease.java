@@ -766,6 +766,21 @@ public final class OdkRelease {
      */
     static Outcome run(Request request, Odk odk, ProcessRunner.Runner git, Asks asks,
             Verdicts verdicts) {
+        // N58 (1.157.0): the mark the release leaves beside the edit file while it has its copy,
+        // taken away however it ends. Only Protégé closing during the release leaves it, for the
+        // next start to ask about.
+        File[] mark = new File[1];
+        try {
+            return run(request, odk, git, asks, verdicts, mark);
+        } finally {
+            if (mark[0] != null) {
+                ReleaseSnapshot.unmark(mark[0]);
+            }
+        }
+    }
+
+    private static Outcome run(Request request, Odk odk, ProcessRunner.Runner git, Asks asks,
+            Verdicts verdicts, File[] mark) {
         // What is saved in the project from now on is said before the commit (1.155.0, I3).
         long started = System.currentTimeMillis();
         Log log = new Log();
@@ -870,6 +885,17 @@ public final class OdkRelease {
         } catch (IOException | RuntimeException cannotKeep) {
             log.warn("No copy of the files the release may rewrite could be kept ("
                     + cannotKeep.getMessage() + "), so if it stops they cannot be put back.");
+        }
+        // N58 (1.157.0): with its copy, the release's mark - for a start after Protégé was closed
+        // during it to say so, and offer the files back.
+        if (snapshot != null) {
+            try {
+                mark[0] = snapshot.mark(version, started);
+            } catch (IOException | RuntimeException cannotMark) {
+                log.warn("The release could not leave its mark beside the edit file ("
+                        + cannotMark.getMessage() + "): if Protégé is closed during it, the next "
+                        + "start will not say what its run changed.");
+            }
         }
         ProcessRunner.Outcome built = null;
         int runsDone = 0;
