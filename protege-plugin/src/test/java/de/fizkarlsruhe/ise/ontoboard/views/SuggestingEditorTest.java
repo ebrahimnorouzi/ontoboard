@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetSuggestions;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetTableModel;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
@@ -129,10 +130,13 @@ class SuggestingEditorTest {
     }
 
     /** Starts editing a cell and types into it, as a person does. */
-    private SuggestingEditor typing(int row, int column, String typed) throws Exception {
+    @SuppressWarnings("unchecked")
+    private SuggestingEditor<SheetSuggestions.Suggestion> typing(int row, int column,
+            String typed) throws Exception {
         return onTheEventThread(() -> {
             assertTrue(table.editCellAt(row, column));
-            SuggestingEditor editor = (SuggestingEditor) table.getCellEditor();
+            SuggestingEditor<SheetSuggestions.Suggestion> editor =
+                    (SuggestingEditor<SheetSuggestions.Suggestion>) table.getCellEditor();
             editor.field().setText(typed);
             return editor;
         });
@@ -154,7 +158,7 @@ class SuggestingEditorTest {
 
     @Test
     void typingShowsSuggestionsWithoutEnter() throws Exception {
-        SuggestingEditor editor = typing(0, KIND, "piz");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, KIND, "piz");
 
         onTheEventThread(() -> {
             assertTrue(editor.listShowing(), "the list follows the typing");
@@ -167,7 +171,7 @@ class SuggestingEditorTest {
 
     @Test
     void nothingIsSelectedUntilAPersonMoves() throws Exception {
-        SuggestingEditor editor = typing(0, TOPPINGS, "ma");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, TOPPINGS, "ma");
 
         onTheEventThread(() -> {
             assertEquals(-1, editor.list().getSelectedIndex());
@@ -179,7 +183,7 @@ class SuggestingEditorTest {
 
     @Test
     void enterTakesTheSelectedLine() throws Exception {
-        SuggestingEditor editor = typing(0, TOPPINGS, "ma");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, TOPPINGS, "ma");
 
         onTheEventThread(() -> {
             assertEquals("tomato", editor.list().getModel().getElementAt(0).label(),
@@ -193,20 +197,56 @@ class SuggestingEditorTest {
         assertEquals("tomato", cell("pizzas", 3, TOPPINGS + 1));
     }
 
+    /** The only line shown is taken once a person moves to it (1.157.0's review, finding 6). */
     @Test
-    void enterTakesTheOnlyLine() throws Exception {
-        SuggestingEditor editor = typing(1, TOPPINGS, "mozz");
+    void downThenEnterTakesTheOnlyLine() throws Exception {
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(1, TOPPINGS, "mozz");
 
         onTheEventThread(() -> {
+            press(editor.field(), KeyEvent.VK_DOWN);
             press(editor.field(), KeyEvent.VK_ENTER);
             return null;
         });
         assertEquals("mozzarella", cell("pizzas", 4, TOPPINGS + 1));
     }
 
+    /**
+     * 1.157.0's review, finding 6: Enter took the only line shown, though nobody chose it. A
+     * person types "Rome", a new individual; the one name like it, "Romeo's", is shown and not
+     * selected; Enter wrote "Romeo's", and the build linked the wrong individual without a word.
+     */
+    @Test
+    void enterKeepsTheTextThoughOneLineIsShown() throws Exception {
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(1, TOPPINGS, "mozz");
+
+        onTheEventThread(() -> {
+            assertEquals(1, editor.list().getModel().getSize(), "one line is shown");
+            assertEquals(-1, editor.list().getSelectedIndex(), "and nobody chose it");
+            press(editor.field(), KeyEvent.VK_ENTER);
+            assertFalse(table.isEditing());
+            return null;
+        });
+        assertEquals("mozz", cell("pizzas", 4, TOPPINGS + 1));
+    }
+
+    /** Finding 6: Tab, as Enter, keeps the text as typed, and moves on. */
+    @Test
+    void tabKeepsTheTextThoughOneLineIsShown() throws Exception {
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(1, TOPPINGS, "mozz");
+
+        onTheEventThread(() -> {
+            assertEquals(1, editor.list().getModel().getSize(), "one line is shown");
+            press(editor.field(), KeyEvent.VK_TAB);
+            assertFalse(table.isEditing(), "moved on");
+            assertFalse(editor.listShowing());
+            return null;
+        });
+        assertEquals("mozz", cell("pizzas", 4, TOPPINGS + 1));
+    }
+
     @Test
     void enterWithSeveralKeepsTheText() throws Exception {
-        SuggestingEditor editor = typing(2, TOPPINGS, "ma");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(2, TOPPINGS, "ma");
 
         onTheEventThread(() -> {
             press(editor.field(), KeyEvent.VK_ENTER);
@@ -217,7 +257,7 @@ class SuggestingEditorTest {
 
     @Test
     void escapeClosesTheListThenCancels() throws Exception {
-        SuggestingEditor editor = typing(0, KIND, "piz");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, KIND, "piz");
 
         onTheEventThread(() -> {
             press(editor.field(), KeyEvent.VK_ESCAPE);
@@ -232,7 +272,7 @@ class SuggestingEditorTest {
 
     @Test
     void aSharedLabelIsWrittenAsItsCurie() throws Exception {
-        SuggestingEditor editor = typing(0, TOPPINGS, "b");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, TOPPINGS, "b");
 
         onTheEventThread(() -> {
             press(editor.field(), KeyEvent.VK_DOWN);
@@ -245,7 +285,7 @@ class SuggestingEditorTest {
 
     @Test
     void theListNeverTakesTheFocus() throws Exception {
-        SuggestingEditor editor = typing(0, KIND, "piz");
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, KIND, "piz");
 
         onTheEventThread(() -> {
             assertFalse(editor.popup().getFocusableWindowState(),

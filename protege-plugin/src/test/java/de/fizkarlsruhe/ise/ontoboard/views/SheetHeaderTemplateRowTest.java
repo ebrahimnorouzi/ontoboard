@@ -150,6 +150,8 @@ class SheetHeaderTemplateRowTest {
     void choosingAPropertyWritesTheSpec() throws Exception {
         SuggestingEditor<?> editor = typingInRowTwo(VALUE, "I deno");
         onTheEventThread(() -> {
+            // The only line is taken once a person moves to it (1.157.0's review, finding 6).
+            press(editor.field(), KeyEvent.VK_DOWN);
             press(editor.field(), KeyEvent.VK_ENTER);
             return null;
         });

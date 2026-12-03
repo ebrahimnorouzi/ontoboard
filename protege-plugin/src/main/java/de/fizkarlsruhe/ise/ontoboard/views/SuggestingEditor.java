@@ -47,15 +47,17 @@ import javax.swing.table.TableCellEditor;
  *
  * <ul>
  *   <li>Nothing is selected until a person moves to a line (D5).</li>
- *   <li>Down and Up move; Enter takes the selected line, or the only one, or else keeps the text
- *       as typed, as a plain cell does; Tab does the same and moves on.</li>
+ *   <li>Down and Up move; Enter takes the line a person moved to, or else keeps the text as
+ *       typed, as a plain cell does - even when one line is shown, since nobody chose it: a new
+ *       individual typed as "Rome" is not "Romeo's", the one name like it (1.157.0's review,
+ *       finding 6). Tab does the same and moves on.</li>
  *   <li>Escape closes the list; a second Escape cancels the edit.</li>
  *   <li>The list is a window that cannot take the focus, so every key stays with the cell.</li>
  *   <li>Where a refresh is slow - a large ontology - the next one waits for a pause in the
  *       typing, as F1's chooser does above 5,000 terms.</li>
  * </ul>
  */
-public final class SuggestingEditor extends AbstractCellEditor implements TableCellEditor {
+public final class SuggestingEditor<T> extends AbstractCellEditor implements TableCellEditor {
 
     private static final long serialVersionUID = 1L;
 
@@ -66,12 +68,65 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
     private static final int PAUSE_MILLIS = 150;
     private static final int WIDEST = 560;
 
-    private final transient Function<String, List<SheetSuggestions.Suggestion>> suggest;
+    /**
+     * What a list offers for what was typed, how each of its lines reads, and what choosing one
+     * writes into the cell (1.157.0: a cell's terms, and the template row's forms and properties).
+     */
+    public interface Offers<T> {
+        /** The lines for what was typed: at most {@link SuggestingEditor#MOST} or so. */
+        List<T> offer(String typed);
+
+        /** The line's first words, in black. */
+        String label(T line);
+
+        /** The rest of the line, in grey. */
+        String grey(T line);
+
+        /** Its tooltip; null for none. */
+        String why(T line);
+
+        /** What choosing it writes into the cell, given what was typed there. */
+        String written(T line, String typed);
+    }
+
+    /** A sheet cell's: the terms {@link SheetSuggestions} offers for its column. */
+    public static SuggestingEditor<SheetSuggestions.Suggestion> forCells(
+            final Function<String, List<SheetSuggestions.Suggestion>> suggest) {
+        return new SuggestingEditor<SheetSuggestions.Suggestion>(
+                new Offers<SheetSuggestions.Suggestion>() {
+                    @Override
+                    public List<SheetSuggestions.Suggestion> offer(String typed) {
+                        return suggest.apply(typed);
+                    }
+
+                    @Override
+                    public String label(SheetSuggestions.Suggestion line) {
+                        return line.label();
+                    }
+
+                    @Override
+                    public String grey(SheetSuggestions.Suggestion line) {
+                        return " - " + line.kind().said() + " - " + line.source()
+                                + (line.fits() ? " - fits" : "")
+                                + (line.why() == null ? "" : " - written as " + line.written());
+                    }
+
+                    @Override
+                    public String why(SheetSuggestions.Suggestion line) {
+                        return line.why();
+                    }
+
+                    @Override
+                    public String written(SheetSuggestions.Suggestion line, String typed) {
+                        return line.written();
+                    }
+                });
+    }
+
+    private final transient Offers<T> offers;
     private final JTextField field = new JTextField();
-    private final DefaultListModel<SheetSuggestions.Suggestion> lines =
-            new DefaultListModel<SheetSuggestions.Suggestion>();
-    private final JList<SheetSuggestions.Suggestion> list =
-            new JList<SheetSuggestions.Suggestion>(lines);
+    private final DefaultListModel<T> lines = new DefaultListModel<T>();
+    private final JList<T> list = new JList<T>(lines);
     private final JScrollPane scroll = new JScrollPane(list);
     private final Timer pause;
     private JWindow popup;
@@ -81,9 +136,9 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
     private boolean quiet;
     private long lastMillis;
 
-    /** @param suggest what the cell offers for what was typed, at most {@link #MOST} */
-    public SuggestingEditor(Function<String, List<SheetSuggestions.Suggestion>> suggest) {
-        this.suggest = suggest;
+    /** @param offers what the list offers, and what choosing a line writes */
+    public SuggestingEditor(Offers<T> offers) {
+        this.offers = offers;
         field.setBorder(BorderFactory.createEmptyBorder(0, 3, 0, 3));
         // Tab is the cell's to handle - take what is selected, then move on - not the focus
         // manager's, which would carry the focus out of the table.
@@ -154,7 +209,7 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
         // What the cells offer is built - or read again after an edit - here, as the edit
         // starts, so that the pause below is decided by how long a search takes, not by the
         // one building.
-        suggest.apply("");
+        offers.offer("");
         lastMillis = 0;
         quietly(value == null ? "" : value.toString());
         return field;
@@ -235,7 +290,7 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
     private void tab() {
         int chosen = chosenLine();
         if (chosen >= 0) {
-            quietly(lines.get(chosen).written());
+            quietly(offers.written(lines.get(chosen), field.getText()));
         }
         hide();
         Action next = table == null ? null : table.getActionMap().get("selectNextColumnCell");
@@ -254,17 +309,19 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
         }
     }
 
-    /** The line a person chose, or the only one shown; -1 for none. */
+    /**
+     * The line a person moved to; -1 for none. The only line shown was taken too, though nobody
+     * chose it, and wrote an existing name over a new one (1.157.0's review, finding 6).
+     */
     private int chosenLine() {
         if (!listShowing()) {
             return -1;
         }
-        int selected = list.getSelectedIndex();
-        return selected >= 0 ? selected : lines.getSize() == 1 ? 0 : -1;
+        return list.getSelectedIndex();
     }
 
     private void take(int index) {
-        quietly(lines.get(index).written());
+        quietly(offers.written(lines.get(index), field.getText()));
         stopCellEditing();
     }
 
@@ -281,17 +338,11 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
 
     private void refresh() {
         pause.stop();
-        if (field.getText().trim().isEmpty()) {
-            // Nothing typed offers nothing, without asking.
-            lines.clear();
-            hide();
-            return;
-        }
         long started = System.nanoTime();
-        List<SheetSuggestions.Suggestion> found = suggest.apply(field.getText());
+        List<T> found = offers.offer(field.getText());
         lastMillis = (System.nanoTime() - started) / 1000000;
         lines.clear();
-        for (SheetSuggestions.Suggestion each : found) {
+        for (T each : found) {
             lines.addElement(each);
         }
         list.clearSelection();
@@ -354,31 +405,28 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
         }
     }
 
-    /** One line: the label, then the kind and where it comes from, in grey. */
-    private static final class Line extends DefaultListCellRenderer {
+    /** One line: its label, then the rest in grey; its reason as the tooltip. */
+    private final class Line extends DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
 
         @Override
+        @SuppressWarnings("unchecked")
         public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                 boolean selected, boolean focused) {
             JLabel shown = (JLabel) super.getListCellRendererComponent(list, value, index,
                     selected, focused);
-            if (value instanceof SheetSuggestions.Suggestion) {
-                SheetSuggestions.Suggestion each = (SheetSuggestions.Suggestion) value;
-                String grey = " - " + each.kind().said() + " - " + each.source()
-                        + (each.fits() ? " - fits" : "")
-                        + (each.why() == null ? "" : " - written as " + each.written());
-                shown.setText("<html>" + escape(each.label()) + "<font color='"
-                        + (selected ? "#e0e0e0" : "#808080") + "'>" + escape(grey)
-                        + "</font></html>");
-                shown.setToolTipText(each.why());
-            }
+            T line = (T) value;
+            shown.setText("<html>" + escape(offers.label(line)) + "<font color='"
+                    + (selected ? "#e0e0e0" : "#808080") + "'>" + escape(offers.grey(line))
+                    + "</font></html>");
+            shown.setToolTipText(offers.why(line));
             return shown;
         }
+    }
 
-        private static String escape(String text) {
-            return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-        }
+    private static String escape(String text) {
+        return text == null ? "" : text.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;");
     }
 
     // ---------------------------------------------------------------- for tests
@@ -387,8 +435,14 @@ public final class SuggestingEditor extends AbstractCellEditor implements TableC
         return field;
     }
 
-    JList<SheetSuggestions.Suggestion> list() {
+    JList<T> list() {
         return list;
+    }
+
+    /** A line's text as a person reads it: the label and the grey rest. */
+    String lineAt(int index) {
+        T line = lines.get(index);
+        return offers.label(line) + offers.grey(line);
     }
 
     boolean listShowing() {
