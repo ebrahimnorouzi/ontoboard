@@ -226,10 +226,24 @@ public final class CanvasLegend {
     public static final class Namespace {
         private final String prefix;
         private final String colour;
+        private final String fill;
 
         Namespace(String prefix, String colour) {
+            this(prefix, colour, "#FFFFFF");
+        }
+
+        Namespace(String prefix, String colour, String fill) {
             this.prefix = prefix;
             this.colour = colour;
+            this.fill = fill;
+        }
+
+        /**
+         * {@code #RRGGBB}: the namespace's fill while the board fills by namespace, else white
+         * (1.157.0, H6).
+         */
+        public String getFill() {
+            return fill;
         }
 
         /** The namespace, as the board knows it - a prefix, or the IRI when there is no prefix. */
@@ -263,6 +277,41 @@ public final class CanvasLegend {
      */
     public static List<Namespace> namespaces(Map<String, String> prefixColours) {
         return namespaces(prefixColours, null);
+    }
+
+    /** A namespace chip's outline while boxes are outlined by their kind (1.157.0, H6). */
+    public static final String NO_NAMESPACE_OUTLINE = "#8A939C";
+
+    /**
+     * The same, drawn as a board in this look draws its namespaces (1.157.0, H6): each chip
+     * outlined in its namespace's colour while outlines go by namespace, else in
+     * {@link #NO_NAMESPACE_OUTLINE}; filled with its namespace's fill - one somebody chose, or the
+     * outline's tint - while fills go by namespace, else white. None when neither goes by
+     * namespace: the board then says nothing by namespace.
+     *
+     * @param keptFills the fills somebody chose, by namespace; null for none
+     */
+    public static List<Namespace> namespaces(Map<String, String> outlines,
+            Map<String, String> prefixByNamespace, BoardLook look, Map<String, String> keptFills) {
+        boolean byOutline = !"kind".equals(look.get(BoardLook.OUTLINE_BY));
+        boolean byFill = "namespace".equals(look.get(BoardLook.FILL_BY));
+        List<Namespace> rows = new ArrayList<Namespace>();
+        if (outlines == null || !byOutline && !byFill) {
+            return rows;
+        }
+        for (Map.Entry<String, String> assigned : new TreeMap<String, String>(outlines).entrySet()) {
+            if (assigned.getKey() == null || assigned.getValue() == null
+                    || assigned.getKey().trim().isEmpty()) {
+                continue;
+            }
+            String prefix = prefixByNamespace == null ? null : prefixByNamespace.get(assigned.getKey());
+            String kept = keptFills == null ? null : keptFills.get(assigned.getKey());
+            rows.add(new Namespace(
+                    prefix == null || prefix.trim().isEmpty() ? assigned.getKey() : prefix + ":",
+                    byOutline ? assigned.getValue() : NO_NAMESPACE_OUTLINE,
+                    !byFill ? "#FFFFFF" : kept != null ? kept : PrefixColours.tintOf(assigned.getValue())));
+        }
+        return rows;
     }
 
     /**

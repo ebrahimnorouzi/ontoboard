@@ -238,10 +238,11 @@ public final class LegendLayout {
             shapes.add(text(PADDING, y + HEADING_SIZE, "Namespaces", HEADING_SIZE, true, MUTED));
             y += HEADING_HEIGHT;
             for (CanvasLegend.Namespace namespace : namespaces) {
-                // A chip rather than a swatch: the namespace colour is an outline on the board,
-                // and a filled box here would read as a fill there.
+                // A chip drawn as the board draws the namespace: outlined in its colour, and
+                // filled only when the board fills by namespace (1.157.0, H6).
                 shapes.add(new Shape(Shape.Kind.RECT, PADDING, y + 3, 14, 14,
-                        "#FFFFFF", namespace.getColour(), false, 100, true, null, 0, false));
+                        namespace.getFill(), namespace.getColour(), false, 100, true, null, 0,
+                        false));
                 shapes.add(text(PADDING + SWATCH_WIDTH, y + 14, namespace.getPrefix(), TEXT_SIZE,
                         false, INK));
                 y += ROW_HEIGHT;

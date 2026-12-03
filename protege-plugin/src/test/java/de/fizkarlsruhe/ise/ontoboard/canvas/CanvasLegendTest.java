@@ -331,4 +331,46 @@ class CanvasLegendTest {
                             + "legendColoursMatchTheStylesheet: " + entry.getLabel());
         }
     }
+
+    /**
+     * The key's namespace chips are drawn as the board draws the namespaces (1.157.0, H6): filled
+     * with each one's fill when boxes are filled by namespace - a kept fill, or its tint - and
+     * outlined in its colour while outlines go by namespace too.
+     */
+    @Test
+    void aNamespacesChipIsFilledWhenTheFillIsByNamespace() {
+        Map<String, String> outlines = new java.util.LinkedHashMap<String, String>();
+        outlines.put("http://example.org/a#", "#2B7FD4");
+        outlines.put("http://example.org/b#", "#7B3FA0");
+        Map<String, String> kept = new java.util.HashMap<String, String>();
+        kept.put("http://example.org/b#", "#FFEEDD");
+        BoardLook look = BoardLook.defaults().with(BoardLook.FILL_BY, "namespace");
+
+        List<CanvasLegend.Namespace> rows = CanvasLegend.namespaces(outlines, null, look, kept);
+
+        assertEquals(2, rows.size());
+        assertEquals("#2B7FD4", rows.get(0).getColour());
+        assertEquals(PrefixColours.tintOf("#2B7FD4"), rows.get(0).getFill());
+        assertEquals("#FFEEDD", rows.get(1).getFill());
+    }
+
+    /**
+     * Outlined by kind, a namespace's chip has no namespace outline; and when neither the outline
+     * nor the fill goes by namespace, the board says nothing by namespace, and the key has no
+     * namespaces to list.
+     */
+    @Test
+    void theKeysNamespacesFollowWhatTheBoardColoursByNamespace() {
+        Map<String, String> outlines = java.util.Collections.singletonMap("http://example.org/a#",
+                "#2B7FD4");
+        BoardLook byKind = BoardLook.defaults().with(BoardLook.OUTLINE_BY, "kind");
+
+        List<CanvasLegend.Namespace> filled = CanvasLegend.namespaces(outlines, null,
+                byKind.with(BoardLook.FILL_BY, "namespace"), null);
+        assertEquals(CanvasLegend.NO_NAMESPACE_OUTLINE, filled.get(0).getColour());
+        assertEquals(PrefixColours.tintOf("#2B7FD4"), filled.get(0).getFill());
+        assertTrue(CanvasLegend.namespaces(outlines, null, byKind, null).isEmpty());
+        assertEquals("#FFFFFF", CanvasLegend.namespaces(outlines, null, BoardLook.defaults(), null)
+                .get(0).getFill(), "today's key: outlined, unfilled");
+    }
 }

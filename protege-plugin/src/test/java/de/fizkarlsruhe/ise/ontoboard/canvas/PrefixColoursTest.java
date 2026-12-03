@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class PrefixColoursTest {
@@ -123,5 +126,74 @@ class PrefixColoursTest {
             String colour = colours.colourFor("http://example.org/ns" + i + "#Thing");
             assertTrue(colour.matches("#[0-9A-Fa-f]{6}"), "not a hex colour: " + colour);
         }
+    }
+
+    /**
+     * Each outline has its light tint, for a box filled by its namespace (1.157.0, H6): the outline
+     * mixed with 88 % white, so the five stay as far apart as their outlines are.
+     */
+    @Test
+    void eachOutlineHasItsTint() {
+        assertEquals("#E6F0FA", PrefixColours.tintOf("#2B7FD4"));
+        Set<String> tints = new HashSet<String>();
+        for (String outline : PrefixColours.palette()) {
+            tints.add(PrefixColours.tintOf(outline));
+        }
+        assertEquals(5, tints.size(), tints.toString());
+    }
+
+    /** The board's 13 px bold text, #1A1D21, keeps a contrast of 4.5:1 or more on every tint. */
+    @Test
+    void everyTintKeepsDarkTextReadable() {
+        for (String outline : PrefixColours.palette()) {
+            double contrast = contrast(PrefixColours.tintOf(outline), "#1A1D21");
+            assertTrue(contrast >= 4.5, outline + "'s tint gives " + contrast);
+        }
+    }
+
+    /** A fill somebody chose for a namespace wins over its tint; the others keep theirs. */
+    @Test
+    void aKeptFillWins() {
+        Map<String, String> fills = new HashMap<String, String>();
+        fills.put("http://example.org/a#", "#FFEEDD");
+        PrefixColours colours = new PrefixColours(new HashMap<String, String>(), fills);
+
+        assertEquals("#FFEEDD", colours.fillFor("http://example.org/a#Pizza"));
+        assertEquals(PrefixColours.tintOf(colours.colourFor("http://example.org/b#Base")),
+                colours.fillFor("http://example.org/b#Base"));
+    }
+
+    /**
+     * A namespace's fill is the same on every board, as its outline is, and is not written down:
+     * only one somebody chose is kept.
+     */
+    @Test
+    void aNamespacesFillIsStable() {
+        Map<String, String> fills = new HashMap<String, String>();
+        String one = new PrefixColours(new HashMap<String, String>(), fills)
+                .fillFor("http://purl.obolibrary.org/obo/BFO_0000001");
+        String two = new PrefixColours(new HashMap<String, String>(),
+                new HashMap<String, String>()).fillFor("http://purl.obolibrary.org/obo/BFO_0000040");
+
+        assertEquals(one, two);
+        assertTrue(fills.isEmpty(), "nothing chosen, nothing kept: " + fills);
+    }
+
+    /** WCAG's contrast ratio of two colours. */
+    private static double contrast(String one, String other) {
+        double a = luminance(one);
+        double b = luminance(other);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+
+    private static double luminance(String hex) {
+        java.awt.Color colour = java.awt.Color.decode(hex);
+        double[] channels = {colour.getRed() / 255.0, colour.getGreen() / 255.0,
+            colour.getBlue() / 255.0};
+        for (int i = 0; i < 3; i++) {
+            channels[i] = channels[i] <= 0.03928 ? channels[i] / 12.92
+                    : Math.pow((channels[i] + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
     }
 }

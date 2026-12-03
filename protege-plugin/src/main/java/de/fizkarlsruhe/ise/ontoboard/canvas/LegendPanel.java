@@ -46,6 +46,15 @@ public final class LegendPanel extends JPanel {
 
     /** The key of a board drawn in this look (1.155.0), with its namespaces' colours. */
     public LegendPanel(java.util.Map<String, String> prefixColours, BoardLook look) {
+        this(CanvasLegend.namespaces(prefixColours), look);
+    }
+
+    /**
+     * The key of a board drawn in this look, with the namespaces on it as the board draws them
+     * (1.157.0, H6): see {@link CanvasLegend#namespaces(java.util.Map, java.util.Map, BoardLook,
+     * java.util.Map)}.
+     */
+    public LegendPanel(java.util.List<CanvasLegend.Namespace> namespaces, BoardLook look) {
         super(new GridBagLayout());
         setBorder(BorderFactory.createEmptyBorder(4, 4, 8, 4));
 
@@ -78,8 +87,6 @@ public final class LegendPanel extends JPanel {
         // The channel that was missing. Every node is outlined in a colour derived from its
         // namespace, and until this section existed the key never said so - so a purple outline
         // next to the purple "Individual" swatch read as "individual".
-        java.util.List<CanvasLegend.Namespace> namespaces =
-                CanvasLegend.namespaces(prefixColours);
         if (!namespaces.isEmpty()) {
             at.gridx = 0;
             at.gridwidth = 2;
@@ -88,12 +95,16 @@ public final class LegendPanel extends JPanel {
             at.gridwidth = 1;
             for (CanvasLegend.Namespace namespace : namespaces) {
                 at.gridx = 0;
-                add(new JLabel(new NamespaceIcon(namespace.getColour())), at);
+                add(new JLabel(new NamespaceIcon(namespace.getColour(), namespace.getFill())), at);
                 at.gridx = 1;
                 JLabel label = new JLabel(namespace.getPrefix());
+                boolean outlined = !CanvasLegend.NO_NAMESPACE_OUTLINE.equals(namespace.getColour());
+                boolean filled = !"#FFFFFF".equalsIgnoreCase(namespace.getFill());
                 label.setToolTipText("<html><body style='width:280px'>Every term in this namespace "
-                        + "is outlined in this colour. The outline says where a term comes from; "
-                        + "the shape says what kind of thing it is.</body></html>");
+                        + "is " + (outlined && filled ? "outlined and filled in these colours"
+                                : filled ? "filled in this colour" : "outlined in this colour")
+                        + ". The colour says where a term comes from; the shape says what kind of "
+                        + "thing it is.</body></html>");
                 add(label, at);
                 at.gridy++;
             }
@@ -101,17 +112,19 @@ public final class LegendPanel extends JPanel {
     }
 
     /**
-     * A square outlined in a namespace's colour.
+     * A square outlined in a namespace's colour, and filled with its fill.
      *
-     * <p>An outline rather than a filled block, because that is what the canvas does with the
-     * colour - a filled swatch would suggest the fill carries the namespace, which is the confusion
-     * this section exists to end.
+     * <p>Filled only when the board fills boxes by namespace (1.157.0, H6): a filled swatch on a
+     * board whose fills say the kind would suggest the fill carries the namespace, which is the
+     * confusion this section exists to end.
      */
     private static final class NamespaceIcon implements Icon {
         private final String colour;
+        private final String fill;
 
-        NamespaceIcon(String colour) {
+        NamespaceIcon(String colour, String fill) {
             this.colour = colour;
+            this.fill = fill;
         }
 
         @Override
@@ -120,7 +133,7 @@ public final class LegendPanel extends JPanel {
             try {
                 g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
                         java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(Color.WHITE);
+                g.setColor(decode(fill, Color.WHITE));
                 g.fillRect(x + 12, y + 3, SWATCH_HEIGHT - 6, SWATCH_HEIGHT - 6);
                 g.setColor(decode(colour, Color.DARK_GRAY));
                 g.setStroke(new BasicStroke(2f));

@@ -50,6 +50,58 @@ class CanvasLayoutStoreTest {
     }
 
     /**
+     * A namespace's fill somebody chose is kept with the board (1.157.0, H6); a board with none
+     * writes none, so its file stays as 1.156.0 wrote it.
+     */
+    @Test
+    void prefixFillsAreSavedAndRead(@TempDir Path dir) throws Exception {
+        File ontology = dir.resolve("fills.owl").toFile();
+        CanvasLayout plain = new CanvasLayout();
+        CanvasLayoutStore.save(ontology, plain);
+        String written = new String(Files.readAllBytes(CanvasLayoutStore.sidecarFor(ontology).toPath()),
+                StandardCharsets.UTF_8);
+        assertTrue(!written.contains("prefixFills"), written);
+
+        CanvasLayout filled = new CanvasLayout();
+        filled.prefixFills.put("http://example.org/pizza#", "#FFEEDD");
+        CanvasLayoutStore.save(ontology, filled);
+
+        assertEquals("#FFEEDD", CanvasLayoutStore.load(ontology).prefixFills
+                .get("http://example.org/pizza#"));
+    }
+
+    /** A label's place somebody chose is kept with the board, its ends with it (1.157.0, H6). */
+    @Test
+    void labelsAreSavedAndRead(@TempDir Path dir) {
+        File ontology = dir.resolve("labels.owl").toFile();
+        CanvasLayout board = new CanvasLayout();
+        CanvasLayout.LabelLayout place = new CanvasLayout.LabelLayout();
+        place.x = 240;
+        place.y = 130;
+        place.ends = new double[] {40, 40, 160, 60, 440, 40, 160, 60};
+        board.labels.put("rel|1", place);
+
+        CanvasLayoutStore.save(ontology, board);
+        CanvasLayout.LabelLayout read = CanvasLayoutStore.load(ontology).labels.get("rel|1");
+
+        assertEquals(240.0, read.x);
+        assertEquals(130.0, read.y);
+        assertTrue(java.util.Arrays.equals(place.ends, read.ends));
+    }
+
+    /** A board with no label moved writes no labels, and a file without them reads as before. */
+    @Test
+    void aBoardFileWithoutLabelsReadsAsBefore(@TempDir Path dir) throws Exception {
+        File ontology = dir.resolve("plain.owl").toFile();
+        CanvasLayoutStore.save(ontology, new CanvasLayout());
+        String written = new String(Files.readAllBytes(CanvasLayoutStore.sidecarFor(ontology).toPath()),
+                StandardCharsets.UTF_8);
+
+        assertTrue(!written.contains("labels"), written);
+        assertTrue(CanvasLayoutStore.load(ontology).labels.isEmpty());
+    }
+
+    /**
      * Jackson is embedded via robot-core, not imported from Protege (see Global
      * Constraints). If Embed-Transitive is ever dropped, this fails with
      * NoClassDefFoundError rather than the sidecar silently breaking at runtime.

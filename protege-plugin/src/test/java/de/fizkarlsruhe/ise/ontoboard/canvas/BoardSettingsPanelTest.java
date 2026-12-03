@@ -69,6 +69,55 @@ class BoardSettingsPanelTest {
         assertEquals(of("obClass.fill", "#333333"), panel.personChanges());
     }
 
+    /** The outline and the fill each go by namespace or by kind (1.157.0, H6). */
+    @Test
+    void theOutlineAndTheFillGoByNamespaceOrByKind() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        assertEquals("namespace", panel.shownValue(BoardLook.OUTLINE_BY), "as the board was");
+        assertEquals("kind", panel.shownValue(BoardLook.FILL_BY), "as the board was");
+
+        panel.set(BoardLook.OUTLINE_BY, "kind");
+        panel.set(BoardLook.FILL_BY, "namespace");
+        panel.set(BoardLook.OUTLINE_BY, "sideways");
+
+        assertEquals(of(BoardLook.OUTLINE_BY, "kind", BoardLook.FILL_BY, "namespace"),
+                panel.personChanges());
+    }
+
+    /** Board settings lists the namespaces on the board by their prefixes, the IRI for none. */
+    @Test
+    void theNamespacesSectionListsTheBoardsNamespacesByPrefix() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true,
+                of("http://example.org/pizza#", "pizza:", "http://purl.obolibrary.org/obo/", "obo:",
+                        "urn:x:", "urn:x:"),
+                of("http://example.org/pizza#", "#2B7FD4"), Collections.<String, String>emptyMap());
+
+        assertEquals(java.util.Arrays.asList("obo:", "pizza:", "urn:x:"), panel.namespacesShown());
+    }
+
+    /**
+     * A namespace's outline and fill are changed in the panel, on copies: the view keeps them in
+     * the board's file on OK, and a Cancel leaves the board as it was.
+     */
+    @Test
+    void aNamespacesColoursAreChangedOnCopies() {
+        Map<String, String> outlines = of("http://example.org/pizza#", "#2B7FD4");
+        Map<String, String> fills = new LinkedHashMap<String, String>();
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true, of("http://example.org/pizza#", "pizza:"),
+                outlines, fills);
+
+        panel.setNamespaceColour("http://example.org/pizza#", false, "#123456");
+        panel.setNamespaceColour("http://example.org/pizza#", true, "#ABCDEF");
+
+        assertEquals("#123456", panel.namespaceOutlines().get("http://example.org/pizza#"));
+        assertEquals("#ABCDEF", panel.namespaceFills().get("http://example.org/pizza#"));
+        assertEquals("#2B7FD4", outlines.get("http://example.org/pizza#"), "the board's own map");
+        assertTrue(fills.isEmpty(), "the board's own map");
+    }
+
     @Test
     void theSettingsReadAt1024By768() throws Exception {
         BoardSettingsPanel panel = new BoardSettingsPanel(of("obClass.fill", "#FFF7E6"),

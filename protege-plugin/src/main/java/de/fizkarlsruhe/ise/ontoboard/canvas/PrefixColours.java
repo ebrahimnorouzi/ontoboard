@@ -45,10 +45,55 @@ public final class PrefixColours {
     };
 
     private final Map<String, String> assignments;
+    private final Map<String, String> fills;
 
     /** @param assignments live map to read and extend, typically {@code layout.prefixColors} */
     public PrefixColours(Map<String, String> assignments) {
+        this(assignments, java.util.Collections.<String, String>emptyMap());
+    }
+
+    /**
+     * @param assignments the outlines, as above
+     * @param fills the fills somebody chose, by namespace - typically {@code layout.prefixFills} -
+     *     read and never written
+     */
+    public PrefixColours(Map<String, String> assignments, Map<String, String> fills) {
         this.assignments = assignments;
+        this.fills = fills == null ? java.util.Collections.<String, String>emptyMap() : fills;
+    }
+
+    /**
+     * The fill for the namespace {@code iri} belongs to (1.157.0, H6): the one somebody chose, or
+     * else the tint of its outline - the same on every board, as the outline is.
+     */
+    public String fillFor(String iri) {
+        String chosen = fills.get(namespaceOf(iri));
+        return chosen != null ? chosen : tintOf(colourFor(iri));
+    }
+
+    /**
+     * A light tint of an outline, for a box's fill (1.157.0, H6): the outline mixed with 88 % white.
+     * The board's dark text keeps a contrast of 4.5:1 or more on the tint of each colour of
+     * {@link #palette}, and the five tints stay as far apart as their outlines.
+     */
+    public static String tintOf(String outline) {
+        java.awt.Color colour;
+        try {
+            colour = java.awt.Color.decode(outline);
+        } catch (RuntimeException notAColour) {
+            return "#FFFFFF";
+        }
+        return String.format("#%02X%02X%02X", tint(colour.getRed()), tint(colour.getGreen()),
+                tint(colour.getBlue()));
+    }
+
+    private static int tint(int channel) {
+        return (int) Math.round(255 - (255 - channel) * 0.12);
+    }
+
+    /** The five outlines, in the order they are handed out from. */
+    public static java.util.List<String> palette() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(PALETTE));
     }
 
     /** The stroke colour for the namespace {@code iri} belongs to. Stable for the session. */
