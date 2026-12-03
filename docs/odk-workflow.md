@@ -337,7 +337,7 @@ With a `release.sh`, OntoBoard sets only its `VERSION=` (and `PRIOR_VERSION=`, s
 
 4. The release records itself: in its log always, and as `releases/<version>/RELEASE.md` and the tag's message where the project keeps its releases - what built it, its measures, the reasoner and what it said, ODK's report and profile check, what changed. *History → Release record...* shows it; *Compare releases* says how each side was checked.
 
-Files the release rewrote are read again in Protégé. Stopped after ODK has built it, a release writes nothing of its own, so the version can still be released.
+Files the release rewrote are read again in Protégé. Stopped after ODK has built it, a release writes nothing of its own, so the version can still be released. A release that stops names the files its run changed and offers to put them back. One that Protégé was closed during is said when the project is opened again, with **Put them back**, **Keep them as they are** and **Later**; once the system has cleaned away the copy it kept, the question lists what git says is changed instead. What changed after the question was first asked - work done after **Later** - is named, and never put back.
 
 A release file - `<id>.owl` and the others at the top of the project - opened in Protégé is said for what it is, once, with **Open the edit file** and **Keep this file**; importing a pattern or terms, refreshing imports and releasing are refused there.
 

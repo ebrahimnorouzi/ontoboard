@@ -83,17 +83,21 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
         private final ReleaseSnapshot copy;
         private final String text;
         private final List<String> files;
+        /** The run's files, which Put them back gives back: those {@link #files} names. */
         private final List<File> changed;
+        private final List<String> since;
         private final List<Answer> answers;
         private final List<String> labels;
 
         private Question(File mark, ReleaseSnapshot copy, String text, List<String> files,
-                List<File> changed, List<Answer> answers, List<String> labels) {
+                List<File> changed, List<String> since, List<Answer> answers,
+                List<String> labels) {
             this.mark = mark;
             this.copy = copy;
             this.text = text;
             this.files = Collections.unmodifiableList(files);
             this.changed = Collections.unmodifiableList(changed);
+            this.since = Collections.unmodifiableList(since);
             this.answers = Collections.unmodifiableList(answers);
             this.labels = Collections.unmodifiableList(labels);
         }
@@ -109,11 +113,17 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
         }
 
         /**
-         * The files not as they were: as the copy and the project compare now, from the project's
-         * top; or, the copy gone, as git says they differ from the last commit.
+         * The files the run changed, from the project's top: those the copy and the project
+         * differ in, as the question first found them, and still so; or, the copy gone, as git
+         * says they differ from the last commit.
          */
         List<String> files() {
             return files;
+        }
+
+        /** The files changed since the question was first asked: kept, whatever the answer. */
+        List<String> since() {
+            return since;
         }
 
         /** The answers offered, in the buttons' order. */
@@ -221,23 +231,46 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
                     + "could change is gone, or no longer whole - the system cleans its "
                     + "temporary folder - so they cannot be put back from here.", git);
         }
-        List<File> changed;
+        // The run's files are those the question found when it was first asked, each still as it
+        // was then. Any other is the person's, changed after Later, and never touched: compared
+        // with the copy alone, every later change counted as the run's (1.157.0's review,
+        // finding 1).
+        List<File> theRuns = new ArrayList<File>();
+        List<String> files = new ArrayList<String>();
+        List<String> since = new ArrayList<String>();
+        Map<String, String> found = new java.util.LinkedHashMap<String, String>();
         try {
-            changed = copy.changed();
+            for (File file : copy.changed()) {
+                String path = root.getAbsoluteFile().toPath().relativize(
+                        file.getAbsoluteFile().toPath()).toString().replace('\\', '/');
+                String now = ReleaseSnapshot.fingerprint(file);
+                if (mark.seen() == null || now.equals(mark.seen().get(path))) {
+                    theRuns.add(file);
+                    files.add(path);
+                    found.put(path, now);
+                } else {
+                    since.add(path);
+                }
+            }
         } catch (IOException cannotCompare) {
             return withoutTheCopy(markFile, root, began + " Its copy of the files it could "
                     + "change cannot be compared with them (" + cannotCompare.getMessage() + ").",
                     git);
         }
-        List<String> files = new ArrayList<String>();
-        for (File file : changed) {
-            files.add(root.getAbsoluteFile().toPath().relativize(file.getAbsoluteFile().toPath())
-                    .toString().replace('\\', '/'));
+        if (mark.seen() == null) {
+            try {
+                ReleaseSnapshot.Mark.writeSeen(markFile, found);
+            } catch (IOException | RuntimeException notKept) {
+                LOGGER.warn("OntoBoard: what the release's run changed is not kept in {}",
+                        markFile, notKept);
+            }
         }
         if (files.isEmpty()) {
-            return new Question(markFile, copy, began + " Its run had changed no file.", files,
-                    changed, Collections.singletonList(Answer.KEEP),
-                    Collections.singletonList("OK"));
+            String text = since.isEmpty() ? began + " Its run had changed no file."
+                    : began + " None of the files its run changed is as it was when this was "
+                            + "first asked, so none is put back. " + sinceSaid(since);
+            return new Question(markFile, copy, text, files, theRuns, since,
+                    Collections.singletonList(Answer.KEEP), Collections.singletonList("OK"));
         }
         boolean one = files.size() == 1;
         String text = began + " Its run changed " + Counted.of(files.size(), "file", "files")
@@ -245,9 +278,18 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
                 + " before it: " + named(files) + ".\n\nPut " + (one ? "it" : "them")
                 + " back as " + (one ? "it was" : "they were") + ", or keep "
                 + (one ? "it" : "them") + " as the run left " + (one ? "it" : "them")
-                + "? The edit file and the board's files are never put back.";
+                + "? The edit file and the board's files are never put back."
+                + (since.isEmpty() ? "" : "\n\n" + sinceSaid(since));
         List<Answer> answers = Arrays.asList(Answer.PUT_BACK, Answer.KEEP, Answer.LATER);
-        return new Question(markFile, copy, text, files, changed, answers, labelsOf(answers));
+        return new Question(markFile, copy, text, files, theRuns, since, answers,
+                labelsOf(answers));
+    }
+
+    /** The files changed after the question was first asked: the person's, never touched. */
+    private static String sinceSaid(List<String> since) {
+        boolean one = since.size() == 1;
+        return "Changed since this was first asked, and so kept as " + (one ? "it is" : "they are")
+                + " whatever the answer: " + named(since) + ".";
     }
 
     /** The question when the files cannot be put back from here: what git says differs. */
@@ -275,7 +317,7 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
         }
         List<Answer> answers = Arrays.asList(Answer.KEEP, Answer.LATER);
         return new Question(mark, null, said + gitSays, files, Collections.<File>emptyList(),
-                answers, labelsOf(answers));
+                Collections.<String>emptyList(), answers, labelsOf(answers));
     }
 
     private static List<String> labelsOf(List<Answer> answers) {
@@ -305,7 +347,8 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
                 throw new IllegalStateException("There is no copy to put the files back from");
             }
             try {
-                question.copy.restore();
+                // The run's files only: one changed after Later is the person's (finding 1).
+                question.copy.restore(question.changed);
             } catch (IOException | RuntimeException cannotPutBack) {
                 return "Not every file could be put back (" + cannotPutBack.getMessage() + "). "
                         + "The copy is kept in " + question.copy.folder() + ", and this is asked "

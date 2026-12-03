@@ -180,19 +180,66 @@ public final class ReleaseSnapshot {
      */
     public void restore() throws IOException {
         for (File file : changed()) {
+            restore(file, pathOf(file));
+        }
+    }
+
+    /**
+     * Puts back only these of the changed files (1.157.0's review, finding 1): what a release's
+     * run changed, and none the person changed after answering Later.
+     */
+    public void restore(java.util.Collection<File> only) throws IOException {
+        Set<String> wanted = new HashSet<String>();
+        for (File file : only) {
+            wanted.add(pathOf(file));
+        }
+        for (File file : changed()) {
             String path = pathOf(file);
-            if (kept.contains(path)) {
-                Files.createDirectories(file.getParentFile().toPath());
-                Files.copy(new File(folder, path).toPath(), file.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
-                if (dates.containsKey(path)) {
-                    Files.setLastModifiedTime(file.toPath(), dates.get(path));
-                }
-            } else {
-                Files.deleteIfExists(file.toPath());
-                removeEmptyFolders(file.getParentFile());
+            if (wanted.contains(path)) {
+                restore(file, path);
             }
         }
+    }
+
+    private void restore(File file, String path) throws IOException {
+        if (kept.contains(path)) {
+            Files.createDirectories(file.getParentFile().toPath());
+            Files.copy(new File(folder, path).toPath(), file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
+            if (dates.containsKey(path)) {
+                Files.setLastModifiedTime(file.toPath(), dates.get(path));
+            }
+        } else {
+            Files.deleteIfExists(file.toPath());
+            removeEmptyFolders(file.getParentFile());
+        }
+    }
+
+    /**
+     * A file's bytes as one SHA-256, in hex; empty when there is no file. What a question first
+     * found is remembered by it (finding 1).
+     */
+    public static String fingerprint(File file) throws IOException {
+        if (!file.isFile()) {
+            return "";
+        }
+        java.security.MessageDigest digest;
+        try {
+            digest = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException never) {
+            throw new IOException("SHA-256 is not available", never);
+        }
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            byte[] buffer = new byte[65536];
+            for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte each : digest.digest()) {
+            hex.append(String.format("%02x", each & 0xff));
+        }
+        return hex.toString();
     }
 
     /** Takes the copy away. */
@@ -289,10 +336,13 @@ public final class ReleaseSnapshot {
             }
             for (String line : lines.subList(0, listed)) {
                 int tab = line.indexOf('\t');
-                if (tab <= 0 || !new File(folder, line.substring(tab + 1)).isFile()) {
+                String path = tab <= 0 ? "" : line.substring(tab + 1);
+                // A path that leads out of the project, or of the copy, makes the list not whole
+                // (1.157.0's review, finding 9): Put them back wrote a file beyond the project.
+                if (tab <= 0 || !inside(projectRoot, path) || !inside(folder, path)
+                        || !new File(folder, path).isFile()) {
                     return null;
                 }
-                String path = line.substring(tab + 1);
                 snapshot.kept.add(path);
                 snapshot.dates.put(path, java.nio.file.attribute.FileTime.fromMillis(
                         Long.parseLong(line.substring(0, tab))));
@@ -301,6 +351,16 @@ public final class ReleaseSnapshot {
             return null;
         }
         return snapshot;
+    }
+
+    /** Whether a path from a copy's list, taken from {@code folder}, stays inside it. */
+    private static boolean inside(File folder, String path) {
+        try {
+            java.nio.file.Path base = folder.getAbsoluteFile().toPath().normalize();
+            return base.resolve(path).normalize().startsWith(base);
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return false;
+        }
     }
 
     /** Writes the copy's list of what it kept, each with its date; its last line, how many. */
@@ -326,13 +386,17 @@ public final class ReleaseSnapshot {
         private final long started;
         private final File copy;
         private final File editFile;
+        /** What the question first found the run had changed: see {@link #writeSeen}. */
+        private final java.util.Map<String, String> seen;
 
-        private Mark(File file, String version, long started, File copy, File editFile) {
+        private Mark(File file, String version, long started, File copy, File editFile,
+                java.util.Map<String, String> seen) {
             this.file = file;
             this.version = version;
             this.started = started;
             this.copy = copy;
             this.editFile = editFile;
+            this.seen = seen == null ? null : Collections.unmodifiableMap(seen);
         }
 
         /**
@@ -348,6 +412,31 @@ public final class ReleaseSnapshot {
                     ZoneId.systemDefault()).toString());
             root.put("copy", copy.getAbsolutePath());
             root.put("editFile", editFile.getName());
+            writeTree(file, root);
+        }
+
+        /**
+         * Adds to a mark what the question found when it was first asked (1.157.0's review,
+         * finding 1): each file the run had changed, by its path from the project's top, with the
+         * {@link ReleaseSnapshot#fingerprint} of its bytes then. After Later the person works on,
+         * and a later question offers back only the files still as they were found.
+         */
+        public static void writeSeen(File file, java.util.Map<String, String> seen)
+                throws IOException {
+            JsonNode read = MAPPER.readTree(file);
+            if (!(read instanceof ObjectNode)) {
+                throw new IOException(file.getName() + " is not a release's mark");
+            }
+            ObjectNode found = ((ObjectNode) read).putObject("seen");
+            for (java.util.Map.Entry<String, String> each
+                    : new java.util.TreeMap<String, String>(seen).entrySet()) {
+                found.put(each.getKey(), each.getValue());
+            }
+            writeTree(file, (ObjectNode) read);
+        }
+
+        /** UTF-8, LF, two spaces in. */
+        private static void writeTree(File file, ObjectNode root) throws IOException {
             DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
             printer.indentObjectsWith(new DefaultIndenter("  ", "\n"));
             Files.write(file.toPath(), (MAPPER.writer(printer).writeValueAsString(root) + "\n")
@@ -370,13 +459,31 @@ public final class ReleaseSnapshot {
                     throw new IOException(file.getName() + " says no " + field);
                 }
             }
+            String editFile = root.path("editFile").asText();
+            // By its name alone, beside the mark (finding 9): a path to another folder made
+            // another project the one whose files were put back.
+            if (editFile.contains("/") || editFile.contains("\\") || editFile.equals(".")
+                    || editFile.equals("..")) {
+                throw new IOException(file.getName() + " names an edit file that is not beside it: "
+                        + editFile);
+            }
+            java.util.Map<String, String> seen = null;
+            if (root.path("seen").isObject()) {
+                seen = new java.util.TreeMap<String, String>();
+                for (java.util.Iterator<java.util.Map.Entry<String, JsonNode>> fields =
+                        root.path("seen").fields(); fields.hasNext();) {
+                    java.util.Map.Entry<String, JsonNode> field = fields.next();
+                    if (field.getValue().isTextual()) {
+                        seen.put(field.getKey(), field.getValue().asText());
+                    }
+                }
+            }
             try {
                 return new Mark(file, root.path("version").asText(),
                         OffsetDateTime.parse(root.path("started").asText()).toInstant()
                                 .toEpochMilli(),
                         new File(root.path("copy").asText()),
-                        new File(file.getAbsoluteFile().getParentFile(),
-                                root.path("editFile").asText()));
+                        new File(file.getAbsoluteFile().getParentFile(), editFile), seen);
             } catch (java.time.format.DateTimeParseException notATime) {
                 throw new IOException(file.getName() + " says no time it began", notATime);
             }
@@ -405,6 +512,14 @@ public final class ReleaseSnapshot {
         /** The project's edit file, beside the mark. */
         public File editFile() {
             return editFile;
+        }
+
+        /**
+         * What the question first found the run had changed, path to fingerprint; null when it
+         * has not been asked yet.
+         */
+        public java.util.Map<String, String> seen() {
+            return seen;
         }
     }
 

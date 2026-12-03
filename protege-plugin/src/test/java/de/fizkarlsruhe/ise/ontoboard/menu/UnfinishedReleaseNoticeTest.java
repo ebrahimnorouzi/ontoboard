@@ -159,6 +159,39 @@ class UnfinishedReleaseNoticeTest {
         assertNotNull(UnfinishedReleaseNotice.decide(edit, noGit()), "asked at the next opening");
     }
 
+    /**
+     * Put them back gives back what the run changed, and nothing done after Later (1.157.0's
+     * review, finding 1). The run's files are those the question found when it was first asked,
+     * each as it was then. One changed after that, and one made after it, are the person's: kept
+     * as they are whatever the answer, and named.
+     */
+    @Test
+    void putThemBackLeavesWhatChangedAfterLater() throws IOException {
+        File catalog = new File(root, "src/ontology/catalog-v001.xml");
+        assertTrue(catalog.isFile(), "a file the release kept, and its run left alone");
+        UnfinishedReleaseNotice.answer(UnfinishedReleaseNotice.decide(edit, noGit()), Answer.LATER);
+        // The person works on: the module refreshed again, the catalog edited, a new import.
+        write(module, "the person's own refresh");
+        write(catalog, "the person's catalog");
+        File imported = new File(root, "src/ontology/imports/x_import.owl");
+        write(imported, "a module imported after Later");
+
+        Question again = UnfinishedReleaseNotice.decide(edit, noGit());
+
+        assertEquals(Arrays.asList("eggboil.owl"), again.files(),
+                "the run's files, still as first found: " + again.text());
+        for (String since : new String[] {"src/ontology/catalog-v001.xml",
+                "src/ontology/imports/egg_import.owl", "src/ontology/imports/x_import.owl"}) {
+            assertTrue(again.text().contains(since), "named as changed since: " + again.text());
+        }
+        UnfinishedReleaseNotice.answer(again, Answer.PUT_BACK);
+        assertFalse(released.exists(), "the run's release file is taken away");
+        assertEquals("the person's own refresh", text(module));
+        assertEquals("the person's catalog", text(catalog));
+        assertTrue(imported.isFile(), "a file made after Later stays");
+        assertFalse(ReleaseSnapshot.markBeside(edit).exists(), "the mark is taken away");
+    }
+
     @Test
     void aCopyThatIsGoneSaysGitRestore() throws IOException {
         // The system cleaned its temporary folder before the project was opened again.

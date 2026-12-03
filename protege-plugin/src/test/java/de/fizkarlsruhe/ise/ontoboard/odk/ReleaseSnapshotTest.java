@@ -230,6 +230,42 @@ class ReleaseSnapshotTest {
         }
     }
 
+    /**
+     * A copy's list reaches nothing beyond the project (1.157.0's review, finding 9): a line
+     * {@code ../beyond.txt} passed, and Put them back wrote the copy's file outside the project. A
+     * project fetched from elsewhere can bring a mark, and a copy where the mark points.
+     */
+    @Test
+    void aCopysListReachesNothingBeyondTheProject() throws IOException {
+        File edit = new File(ontology, "egg-edit.owl");
+        File crafted = new File(temp, "copies/crafted");
+        write(new File(temp, "copies/beyond.txt"), "planted");
+        write(new File(crafted, ReleaseSnapshot.KEPT_LIST), "0\t../beyond.txt\nkept\t1\n");
+
+        ReleaseSnapshot opened = ReleaseSnapshot.reopen(root, ontology, edit, crafted);
+        if (opened != null) {
+            opened.restore();
+        }
+
+        assertFalse(new File(temp, "beyond.txt").exists(), "nothing is written beyond the project");
+        org.junit.jupiter.api.Assertions.assertNull(opened,
+                "a list naming a file beyond the project is not opened");
+    }
+
+    /**
+     * A mark names its edit file beside it, by its name alone (finding 9): one naming a file in
+     * another folder would make another project the one whose files are put back.
+     */
+    @Test
+    void aMarkNamesItsEditFileBesideIt() throws IOException {
+        File mark = write(new File(ontology, ReleaseSnapshot.MARK), "{\"version\": \"1.0.0\","
+                + " \"started\": \"2026-12-02T14:05:00+01:00\", \"copy\": \"somewhere\","
+                + " \"editFile\": \"../../elsewhere/src/ontology/other-edit.owl\"}\n");
+
+        org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                () -> ReleaseSnapshot.Mark.read(mark));
+    }
+
     private List<String> relative(List<File> files) {
         List<String> names = new ArrayList<String>();
         for (File file : files) {
