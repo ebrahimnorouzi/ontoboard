@@ -223,6 +223,31 @@ class WebOntologyTest {
                 .getClassesInSignature().size());
     }
 
+    /**
+     * I1 (1.157.0): where the ontology was read from, after its redirects - w3id's address for
+     * PMDco answers 301 and then 303 to the github.io file - so the dialog can say so.
+     */
+    @Test
+    void theAddressReadIsTheLastOfTheRedirects() {
+        server.createContext("/a", exchange -> {
+            exchange.getResponseHeaders().add("Location", base + "/b");
+            exchange.sendResponseHeaders(301, -1);
+            exchange.close();
+        });
+        server.createContext("/b", exchange -> {
+            exchange.getResponseHeaders().add("Location", base + "/c.ttl");
+            exchange.sendResponseHeaders(303, -1);
+            exchange.close();
+        });
+        serve("/c.ttl", 200, "text/turtle", TURTLE);
+        WebOntology.Attempt attempt = new WebOntology.Attempt();
+        assertEquals(null, attempt.readFrom(), "nothing read yet");
+
+        load(base + "/a", attempt, new ArrayList<String>());
+
+        assertEquals(base + "/c.ttl", attempt.readFrom());
+    }
+
     @Test
     void nothingAtTheAddressSaysSo() {
         serve("/gone.owl", 404, "text/plain", "Not here");

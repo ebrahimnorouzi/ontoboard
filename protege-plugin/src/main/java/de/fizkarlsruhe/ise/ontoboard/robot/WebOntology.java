@@ -99,6 +99,7 @@ public final class WebOntology {
         private final int silentMillis;
         private volatile boolean stopped;
         private volatile URLConnection open;
+        private volatile String readFrom;
 
         /** With the usual limits, {@link #CONNECT_SECONDS} and {@link #SILENT_SECONDS}. */
         public Attempt() {
@@ -127,6 +128,15 @@ public final class WebOntology {
         public int getSilentSeconds() {
             return Math.max(1, silentMillis / 1000);
         }
+
+        /**
+         * The address the ontology was read from, after every redirect and a page's link (I1,
+         * 1.157.0): {@code https://w3id.org/pmd/co} is read from the github.io file it redirects
+         * to. Null until a document was read.
+         */
+        public String readFrom() {
+            return readFrom;
+        }
     }
 
     /** Whether this IRI is one this class reads: an http or https address. */
@@ -152,6 +162,7 @@ public final class WebOntology {
         try {
             Fetched document = ontologyDocumentAt(address.toString(), running, telling,
                     downloaded, notes);
+            running.readFrom = document.from == null ? null : document.from.toString();
             telling.said("Reading the ontology" + (document.size > 0 ? " ("
                     + megabytes(document.size) + ")" : "") + "...");
             OWLOntologyLoaderConfiguration configuration = manager.getOntologyLoaderConfiguration()
