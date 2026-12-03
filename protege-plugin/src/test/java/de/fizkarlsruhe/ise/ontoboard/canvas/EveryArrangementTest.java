@@ -29,8 +29,15 @@ import org.junit.jupiter.api.Test;
  */
 class EveryArrangementTest {
 
-    /** How many more labels on something an arrangement may have than the Outline on that board. */
-    private static final int MORE_THAN_THE_OUTLINE = 5;
+    /**
+     * How many more labels on something an arrangement may have than the Outline on that board: 5,
+     * and 2 for the font the labels are drawn in (Task 46). On the pizzeria Hierarchical's labels
+     * lie on its short lines between two layers, beside lines 20 to 40 px apart, so a wider label
+     * covers one more: 5 in Segoe UI, as Windows draws the board, and in Arial, Helvetica's widths,
+     * as macOS draws it; 6 in DejaVu Sans, as GitHub's Linux runner does (and 9 in Verdana, which no
+     * system draws the board in). Held at 5, the bar failed on Linux alone.
+     */
+    private static final int MORE_THAN_THE_OUTLINE = 7;
 
     @Test
     void everyArrangementOnTheEggBoard() throws Exception {
