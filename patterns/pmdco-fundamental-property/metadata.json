@@ -6,7 +6,7 @@
   "domain": "materials",
   "competency_questions": "Which properties does a material entity always bear regardless of circumstance? Which fundamental properties belong to the portion of matter and which to the object? What numeric value and unit specify a given fundamental property?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-fundamental-property.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-6a-fundamental-property",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

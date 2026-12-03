@@ -138,6 +138,54 @@ class PatternLicenceRecordTest {
         }
     }
 
+    /**
+     * N51 (1.157.0): the index's licence cell is the licence the pattern file's own header states,
+     * or empty - and it is stated exactly where licences.tsv knows one.
+     */
+    @Test
+    void theIndexLicenceIsTheFilesHeader() throws Exception {
+        File patterns = patternsDirectory();
+        Map<String, String[]> rows = rows();
+        List<String> wrong = new ArrayList<String>();
+        for (String line : Files.readAllLines(new File(patterns, "index.tsv").toPath(),
+                StandardCharsets.UTF_8)) {
+            if (line.startsWith("#") || line.trim().isEmpty()) {
+                continue;
+            }
+            String[] cells = line.split("\t", -1);
+            String held = cells.length > 12 ? cells[12] : "(" + cells.length + " cells)";
+            String stated = headerLicence(new File(new File(patterns, cells[0]), "pattern.owl"));
+            if (!held.equals(stated)) {
+                wrong.add(cells[0] + ": the index says '" + held + "', the file '" + stated + "'");
+            }
+            if (known(rows.get(cells[0])) == stated.isEmpty()) {
+                wrong.add(cells[0] + ": licences.tsv " + (stated.isEmpty() ? "knows a licence the "
+                        + "file does not state" : "knows none, and the file states " + stated));
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.size() + ": " + wrong);
+    }
+
+    /** The licence a pattern file's ontology header states, as its IRI, or empty. */
+    private static String headerLicence(File file) throws Exception {
+        Model model = ModelFactory.createDefaultModel();
+        try (InputStream in = new FileInputStream(file)) {
+            RDFDataMgr.read(model, in, file.getAbsoluteFile().toURI().toString(), Lang.RDFXML);
+        }
+        for (Resource header : model.listSubjectsWithProperty(RDF.type, OWL.Ontology).toList()) {
+            for (Statement statement : header.listProperties().toList()) {
+                String predicate = statement.getPredicate().getURI();
+                String local = predicate.substring(Math.max(predicate.lastIndexOf('#'),
+                        predicate.lastIndexOf('/')) + 1).toLowerCase(Locale.ROOT);
+                if ((local.equals("license") || local.equals("licence"))
+                        && statement.getObject().isURIResource()) {
+                    return statement.getObject().asResource().getURI();
+                }
+            }
+        }
+        return "";
+    }
+
     /** The statements of a file's ontology header whose predicate is a licence, as text. */
     private static List<String> licenceStatements(File file, Lang lang) throws Exception {
         List<String> found = new ArrayList<String>();

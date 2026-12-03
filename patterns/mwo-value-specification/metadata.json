@@ -7,6 +7,7 @@
   "competency_questions": "What value was measured for a given property of a sample, and in which unit is it reported?; Which recorded measurements describe one and the same property of the same object, so that their numbers can be compared?; Which recorded results are reported in a particular unit, for example in megapascals?",
   "pattern_iri": "https://ontoboard.org/patterns/mwo-value-specification.owl",
   "source": "https://ise-fizkarlsruhe.github.io/mwo/docs/patterns/",
+  "reference": "Hossein Beygi Nasrabadi, Jörg Waitelonis, Ebrahim Norouzi, Kostiantyn Hubaiev, Harald Sack. NFDI MatWerk Ontology (mwo). Revision: v3.0.2. Retrieved from: http://purls.helmholtz-metadaten.de/mwo/3.0.2",
   "collection": "mwo",
   "publisher": "ise-fizkarlsruhe.github.io",
   "extracted_from": "mwo",

@@ -6,7 +6,7 @@
   "domain": "materials",
   "competency_questions": "What was the state of this object before and after the process? Which temporally qualified continuant is a state of which material entity? At which time does a given state exist, and which quality did the entity bear then?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-participant-object-states.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-2b-and-the-participant-objects-states",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

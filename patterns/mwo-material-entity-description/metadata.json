@@ -7,6 +7,7 @@
   "competency_questions": "Which project produced a given material or device, and which processes has it taken part in?; Where is a given device kept, and what is it designed to do?; Which parts make up a given device, and which model number and intended setpoint values are recorded for the device itself?",
   "pattern_iri": "https://ontoboard.org/patterns/mwo-material-entity-description.owl",
   "source": "https://ise-fizkarlsruhe.github.io/mwo/docs/patterns/",
+  "reference": "Hossein Beygi Nasrabadi, Jörg Waitelonis, Ebrahim Norouzi, Kostiantyn Hubaiev, Harald Sack. NFDI MatWerk Ontology (mwo). Revision: v3.0.2. Retrieved from: http://purls.helmholtz-metadaten.de/mwo/3.0.2",
   "collection": "mwo",
   "publisher": "ise-fizkarlsruhe.github.io",
   "extracted_from": "mwo",

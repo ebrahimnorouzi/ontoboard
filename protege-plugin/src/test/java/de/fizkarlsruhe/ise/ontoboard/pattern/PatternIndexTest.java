@@ -122,7 +122,10 @@ class PatternIndexTest {
     /** What {@link #verdict} says of a row the directories no longer give. */
     static final String STALE = "stale";
 
-    /** The terms column, the last of a row: see PatternIndex.buildFrom. */
+    /**
+     * The terms column, the tenth: see PatternIndex.buildFrom. The three after it (1.157.0) are
+     * the source, the reference and the licence.
+     */
     private static final int TERMS = 9;
 
     /**
@@ -144,12 +147,13 @@ class PatternIndexTest {
         }
         String[] shipped = shippedRow.split("\t", -1);
         String[] rebuilt = rebuiltRow == null ? new String[0] : rebuiltRow.split("\t", -1);
-        if (shipped.length != TERMS + 1 || rebuilt.length != TERMS + 1
+        if (shipped.length != PatternIndex.COLUMNS || rebuilt.length != PatternIndex.COLUMNS
                 || !shipped[TERMS].equals(loaded.terms())) {
             return STALE;
         }
-        for (int column = 0; column < TERMS; column++) {
-            if (!shipped[column].equals(rebuilt[column])) {
+        // Every other column must be what the rebuild gave, the three after the terms included.
+        for (int column = 0; column < PatternIndex.COLUMNS; column++) {
+            if (column != TERMS && !shipped[column].equals(rebuilt[column])) {
                 return STALE;
             }
         }
@@ -241,7 +245,7 @@ class PatternIndexTest {
         assertEquals(java.util.Collections.singletonList("http://localhost:9/nowhere.owl"),
                 loaded.missingImports());
         String row = rowsById(PatternIndex.buildFrom(dir)).get("p");
-        assertTrue(!STALE.equals(verdict(dir, "p", row + " http://example.org/p#Extra", row)));
+        assertTrue(!STALE.equals(verdict(dir, "p", withExtraTerm(row), row)));
     }
 
     /**
@@ -264,7 +268,7 @@ class PatternIndexTest {
                         + "</rdf:RDF>\n").getBytes(StandardCharsets.UTF_8));
         String row = rowsById(PatternIndex.buildFrom(dir)).get("p");
 
-        String verdict = verdict(dir, "p", row + " http://example.org/p#Extra", row);
+        String verdict = verdict(dir, "p", withExtraTerm(row), row);
 
         assertTrue(!STALE.equals(verdict), verdict);
         assertTrue(verdict.contains("imported.owl"), verdict);
@@ -277,7 +281,172 @@ class PatternIndexTest {
         patternImporting(dir, "p", null);
         String row = rowsById(PatternIndex.buildFrom(dir)).get("p");
 
-        assertEquals(STALE, verdict(dir, "p", row + " http://example.org/p#Extra", row));
+        assertEquals(STALE, verdict(dir, "p", withExtraTerm(row), row));
+    }
+
+    /** The row with one term more in its terms column, which is not the last column. */
+    private static String withExtraTerm(String row) {
+        String[] cells = row.split("\t", -1);
+        cells[TERMS] = cells[TERMS] + " http://example.org/p#Extra";
+        return String.join("\t", cells);
+    }
+
+    // ---------- 1.157.0: the source, the reference and the licence (N51); the publisher (N50) ----------
+
+    /** A row of thirteen cells carries the three after its terms. */
+    @Test
+    void aRowCarriesItsSourceReferenceAndLicence() throws Exception {
+        DesignPattern one = PatternIndex.read(new StringReader("p\tP\todp\thost.org\t"
+                + "structural\tgeneral\t\tA pattern.\t\thttp://x.org/A\thttps://example.org/p\t"
+                + "A paper: https://doi.org/10.1/x\thttps://creativecommons.org/licenses/by/4.0/\n"))
+                .get(0);
+
+        assertEquals(java.util.Collections.singletonList("http://x.org/A"), one.getTermIris());
+        assertEquals("https://example.org/p", one.getSource());
+        assertEquals("A paper: https://doi.org/10.1/x", one.getReference());
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", one.getLicence());
+    }
+
+    /** A row of ten, from an older index or a tool that knows only ten: read, its links empty. */
+    @Test
+    void aTenCellRowStillReads() throws Exception {
+        List<DesignPattern> read = PatternIndex.read(new StringReader("p\tP\todp\thost.org\t"
+                + "structural\tgeneral\t\tA pattern.\t\thttp://x.org/A\n"));
+
+        assertEquals(1, read.size());
+        assertEquals("", read.get(0).getSource());
+        assertEquals("", read.get(0).getReference());
+        assertEquals("", read.get(0).getLicence());
+    }
+
+    /** The generator writes the three after the terms: two from metadata.json, one from the file. */
+    @Test
+    void theGeneratorWritesTheThreeAfterTheTerms(@org.junit.jupiter.api.io.TempDir File dir)
+            throws Exception {
+        File folder = new File(dir, "p");
+        assertTrue(folder.mkdirs());
+        Files.write(new File(folder, "metadata.json").toPath(), ("{\"id\": \"p\", \"name\": \"P\", "
+                + "\"pattern_iri\": \"http://example.org/p\", "
+                + "\"source\": \"https://example.org/patterns#p\", "
+                + "\"reference\": \"A paper: https://doi.org/10.1/x\"}")
+                .getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(folder, "pattern.owl").toPath(), ("<?xml version=\"1.0\"?>\n"
+                + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"\n"
+                + "    xmlns:owl=\"http://www.w3.org/2002/07/owl#\"\n"
+                + "    xmlns:dcterms=\"http://purl.org/dc/terms/\">\n"
+                + "  <owl:Ontology rdf:about=\"http://example.org/p\">\n"
+                + "    <dcterms:license rdf:resource=\"https://creativecommons.org/licenses/by/4.0/\"/>\n"
+                + "  </owl:Ontology>\n"
+                + "  <owl:Class rdf:about=\"http://example.org/p#Thing\"/>\n"
+                + "</rdf:RDF>\n").getBytes(StandardCharsets.UTF_8));
+
+        String[] cells = rowsById(PatternIndex.buildFrom(dir)).get("p").split("\t", -1);
+
+        assertEquals(PatternIndex.COLUMNS, cells.length);
+        assertEquals("http://example.org/p#Thing", cells[TERMS]);
+        assertEquals("https://example.org/patterns#p", cells[10]);
+        assertEquals("A paper: https://doi.org/10.1/x", cells[11]);
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", cells[12]);
+    }
+
+    /**
+     * Each row's source, reference and licence are what its folder says, and so is its publisher -
+     * on any network day, for none of the four needs an import. The rows whose import did not
+     * load are not compared by {@link #theShippedIndexMatchesTheDirectories}; these are.
+     *
+     * <p>Writing them: {@code mvn -o test -Dtest=PatternIndexTest#theNewCellsAreWhatTheFoldersSay
+     * -Dontoboard.writeLinks=true}. That writes the four into the shipped file and nothing else:
+     * the cells a rebuild would take from the network stay as they are, byte for byte, line
+     * endings and all. A full rebuild on a bad network day would shrink the terms of the rows
+     * whose imports did not load.
+     */
+    @Test
+    void theNewCellsAreWhatTheFoldersSay() throws Exception {
+        File patterns = patternsDirectory();
+        File index = new File(patterns, "index.tsv");
+        String shipped = new String(Files.readAllBytes(index.toPath()), StandardCharsets.UTF_8);
+        if (Boolean.getBoolean("ontoboard.writeLinks")) {
+            Files.write(index.toPath(), withFoldersCells(shipped, patterns)
+                    .getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        List<String> wrong = new ArrayList<String>();
+        for (Map.Entry<String, String> row
+                : rowsById(shipped.replace("\r\n", "\n")).entrySet()) {
+            String[] cells = row.getValue().split("\t", -1);
+            String[] said = foldersCells(new File(patterns, row.getKey()));
+            String held = cells.length != PatternIndex.COLUMNS ? "(" + cells.length + " cells)"
+                    : cells[3] + " | " + cells[10] + " | " + cells[11] + " | " + cells[12];
+            String saidRow = said[0] + " | " + said[1] + " | " + said[2] + " | " + said[3];
+            if (!held.equals(saidRow)) {
+                wrong.add(row.getKey() + ": the index says " + held + ", its folder " + saidRow);
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.size() + " rows are not what their folders say, in "
+                + "their publisher, source, reference or licence. Write them with "
+                + "-Dontoboard.writeLinks=true: " + wrong);
+    }
+
+    /** What a folder says of the four cells that need no import: publisher, source, reference, licence. */
+    private static String[] foldersCells(File folder) throws Exception {
+        Map<String, Object> metadata = PatternIndex.metadataIn(new File(folder, "metadata.json"));
+        org.semanticweb.owlapi.model.OWLOntology ontology =
+                PatternIndex.loadWithoutImports(new File(folder, "pattern.owl"));
+        String[] links = PatternIndex.linksOf(metadata, ontology).split("\t", -1);
+        return new String[] {PatternIndex.publisherOf(metadata, ontology), links[0], links[1],
+            links[2]};
+    }
+
+    /**
+     * The shipped index with each row's publisher and its three last cells as its folder says,
+     * the header as the generator writes it, and every other byte as it was.
+     */
+    private static String withFoldersCells(String shipped, File patterns) throws Exception {
+        StringBuilder out = new StringBuilder();
+        boolean headerWritten = false;
+        for (String line : shipped.split("(?<=\n)")) {
+            String ending = line.endsWith("\r\n") ? "\r\n" : line.endsWith("\n") ? "\n" : "";
+            String body = line.substring(0, line.length() - ending.length());
+            if (body.startsWith("#")) {
+                if (!headerWritten) {
+                    for (String comment : PatternIndex.HEADER) {
+                        out.append(comment).append(ending);
+                    }
+                    headerWritten = true;
+                }
+                continue;
+            }
+            if (body.trim().isEmpty()) {
+                out.append(line);
+                continue;
+            }
+            String[] cells = body.split("\t", -1);
+            String[] said = foldersCells(new File(patterns, cells[0]));
+            List<String> kept = new ArrayList<String>(java.util.Arrays.asList(cells)
+                    .subList(0, TERMS + 1));
+            kept.set(3, said[0]);
+            kept.add(said[1]);
+            kept.add(said[2]);
+            kept.add(said[3]);
+            out.append(String.join("\t", kept)).append(ending);
+        }
+        return out.toString();
+    }
+
+    /** N50: a redirect service is not a publisher; the project behind it is. */
+    @Test
+    void aRedirectServiceIsNotAPublisher() {
+        assertEquals("w3id.org/MON", PatternIndex.publisherOf("https://w3id.org/MON/affordance.owl"));
+        assertEquals("w3id.org/daselab", PatternIndex.publisherOf("http://w3id.org/daselab/onto/event"));
+        assertEquals("purl.org/net/detectorfinalstate",
+                PatternIndex.publisherOf("http://purl.org/net/detectorfinalstate/"));
+        assertEquals("purl.org/NET/rdfchess",
+                PatternIndex.publisherOf("http://purl.org/NET/rdfchess/ontology/"));
+        assertEquals("purl.org/andreapoltronieri",
+                PatternIndex.publisherOf("https://purl.org/andreapoltronieri/notepattern/"));
+        assertEquals("w3id.org", PatternIndex.publisherOf("https://w3id.org/"));
+        assertEquals("ontologydesignpatterns.org",
+                PatternIndex.publisherOf("http://www.ontologydesignpatterns.org/cp/owl/actingfor.owl"));
     }
 
     /** The index, as a map from a pattern id to its whole line. Comments and blanks dropped. */
@@ -439,12 +608,16 @@ class PatternIndexTest {
 
     // ---------- the publisher ----------
 
-    /** The publisher is the host, without the www. */
+    /**
+     * The publisher is the host, without the www - and behind w3id.org or purl.org, which
+     * redirect for many projects, the project (N50, 1.157.0).
+     */
     @Test
     void thePublisherIsTheHost() {
         assertEquals("ontologydesignpatterns.org",
                 PatternIndex.publisherOf("http://www.ontologydesignpatterns.org/cp/owl/x.owl"));
-        assertEquals("w3id.org", PatternIndex.publisherOf("https://w3id.org/MON/affordance.owl"));
+        assertEquals("w3id.org/MON",
+                PatternIndex.publisherOf("https://w3id.org/MON/affordance.owl"));
         assertEquals("daselab.org", PatternIndex.publisherOf("http://daselab.org/WinstonPartWhole"));
     }
 

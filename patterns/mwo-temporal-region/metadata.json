@@ -7,6 +7,7 @@
   "competency_questions": "What are the start and end dates of a given process, and which first and last moment of its overall time span does each date belong to?; Which shorter periods fall inside a longer one, and when does each of those shorter periods begin and end?; How often does a given recurring process happen, and what frequency is stated for it?",
   "pattern_iri": "https://ontoboard.org/patterns/mwo-temporal-region.owl",
   "source": "https://ise-fizkarlsruhe.github.io/mwo/docs/patterns/",
+  "reference": "Hossein Beygi Nasrabadi, Jörg Waitelonis, Ebrahim Norouzi, Kostiantyn Hubaiev, Harald Sack. NFDI MatWerk Ontology (mwo). Revision: v3.0.2. Retrieved from: http://purls.helmholtz-metadaten.de/mwo/3.0.2",
   "collection": "mwo",
   "publisher": "ise-fizkarlsruhe.github.io",
   "extracted_from": "mwo",

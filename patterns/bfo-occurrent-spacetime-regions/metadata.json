@@ -7,6 +7,7 @@
   "competency_questions": "Which spatiotemporal region does a given process occupy, and onto which temporal region does that project?; At which times does a given entity exist?",
   "pattern_iri": "https://ontoboard.org/patterns/bfo-occurrent-spacetime-regions.owl",
   "source": "https://raw.githubusercontent.com/BFO-ontology/BFO-2020/release-2024-01-29/src/owl/profiles/atemporal/bfo-2020-without-some-all-times.owl",
+  "reference": "ISO 21838-2:2020",
   "collection": "bfo",
   "publisher": "basic-formal-ontology.org",
   "extracted_from": "bfo",

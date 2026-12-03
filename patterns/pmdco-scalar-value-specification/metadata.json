@@ -6,7 +6,7 @@
   "domain": "measurement",
   "competency_questions": "What is the numeric value of this quantity and in which unit is it expressed? Which quality or property does a given scalar value specification specify?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-scalar-value-specification.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-8a-expressing-a-scalar-value-with-scalar-value-specification",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

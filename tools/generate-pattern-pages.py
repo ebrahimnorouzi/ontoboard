@@ -206,9 +206,9 @@ def questions_in(field):
 def provenance():
     """Each pattern's cited source and reference, read from its own metadata.json.
 
-    NOT from index.tsv, which has no column for either - the Java reader and PatternIndexTest
-    both agree on its ten columns, and widening it to carry a URL would be a change to shipped
-    code for the sake of a web page.
+    From metadata.json, where they are curated. Since 1.157.0 the index carries the source and
+    the reference too, after its first ten columns, for the plugin's own window; this script reads
+    only those first ten, and the curated files for the rest.
     """
     found = {}
     for pattern_id in sorted(os.listdir(PATTERNS)):

@@ -6,7 +6,7 @@
   "domain": "simulation",
   "competency_questions": "Which information content entities are the input and output of a simulation process? How is a digital datum assigned to a process when it cannot bear a role? Which assignment realizes which part of the simulation, and what numeric value does it carry?",
   "pattern_iri": "https://ontoboard.org/patterns/pmdco-simulation-input-output.owl",
-  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html",
+  "source": "https://materialdigital.github.io/core-ontology/docs/patterns.html#pattern-9-simulation-with-in-and-output",
   "collection": "pmdco",
   "publisher": "materialdigital.github.io",
   "extracted_from": "pmdco",

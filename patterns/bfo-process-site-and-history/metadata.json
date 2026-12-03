@@ -7,6 +7,7 @@
   "competency_questions": "In which site or material entity does a given process occur, and which processes does a given facility environ?; What is the history of a given material entity?",
   "pattern_iri": "https://ontoboard.org/patterns/bfo-process-site-and-history.owl",
   "source": "https://raw.githubusercontent.com/BFO-ontology/BFO-2020/release-2024-01-29/src/owl/profiles/atemporal/bfo-2020-without-some-all-times.owl",
+  "reference": "ISO 21838-2:2020",
   "collection": "bfo",
   "publisher": "basic-formal-ontology.org",
   "extracted_from": "bfo",
