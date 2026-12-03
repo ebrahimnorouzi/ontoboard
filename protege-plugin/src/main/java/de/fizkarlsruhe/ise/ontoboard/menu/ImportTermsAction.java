@@ -200,6 +200,33 @@ public class ImportTermsAction extends OntoBoardAction {
         }
     }
 
+    /**
+     * The annotation properties to keep in ODK's group list, as ROBOT reads them (H3, 1.157.0):
+     * Find terms' ticks, or the form's "Annotations to keep" for an import whose own list ODK
+     * would not read. Empty for none.
+     */
+    private volatile List<String> annotationsToKeep = java.util.Collections.<String>emptyList();
+
+    /** Keeps these annotation properties in the project's group list with the import (H3). */
+    void keepAnnotations(List<String> written) {
+        this.annotationsToKeep = written == null ? java.util.Collections.<String>emptyList()
+                : new ArrayList<String>(written);
+    }
+
+    /**
+     * Each source's repository, by the address it is read from: checked to exist where it was
+     * found, and kept in its terms file (I1, N17).
+     */
+    private final Map<String, String> repositories =
+            new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+    /** Keeps {@code repository} in the terms file of the import read from {@code source}. */
+    void repositoryOf(String source, String repository) {
+        if (source != null && repository != null) {
+            repositories.put(source, repository);
+        }
+    }
+
     /** Several sources to import in one run, each as its own import; null for one. */
     private volatile List<Seed> several = null;
 
@@ -290,11 +317,78 @@ public class ImportTermsAction extends OntoBoardAction {
                 sources.add(source.getOntologyID().getVersionIRI().get().toString());
             }
         }
-        // What the source declares tells its lists from another's, whatever address each recorded.
+        // What the source declares tells its lists from another's, whatever address each recorded;
+        // a list named for no source of this one is taken only by the source's own terms.
         return ImportModules.nameFor(projectRoot, TermExtract.shortNameOf(source),
                 TermExtract.recognisableNameOf(source), sources, source == null ? null
                         : iri -> source.containsEntityInSignature(iri,
-                                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED));
+                                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED),
+                ownTermsOf(source));
+    }
+
+    /**
+     * Whether a term is the source's own: declared by it, and under its own prefix (1.157.0's hand
+     * check on Windows, Task 51). A source declares the terms of what it is built on too - IAO
+     * declares BFO's - and judged by those, IAO's term went into BFO's module, which ODK then built
+     * from BFO without it. Null without a source.
+     */
+    static java.util.function.Predicate<org.semanticweb.owlapi.model.IRI> ownTermsOf(
+            final OWLOntology source) {
+        if (source == null) {
+            return null;
+        }
+        final String prefix = ownPrefixOf(source);
+        return iri -> (prefix == null || iri.toString().startsWith(prefix))
+                && source.containsEntityInSignature(iri,
+                        org.semanticweb.owlapi.model.parameters.Imports.INCLUDED);
+    }
+
+    /** An OBO ontology's IRI, its id: obo/iao.owl, obo/bfo/2020/bfo.owl. */
+    private static final java.util.regex.Pattern OBO_ONTOLOGY = java.util.regex.Pattern.compile(
+            "^(https?://purl\\.obolibrary\\.org/obo/)([A-Za-z][A-Za-z0-9]*)(?:/.*)?\\.owl$");
+
+    /** An OBO term's IRI: its id's prefix, IAO_ of IAO_0000310. */
+    private static final java.util.regex.Pattern OBO_TERM =
+            java.util.regex.Pattern.compile("^(https?://purl\\.obolibrary\\.org/obo/[A-Za-z][A-Za-z0-9]*_)\\d+$");
+
+    /**
+     * Where the source's own terms are: for an OBO ontology its id, upper-cased, as
+     * {@code .../obo/IAO_} for {@code .../obo/iao.owl}; otherwise its ontology IRI, as NFDIcore's
+     * terms are under {@code https://nfdi.fiz-karlsruhe.de/ontology}. Where it declares nothing
+     * there, the space most of what it declares itself is in; null when it declares nothing.
+     */
+    static String ownPrefixOf(OWLOntology source) {
+        java.util.Set<org.semanticweb.owlapi.model.OWLEntity> own = source.getSignature(
+                org.semanticweb.owlapi.model.parameters.Imports.EXCLUDED);
+        if (source.getOntologyID().getOntologyIRI().isPresent()) {
+            String id = source.getOntologyID().getOntologyIRI().get().toString();
+            java.util.regex.Matcher obo = OBO_ONTOLOGY.matcher(id);
+            String prefix = obo.matches()
+                    ? obo.group(1) + obo.group(2).toUpperCase(java.util.Locale.ROOT) + "_"
+                    : id.replaceAll("[#/]+$", "");
+            for (org.semanticweb.owlapi.model.OWLEntity entity : own) {
+                if (entity.getIRI().toString().startsWith(prefix)) {
+                    return prefix;
+                }
+            }
+        }
+        java.util.Map<String, Integer> spaces = new java.util.HashMap<String, Integer>();
+        for (org.semanticweb.owlapi.model.OWLEntity entity : own) {
+            if (entity.isBuiltIn()) {
+                continue;
+            }
+            String iri = entity.getIRI().toString();
+            java.util.regex.Matcher term = OBO_TERM.matcher(iri);
+            String space = term.matches() ? term.group(1) : entity.getIRI().getNamespace();
+            spaces.merge(space, 1, Integer::sum);
+        }
+        String most = null;
+        for (java.util.Map.Entry<String, Integer> space : spaces.entrySet()) {
+            if (most == null || space.getValue() > spaces.get(most)) {
+                most = space.getKey();
+            }
+        }
+        return most;
     }
 
     /**
@@ -408,7 +502,7 @@ public class ImportTermsAction extends OntoBoardAction {
         values.put(OPTION_BRANCHES, "");
         values.put(OPTION_MARK_SOURCE, "false");
         values.put(OPTION_COPY_HEADER, "false");
-        values.put(OPTION_ANNOTATION_PROPERTIES, "");
+        values.put(OPTION_ANNOTATION_PROPERTIES, String.join("\n", annotationsToKeep));
         values.put(OPTION_BASE_IRIS, "");
         values.put(OPTION_LARGE, "false");
         values.put(OPTION_GZIPPED, "false");
@@ -453,8 +547,17 @@ public class ImportTermsAction extends OntoBoardAction {
             kind = kindByLabel(values.get(OPTION_KIND));
             method = slmeMethodOf(kind);
             extractOptions = TermExtract.Options.defaults().withIndividuals(individuals);
+            // N12 (H3, 1.157.0): ODK v1.6.1 reads an import's own annotation_properties only for
+            // a special product; for any other the group's list is the one that counts.
+            List<String> asked = lines(values.get(OPTION_ANNOTATION_PROPERTIES));
+            String config = configurationText();
+            boolean ownListCounts = config != null && de.fizkarlsruhe.ise.ontoboard.odk
+                    .ImportAnnotations.wouldBeSpecial(config, kind.odkName(), kind.slmeMethod(),
+                            flag(values, OPTION_LARGE));
+            annotationsToKeep = ownListCounts ? java.util.Collections.<String>emptyList() : asked;
             odkFields = ImportProducts.OdkFields.none().withIndividuals(individuals)
-                    .withAnnotationProperties(lines(values.get(OPTION_ANNOTATION_PROPERTIES)))
+                    .withAnnotationProperties(ownListCounts ? asked
+                            : java.util.Collections.<String>emptyList())
                     .withBaseIris(lines(values.get(OPTION_BASE_IRIS)))
                     .large(flag(values, OPTION_LARGE)).gzipped(flag(values, OPTION_GZIPPED))
                     .usingTheBase(flag(values, OPTION_USE_BASE))
@@ -560,6 +663,19 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /** Whether the active ontology is the edit file of an ODK project. */
+    /** The ODK project's configuration, as text; null where there is none to read. */
+    private String configurationText() {
+        try {
+            File editFile = fileOf(getOWLModelManager().getActiveOntology());
+            File yaml = editFile == null ? null
+                    : OdkBuildSettings.yamlIn(editFile.getAbsoluteFile().getParentFile());
+            return yaml == null ? null : new String(java.nio.file.Files.readAllBytes(
+                    yaml.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
     private boolean inAnOdkProject() {
         try {
             File editFile = fileOf(getOWLModelManager().getActiveOntology());
@@ -895,9 +1011,36 @@ public class ImportTermsAction extends OntoBoardAction {
         } else if (source != null) {
             result.note("Source: " + sourceIri + " (already open)");
         } else {
+            de.fizkarlsruhe.ise.ontoboard.robot.WebOntology.Attempt reading =
+                    new de.fizkarlsruhe.ise.ontoboard.robot.WebOntology.Attempt();
             source = OntologySource.loadLeavingOutMissingImports(
-                    OWLManager.createOWLOntologyManager(), sourceIri);
+                    OWLManager.createOWLOntologyManager(), sourceIri, reading, null, null);
             result.note("Source: " + sourceIri);
+            // I1 (N15): where it was read from, after its redirects - w3id's address for PMDco
+            // is read from the github.io file it redirects to.
+            if (reading.readFrom() != null && !reading.readFrom().equals(sourceIri.toString())) {
+                result.note(sourceIri + " was read from " + reading.readFrom() + ".");
+            }
+            // I1 (N16, N17): its repository, checked before it is kept.
+            de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository found =
+                    de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.of(sourceIri.toString(),
+                            reading.readFrom(), source);
+            if (found != null && found.basis() != de.fizkarlsruhe.ise.ontoboard.robot
+                    .SourceRepository.Basis.W3ID_RULES && !repositories.containsKey(sourceText)) {
+                de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check checked =
+                        de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.check(
+                                found.address(), 5000);
+                if (checked.state() == de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check
+                        .State.EXISTS) {
+                    repositories.put(sourceText, found.address());
+                    result.note("Repository: " + found.address() + ".");
+                } else {
+                    result.note("Repository: " + found.address() + " - not kept, as it "
+                            + (checked.state() == de.fizkarlsruhe.ise.ontoboard.robot
+                                    .SourceRepository.Check.State.MISSING ? "is not there"
+                                    : "could not be checked") + ": " + checked.why());
+                }
+            }
         }
         String missingImports = OntologySource.describeMissingImports(
                 OntologySource.missingImportsOf(source));
@@ -1353,7 +1496,10 @@ public class ImportTermsAction extends OntoBoardAction {
             anyDeclared |= each.declared;
             editFile = each.editFile;
         }
-        ConfigSync.Done synced = anyDeclared ? bringInLine(ontology, editFile, said) : null;
+        boolean listChanged = editFile != null && !annotationsToKeep.isEmpty()
+                && keptInTheGroupList(editFile, said);
+        ConfigSync.Done synced = anyDeclared || listChanged
+                ? bringInLine(ontology, editFile, said) : null;
         // Protege read the edit file again, if the files were brought in line: an import wired up
         // by hand after that goes into the ontology as it has it now.
         OWLOntology now = synced != null && synced.inLine()
@@ -1361,6 +1507,70 @@ public class ImportTermsAction extends OntoBoardAction {
         for (Pending each : finishing) {
             moduleName = each.moduleName;
             finishOdkImport(each, each.declared ? ontology : now, each.declared ? synced : null);
+        }
+        if (listChanged) {
+            sayTwoDefinitions(editFile, said);
+        }
+    }
+
+    /**
+     * Adds {@link #annotationsToKeep} to the group's {@code annotation_properties}, where ODK
+     * reads the list for every import it builds by its pattern rule (H3, N10).
+     *
+     * @return whether the configuration changed
+     */
+    private boolean keptInTheGroupList(File editFile, OperationResult.Builder result) {
+        File yaml = OdkBuildSettings.yamlIn(editFile.getAbsoluteFile().getParentFile());
+        if (yaml == null) {
+            result.warn("The annotations to keep were not written: the project's configuration "
+                    + "could not be found beside " + editFile.getName() + ".");
+            return false;
+        }
+        try {
+            String before = new String(java.nio.file.Files.readAllBytes(yaml.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String after = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.withKept(before,
+                    annotationsToKeep);
+            if (after.equals(before)) {
+                return false;
+            }
+            List<String> added = new ArrayList<String>(
+                    de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(after));
+            added.removeAll(de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(before));
+            OdkBuildSettings.writeIfUnchanged(yaml, before, after);
+            result.wrote(yaml);
+            result.note("Kept for every import: " + String.join(", ", added) + " - added to "
+                    + yaml.getName() + "'s import_group.annotation_properties, the one list ODK "
+                    + "keeps annotations by for all imports. The other imports keep them from "
+                    + "their next refresh (OntoBoard > Reuse > Refresh imports...).");
+            return true;
+        } catch (IOException | RuntimeException unwritten) {
+            result.warn("The annotations to keep were not written to " + yaml.getName() + ": "
+                    + unwritten.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * After annotations were kept: the terms that now have two definitions, one from each of two
+     * imports (D20, N14), and where one of them is kept.
+     */
+    private void sayTwoDefinitions(File editFile, OperationResult.Builder result) {
+        try {
+            OWLOntology now = getOWLModelManager().getActiveOntology();
+            ImportedTerms.TwoDefinitions two = ImportedTerms.twoDefinitionsIn(ImportedTerms.of(now,
+                    projectRootFor(now), editFile.getAbsoluteFile().getParentFile()));
+            if (two != null && two.count() > 0) {
+                // ODK keeps one list for all imports, so a property kept for one is kept for
+                // all: Keep one definition says what can still be done, and what cannot.
+                result.warn(de.fizkarlsruhe.ise.ontoboard.Counted.of(two.count(), "term has",
+                        "terms have") + " two definitions now, one from each of two imports: "
+                        + two.describe() + ". OntoBoard > Reuse > Imported terms... shows them; "
+                        + "its Keep one definition... says which of the two ODK can leave out.");
+            }
+        } catch (RuntimeException unread) {
+            result.note("Whether a term now has two definitions could not be read: "
+                    + unread.getMessage());
         }
     }
 
@@ -1987,7 +2197,8 @@ public class ImportTermsAction extends OntoBoardAction {
                 for (IRI term : terms) {
                     labels.put(term, labelIn(source, term));
                 }
-                String after = ImportedTerms.withTerms(before, labels);
+                String after = ImportModules.withRepository(
+                        ImportedTerms.withTerms(before, labels), repositories.get(sourceText));
                 if (!after.equals(before)) {
                     java.nio.file.Files.write(existing.toPath(),
                             after.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -2000,7 +2211,8 @@ public class ImportTermsAction extends OntoBoardAction {
                 labels.put(term, labelIn(source, term));
             }
             File written = ImportModules.writeTerms(projectRoot, moduleName(source),
-                    terms, recordedSource(source, sourceIri, pattern), pattern, labels);
+                    terms, recordedSource(source, sourceIri, pattern), pattern, labels,
+                    pattern == null ? repositories.get(sourceText) : null);
             result.wrote(written);
         } catch (IOException cannotWrite) {
             result.warn("Wrote the module but could not write its term list: "

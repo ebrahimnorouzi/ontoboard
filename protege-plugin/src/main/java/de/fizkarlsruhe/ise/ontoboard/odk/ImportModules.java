@@ -159,6 +159,22 @@ public final class ImportModules {
      */
     public static String nameFor(File projectRoot, String before, String recognisable,
             java.util.Collection<String> sources, java.util.function.Predicate<IRI> fromSource) {
+        return nameFor(projectRoot, before, recognisable, sources, fromSource, fromSource);
+    }
+
+    /**
+     * The same, with what is the source's own (1.157.0's hand check on Windows, Task 51): a list
+     * named for neither this source nor its old name is taken by its terms only when most of them
+     * are the source's own. A source declares the terms of what it is built on - IAO declares
+     * BFO's - and took BFO's list, and NFDIcore's, as its own: its term went into a module ODK then
+     * built from BFO, without it.
+     *
+     * @param ownTerm whether a term is the source's own; null to judge by {@code fromSource}
+     */
+    public static String nameFor(File projectRoot, String before, String recognisable,
+            java.util.Collection<String> sources, java.util.function.Predicate<IRI> fromSource,
+            java.util.function.Predicate<IRI> ownTerm) {
+        java.util.function.Predicate<IRI> byTerms = ownTerm != null ? ownTerm : fromSource;
         String fresh = recognisable == null || recognisable.isEmpty() ? before : recognisable;
         if (projectRoot == null) {
             return fresh;
@@ -208,7 +224,7 @@ public final class ImportModules {
         for (File list : lists) {
             try {
                 if (patternIn(list) == null
-                        && Boolean.TRUE.equals(holdsTermsOf(list, fromSource))) {
+                        && Boolean.TRUE.equals(holdsTermsOf(list, byTerms))) {
                     return nameOfList(list);
                 }
             } catch (IOException unreadable) {
