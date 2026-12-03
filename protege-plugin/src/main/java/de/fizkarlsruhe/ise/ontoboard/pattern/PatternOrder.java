@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.pattern;
 
+import de.fizkarlsruhe.ise.ontoboard.Counted;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,6 +45,47 @@ public final class PatternOrder {
         List<DesignPattern> copy = new ArrayList<DesignPattern>(patterns);
         Collections.sort(copy, comparatorFor(ordering));
         return Collections.unmodifiableList(copy);
+    }
+
+    /**
+     * The group a pattern is listed under in an ordering that groups (1.157.0, N49): its
+     * publisher, its collection or its category. Null for an ordering without groups - by name,
+     * and Suggested, whose order is how well a pattern fits.
+     */
+    public static String groupOf(DesignPattern pattern, String ordering) {
+        if (BY_PUBLISHER.equals(ordering)) {
+            return pattern.getPublisher();
+        }
+        if (BY_COLLECTION.equals(ordering)) {
+            return pattern.getCollection();
+        }
+        if (BY_CATEGORY.equals(ordering)) {
+            return pattern.getCategory();
+        }
+        return null;
+    }
+
+    /**
+     * The headers of a list in an ordering that groups: at the index of each group's first
+     * pattern, the group's name and how many of the list's patterns it holds. Empty for an
+     * ordering without groups.
+     */
+    public static java.util.SortedMap<Integer, String> headers(List<DesignPattern> listed,
+            String ordering) {
+        java.util.SortedMap<Integer, String> headers = new java.util.TreeMap<Integer, String>();
+        if (listed.isEmpty() || groupOf(listed.get(0), ordering) == null) {
+            return headers;
+        }
+        int start = 0;
+        for (int at = 1; at <= listed.size(); at++) {
+            String group = groupOf(listed.get(start), ordering);
+            if (at == listed.size() || !group.equals(groupOf(listed.get(at), ordering))) {
+                headers.put(start, group + " \u00b7 " + Counted.of(at - start, "pattern",
+                        "patterns"));
+                start = at;
+            }
+        }
+        return headers;
     }
 
     static Comparator<DesignPattern> comparatorFor(String ordering) {
