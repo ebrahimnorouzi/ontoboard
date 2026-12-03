@@ -14,7 +14,7 @@ mkdocs-material==9.5.49
 # owlready2, and ontoink then runs a HermiT consistency check per fence - a JVM per page -
 # which measured at 4.7s each and turns a 12-second site build into most of a quarter hour.
 # The graphs show the axioms each pattern asserts, which is what the pages say they show.
-ontoink==0.8.0
+ontoink==0.8.2
 # 0.7.9 fixed object and datatype properties being drawn and labelled as individuals. Measured
 # over the 163 patterns this site generates a page for: 1085 nodes across 147 of them were
 # affected - 997 object properties and 88 datatype properties - so every pattern graph on this
@@ -25,3 +25,14 @@ ontoink==0.8.0
 # hidden - and adds a Show checklist, layout settings and saved views. setLodLevel, getInstance
 # and the DOMContentLoaded mount, which docs/assets/pattern-lod.js relies on, are unchanged; the
 # new Stratified layout is the default only from 500 nodes, far more than any pattern here has.
+# 0.8.1 draws an anonymous class - BFO's domains and ranges, such as "specifically dependent
+# continuant or (independent continuant and not spatial region)" - as one node in Manchester
+# syntax, where 0.8.0 drew a box named by a blank node: 132 of them in 35 of these 322 graphs. It
+# draws no annotation property as an individual (1,047 were) and none of OWL's own types, such as
+# owl:TransitiveProperty, as a class; a property's characteristics ride on the property. A label
+# is no longer drawn again beside its own node (4,024 literals), and the prefixes are checked.
+# 0.8.2 lets nothing in a graph lie on anything else: after every layout it moves overlapping
+# nodes apart, slides an edge label along its edge to a free place or hides it until the edge is
+# hovered, and fits the drawing around the Legend, the Prefixes and the minimap, as a page opens
+# too. A PNG or SVG export is the canvas as shown, with the Legend and the Prefixes where they lie
+# on it. setLodLevel, getInstance and the DOMContentLoaded mount are unchanged.
