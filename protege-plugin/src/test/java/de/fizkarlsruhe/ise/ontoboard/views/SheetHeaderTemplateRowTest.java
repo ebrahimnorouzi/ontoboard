@@ -12,15 +12,12 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetTableModel;
-import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import javax.swing.JFrame;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.table.TableCellEditor;
 import org.junit.jupiter.api.AfterEach;
@@ -78,11 +75,13 @@ class SheetHeaderTemplateRowTest {
         onTheEventThread(() -> {
             SheetTable data = new SheetTable(new SheetTableModel(book, "things"));
             header = new SheetHeaderTable(book, "things", data);
-            JPanel both = new JPanel(new BorderLayout());
-            both.add(header, BorderLayout.NORTH);
-            both.add(new JScrollPane(data), BorderLayout.CENTER);
             frame = new JFrame("Sheets");
-            frame.setContentPane(both);
+            // As the view lays them out: the header rows over the grid, in its scroll pane, at the
+            // columns' widths. Laid out apart - the header 900 px wide over a grid of 960 - the two
+            // tables set their shared columns' widths in turn, and a column's width changing ends
+            // a table's edit: on GitHub's Linux runner a layout after the edit began ended it,
+            // keeping "I deno" (PR #46, reproduced under Xvfb).
+            frame.setContentPane(SheetEditorView.gridFor(data, header));
             frame.setSize(900, 400);
             frame.setVisible(true);
             return null;
@@ -111,7 +110,7 @@ class SheetHeaderTemplateRowTest {
 
     /**
      * Starts editing a cell of the template row, types into it, and waits until the list has
-     * caught up with the typing, as a person sees it (PR #46: see SuggestingEditorTest.settled).
+     * caught up with the typing, as a person sees it (see SuggestingEditorTest.settled).
      */
     private SuggestingEditor<?> typingInRowTwo(int column, String typed) throws Exception {
         SuggestingEditor<?> typedInto = onTheEventThread(() -> {

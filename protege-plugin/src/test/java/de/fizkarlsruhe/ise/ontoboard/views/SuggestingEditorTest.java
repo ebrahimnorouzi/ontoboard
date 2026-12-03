@@ -147,9 +147,9 @@ class SuggestingEditorTest {
     /**
      * Waits until the list has caught up with the typing, as a person sees it before moving to a
      * line. A search slower than the editor's 20 ms makes the next one wait for a pause in the
-     * typing: on GitHub's Linux runner a cell's first search was, and a Down pressed at once only
-     * opened the list, so Enter kept "I deno" (PR #46). Read from the editor's own pause timer;
-     * the refresh it posts as it ends runs before the last call here.
+     * typing, and a Down pressed before it only opens the list: with every search made to wait,
+     * 13 of the 16 tests that type into this editor failed without this. Read from the editor's
+     * own pause timer; the refresh it posts as it ends runs before the last call here.
      */
     static void settled(SuggestingEditor<?> editor) throws Exception {
         java.lang.reflect.Field field = SuggestingEditor.class.getDeclaredField("pause");

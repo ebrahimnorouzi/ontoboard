@@ -77,7 +77,7 @@ class SuggestingEditorAtScaleTest {
             return null;
         });
         // Measured once the list has caught up with the typing, as a person first sees it - after
-        // a pause in the typing where a search was slow (PR #46: SuggestingEditorTest.settled).
+        // a pause in the typing where a search was slow (SuggestingEditorTest.settled).
         SuggestingEditorTest.settled(editing.get());
         onTheEventThread(() -> {
             SuggestingEditor<?> editor = editing.get();
