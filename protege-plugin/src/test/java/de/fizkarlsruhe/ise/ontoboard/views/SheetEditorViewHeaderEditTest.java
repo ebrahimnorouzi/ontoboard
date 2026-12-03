@@ -119,15 +119,16 @@ class SheetEditorViewHeaderEditTest {
         SheetHeaderTable header = opened(view, book);
         SheetTable table = tableOf(view);
         SwingUtilities.invokeAndWait(() -> header.setValueAt("SC %", 1, 3));
-        assertTrue(table.getColumnModel().getColumn(3).getCellEditor().getTableCellEditorComponent(
-                table, "", false, 0, 3) instanceof javax.swing.JComboBox, "a parent: names");
+        // 1.157.0 (F3, N22): a column that names terms suggests as you type, in a cell whose
+        // component is a text field too, so the two are told apart by their editors.
+        assertTrue(table.getColumnModel().getColumn(3).getCellEditor()
+                instanceof SuggestingEditor, "a parent: names");
 
         SwingUtilities.invokeAndWait(view::undo);
 
         assertEquals("A IAO:0000115", book.cell("terms", 2, 4));
-        assertTrue(table.getColumnModel().getColumn(3).getCellEditor().getTableCellEditorComponent(
-                table, "", false, 0, 3) instanceof javax.swing.JTextField,
-                "a definition again: plain text");
+        assertTrue(table.getColumnModel().getColumn(3).getCellEditor()
+                instanceof javax.swing.DefaultCellEditor, "a definition again: plain text");
     }
 
     /**
