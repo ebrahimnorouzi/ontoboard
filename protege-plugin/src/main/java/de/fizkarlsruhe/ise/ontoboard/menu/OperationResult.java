@@ -349,6 +349,33 @@ public final class OperationResult {
             return this;
         }
 
+        /** Whether {@link #failed} was said. */
+        boolean hasFailed() {
+            return status == Status.FAILED;
+        }
+
+        /**
+         * Takes in what another result said - its log, its files, its fixes, and its table where
+         * this has none or the same columns - for one run made of several (I3, 1.157.0). Its
+         * warnings and its failure make this one's warnings: the other parts went on.
+         */
+        Builder include(OperationResult other) {
+            log.addAll(other.getLog());
+            files.addAll(other.getFiles());
+            fixes.addAll(other.getFixes());
+            if (other.hasTable() && (columns.isEmpty() || columns.equals(other.getColumns()))) {
+                if (columns.isEmpty()) {
+                    columns.addAll(other.getColumns());
+                }
+                rows.addAll(other.getRows());
+                rowTerms.addAll(other.getRowTerms());
+            }
+            if (other.getStatus() != Status.SUCCEEDED && status == Status.SUCCEEDED) {
+                status = Status.SUCCEEDED_WITH_WARNINGS;
+            }
+            return this;
+        }
+
         /** For tests, so a result's rendering does not depend on when it ran. */
         Builder at(Date when, long millis) {
             this.when = when;
