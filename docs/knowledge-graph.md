@@ -70,12 +70,15 @@ again. What would be taken away is shown first, each with the row it is about, a
 before you agree; *Edit → Undo* takes the whole build back, and the next build takes away again
 what that build took away - as it does after the graph was closed unsaved - unless a sheet says it
 once more. What another sheet still says, what was changed by hand, and what a row with a problem
-had built stay as they are.
+had built stay as they are. A sheet that is gone - deleted, or moved to another folder - keeps
+what it built until *Add every sheet in its folder* is run: it offers to take away what only that
+sheet built, under its own heading. A build of one sheet leaves it, and says so.
 
 For this, each build keeps a record beside the graph of what each sheet added,
 `<graph file>.ontoboard-built.json`: commit it with the project. A graph built before OntoBoard
 1.156.0 has none, and its first build asks whether what the sheets produce, which the graph
-already has, is theirs.
+already has, is theirs. If they are, it reads every sheet in the folder for the record, so that an
+axiom two sheets say stays while either still says it, and builds only the sheets asked for.
 
 ## 5. Ask it
 
