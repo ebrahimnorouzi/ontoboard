@@ -41,7 +41,8 @@ public final class ChosenTerms {
         private final String address;
         private final OWLOntology ontology;
         private final String name;
-        private final Map<IRI, Entry> entries = new LinkedHashMap<IRI, Entry>();
+        /** By a key that keeps a class chosen alone apart from its individuals chosen. */
+        private final Map<String, Entry> entries = new LinkedHashMap<String, Entry>();
 
         Source(String key, String address, OWLOntology ontology) {
             this.key = key;
@@ -94,7 +95,8 @@ public final class ChosenTerms {
                     + ", ") + Counted.of(count(), "term", "terms");
         }
 
-        private boolean holds(IRI term) {
+        /** Whether {@code term} is chosen from it, alone or with a branch. */
+        public boolean holds(IRI term) {
             for (Entry entry : entries.values()) {
                 if (entry.terms.contains(term)) {
                     return true;
@@ -109,23 +111,34 @@ public final class ChosenTerms {
         }
     }
 
-    /** One line of the list: a term, or a branch with everything under it. */
+    /** What an entry of the list is. */
+    enum Kind {
+        TERM, BRANCH, INDIVIDUALS
+    }
+
+    /**
+     * One line of the list: a term; a branch, a node with everything under it; or the
+     * individuals of a class, chosen together from the Individuals tab.
+     */
     public static final class Entry {
         private final IRI iri;
         private final String label;
-        private final boolean branch;
+        private final Kind kind;
         private final Set<IRI> terms;
         private final int obsoleteLeftOut;
+        private final int yoursLeftOut;
 
-        Entry(IRI iri, String label, boolean branch, Set<IRI> terms, int obsoleteLeftOut) {
+        Entry(IRI iri, String label, Kind kind, Set<IRI> terms, int obsoleteLeftOut,
+                int yoursLeftOut) {
             this.iri = iri;
             this.label = label;
-            this.branch = branch;
+            this.kind = kind;
             this.terms = Collections.unmodifiableSet(new LinkedHashSet<IRI>(terms));
             this.obsoleteLeftOut = obsoleteLeftOut;
+            this.yoursLeftOut = yoursLeftOut;
         }
 
-        /** The term, or the branch's top. */
+        /** The term; the branch's top; or the class whose individuals these are. */
         public IRI iri() {
             return iri;
         }
@@ -134,8 +147,14 @@ public final class ChosenTerms {
             return label;
         }
 
+        /** A branch, or a class's individuals: more than one term, chosen as one. */
         public boolean isBranch() {
-            return branch;
+            return kind != Kind.TERM;
+        }
+
+        /** The terms under a branch that were already the project's, and so not chosen (F8). */
+        public int yoursLeftOut() {
+            return yoursLeftOut;
         }
 
         /** How many terms it holds: 1 for a term. */
@@ -154,16 +173,36 @@ public final class ChosenTerms {
         }
 
         /**
-         * The term's label, or "material entity, with everything under it (41 terms)" - and how
-         * many obsolete ones were left out, when any were.
+         * The term's label; "material entity, with everything under it (41 terms)"; or "person: its
+         * 5 individuals" - each with what was left out, when anything was: "(41 terms; 2 obsolete
+         * and 3 already yours left out)".
          */
         public String describe() {
-            if (!branch) {
-                return label;
+            switch (kind) {
+                case TERM:
+                    return label;
+                case INDIVIDUALS:
+                    String leftOut = leftOut();
+                    return label + ": its " + Counted.of(size(), "individual", "individuals")
+                            + (leftOut.isEmpty() ? "" : " (" + leftOut + ")");
+                case BRANCH:
+                default:
+                    String left = leftOut();
+                    return label + ", with everything under it (" + Counted.of(size(), "term",
+                            "terms") + (left.isEmpty() ? "" : "; " + left) + ")";
             }
-            return label + ", with everything under it (" + Counted.of(size(), "term", "terms")
-                    + (obsoleteLeftOut == 0 ? "" : "; " + Counted.of(obsoleteLeftOut,
-                            "obsolete", "obsolete") + " left out") + ")";
+        }
+
+        /** "2 obsolete and 3 already yours left out", or "" when nothing was. */
+        private String leftOut() {
+            List<String> parts = new ArrayList<String>();
+            if (obsoleteLeftOut > 0) {
+                parts.add(Counted.of(obsoleteLeftOut, "obsolete", "obsolete"));
+            }
+            if (yoursLeftOut > 0) {
+                parts.add(Counted.of(yoursLeftOut, "already yours", "already yours"));
+            }
+            return parts.isEmpty() ? "" : String.join(" and ", parts) + " left out";
         }
 
         @Override
@@ -196,8 +235,8 @@ public final class ChosenTerms {
         if (source.holds(iri)) {
             return;
         }
-        source.entries.put(iri, new Entry(iri, term.getLabel(), false,
-                Collections.singleton(iri), 0));
+        source.entries.put(iri.toString(), new Entry(iri, term.getLabel(), Kind.TERM,
+                Collections.singleton(iri), 0, 0));
     }
 
     /**
@@ -208,18 +247,51 @@ public final class ChosenTerms {
      */
     public void addBranch(Source source, IRI root, String label, Set<IRI> terms,
             int obsoleteLeftOut) {
+        addBranch(source, root, label, terms, obsoleteLeftOut, 0);
+    }
+
+    /**
+     * Chooses a branch, as {@link #addBranch(Source, IRI, String, Set, int)} does.
+     *
+     * @param yoursLeftOut the terms under it that are already the project's, so not among
+     *     {@code terms} (F8)
+     */
+    public void addBranch(Source source, IRI root, String label, Set<IRI> terms,
+            int obsoleteLeftOut, int yoursLeftOut) {
+        dropTermsHeldBy(source, terms);
+        source.entries.put(root.toString(), new Entry(root, label, Kind.BRANCH, terms,
+                obsoleteLeftOut, yoursLeftOut));
+    }
+
+    /**
+     * Chooses the individuals of a class together, as one entry; the class itself is not
+     * chosen.
+     */
+    public void addIndividualsOf(Source source, IRI type, String label, Set<IRI> individuals,
+            int obsoleteLeftOut, int yoursLeftOut) {
+        dropTermsHeldBy(source, individuals);
+        source.entries.put("individuals of " + type, new Entry(type, label, Kind.INDIVIDUALS,
+                individuals, obsoleteLeftOut, yoursLeftOut));
+    }
+
+    /** A term chosen alone that {@code terms} hold becomes theirs. */
+    private static void dropTermsHeldBy(Source source, Set<IRI> terms) {
         for (Iterator<Entry> each = source.entries.values().iterator(); each.hasNext();) {
             Entry entry = each.next();
             if (!entry.isBranch() && terms.contains(entry.iri())) {
                 each.remove();
             }
         }
-        source.entries.put(root, new Entry(root, label, true, terms, obsoleteLeftOut));
     }
 
     /** Takes out the term or branch whose top is {@code iri}. */
     public void remove(Source source, IRI iri) {
-        source.entries.remove(iri);
+        source.entries.remove(iri.toString());
+    }
+
+    /** Takes out one entry of the list, whatever it is. */
+    public void remove(Source source, Entry entry) {
+        source.entries.values().remove(entry);
     }
 
     /** Takes out everything chosen from {@code source}. */

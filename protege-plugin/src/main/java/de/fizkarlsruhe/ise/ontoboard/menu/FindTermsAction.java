@@ -167,6 +167,18 @@ public class FindTermsAction extends ProtegeOWLAction {
                         }
                         dialog.dispose();
                     }
+
+                    @Override
+                    public boolean largeBranch(String label, int terms) {
+                        return JOptionPane.showConfirmDialog(dialog, label + " has "
+                                + de.fizkarlsruhe.ise.ontoboard.Counted.of(terms, "term", "terms")
+                                + " with everything under it.\n\nAn import of a branch this "
+                                + "large cuts a module of much of the source. To take the "
+                                + "whole source, ODK's mirror module type does that\n(Import "
+                                + "the chosen terms... > Advanced...). Choose all of them?",
+                                "A large branch", JOptionPane.YES_NO_OPTION,
+                                JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION;
+                    }
                 });
         if (targetImport != null) {
             window.status("Loading " + startWith + "...");

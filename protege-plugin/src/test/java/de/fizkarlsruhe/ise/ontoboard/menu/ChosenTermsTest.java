@@ -124,6 +124,41 @@ class ChosenTermsTest {
         assertEquals(0, chosen.count());
     }
 
+    /** A class's individuals chosen together are one entry, kept apart from the class itself. */
+    @Test
+    void aClassesIndividualsAreOneEntryApartFromTheClass() throws Exception {
+        OWLOntology source = ontology("http://example.org/s", "person");
+        ChosenTerms chosen = new ChosenTerms();
+        ChosenTerms.Source s = chosen.sourceFor(source, "https://example.org/s.owl");
+        IRI person = iri(source, "person");
+
+        chosen.add(s, term(source, "person"));
+        chosen.addIndividualsOf(s, person, "person", set(IRI.create("http://example.org/s#ada"),
+                IRI.create("http://example.org/s#alan")), 0, 0);
+
+        assertEquals(2, s.entries().size(), "the class and its individuals");
+        assertEquals("person: its 2 individuals", s.entries().get(1).describe());
+        chosen.remove(s, person);
+        assertEquals(1, s.entries().size(), "taking the class out leaves its individuals");
+        assertEquals(2, s.count());
+        chosen.remove(s, s.entries().get(0));
+        assertEquals(0, s.count());
+    }
+
+    /** What a branch left out is said: obsolete terms, and terms already the project's (F8). */
+    @Test
+    void whatABranchLeftOutIsSaid() throws Exception {
+        OWLOntology source = ontology("http://example.org/s", "a");
+        ChosenTerms chosen = new ChosenTerms();
+        ChosenTerms.Source s = chosen.sourceFor(source, "https://example.org/s.owl");
+
+        chosen.addBranch(s, iri(source, "a"), "a", set(iri(source, "a")), 2, 3);
+
+        assertEquals("a, with everything under it (1 term; 2 obsolete and 3 already yours left out)",
+                s.entries().get(0).describe());
+        assertEquals(3, s.entries().get(0).yoursLeftOut());
+    }
+
     // ------------------------------------------------------------------------------------- helpers
 
     private static OWLOntology ontology(String iri, String... classes) throws Exception {

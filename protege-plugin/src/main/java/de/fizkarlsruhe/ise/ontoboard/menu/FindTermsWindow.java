@@ -69,6 +69,8 @@ final class FindTermsWindow {
     static final int FILTER_AT_ONCE_BELOW = 5_000;
     /** The pause, in milliseconds: F1's. */
     static final int PAUSE_MILLIS = 150;
+    /** A branch of more terms than this is asked about before it is chosen (N3). */
+    static final int ASK_ABOVE = 5_000;
 
     /** What the window asks of its action. */
     interface Actions {
@@ -80,6 +82,14 @@ final class FindTermsWindow {
         void importChosen();
 
         void close();
+
+        /**
+         * Whether to choose a branch of more than {@link #ASK_ABOVE} terms; asked with its top's
+         * label and how many terms it holds.
+         */
+        default boolean largeBranch(String label, int terms) {
+            return true;
+        }
     }
 
     /** A node of a tab's tree: a term, or the last node, of the terms with no place in it. */
@@ -157,6 +167,64 @@ final class FindTermsWindow {
                 public void treeWillCollapse(TreeExpansionEvent event) {
                 }
             });
+            // N4: ranges with Shift and Control; Space ticks what is selected, or a branch.
+            table.setSelectionMode(javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+            table.getSelectionModel().addListSelectionListener(event -> {
+                updateButtons();
+                int lead = table.getSelectionModel().getLeadSelectionIndex();
+                if (!event.getValueIsAdjusting() && lead >= 0 && lead < table.getRowCount()
+                        && table.isRowSelected(lead)) {
+                    showTerm(this, IRI.create(model.termAt(table.convertRowIndexToModel(lead))
+                            .getIri()));
+                }
+            });
+            tree.addTreeSelectionListener(event -> {
+                updateButtons();
+                IRI selected = selectedTop();
+                if (selected != null) {
+                    showTerm(this, selected);
+                }
+            });
+            bind(table, "tick the selected rows", () -> tickSelected());
+            bind(tree, "choose the branch", () -> chooseBranch());
+            javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+            javax.swing.JMenuItem branch = new javax.swing.JMenuItem("Choose the branch");
+            branch.addActionListener(event -> chooseBranch());
+            menu.add(branch);
+            tree.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mousePressed(java.awt.event.MouseEvent event) {
+                    offer(event);
+                }
+
+                @Override
+                public void mouseReleased(java.awt.event.MouseEvent event) {
+                    offer(event);
+                }
+
+                private void offer(java.awt.event.MouseEvent event) {
+                    if (!event.isPopupTrigger()) {
+                        return;
+                    }
+                    javax.swing.tree.TreePath at = tree.getPathForLocation(event.getX(),
+                            event.getY());
+                    if (at != null) {
+                        tree.setSelectionPath(at);
+                        branch.setEnabled(chooseBranch.isEnabled());
+                        menu.show(tree, event.getX(), event.getY());
+                    }
+                }
+            });
+        }
+
+        /** The selected node's term, or null for none, or for the last node. */
+        IRI selectedTop() {
+            javax.swing.tree.TreePath path = tree.getSelectionPath();
+            if (path == null) {
+                return null;
+            }
+            Object user = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return user instanceof Item && !((Item) user).isLoose() ? ((Item) user).iri() : null;
         }
 
         JComponent component() {
@@ -231,12 +299,18 @@ final class FindTermsWindow {
     private final Map<SourceHierarchy.Kind, Tab> byKind =
             new EnumMap<SourceHierarchy.Kind, Tab>(SourceHierarchy.Kind.class);
     private final List<Tab> inOrder = new ArrayList<Tab>();
-    private final JPanel termPane = new JPanel(new BorderLayout());
+    /** The selected term: what it means, how the source defines it, where it uses it (N5). */
+    private final TermPane termView = new TermPane();
     private final JScrollPane termScroll;
     private final DefaultListModel<Object> chosenRows = new DefaultListModel<Object>();
     private final JList<Object> chosenList = new JList<Object>(chosenRows);
     private final JButton load = new JButton("Load");
     private final JButton suggestions = new JButton("Suggestions");
+    private final JButton repositoryLink = new JButton();
+    private String repositoryAddress;
+    private final JButton tickSelected = new JButton("Tick selected");
+    private final JButton tickAllShown = new JButton("Tick all shown");
+    private final JButton chooseBranch = new JButton("Choose the branch");
     private final JButton importButton = new JButton();
     private final JButton close = new JButton("Close");
     private final Timer pause;
@@ -305,7 +379,16 @@ final class FindTermsWindow {
         status.setBorder(BorderFactory.createEmptyBorder(6, 2, 6, 2));
         progress.setVisible(false);
         progress.setPreferredSize(new Dimension(160, 14));
-        JPanel progressAtMiddle = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 6));
+        // I1 (N17): the source's repository, a link the browser opens.
+        repositoryLink.setVisible(false);
+        repositoryLink.setBorderPainted(false);
+        repositoryLink.setContentAreaFilled(false);
+        repositoryLink.setFocusPainted(false);
+        repositoryLink.setForeground(new java.awt.Color(0x1A, 0x5F, 0xB4));
+        repositoryLink.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        repositoryLink.addActionListener(e -> openRepository());
+        JPanel progressAtMiddle = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
+        progressAtMiddle.add(repositoryLink);
         progressAtMiddle.add(progress);
         JPanel statusRow = new JPanel(new BorderLayout(8, 0));
         statusRow.add(status, BorderLayout.CENTER);
@@ -345,17 +428,27 @@ final class FindTermsWindow {
             top.add(row);
         }
 
-        JLabel nothingYet = new JLabel("Select a term to see what it means and how it is "
-                + "defined.");
-        nothingYet.setForeground(java.awt.Color.GRAY);
-        nothingYet.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        termPane.add(nothingYet, BorderLayout.NORTH);
-        termScroll = new JScrollPane(termPane);
+        termScroll = new JScrollPane(termView);
         termScroll.setPreferredSize(new Dimension(600, 150));
         termScroll.setMinimumSize(new Dimension(200, 120));
+        tickSelected.setToolTipText("Ticks the rows selected - Shift and Control select "
+                + "ranges - or unticks them when all are ticked. Space does the same.");
+        tickSelected.addActionListener(e -> tickSelected());
+        tickAllShown.setToolTipText("Ticks every row this tab shows for the search");
+        tickAllShown.addActionListener(e -> tickAllShown());
+        chooseBranch.setToolTipText("Chooses the node selected in the tree with everything "
+                + "under it, as one entry. Space in the tree does the same.");
+        chooseBranch.addActionListener(e -> chooseBranch());
+        JPanel ticking = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        ticking.add(chooseBranch);
+        ticking.add(tickSelected);
+        ticking.add(tickAllShown);
+        JPanel underTheTabs = new JPanel(new BorderLayout(0, 6));
+        underTheTabs.add(ticking, BorderLayout.NORTH);
+        underTheTabs.add(termScroll, BorderLayout.CENTER);
         JPanel left = new JPanel(new BorderLayout(0, 6));
         left.add(tabs, BorderLayout.CENTER);
-        left.add(termScroll, BorderLayout.SOUTH);
+        left.add(underTheTabs, BorderLayout.SOUTH);
 
         chosenList.setCellRenderer(new DefaultListCellRenderer() {
             private static final long serialVersionUID = 1L;
@@ -369,6 +462,10 @@ final class FindTermsWindow {
                 if (value instanceof ChosenTerms.Source) {
                     shown.setFont(shown.getFont().deriveFont(Font.BOLD));
                 }
+                // Phase 1's hand check: a branch's entry is wider than the list, which cuts it
+                // short; the whole of it shows when the pointer rests on it.
+                setToolTipText(getPreferredSize().width > list.getVisibleRect().width
+                        ? String.valueOf(value) : null);
                 return shown;
             }
         });
@@ -433,6 +530,7 @@ final class FindTermsWindow {
             tab.model.show(new ArrayList<TermSearch.Term>());
             tab.showTree(trees.get(tab.kind));
         }
+        termView.show(null);
         TermSearch.Found all = shownIndex.search("", null, 0, true);
         int first = -1;
         for (int i = 0; i < inOrder.size(); i++) {
@@ -481,6 +579,36 @@ final class FindTermsWindow {
     void notes(String html) {
         notes.setText(html == null ? "" : html);
         notes.setVisible(html != null && !html.isEmpty());
+    }
+
+    /**
+     * The source's repository, as a link in the status row (I1, N17); hidden for null.
+     *
+     * @param text    what the link says: "Repository: github.com/o/r", and whether it was found
+     * @param address what it opens
+     */
+    void repository(String text, String address) {
+        repositoryAddress = address;
+        repositoryLink.setVisible(text != null);
+        repositoryLink.setText(text == null ? "" : "<html><u>" + text.replace("&", "&amp;")
+                .replace("<", "&lt;") + "</u></html>");
+        repositoryLink.setToolTipText(address);
+        content.revalidate();
+    }
+
+    JButton repositoryLink() {
+        return repositoryLink;
+    }
+
+    private void openRepository() {
+        if (repositoryAddress == null) {
+            return;
+        }
+        try {
+            java.awt.Desktop.getDesktop().browse(java.net.URI.create(repositoryAddress));
+        } catch (Exception cannot) {
+            status.setText("The browser could not be opened: " + repositoryAddress);
+        }
     }
 
     /** How far a load has come, in percent; null while that cannot be told. */
@@ -541,6 +669,214 @@ final class FindTermsWindow {
         return importButton;
     }
 
+    JButton tickSelectedButton() {
+        return tickSelected;
+    }
+
+    TermPane termView() {
+        return termView;
+    }
+
+    /**
+     * Shows {@code iri} of the tab's kind in the term pane - or, for a class individuals are
+     * grouped under, that class.
+     */
+    private void showTerm(Tab tab, IRI iri) {
+        if (source == null || source.ontology() == null || index == null) {
+            return;
+        }
+        org.semanticweb.owlapi.model.OWLDataFactory factory = source.ontology()
+                .getOWLOntologyManager().getOWLDataFactory();
+        org.semanticweb.owlapi.model.OWLEntity entity;
+        switch (tab.kind) {
+            case OBJECT_PROPERTIES:
+                entity = factory.getOWLObjectProperty(iri);
+                break;
+            case DATA_PROPERTIES:
+                entity = factory.getOWLDataProperty(iri);
+                break;
+            case ANNOTATION_PROPERTIES:
+                entity = factory.getOWLAnnotationProperty(iri);
+                break;
+            case INDIVIDUALS:
+                entity = tab.hierarchy != null && tab.hierarchy.isGroup(iri)
+                        ? factory.getOWLClass(iri) : factory.getOWLNamedIndividual(iri);
+                break;
+            case CLASSES:
+            default:
+                entity = factory.getOWLClass(iri);
+                break;
+        }
+        termView.show(TermPane.contentFor(source.ontology(), entity, index.termFor(iri)));
+    }
+
+    JButton tickAllShownButton() {
+        return tickAllShown;
+    }
+
+    JButton chooseBranchButton() {
+        return chooseBranch;
+    }
+
+    /** Space, in {@code component}, does {@code what}. */
+    private static void bind(JComponent component, String name, Runnable what) {
+        component.getInputMap(JComponent.WHEN_FOCUSED).put(
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0), name);
+        component.getActionMap().put(name, new javax.swing.AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                what.run();
+            }
+        });
+    }
+
+    /** What the ticking buttons can do for the selected tab, now. */
+    private void updateButtons() {
+        if (inOrder.isEmpty() || tabs.getTabCount() < inOrder.size()) {
+            return;
+        }
+        Tab tab = selected();
+        boolean shown = index != null && source != null;
+        tickSelected.setEnabled(shown && tab.table.getSelectedRowCount() > 0);
+        tickAllShown.setEnabled(shown && tab.model.getRowCount() > 0);
+        chooseBranch.setEnabled(shown && tab.hierarchy != null && tab.selectedTop() != null);
+    }
+
+    /** Ticks the selected rows - or unticks them, when every one of them is ticked (N4). */
+    private void tickSelected() {
+        Tab tab = selected();
+        int[] rows = tab.table.getSelectedRows();
+        if (rows.length == 0 || source == null) {
+            return;
+        }
+        boolean allTicked = true;
+        for (int view : rows) {
+            int row = tab.table.convertRowIndexToModel(view);
+            if (tab.model.isCellEditable(row, 0)
+                    && !Boolean.TRUE.equals(tab.model.getValueAt(row, 0))) {
+                allTicked = false;
+                break;
+            }
+        }
+        for (int view : rows) {
+            int row = tab.table.convertRowIndexToModel(view);
+            if (tab.model.isCellEditable(row, 0)) {
+                tab.model.tick(row, !allTicked);
+            }
+        }
+        chosenChanged();
+    }
+
+    /** Ticks every row the selected tab shows for the search (N4). */
+    private void tickAllShown() {
+        Tab tab = selected();
+        if (source == null) {
+            return;
+        }
+        for (int row = 0; row < tab.model.getRowCount(); row++) {
+            if (tab.model.isCellEditable(row, 0)) {
+                tab.model.tick(row, true);
+            }
+        }
+        chosenChanged();
+    }
+
+    /**
+     * Chooses the node selected in the tree with everything under it, as one entry (N3): less
+     * the obsolete terms, unless they are shown, and the terms already the project's (F8), each
+     * counted. A branch of more than {@link #ASK_ABOVE} terms is asked about first.
+     */
+    private void chooseBranch() {
+        Tab tab = selected();
+        IRI top = tab.selectedTop();
+        if (top == null || source == null || tab.hierarchy == null) {
+            return;
+        }
+        Set<IRI> kept = new java.util.LinkedHashSet<IRI>();
+        int obsoleteLeftOut = 0;
+        int yoursLeftOut = 0;
+        for (IRI term : tab.hierarchy.branchOf(top)) {
+            TermSearch.Term found = index.termFor(term);
+            if (found != null && found.isObsolete() && !obsolete.isSelected()) {
+                obsoleteLeftOut++;
+            } else if (alreadyYours.contains(term.toString())) {
+                yoursLeftOut++;
+            } else {
+                kept.add(term);
+            }
+        }
+        String label = index.labelOf(top);
+        if (kept.isEmpty()) {
+            status.setText("Nothing under " + label + " is left to choose: "
+                    + Counted.of(obsoleteLeftOut, "is", "are") + " obsolete, and "
+                    + grouped(yoursLeftOut) + " already yours.");
+            return;
+        }
+        if (kept.size() > ASK_ABOVE && !actions.largeBranch(label, kept.size())) {
+            return;
+        }
+        if (tab.hierarchy.isGroup(top)) {
+            chosen.addIndividualsOf(source, top, label, kept, obsoleteLeftOut, yoursLeftOut);
+        } else {
+            chosen.addBranch(source, top, label, kept, obsoleteLeftOut, yoursLeftOut);
+        }
+        chosenChanged();
+    }
+
+    /**
+     * Opens the way to {@code term} in its kind's tree and selects it: through its first
+     * parent each step up, or under the last node when it has no place in the hierarchy.
+     *
+     * @return the path selected, or null when the term is not in that tree
+     */
+    javax.swing.tree.TreePath revealInTree(SourceHierarchy.Kind kind, IRI term) {
+        Tab tab = byKind.get(kind);
+        if (tab.hierarchy == null) {
+            return null;
+        }
+        tabs.setSelectedIndex(inOrder.indexOf(tab));
+        List<IRI> way = new ArrayList<IRI>();
+        Set<IRI> seen = new java.util.HashSet<IRI>();
+        for (IRI at = term; at != null && seen.add(at);) {
+            way.add(0, at);
+            List<IRI> up = tab.hierarchy.parentsOf(at);
+            at = up.isEmpty() ? null : up.get(0);
+        }
+        DefaultMutableTreeNode node = tab.root;
+        if (way.size() == 1 && !tab.hierarchy.hasChildren(term)) {
+            node = childWhere(tab.root, item -> item.isLoose());
+            if (node == null) {
+                return null;
+            }
+        }
+        for (IRI step : way) {
+            tab.open(node);
+            node = childWhere(node, item -> step.equals(item.iri()));
+            if (node == null) {
+                return null;
+            }
+        }
+        javax.swing.tree.TreePath path = new javax.swing.tree.TreePath(node.getPath());
+        tab.tree.expandPath(path.getParentPath());
+        tab.tree.setSelectionPath(path);
+        tab.tree.scrollPathToVisible(path);
+        return path;
+    }
+
+    private static DefaultMutableTreeNode childWhere(DefaultMutableTreeNode parent,
+            java.util.function.Predicate<Item> wanted) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            DefaultMutableTreeNode child = (DefaultMutableTreeNode) parent.getChildAt(i);
+            if (child.getUserObject() instanceof Item
+                    && wanted.test((Item) child.getUserObject())) {
+                return child;
+            }
+        }
+        return null;
+    }
+
     private void typed() {
         if (index != null && index.size() >= FILTER_AT_ONCE_BELOW) {
             pause.restart();
@@ -578,6 +914,7 @@ final class FindTermsWindow {
                                 + grouped(found.terms().size()) + " of " + grouped(matched)
                                 + " - type more to narrow it."
                         : grouped(matched) + " found."));
+        updateButtons();
     }
 
     /** The chosen list and the Import button, after anything was chosen or taken out. */
@@ -597,8 +934,16 @@ final class FindTermsWindow {
                         : "Add " + counted + " to " + targetImport)
                 : count == 0 ? "Import the chosen terms..." : "Import " + counted + "...");
         for (Tab tab : inOrder) {
+            int[] selected = tab.table.getSelectedRows();
             tab.model.fireTableDataChanged();
+            // A tick repaints the rows; the selection a person made stays.
+            for (int row : selected) {
+                if (row < tab.table.getRowCount()) {
+                    tab.table.addRowSelectionInterval(row, row);
+                }
+            }
         }
+        updateButtons();
     }
 
     /** Takes out the entries selected in the chosen list; a source's heading takes out all. */
@@ -613,7 +958,7 @@ final class FindTermsWindow {
             if (row instanceof ChosenTerms.Entry) {
                 ChosenTerms.Source owner = ownerOf((ChosenTerms.Entry) row);
                 if (owner != null) {
-                    chosen.remove(owner, ((ChosenTerms.Entry) row).iri());
+                    chosen.remove(owner, (ChosenTerms.Entry) row);
                 }
             }
         }
@@ -721,17 +1066,29 @@ final class FindTermsWindow {
 
         @Override
         public void setValueAt(Object value, int row, int column) {
+            if (tick(row, Boolean.TRUE.equals(value))) {
+                chosenChanged.run();
+            }
+        }
+
+        /**
+         * Ticks or unticks one row without telling anyone, for ticking many at once; a term a
+         * branch holds stays chosen with its branch.
+         *
+         * @return whether there was a source to choose from
+         */
+        boolean tick(int row, boolean on) {
             ChosenTerms.Source from = source.get();
             if (from == null) {
-                return;
+                return false;
             }
             TermSearch.Term term = rows.get(row);
-            if (Boolean.TRUE.equals(value)) {
+            if (on) {
                 chosen.add(from, term);
             } else {
                 chosen.remove(from, IRI.create(term.getIri()));
             }
-            chosenChanged.run();
+            return true;
         }
     }
 }
