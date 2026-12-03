@@ -90,7 +90,9 @@ class ProjectScriptsWindowRunTest {
                 + "permissions and can change the project."), asked);
 
         ProjectScripts.Script hello = ProjectScripts.in(ontologyDirectory).get(0);
-        String file = new File(scripts, "hello.sh").getAbsolutePath();
+        // Canonical, as the command names it: GitHub's Windows runner gives the temporary folder
+        // by its short name (C:\Users\RUNNER~1\...), which getAbsolutePath keeps (PR #46).
+        String file = new File(scripts, "hello.sh").getCanonicalPath();
         assertTrue(asked.contains(file), "the command, with the script: " + asked);
         onTheEventThread(() -> {
             String inside = textOf(ProjectScriptsWindow.consent("hello.sh",
