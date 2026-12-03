@@ -68,6 +68,14 @@ public class FindTermsAction extends ProtegeOWLAction {
     private final Map<String, String> suggested = new LinkedHashMap<String, String>();
     /** What is chosen, by the source it comes from (I3, 1.157.0). */
     private final ChosenTerms chosen = new ChosenTerms();
+    /** The sources read while the window is open, kept by the rule N8 states. */
+    private final SessionSources sessions = new SessionSources();
+    /** What the repository link says for each source read, and what it opens, by address (I1). */
+    private final Map<String, String[]> repositoryShown =
+            new java.util.concurrent.ConcurrentHashMap<String, String[]>();
+    /** Each source's repository, checked to exist, by address: kept in its terms file (N17). */
+    private final Map<String, String> repositoryKept =
+            new java.util.concurrent.ConcurrentHashMap<String, String>();
     private TermSearch index;
     private OWLOntology loaded;
     private String loadedFrom;
@@ -165,6 +173,11 @@ public class FindTermsAction extends ProtegeOWLAction {
                         if (loading != null) {
                             loading.stop();
                         }
+                        // Closing lets go of every source read, and of what was chosen (N8).
+                        sessions.clear();
+                        repositoryShown.clear();
+                        repositoryKept.clear();
+                        chosen.clear();
                         dialog.dispose();
                     }
 
@@ -500,33 +513,42 @@ public class FindTermsAction extends ProtegeOWLAction {
         ticking = new javax.swing.Timer(1000, e -> showStage());
         ticking.start();
         final List<String> notes = new java.util.concurrent.CopyOnWriteArrayList<String>();
-        new SwingWorker<Object[], Integer>() {
+        final boolean keptAlready = sessions.get(text) != null;
+        new SwingWorker<SessionSources.Loaded, Integer>() {
             @Override
-            protected Object[] doInBackground() {
-                OWLOntology ontology = OntologySource.loadLeavingOutMissingImports(
-                        OWLManager.createOWLOntologyManager(), OntologySource.toIri(text),
-                        attempt, what -> {
-                            stage = what;
-                            stageSince = System.currentTimeMillis();
-                        }, notes);
-                stage = "Indexing its terms...";
-                stageSince = System.currentTimeMillis();
-                publish(0);
-                TermSearch terms = TermSearch.ofEveryKind(ontology);
-                stage = "Reading its hierarchy...";
-                stageSince = System.currentTimeMillis();
-                Map<SourceHierarchy.Kind, SourceHierarchy> trees =
-                        new java.util.EnumMap<SourceHierarchy.Kind, SourceHierarchy>(
-                                SourceHierarchy.Kind.class);
-                int made = 0;
-                for (SourceHierarchy.Kind kind : SourceHierarchy.Kind.values()) {
-                    publish(50 + 10 * made++);
-                    SourceHierarchy tree = SourceHierarchy.of(ontology, kind, terms::labelOf);
-                    tree.roots();
-                    trees.put(kind, tree);
-                }
-                return new Object[] {ontology, terms, OntologySource.describeMissingImports(
-                        OntologySource.missingImportsOf(ontology)), trees};
+            protected SessionSources.Loaded doInBackground() throws Exception {
+                // A source something is chosen from is kept, and not read again (N8).
+                return sessions.obtain(text, address -> {
+                    OWLOntology ontology = OntologySource.loadLeavingOutMissingImports(
+                            OWLManager.createOWLOntologyManager(), OntologySource.toIri(address),
+                            attempt, what -> {
+                                stage = what;
+                                stageSince = System.currentTimeMillis();
+                            }, notes);
+                    String missing = OntologySource.describeMissingImports(
+                            OntologySource.missingImportsOf(ontology));
+                    if (missing != null) {
+                        notes.add(missing + ".");
+                    }
+                    stage = "Indexing its terms...";
+                    stageSince = System.currentTimeMillis();
+                    publish(0);
+                    TermSearch terms = TermSearch.ofEveryKind(ontology);
+                    stage = "Reading its hierarchy...";
+                    stageSince = System.currentTimeMillis();
+                    Map<SourceHierarchy.Kind, SourceHierarchy> trees =
+                            new java.util.EnumMap<SourceHierarchy.Kind, SourceHierarchy>(
+                                    SourceHierarchy.Kind.class);
+                    int made = 0;
+                    for (SourceHierarchy.Kind kind : SourceHierarchy.Kind.values()) {
+                        publish(50 + 10 * made++);
+                        SourceHierarchy tree = SourceHierarchy.of(ontology, kind,
+                                terms::labelOf);
+                        tree.roots();
+                        trees.put(kind, tree);
+                    }
+                    return new SessionSources.Loaded(address, ontology, terms, trees);
+                });
             }
 
             @Override
@@ -535,40 +557,43 @@ public class FindTermsAction extends ProtegeOWLAction {
             }
 
             @Override
-            @SuppressWarnings("unchecked")
             protected void done() {
                 ticking.stop();
                 loading = null;
                 window.loading(false);
                 window.progressDone();
-                Map<SourceHierarchy.Kind, SourceHierarchy> trees;
+                SessionSources.Loaded read;
                 try {
-                    Object[] result = get();
-                    loaded = (OWLOntology) result[0];
-                    index = (TermSearch) result[1];
-                    trees = (Map<SourceHierarchy.Kind, SourceHierarchy>) result[3];
-                    List<String> said = new ArrayList<String>(notes);
-                    if (result[2] != null) {
-                        said.add(result[2] + ".");
-                    }
-                    StringBuilder shown = new StringBuilder("<html>");
-                    for (String note : said) {
-                        shown.append(shown.length() > 6 ? "<br>" : "").append(escape(note));
-                    }
-                    window.notes(said.isEmpty() ? null : shown.append("</html>").toString());
-                    loadedFrom = text;
+                    read = get();
                 } catch (Exception failed) {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
-                    window.status("<html>Could not load it. " + escape(cause.getMessage())
-                            + "</html>");
+                    window.status("<html>Could not load it. " + escape(
+                            cause instanceof OutOfMemoryError
+                                    ? SessionSources.tooLarge(Runtime.getRuntime().maxMemory())
+                                    : cause.getMessage()) + "</html>");
                     return;
                 }
-                // Each load starts a new list, as before 1.157.0; I3 keeps the others (Task 7).
-                for (ChosenTerms.Source before : chosen.sources()) {
-                    chosen.removeSource(before);
+                loaded = read.ontology();
+                index = read.index();
+                loadedFrom = text;
+                List<String> said = new ArrayList<String>(notes);
+                if (keptAlready) {
+                    said.add("Kept from before in this window, so it was not read again.");
+                } else if (attempt.readFrom() != null && !attempt.readFrom().equals(text)) {
+                    // I1 (N15): where it ended up, after its redirects.
+                    said.add(text + " was read from " + attempt.readFrom() + ".");
                 }
-                window.show(index, trees, chosen.sourceFor(loaded, text));
+                StringBuilder shown = new StringBuilder("<html>");
+                for (String note : said) {
+                    shown.append(shown.length() > 6 ? "<br>" : "").append(escape(note));
+                }
+                window.notes(said.isEmpty() ? null : shown.append("</html>").toString());
+                // What is chosen from other sources stays chosen (I3); a source nothing is chosen
+                // from is let go, so its memory comes back (N8).
+                sessions.keepWhatIsChosenAnd(read, chosen);
+                window.show(read.index(), read.trees(), chosen.sourceFor(read.ontology(), text));
                 window.search().requestFocusInWindow();
+                showRepository(text, keptAlready ? null : attempt.readFrom(), read.ontology());
             }
         }.execute();
     }
@@ -584,30 +609,68 @@ public class FindTermsAction extends ProtegeOWLAction {
         if (sources.isEmpty()) {
             return;
         }
-        // One source until several are imported in one run (I3, Task 8).
-        ChosenTerms.Source from = sources.get(0);
         if (addToImport != null) {
+            // Opened to add to one import: the terms of the source it reads. Terms chosen from
+            // another source cannot go into that import, and are said not to.
+            ChosenTerms.Source from = sources.get(0);
+            for (ChosenTerms.Source each : sources) {
+                if (each.address().equals(startWith)) {
+                    from = each;
+                }
+            }
+            List<String> others = new ArrayList<String>();
+            for (ChosenTerms.Source each : sources) {
+                if (each != from) {
+                    others.add(each.name());
+                }
+            }
+            if (!others.isEmpty()) {
+                JOptionPane.showMessageDialog(dialog, "Only the terms from " + from.name()
+                        + " are added to " + targetImport + ", which reads " + from.address()
+                        + ".\nThe terms chosen from " + String.join(", ", others) + " are not: "
+                        + "import them with Find terms on its own, each as its own import.",
+                        "Add terms to " + targetImport, JOptionPane.INFORMATION_MESSAGE);
+            }
+            // The labels of the source the terms are from, which need not be the one shown last.
+            SessionSources.Loaded kept = sessions.get(from.address());
+            TermSearch named = kept != null ? kept.index() : index;
             Map<IRI, String> labels = new LinkedHashMap<IRI, String>();
             for (IRI term : from.terms()) {
-                labels.put(term, index == null ? TermSearch.localName(term.toString())
-                        : index.labelOf(term));
+                labels.put(term, named == null ? TermSearch.localName(term.toString())
+                        : named.labelOf(term));
             }
+            letGo();
             dialog.dispose();
             addToImport.add(labels, from.ontology(), from.address());
             return;
         }
-        String[] options = {"Add them", "Advanced...", "Cancel"};
-        int answer = JOptionPane.showOptionDialog(dialog, whatAddingWrites(from), "Add "
-                + de.fizkarlsruhe.ise.ontoboard.Counted.of(from.count(), "term", "terms"),
+        // N9: several sources import in one run, each as its own import; Advanced... is the form,
+        // which is for one source at a time.
+        boolean one = sources.size() == 1;
+        String[] options = one ? new String[] {"Add them", "Advanced...", "Cancel"}
+                : new String[] {"Add them", "Cancel"};
+        // H3 (N11): what the terms carry that ODK would strip, offered to keep, ticked.
+        KeepAnnotations ticks = KeepAnnotations.offeredFor(odkConfigurationText(), sources);
+        Object message = ticks == null ? whatAddingWrites(sources)
+                : ticks.panel(whatAddingWrites(sources));
+        int answer = JOptionPane.showOptionDialog(dialog, message, "Add "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.of(chosen.count(), "term", "terms")
+                + (one ? "" : " from " + sources.size() + " ontologies"),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
                 options[0]);
-        if (answer != 0 && answer != 1) {
+        boolean advanced = one && answer == 1;
+        if (answer != 0 && !advanced) {
             return;
         }
-        StringBuilder terms = new StringBuilder();
-        for (IRI iri : from.terms()) {
-            terms.append(iri).append('\n');
+        List<ImportTermsAction.Seed> seeds = new ArrayList<ImportTermsAction.Seed>();
+        Map<String, String> repositories = new LinkedHashMap<String, String>();
+        for (ChosenTerms.Source each : sources) {
+            seeds.add(new ImportTermsAction.Seed(each.address(), termsOf(each), each.ontology()));
+            if (repositoryKept.containsKey(each.address())) {
+                repositories.put(each.address(), repositoryKept.get(each.address()));
+            }
         }
+        letGo();
         dialog.dispose();
         ImportTermsAction importer = new ImportTermsAction();
         importer.setEditorKit(getOWLEditorKit());
@@ -616,11 +679,262 @@ public class FindTermsAction extends ProtegeOWLAction {
         } catch (Exception cannot) {
             throw new IllegalStateException(cannot);
         }
-        importer.seedWithLoaded(from.address(), terms.toString().trim(), from.ontology());
-        if (answer == 0) {
-            importer.withoutAsking();
+        if (ticks != null) {
+            importer.keepAnnotations(ticks.ticked());
+        }
+        for (Map.Entry<String, String> each : repositories.entrySet()) {
+            importer.repositoryOf(each.getKey(), each.getValue());
+        }
+        if (one) {
+            ChosenTerms.Source from = sources.get(0);
+            importer.seedWithLoaded(from.address(), termsOf(from), from.ontology());
+            if (!advanced) {
+                importer.withoutAsking();
+            }
+        } else {
+            importer.seedWithSeveral(seeds);
         }
         importer.actionPerformed(null);
+    }
+
+    /** The ODK project's configuration, as text; null outside an ODK project. */
+    private String odkConfigurationText() {
+        try {
+            java.net.URI document = getOWLModelManager().getOWLOntologyManager()
+                    .getOntologyDocumentIRI(getOWLModelManager().getActiveOntology()).toURI();
+            if (!"file".equalsIgnoreCase(document.getScheme())) {
+                return null;
+            }
+            java.io.File editFile = new java.io.File(document);
+            if (!de.fizkarlsruhe.ise.ontoboard.odk.OdkRelease.isOdkProject(editFile)) {
+                return null;
+            }
+            java.io.File yaml = de.fizkarlsruhe.ise.ontoboard.odk.OdkBuildSettings.yamlIn(
+                    editFile.getAbsoluteFile().getParentFile());
+            return yaml == null ? null : new String(java.nio.file.Files.readAllBytes(
+                    yaml.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * The confirmation's offer to keep the annotations the chosen terms carry (H3, N11): each that
+     * ODK would strip, ticked as the user decided (decision 3), with how many of the terms carry
+     * it, and for several sources which of them.
+     */
+    static final class KeepAnnotations {
+        private final Map<String, javax.swing.JCheckBox> boxes =
+                new LinkedHashMap<String, javax.swing.JCheckBox>();
+
+        /**
+         * What to offer for these sources' chosen terms; null for nothing - no ODK configuration,
+         * one that strips nothing, or terms that carry nothing it would strip.
+         */
+        static KeepAnnotations offeredFor(String configYaml, List<ChosenTerms.Source> sources) {
+            if (configYaml == null) {
+                return null;
+            }
+            Map<IRI, Integer> carriers = new LinkedHashMap<IRI, Integer>();
+            Map<IRI, List<String>> from = new LinkedHashMap<IRI, List<String>>();
+            int terms = 0;
+            try {
+                for (ChosenTerms.Source source : sources) {
+                    for (Map.Entry<IRI, Integer> offered : de.fizkarlsruhe.ise.ontoboard.odk
+                            .ImportAnnotations.offered(configYaml, source.ontology(),
+                                    source.terms()).entrySet()) {
+                        Integer before = carriers.get(offered.getKey());
+                        carriers.put(offered.getKey(), (before == null ? 0 : before)
+                                + offered.getValue());
+                        if (!from.containsKey(offered.getKey())) {
+                            from.put(offered.getKey(), new ArrayList<String>());
+                        }
+                        from.get(offered.getKey()).add(source.name());
+                    }
+                    terms += source.count();
+                }
+            } catch (RuntimeException unreadable) {
+                return null;
+            }
+            if (carriers.isEmpty()) {
+                return null;
+            }
+            KeepAnnotations ticks = new KeepAnnotations();
+            for (Map.Entry<IRI, Integer> each : carriers.entrySet()) {
+                String written = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.written(
+                        each.getKey());
+                ticks.boxes.put(written, new javax.swing.JCheckBox(written + " - on "
+                        + each.getValue() + " of " + de.fizkarlsruhe.ise.ontoboard.Counted.of(
+                                terms, "term", "terms") + (sources.size() > 1 ? " ("
+                                + String.join(", ", from.get(each.getKey())) + ")" : ""), true));
+            }
+            return ticks;
+        }
+
+        /** The box for one property, as ROBOT reads it; null when it is not offered. */
+        javax.swing.JCheckBox boxFor(String written) {
+            return boxes.get(written);
+        }
+
+        /** The properties ticked, as ROBOT reads them. */
+        List<String> ticked() {
+            List<String> ticked = new ArrayList<String>();
+            for (Map.Entry<String, javax.swing.JCheckBox> each : boxes.entrySet()) {
+                if (each.getValue().isSelected()) {
+                    ticked.add(each.getKey());
+                }
+            }
+            return ticked;
+        }
+
+        /** The confirmation's text, with the offer under it. */
+        javax.swing.JPanel panel(String whatAddingWrites) {
+            javax.swing.JTextArea said = new javax.swing.JTextArea(whatAddingWrites);
+            said.setEditable(false);
+            said.setOpaque(false);
+            said.setFont(javax.swing.UIManager.getFont("Label.font"));
+            javax.swing.JPanel keep = new javax.swing.JPanel();
+            keep.setLayout(new javax.swing.BoxLayout(keep, javax.swing.BoxLayout.Y_AXIS));
+            keep.add(new javax.swing.JLabel("<html><body style='width: 460px'><b>Keep these "
+                    + "annotations of the terms.</b> ODK strips any annotation its list does not "
+                    + "name, and keeps one list for all imports (import_group."
+                    + "annotation_properties): what is ticked here is kept in every import whose "
+                    + "source has it.</body></html>"));
+            for (javax.swing.JCheckBox box : boxes.values()) {
+                keep.add(box);
+            }
+            javax.swing.JPanel panel = new javax.swing.JPanel(new BorderLayout(0, 10));
+            panel.add(said, BorderLayout.NORTH);
+            panel.add(keep, BorderLayout.CENTER);
+            return panel;
+        }
+    }
+
+    /**
+     * The source's repository (I1, N16 N17): found by SourceRepository's rules, shown at once as
+     * being checked, then checked off the event thread - and kept for its terms file when it is
+     * there and is the ontology's own, not w3id's rules.
+     */
+    private void showRepository(final String typed, String readFrom, OWLOntology ontology) {
+        String[] known = repositoryShown.get(typed);
+        if (known != null) {
+            window.repository(known[0], known[1]);
+            return;
+        }
+        final de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository found =
+                de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.of(typed, readFrom, ontology);
+        if (found == null) {
+            window.repository(null, null);
+            return;
+        }
+        final boolean rules = found.basis()
+                == de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Basis.W3ID_RULES;
+        final String name = rules ? found.describe() : "Repository: " + found.describe();
+        window.repository(name + " - checking...", found.address());
+        new SwingWorker<de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check, Void>() {
+            @Override
+            protected de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check doInBackground() {
+                return de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.check(
+                        found.address(), 5000);
+            }
+
+            @Override
+            protected void done() {
+                de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check checked;
+                try {
+                    checked = get();
+                } catch (Exception failed) {
+                    checked = null;
+                }
+                String said;
+                if (checked != null && checked.state()
+                        == de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check.State.EXISTS) {
+                    said = name;
+                    if (!rules) {
+                        repositoryKept.put(typed, found.address());
+                    }
+                } else if (checked != null && checked.state()
+                        == de.fizkarlsruhe.ise.ontoboard.robot.SourceRepository.Check.State.MISSING) {
+                    said = name + " - not found";
+                } else {
+                    said = name + " - not checked" + (checked == null ? "" : ": " + checked.why());
+                }
+                repositoryShown.put(typed, new String[] {said, found.address()});
+                if (typed.equals(loadedFrom) && dialog != null && dialog.isDisplayable()) {
+                    window.repository(said, found.address());
+                }
+            }
+        }.execute();
+    }
+
+    /** A source's chosen terms, one IRI a line, as Import terms reads them. */
+    private static String termsOf(ChosenTerms.Source source) {
+        StringBuilder terms = new StringBuilder();
+        for (IRI iri : source.terms()) {
+            terms.append(iri).append('\n');
+        }
+        return terms.toString().trim();
+    }
+
+    /** The window's sources and what was chosen are handed on: this keeps none of them (N8). */
+    private void letGo() {
+        sessions.clear();
+        repositoryShown.clear();
+        repositoryKept.clear();
+        chosen.clear();
+    }
+
+    /**
+     * What "Add them" will do, for the confirmation: for one source, file by file, as before; for
+     * several, each source's module and terms file, then what is done once (N9).
+     */
+    private String whatAddingWrites(List<ChosenTerms.Source> sources) {
+        if (sources.size() == 1) {
+            return whatAddingWrites(sources.get(0));
+        }
+        OWLOntology yours = getOWLModelManager().getActiveOntology();
+        java.io.File editFile = null;
+        try {
+            java.net.URI document = getOWLModelManager().getOWLOntologyManager()
+                    .getOntologyDocumentIRI(yours).toURI();
+            editFile = "file".equalsIgnoreCase(document.getScheme())
+                    ? new java.io.File(document) : null;
+        } catch (RuntimeException notAFile) {
+            editFile = null;
+        }
+        StringBuilder text = new StringBuilder("Add "
+                + de.fizkarlsruhe.ise.ontoboard.Counted.of(chosen.count(), "term", "terms")
+                + " from " + sources.size() + " ontologies to your ontology, each as its own "
+                + "import.\n\n");
+        if (editFile == null) {
+            return text.append("Your ontology has not been saved yet, so there is nowhere to put "
+                    + "the imports. Save it first (File > Save as...), then add the terms.")
+                    .toString();
+        }
+        java.io.File root = ReleaseAction.projectRootOf(editFile);
+        java.io.File imports = new java.io.File(editFile.getParentFile(), "imports");
+        java.util.Set<String> named = new java.util.HashSet<String>();
+        text.append("OntoBoard will cut each out of its source, with the terms they need:\n");
+        for (ChosenTerms.Source each : sources) {
+            String name = ImportTermsAction.moduleNameFor(root, each.ontology(), each.address());
+            java.io.File list = new java.io.File(imports, name + "_terms.txt");
+            text.append("  - ").append(de.fizkarlsruhe.ise.ontoboard.Counted.of(each.count(),
+                    "term", "terms")).append(" from ").append(each.address())
+                    .append("\n      into imports").append(java.io.File.separator).append(name)
+                    .append("_import.owl, listed in ").append(list.getName());
+            if (!named.add(name)) {
+                text.append(" - a name another of these has, so it gets one of its own when it "
+                        + "is written");
+            } else if (list.isFile() && !ImportTermsAction.leftByAnImportTakenBack(yours, list,
+                    new java.io.File(imports, name + "_import.owl"))) {
+                text.append(" - imported already: these join its terms");
+            }
+            text.append('\n');
+        }
+        text.append("Then, once for all of them:\n")
+                .append(importSteps(odkConfigurationOf(editFile)));
+        return text.append("\nAdvanced... is for one ontology at a time: to choose how one is cut, "
+                + "take the others out of the chosen list.").toString();
     }
 
     /** What "Add them" will do, file by file, for the confirmation. */

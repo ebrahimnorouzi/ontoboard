@@ -84,7 +84,11 @@ final class SessionSources {
         return kept.get(address);
     }
 
-    /** Keeps {@code shown} and every source something is chosen from; lets go of the rest. */
+    /**
+     * Keeps {@code shown} and every source something is chosen from; lets go of the rest - here
+     * and in {@code chosen}, whose source for one of them held its ontology until the window
+     * closed (1.157.0's review, finding 7).
+     */
     synchronized void keepWhatIsChosenAnd(Loaded shown, ChosenTerms chosen) {
         Set<OWLOntology> keep = new HashSet<OWLOntology>();
         if (shown != null) {
@@ -102,6 +106,7 @@ final class SessionSources {
         for (String address : letGo) {
             kept.remove(address);
         }
+        chosen.forgetUnchosenBut(shown == null ? null : shown.ontology());
     }
 
     /** Lets go of every source: the window is closed. */

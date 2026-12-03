@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -122,6 +123,46 @@ class ChosenTermsTest {
         chosen.remove(two, iri(second, "c"));
         assertTrue(chosen.sources().isEmpty(), "a source with nothing chosen is not listed");
         assertEquals(0, chosen.count());
+    }
+
+    /**
+     * A source's group taken out while the window shows that source (1.157.0's fix pass, finding
+     * 15): the source was dropped, but the window kept it. Its ticks still showed the terms taken
+     * out, and terms ticked after went into a source in no list, so Add them left them out without
+     * a word. Now what was chosen from it goes, and what is ticked after is chosen.
+     */
+    @Test
+    void aSourceTakenOutStillTakesWhatIsTickedAfter() throws Exception {
+        OWLOntology first = ontology("http://example.org/first", "a", "b");
+        ChosenTerms chosen = new ChosenTerms();
+        ChosenTerms.Source shown = chosen.sourceFor(first, "https://example.org/first.owl");
+        chosen.add(shown, term(first, "a"));
+
+        chosen.removeSource(shown);
+        assertFalse(shown.holds(iri(first, "a")), "its ticks go with what was chosen");
+        chosen.add(shown, term(first, "b"));
+
+        assertEquals(Arrays.asList(shown), chosen.sources(), "what is ticked after is chosen");
+        assertEquals(1, chosen.count());
+    }
+
+    /**
+     * Closing the window lets go of every source (N8), chosen from or not: the next one read is
+     * a new source, holding the ontology read then.
+     */
+    @Test
+    void closingLetsGoOfEverySource() throws Exception {
+        OWLOntology first = ontology("http://example.org/first", "a");
+        ChosenTerms chosen = new ChosenTerms();
+        chosen.add(chosen.sourceFor(first, "https://example.org/first.owl"), term(first, "a"));
+        chosen.sourceFor(ontology("http://example.org/second", "c"), "https://example.org/second.owl");
+
+        chosen.clear();
+
+        assertTrue(chosen.sources().isEmpty());
+        OWLOntology readAgain = ontology("http://example.org/first", "a");
+        assertSame(readAgain, chosen.sourceFor(readAgain, "https://example.org/first.owl").ontology(),
+                "the ontology read again, not the one let go");
     }
 
     /** A class's individuals chosen together are one entry, kept apart from the class itself. */

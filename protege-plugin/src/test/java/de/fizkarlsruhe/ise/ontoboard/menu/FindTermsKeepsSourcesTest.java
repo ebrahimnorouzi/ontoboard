@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -88,6 +89,57 @@ class FindTermsKeepsSourcesTest {
 
         assertSame(a, again, "kept, not parsed again");
         assertEquals(2, parses.get());
+    }
+
+    /**
+     * 1.157.0's review, finding 7: a source nothing was chosen from was let go here, but the
+     * chosen terms still held it, and its ontology, until the window closed - GO, then ChEBI lite,
+     * then a third, all in memory - and a source read again came back holding the ontology let
+     * go, not the one just read.
+     */
+    @Test
+    void aSourceLetGoIsLetGoByTheChosenTermsToo() throws Exception {
+        SessionSources sessions = new SessionSources();
+        ChosenTerms chosen = new ChosenTerms();
+        SessionSources.Loaded a = shown(sessions, chosen, A);
+        shown(sessions, chosen, B);
+        assertNull(sessions.get(A), "nothing is chosen from A: let go");
+
+        // A new ontology with A's IRI - A read again - is held by A's source, not the old one.
+        SessionSources.Loaded readAgain = loader.load(A);
+        assertNotSame(a.ontology(), readAgain.ontology());
+        assertSame(readAgain.ontology(), chosen.sourceFor(readAgain.ontology(), A).ontology(),
+                "A's source still holds the ontology let go");
+    }
+
+    /** Finding 7: a source something is chosen from is kept, with its ontology, as before. */
+    @Test
+    void aSourceSomethingIsChosenFromOutlastsTheNextLoad() throws Exception {
+        SessionSources sessions = new SessionSources();
+        ChosenTerms chosen = new ChosenTerms();
+        SessionSources.Loaded a = sessions.obtain(A, loader);
+        sessions.keepWhatIsChosenAnd(a, chosen);
+        ChosenTerms.Source fromA = chosen.sourceFor(a.ontology(), A);
+        chosen.add(fromA, only(a));
+
+        SessionSources.Loaded b = shown(sessions, chosen, B);
+        ChosenTerms.Source fromB = chosen.sourceFor(b.ontology(), B);
+        // B shown again: its source is the one a choice goes into, though nothing is chosen yet.
+        sessions.keepWhatIsChosenAnd(sessions.obtain(B, loader), chosen);
+
+        assertSame(fromA, chosen.sourceFor(a.ontology(), A));
+        assertSame(a.ontology(), fromA.ontology());
+        assertEquals(1, fromA.count());
+        assertSame(fromB, chosen.sourceFor(b.ontology(), B), "the source shown is kept");
+    }
+
+    /** As Find terms shows a source: read or kept, the rest let go, then its chosen terms. */
+    private SessionSources.Loaded shown(SessionSources sessions, ChosenTerms chosen,
+            String address) throws Exception {
+        SessionSources.Loaded read = sessions.obtain(address, loader);
+        sessions.keepWhatIsChosenAnd(read, chosen);
+        chosen.sourceFor(read.ontology(), address);
+        return read;
     }
 
     /** A source too large for Protégé's memory is said to be, with how much Protégé has. */

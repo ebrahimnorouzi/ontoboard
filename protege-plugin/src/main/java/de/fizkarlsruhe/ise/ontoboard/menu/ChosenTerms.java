@@ -294,9 +294,36 @@ public final class ChosenTerms {
         source.entries.values().remove(entry);
     }
 
-    /** Takes out everything chosen from {@code source}. */
+    /**
+     * Takes out everything chosen from {@code source}. The source stays, as the window may show
+     * it still (1.157.0's fix pass, finding 15): dropped, it took what was ticked after it into no
+     * list. A source nothing is chosen from is let go once another loads, and all at closing.
+     */
     public void removeSource(Source source) {
-        sources.remove(source.key);
+        source.entries.clear();
+    }
+
+    /** Lets go of every source, chosen from or not: the window is closed, or handed them on (N8). */
+    public void clear() {
+        sources.clear();
+    }
+
+    /**
+     * Forgets every source nothing is chosen from, but the one holding {@code shown}, which a
+     * choice goes into next. Find terms lets go of such a source when another loads (N8), and a
+     * source kept here held its ontology until the window closed - GO, then ChEBI lite, then a
+     * third, all in memory - and, read again, came back holding the ontology let go (1.157.0's
+     * review, finding 7).
+     *
+     * @param shown the ontology Find terms shows; null for none
+     */
+    void forgetUnchosenBut(OWLOntology shown) {
+        for (Iterator<Source> each = sources.values().iterator(); each.hasNext();) {
+            Source source = each.next();
+            if (source.entries.isEmpty() && (shown == null || source.ontology != shown)) {
+                each.remove();
+            }
+        }
     }
 
     /** The sources something is chosen from, in the order they were loaded. */
