@@ -1,7 +1,9 @@
 package de.fizkarlsruhe.ise.ontoboard.robot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -84,6 +86,111 @@ class SourceRepositoryTest {
                 "https://materialdigital.github.io/core-ontology/ontology.ttl", null).basis());
         assertNull(SourceRepository.of("https://example.org/a.owl", "https://example.org/a.owl",
                 null), "no rule knows it");
+    }
+
+    /** N17: a repository is shown as found only when it answers. */
+    @Test
+    void aRepositoryThatAnswersExists() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/o/r", exchange -> {
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.createContext("/o/gone", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertEquals(SourceRepository.Check.State.EXISTS,
+                    SourceRepository.ask(base + "/o/r", 5000).state());
+            SourceRepository.Check gone = SourceRepository.ask(base + "/o/gone", 5000);
+            assertEquals(SourceRepository.Check.State.MISSING, gone.state());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** A server that never answers leaves it unchecked, with why, soon after the timeout. */
+    @Test
+    void aSilentServerIsUncheckedWithWhy() throws Exception {
+        try (java.net.ServerSocket silent = new java.net.ServerSocket(0)) {
+            java.util.List<java.net.Socket> held = new java.util.ArrayList<java.net.Socket>();
+            Thread accepting = new Thread(() -> {
+                try {
+                    while (true) {
+                        held.add(silent.accept());
+                    }
+                } catch (java.io.IOException closed) {
+                    // The test is over.
+                }
+            });
+            accepting.setDaemon(true);
+            accepting.start();
+
+            long started = System.currentTimeMillis();
+            SourceRepository.Check check = SourceRepository.ask(
+                    "http://127.0.0.1:" + silent.getLocalPort() + "/o/r", 1000);
+            long took = System.currentTimeMillis() - started;
+
+            assertEquals(SourceRepository.Check.State.UNCHECKED, check.state());
+            org.junit.jupiter.api.Assertions.assertTrue(!check.why().isEmpty());
+            org.junit.jupiter.api.Assertions.assertTrue(took < 2000 + 1000,
+                    "gave up in " + took + " ms");
+        }
+    }
+
+    /**
+     * 1.157.0's review, finding 8: an ontology's doap:repository can name any address - this
+     * machine, another on the person's network - and checking it sent a request there, without a
+     * word to the person. Only GitHub and GitLab are asked; any other address is left unchecked,
+     * and why is said.
+     */
+    @Test
+    void anAddressElsewhereIsNeverAsked() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger requests =
+                new java.util.concurrent.atomic.AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String at = "127.0.0.1:" + server.getAddress().getPort();
+
+            SourceRepository.Check here = SourceRepository.check("http://" + at + "/o/r", 2000);
+
+            assertEquals(0, requests.get(), "the server was asked");
+            assertEquals(SourceRepository.Check.State.UNCHECKED, here.state());
+            assertTrue(here.why().contains("was not asked"), here.why());
+
+            // github.com as the user's name does not make the host GitHub.
+            SourceRepository.Check dressedUp = SourceRepository.check(
+                    "http://github.com@" + at + "/o/r", 2000);
+            assertEquals(0, requests.get(), "the server was asked, as github.com@" + at);
+            assertEquals(SourceRepository.Check.State.UNCHECKED, dressedUp.state());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Finding 8: who is asked - GitHub's and GitLab's own hosts, however written, and no other. */
+    @Test
+    void onlyGitHubAndGitLabAreAsked() {
+        assertTrue(SourceRepository.asks("https://github.com/o/r"));
+        assertTrue(SourceRepository.asks("https://WWW.GitHub.com/o/r"));
+        assertTrue(SourceRepository.asks("http://gitlab.com/group/sub/project"));
+        for (String elsewhere : new String[] {"https://github.com.example.org/o/r",
+                "https://github.com@example.org/o/r", "https://gitlab.example.org/o/r",
+                "https://raw.githubusercontent.com/o/r/main/r.owl", "http://localhost:8080/o/r",
+                "http://192.168.1.20/o/r", "not an address", null}) {
+            assertFalse(SourceRepository.asks(elsewhere), elsewhere);
+        }
     }
 
     private static OWLOntology annotated(String property, String value) throws Exception {

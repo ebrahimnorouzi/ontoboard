@@ -28,7 +28,8 @@ import org.semanticweb.owlapi.model.OWLOntology;
  *   <li>w3id: the folder of {@code github.com/perma-id/w3id.org} that holds the redirect rules -
  *       said as those rules, never as the ontology's repository.</li>
  * </ol>
- * A repository found is checked before it is shown as found (I1's N17).
+ * A repository found is checked before it is shown as found (I1's N17) - by asking it, when it
+ * is on GitHub or GitLab, the only hosts asked (1.157.0's review, finding 8).
  */
 public final class SourceRepository {
 
@@ -55,6 +56,10 @@ public final class SourceRepository {
     private static final Pattern REPOSITORY = Pattern.compile(
             "^https?://(github\\.com|gitlab\\.com)/([^/?#]+)/([^/?#]+?)(?:\\.git)?(?:[/?#].*)?$");
     private static final Pattern W3ID = Pattern.compile("^https?://w3id\\.org/([^/?#]+).*$");
+
+    /** The hosts {@link #check} asks: GitHub's and GitLab's (1.157.0's review, finding 8). */
+    private static final java.util.Set<String> ASKED = new java.util.HashSet<String>(
+            java.util.Arrays.asList("github.com", "www.github.com", "gitlab.com"));
 
     private static final String DOAP_REPOSITORY = "http://usefulinc.com/ns/doap#repository";
     private static final String DCTERMS_SOURCE = "http://purl.org/dc/terms/source";
@@ -165,6 +170,111 @@ public final class SourceRepository {
             }
         }
         return null;
+    }
+
+    /** What checking a repository's address found (N17). */
+    public static final class Check {
+        /** Whether the address answered. */
+        public enum State {
+            /** It answered with a page: the repository is there. */
+            EXISTS,
+            /** It answered that nothing is there (404, 410). */
+            MISSING,
+            /** It could not be asked, or answered something else: said with why. */
+            UNCHECKED
+        }
+
+        private final State state;
+        private final String why;
+
+        Check(State state, String why) {
+            this.state = state;
+            this.why = why == null ? "" : why;
+        }
+
+        public State state() {
+            return state;
+        }
+
+        /** Why it is missing or unchecked, in words; empty when it exists. */
+        public String why() {
+            return why;
+        }
+    }
+
+    /**
+     * Checks the repository's address (N17): it exists, it is not there, or it could not be
+     * checked, and why. Run off the event thread: it waits up to {@code timeoutMillis} for the
+     * server, twice at most - to connect, then to answer.
+     *
+     * <p>Only GitHub and GitLab are asked. An ontology's doap:repository can name any address -
+     * this machine, another on the person's network - and checking it sent a request there from
+     * the person's machine, without a word to them (1.157.0's review, finding 8). Any other
+     * address is shown all the same, unchecked, with why.
+     */
+    public static Check check(String address, int timeoutMillis) {
+        if (!asks(address)) {
+            String host = hostOf(address);
+            return new Check(Check.State.UNCHECKED, "OntoBoard asks only GitHub and GitLab "
+                    + "whether a repository is there, so " + (host == null || host.isEmpty()
+                            ? "this address" : host) + " was not asked.");
+        }
+        return ask(address, timeoutMillis);
+    }
+
+    /** Whether {@link #check} asks the address: one on github.com, www.github.com or gitlab.com. */
+    static boolean asks(String address) {
+        String host = hostOf(address);
+        return host != null && ASKED.contains(host);
+    }
+
+    /**
+     * The host an address names, in lower case, as the request would read it - a user name
+     * before an {@code @} is not the host; null when it names none.
+     */
+    private static String hostOf(String address) {
+        try {
+            String host = new java.net.URL(address).getHost();
+            return host == null ? null : host.toLowerCase(java.util.Locale.ROOT);
+        } catch (java.net.MalformedURLException | RuntimeException notAnAddress) {
+            return null;
+        }
+    }
+
+    /**
+     * Asks the address once, as a person's browser would, whatever its host: {@link #check}
+     * decides what is asked.
+     */
+    static Check ask(String address, int timeoutMillis) {
+        java.net.HttpURLConnection connection = null;
+        try {
+            connection = (java.net.HttpURLConnection) new java.net.URL(address).openConnection();
+            connection.setConnectTimeout(timeoutMillis);
+            connection.setReadTimeout(timeoutMillis);
+            connection.setInstanceFollowRedirects(true);
+            // GET, not HEAD: some hosts refuse HEAD for a page they serve.
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("Accept", "text/html");
+            int code = connection.getResponseCode();
+            if (code >= 200 && code < 400) {
+                return new Check(Check.State.EXISTS, "");
+            }
+            if (code == 404 || code == 410) {
+                return new Check(Check.State.MISSING, address + " answered " + code
+                        + ": there is nothing there.");
+            }
+            return new Check(Check.State.UNCHECKED, address + " answered " + code + ".");
+        } catch (java.net.SocketTimeoutException silent) {
+            return new Check(Check.State.UNCHECKED, "it gave no answer within "
+                    + Math.max(1, timeoutMillis / 1000) + " s.");
+        } catch (java.io.IOException | RuntimeException failed) {
+            return new Check(Check.State.UNCHECKED, failed.getMessage() == null
+                    ? failed.getClass().getSimpleName() : failed.getMessage());
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 
     private static SourceRepository github(String owner, String repo, Basis basis) {
