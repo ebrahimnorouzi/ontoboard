@@ -56,6 +56,7 @@ public final class PatternSummary {
             .append(escape(pattern.getPublisher())).append(" &middot; ")
             .append(escape(pattern.getCategory())).append(" &middot; ")
             .append(escape(pattern.getDomain())).append("</div>");
+        html.append(provenance(pattern));
         if (sayFirst != null && !sayFirst.trim().isEmpty()) {
             html.append(note(escape(sayFirst.trim())));
         }
@@ -139,6 +140,78 @@ public final class PatternSummary {
             html.append(note(listed.append("</ul>").toString()));
         }
         return html.append("</body></html>").toString();
+    }
+
+    /**
+     * Where the pattern was published, the reference its publisher states, and its licence, each
+     * on a line of its own under the grey one (1.157.0, N52); empty for one of the person's own,
+     * which is a file on this machine and says so further down.
+     *
+     * <p>The page is linked by its host, with a copy the Internet Archive keeps beside it, as the
+     * documentation site links it: ODP's own site does not answer. A reference is linked where it
+     * gives an address. A pattern without one, or without a licence, says so rather than leaving
+     * a reader to wonder whether anybody looked: patterns/references.tsv and licences.tsv record
+     * where.
+     */
+    static String provenance(DesignPattern pattern) {
+        if (pattern.isContributed()) {
+            return "";
+        }
+        StringBuilder lines = new StringBuilder("<div style='margin-bottom:8px'>");
+        String source = pattern.getSource();
+        if (!source.isEmpty()) {
+            lines.append("Published at ").append(link(source, hostOf(source))).append(" (")
+                .append(link(archived(source), "an archived copy")).append(")<br>");
+        }
+        String reference = pattern.getReference();
+        if (reference.isEmpty()) {
+            lines.append("<span style='color:#777777'>The publisher states no reference.</span>"
+                    + "<br>");
+        } else {
+            lines.append("Reference: ").append(withItsAddressLinked(reference)).append("<br>");
+        }
+        String licence = pattern.getLicence();
+        if (licence.isEmpty()) {
+            lines.append("<span style='color:#777777'>No licence found: the publisher states "
+                    + "none.</span>");
+        } else {
+            lines.append("Licence: ").append(link(licence, Licences.nameOf(licence)));
+        }
+        return lines.append("</div>").toString();
+    }
+
+    /** The Internet Archive's copy of a page, by the address the documentation site uses. */
+    static String archived(String url) {
+        return "https://web.archive.org/web/2025/" + url;
+    }
+
+    private static String link(String url, String text) {
+        return "<a href=\"" + escape(url).replace("\"", "&quot;") + "\">" + escape(text) + "</a>";
+    }
+
+    /** A page's host, without "www.": the name a link to it is shown by. */
+    private static String hostOf(String url) {
+        try {
+            String host = new java.net.URI(url).getHost();
+            if (host != null && !host.isEmpty()) {
+                return host.startsWith("www.") ? host.substring(4) : host;
+            }
+        } catch (java.net.URISyntaxException notAnAddress) {
+            // Shown whole, then.
+        }
+        return url;
+    }
+
+    /** A citation as the page words it, its address linked. */
+    private static String withItsAddressLinked(String reference) {
+        java.util.regex.Matcher address = java.util.regex.Pattern.compile("https?://\\S+")
+                .matcher(reference);
+        if (!address.find()) {
+            return escape(reference);
+        }
+        return escape(reference.substring(0, address.start()))
+                + link(address.group(), address.group())
+                + escape(reference.substring(address.end()));
     }
 
     /**

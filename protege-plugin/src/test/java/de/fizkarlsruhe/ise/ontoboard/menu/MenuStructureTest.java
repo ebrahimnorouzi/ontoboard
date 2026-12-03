@@ -438,4 +438,22 @@ class MenuStructureTest {
             }
         }
     }
+
+    /**
+     * N53 (1.157.0): no tooltip counts the pattern library. "159" stayed in one for three
+     * releases while the library grew; the window counts what it loaded.
+     */
+    @Test
+    void noTooltipCountsTheLibrary() throws Exception {
+        java.util.regex.Pattern counted = java.util.regex.Pattern.compile(
+                "\\b\\d+\\s+(bundled\\s+)?(ontology\\s+)?(design\\s+)?patterns\\b");
+        List<String> found = new java.util.ArrayList<String>();
+        for (Element extension : menuExtensions()) {
+            String tip = valueOf(extension, "toolTip");
+            if (tip != null && counted.matcher(tip).find()) {
+                found.add(valueOf(extension, "name") + ": " + tip);
+            }
+        }
+        assertTrue(found.isEmpty(), found.toString());
+    }
 }
