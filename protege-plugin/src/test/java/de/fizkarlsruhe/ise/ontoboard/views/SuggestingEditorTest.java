@@ -129,17 +129,38 @@ class SuggestingEditorTest {
         return table;
     }
 
-    /** Starts editing a cell and types into it, as a person does. */
+    /** Starts editing a cell and types into it, as a person does, and waits for the list. */
     @SuppressWarnings("unchecked")
     private SuggestingEditor<SheetSuggestions.Suggestion> typing(int row, int column,
             String typed) throws Exception {
-        return onTheEventThread(() -> {
+        SuggestingEditor<SheetSuggestions.Suggestion> typedInto = onTheEventThread(() -> {
             assertTrue(table.editCellAt(row, column));
             SuggestingEditor<SheetSuggestions.Suggestion> editor =
                     (SuggestingEditor<SheetSuggestions.Suggestion>) table.getCellEditor();
             editor.field().setText(typed);
             return editor;
         });
+        settled(typedInto);
+        return typedInto;
+    }
+
+    /**
+     * Waits until the list has caught up with the typing, as a person sees it before moving to a
+     * line. A search slower than the editor's 20 ms makes the next one wait for a pause in the
+     * typing: on GitHub's Linux runner a cell's first search was, and a Down pressed at once only
+     * opened the list, so Enter kept "I deno" (PR #46). Read from the editor's own pause timer;
+     * the refresh it posts as it ends runs before the last call here.
+     */
+    static void settled(SuggestingEditor<?> editor) throws Exception {
+        java.lang.reflect.Field field = SuggestingEditor.class.getDeclaredField("pause");
+        field.setAccessible(true);
+        javax.swing.Timer pause = (javax.swing.Timer) field.get(editor);
+        long until = System.nanoTime() + 5_000_000_000L;
+        while (onTheEventThread(pause::isRunning)) {
+            assertTrue(System.nanoTime() < until, "the list never caught up with the typing");
+            Thread.sleep(10);
+        }
+        onTheEventThread(() -> null);
     }
 
     /** What the key does in the cell: its own binding, as a keystroke reaches it. */

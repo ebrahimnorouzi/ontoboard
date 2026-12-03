@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.views;
 import static de.fizkarlsruhe.ise.ontoboard.views.SuggestingEditorTest.onTheEventThread;
 import static de.fizkarlsruhe.ise.ontoboard.views.SuggestingEditorTest.press;
 import static de.fizkarlsruhe.ise.ontoboard.views.SuggestingEditorTest.rows;
+import static de.fizkarlsruhe.ise.ontoboard.views.SuggestingEditorTest.settled;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -108,14 +109,19 @@ class SheetHeaderTemplateRowTest {
                 df.getRDFSLabel(), entity.getIRI(), df.getOWLLiteral(label)));
     }
 
-    /** Starts editing a cell of the template row and types into it. */
+    /**
+     * Starts editing a cell of the template row, types into it, and waits until the list has
+     * caught up with the typing, as a person sees it (PR #46: see SuggestingEditorTest.settled).
+     */
     private SuggestingEditor<?> typingInRowTwo(int column, String typed) throws Exception {
-        return onTheEventThread(() -> {
+        SuggestingEditor<?> typedInto = onTheEventThread(() -> {
             assertTrue(header.editCellAt(1, column));
             SuggestingEditor<?> editor = (SuggestingEditor<?>) header.getCellEditor();
             editor.field().setText(typed);
             return editor;
         });
+        settled(typedInto);
+        return typedInto;
     }
 
     @Test
@@ -139,6 +145,11 @@ class SheetHeaderTemplateRowTest {
             assertTrue(editor.listShowing(), "Down on an empty template cell offers the forms");
             assertTrue(editor.list().getModel().getSize() > 5, "the forms");
             editor.field().setText("I deno");
+            return null;
+        });
+        // The list as a person sees it once it has caught up with the typing (PR #46).
+        settled(editor);
+        onTheEventThread(() -> {
             assertTrue(editor.listShowing());
             assertEquals(1, editor.list().getModel().getSize());
             assertTrue(editor.lineAt(0).startsWith("denoted by"), editor.lineAt(0));
