@@ -280,6 +280,27 @@ class RepairLoopTest {
         assertFalse(next.contains("after that removal"), next);
     }
 
+    /**
+     * C1 (1.158.0): an answer may add a class and use it in an axiom. The loop adds no class, so
+     * the axiom is refused too, saying why, and nothing provisional reaches the working copy.
+     */
+    @Test
+    void anAdditionUsingANewClassIsRefusedHere() {
+        List<String> script = new ArrayList<String>();
+        script.add("```ontoboard-proposal\naction: add-class\nsubject: thin base\nparent: Pizza\n"
+                + "```\n```ontoboard-proposal\naction: add-axiom\naxiom: 'thin base' DisjointWith"
+                + " Country\n```");
+        script.add(removal(injectedSubClassOf()));
+
+        RepairLoop.Outcome outcome = run(request -> script.remove(0));
+
+        assertEquals(1, outcome.matched, "only round 2's removal");
+        String next = request(2);
+        assertTrue(next.contains("\"'thin base' DisjointWith Country\": it uses a term this answer"
+                + " adds, and a repair here adds no terms"), next);
+        assertFalse(next.contains("urn:ontoboard:proposed:"), next);
+    }
+
     /** The request the model got in this round, counted from 1. */
     private String request(int round) {
         ChatRequest request = asked.get(round - 1);

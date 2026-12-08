@@ -818,6 +818,9 @@ public final class AssistantSession {
             what = "adding " + now.getShownAxiom();
         } else if (now.getAction() == Proposal.Action.REPLACE_AXIOM) {
             what = "replacing " + now.getShownAxiom() + " with " + now.getShownWith();
+        } else if (now.getAction() != null && now.getAction().isNewTerm()) {
+            // C1 (1.158.0): "adding the class thin base, under pizza base", as the card says.
+            what = "adding " + now.describe().replaceFirst("^Add ", "");
         } else {
             what = now.getSubject() + " " + (now.getProperty() == null ? now.getPropertyText()
                     : now.getProperty().getWord());

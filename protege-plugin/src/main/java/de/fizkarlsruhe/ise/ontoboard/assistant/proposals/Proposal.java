@@ -29,11 +29,20 @@ public final class Proposal {
         /** Add one logical axiom, in Manchester syntax with the ontology's names (1.139.0). */
         ADD_AXIOM("add-axiom"),
         /** Replace one axiom, as shown, by another: a repair that changes (1.139.0). */
-        REPLACE_AXIOM("replace-axiom");
+        REPLACE_AXIOM("replace-axiom"),
+        /** A new class, under its parent when one is given (C1, 1.158.0). */
+        ADD_CLASS("add-class"),
+        /** A new relation: an object property (C1, 1.158.0). */
+        ADD_RELATION("add-relation");
 
         /** Whether the action is about logic rather than an annotation. */
         public boolean isLogic() {
             return this == REMOVE_AXIOM || this == ADD_AXIOM || this == REPLACE_AXIOM;
+        }
+
+        /** Whether the action adds a term the ontology does not have yet (C1, 1.158.0). */
+        public boolean isNewTerm() {
+            return this == ADD_CLASS || this == ADD_RELATION;
         }
 
         private final String word;
@@ -158,6 +167,8 @@ public final class Proposal {
     private final String language;
     private final String axiom;
     private final String with;
+    private final String parent;
+    private final IRI parentIri;
     private final OWLAxiom newAxiom;
     private final String reason;
     private final Status status;
@@ -182,6 +193,8 @@ public final class Proposal {
         this.language = b.language;
         this.axiom = b.axiom;
         this.with = b.with;
+        this.parent = b.parent;
+        this.parentIri = b.parentIri;
         this.newAxiom = b.newAxiom;
         this.reason = b.reason;
         this.status = b.status;
@@ -252,6 +265,42 @@ public final class Proposal {
     /** For {@code replace-axiom}: the new axiom as the model wrote it. */
     public String getWith() {
         return with;
+    }
+
+    /** For {@code add-class}: the parent as the model named it; null for none (C1, 1.158.0). */
+    public String getParent() {
+        return parent;
+    }
+
+    /**
+     * For {@code add-class}, after validation: the parent's IRI - a provisional one when the
+     * answer adds the parent too; null for none, or for Thing, which is no parent to write.
+     */
+    public IRI getParentIri() {
+        return parentIri;
+    }
+
+    /**
+     * A valid new term (C1, 1.158.0): its provisional IRI, its parent's (null for none) and what
+     * the card shows.
+     */
+    Proposal newTerm(IRI provisional, IRI parentShown, String shown) {
+        Builder b = toBuilder();
+        b.subjectIri = provisional;
+        b.parentIri = parentShown;
+        b.shownAxiom = shown;
+        b.status = Status.OFFERED;
+        b.problem = null;
+        return b.build();
+    }
+
+    /**
+     * No parent, or Thing as an axiom writes it: nothing to write under. "thing" is a name like
+     * any other, as the parser reads it.
+     */
+    static boolean isThing(String parent) {
+        String name = parent == null ? "" : parent.trim();
+        return name.isEmpty() || name.equals("Thing") || name.equals("owl:Thing");
     }
 
     /** For {@code add-axiom} and {@code replace-axiom}, after validation: the axiom added. */
@@ -361,6 +410,12 @@ public final class Proposal {
         if (action == Action.REPLACE_AXIOM) {
             return "Replace an axiom";
         }
+        if (action == Action.ADD_CLASS) {
+            return "Add a class";
+        }
+        if (action == Action.ADD_RELATION) {
+            return "Add a relation";
+        }
         String what = property == null ? propertyText : property.getWord();
         // "Add an example": it said "Add a example" (C7, 1.158.0).
         String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
@@ -406,6 +461,12 @@ public final class Proposal {
         if (action != null && action.isLogic()) {
             return title();
         }
+        // C1 (1.158.0): "Add the class thin base, under pizza base" - the parent as written.
+        if (action != null && action.isNewTerm()) {
+            String name = subject == null ? "" : " " + subject;
+            return action == Action.ADD_RELATION ? "Add the relation" + name
+                    : "Add the class" + name + (isThing(parent) ? "" : ", under " + parent.trim());
+        }
         return title() + (subject == null ? "" : " of " + subject)
                 + (language == null ? "" : " (" + language + ")");
     }
@@ -424,6 +485,8 @@ public final class Proposal {
         b.language = language;
         b.axiom = axiom;
         b.with = with;
+        b.parent = parent;
+        b.parentIri = parentIri;
         b.newAxiom = newAxiom;
         b.reason = reason;
         b.status = status;
@@ -449,6 +512,8 @@ public final class Proposal {
         String language;
         String axiom;
         String with;
+        String parent;
+        IRI parentIri;
         OWLAxiom newAxiom;
         String reason;
         Status status = Status.OFFERED;

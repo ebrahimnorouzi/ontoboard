@@ -147,6 +147,34 @@ class DecisionTableTest {
         assertEquals("", comment.get("decided"));
     }
 
+    /**
+     * C1 (1.158.0): a new class's row says what it adds - its declaration, its label and its
+     * parent - under the IRI the card has: provisional until it is accepted.
+     */
+    @Test
+    void aNewClassIsRecordedWithWhatItAdds() {
+        Turn turn = answered(QUESTION, block("action: add-class\nsubject: thin base\n"
+                + "parent: Pizza\nreason: Bases differ."));
+
+        Map<String, String> row = DecisionTable.rows(Arrays.asList(turn), proposal -> null)
+                .get(0);
+
+        assertEquals("Add a class", row.get("kind"));
+        assertEquals("thin base", row.get("term"));
+        assertTrue(row.get("iri").startsWith("urn:ontoboard:proposed:"), row.get("iri"));
+        assertEquals("", row.get("was"));
+        assertEquals("'thin base' SubClassOf Pizza", row.get("now"));
+        assertEquals("Bases differ.", row.get("why"));
+        assertEquals("not decided", row.get("decision"));
+        String[] adds = row.get("adds").split("\n");
+        assertEquals(3, adds.length, row.get("adds"));
+        assertTrue(adds[0].startsWith("Declaration(Class(<urn:ontoboard:proposed:"), adds[0]);
+        assertTrue(adds[1].contains("rdfs:label") && adds[1].contains("\"thin base\"@en"),
+                adds[1]);
+        assertTrue(adds[2].startsWith("SubClassOf(<urn:ontoboard:proposed:"), adds[2]);
+        assertTrue(adds[2].contains("<" + MiniPizza.iri("Pizza") + ">"), adds[2]);
+    }
+
     /** Turns are numbered from 1 as the Markdown numbers them, and a turn without cards has no row. */
     @Test
     void rowsAreNumberedByTheirTurn() {

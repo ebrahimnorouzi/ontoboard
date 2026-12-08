@@ -28,10 +28,11 @@ import org.semanticweb.owlapi.vocab.OWL2Datatype;
  * short names or IRIs of the ontology and its imports, quoted when they need to be; datatypes
  * are {@code xsd:}/{@code rdf:} names.
  *
- * <p>The OWL API's own parser does the reading; OntoBoard supplies the names. A name that
- * resolves to nothing is reported, and nothing is ever declared: a model that invents a class
- * gets a card that cannot be applied, not a new class in the ontology. A name two terms share is
- * reported with both.
+ * <p>The OWL API's own parser does the reading; OntoBoard supplies the names. A name the same
+ * answer adds with an {@code add-class} or {@code add-relation} block is that new term (C1,
+ * 1.158.0); any other name that resolves to nothing is reported, and nothing is declared here: a
+ * model that invents a class without adding it gets a card that cannot be applied. A name two
+ * terms share is reported with both.
  */
 public final class AxiomParser {
 
@@ -39,10 +40,24 @@ public final class AxiomParser {
     public static final class Result {
         private final OWLAxiom axiom;
         private final String problem;
+        private final List<String> unknown;
 
         Result(OWLAxiom axiom, String problem) {
+            this(axiom, problem, java.util.Collections.<String>emptyList());
+        }
+
+        Result(OWLAxiom axiom, String problem, List<String> unknown) {
             this.axiom = axiom;
             this.problem = problem;
+            this.unknown = unknown;
+        }
+
+        /**
+         * The names it could not find, as written; empty when it was read, or failed for another
+         * reason (C1, 1.158.0).
+         */
+        public List<String> getUnknown() {
+            return unknown;
         }
 
         /** Null when it could not be read. */
@@ -58,11 +73,34 @@ public final class AxiomParser {
 
     private final OWLOntology ontology;
     private final OWLDataFactory factory;
+    private final ProposedTerms proposed;
     private NameResolver names;
+    private List<String> spaced;
 
     public AxiomParser(OWLOntology ontology) {
+        this(ontology, ProposedTerms.none());
+    }
+
+    /** Reading an answer's blocks: the terms it adds are names too (C1, 1.158.0). */
+    public AxiomParser(OWLOntology ontology, ProposedTerms proposed) {
         this.ontology = ontology;
         this.factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        this.proposed = proposed;
+    }
+
+    /**
+     * The class a name names, read as an axiom reads it (C1, 1.158.0, for a new class's parent): a
+     * label, short name or IRI of the ontology or its imports, Thing, or a class the same answer
+     * adds. Null when it names no class; {@code why} is told when the name is two terms'.
+     */
+    public OWLClass namedClass(String text, java.util.function.Consumer<String> why) {
+        Set<String> ambiguous = new LinkedHashSet<String>();
+        OWLClass found = new Checker(new LinkedHashSet<String>(), ambiguous)
+                .getOWLClass(text == null ? "" : text.trim());
+        if (found == null && !ambiguous.isEmpty()) {
+            why.accept(String.join("; ", ambiguous) + ".");
+        }
+        return found;
     }
 
     /**
@@ -116,7 +154,8 @@ public final class AxiomParser {
             if (!missing.isEmpty()) {
                 return new Result(null, (missing.size() == 1 ? "This name is" : "These names are")
                         + " not in this ontology: " + String.join(", ", missing)
-                        + ". OntoBoard never declares a new term from a suggestion.");
+                        + ". A new term needs an add-class or add-relation block of its own.",
+                        new java.util.ArrayList<String>(missing));
             }
             String said = failed.getMessage() == null ? failed.getClass().getSimpleName()
                     : failed.getMessage().split("\\r?\\n")[0];
@@ -178,7 +217,7 @@ public final class AxiomParser {
         }
         String lower = text.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
         List<int[]> spans = new java.util.ArrayList<int[]>();
-        for (String name : names().spacedNames()) {
+        for (String name : spacedNames()) {
             // A comma separates the items of a list: a label holding one is never quoted.
             if (!lower.contains(name) || JOINS.matcher(name).find() || name.indexOf(',') >= 0) {
                 continue;
@@ -556,6 +595,23 @@ public final class AxiomParser {
         return names;
     }
 
+    /** The ontology's names with a space and the answer's new ones (C1), longest first. */
+    private List<String> spacedNames() {
+        if (spaced == null) {
+            List<String> all = new java.util.ArrayList<String>(names().spacedNames());
+            for (String name : proposed.names().values()) {
+                String key = ProposedTerms.normal(name);
+                if (key.indexOf(' ') >= 0 && !all.contains(key)) {
+                    all.add(key);
+                }
+            }
+            java.util.Collections.sort(all, (a, b) -> a.length() != b.length()
+                    ? b.length() - a.length() : a.compareTo(b));
+            spaced = all;
+        }
+        return spaced;
+    }
+
     /** OntoBoard's names, for the parser. */
     private final class Checker implements OWLEntityChecker {
         private final Set<String> unknown;
@@ -578,6 +634,12 @@ public final class AxiomParser {
             }
             Set<IRI> candidates = names().candidates(name);
             if (candidates.isEmpty()) {
+                // C1 (1.158.0): a term the same answer adds; a name it adds as another kind is
+                // not unknown either, only not of the kind wanted here.
+                IRI added = kind.added(proposed, name);
+                if (added != null || proposed.adds(name)) {
+                    return added;
+                }
                 // A bracket or a comma the parser offers as a name is a syntax error, not an
                 // unknown term (review 1.139.0 M5).
                 if (name.matches(".*[\\p{L}\\p{N}].*")) {
@@ -695,6 +757,13 @@ public final class AxiomParser {
                 }
             }
             return false;
+        }
+
+        /** The class or relation of this kind the answer adds under the name (C1); else null. */
+        IRI added(ProposedTerms proposed, String name) {
+            return this == CLASS ? proposed.iri(name, org.semanticweb.owlapi.model.EntityType.CLASS)
+                    : this == OBJECT_PROPERTY ? proposed.iri(name,
+                            org.semanticweb.owlapi.model.EntityType.OBJECT_PROPERTY) : null;
         }
     }
 

@@ -34,7 +34,8 @@ public final class ProposalBlock {
             "```" + FENCE + "[ \\t]*\\r?\\n(.*?)```", Pattern.DOTALL);
 
     private static final Pattern KEY_LINE = Pattern.compile(
-            "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|reason)\\s*:"
+            "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
+                    + "|reason)\\s*:"
                     + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
 
     private static final AtomicInteger NEXT_ID = new AtomicInteger(1);
@@ -104,6 +105,8 @@ public final class ProposalBlock {
             b.axiom = value;
         } else if ("with".equals(key)) {
             b.with = value;
+        } else if ("parent".equals(key)) {
+            b.parent = value.isEmpty() ? null : value;
         } else if ("reason".equals(key)) {
             b.reason = value;
         }

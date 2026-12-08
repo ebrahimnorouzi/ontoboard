@@ -230,6 +230,12 @@ public final class ConversationLog {
             if (check != null) {
                 out.append("  - reasoner: ").append(check.describe()).append('\n');
             }
+        } else if (proposal.getAction() != null && proposal.getAction().isNewTerm()) {
+            // C1 (1.158.0): what the card said it adds, under the name the answer gave; one that
+            // cannot be applied adds nothing, and gets no line saying it does.
+            if (proposal.getShownAxiom() != null) {
+                out.append("  - adds: ").append(proposal.getShownAxiom()).append('\n');
+            }
         } else {
             for (String was : proposal.getReplaced()) {
                 out.append("  - was: ").append(was).append('\n');

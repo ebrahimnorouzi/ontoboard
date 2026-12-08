@@ -126,6 +126,32 @@ class ConversationLogTest {
         assertTrue(text.contains("adds: 'cheese topping' SubClassOf PizzaTopping"), text);
     }
 
+    /**
+     * C1 (1.158.0): a new class and a new relation are written as their cards said them - never
+     * as the "now:" of an annotation, which an action OntoBoard did not know fell into.
+     */
+    @Test
+    void aNewClassIsWrittenAsTheCardSaidIt() throws IOException {
+        Turn turn = answered("Bases, please.", "```ontoboard-proposal\naction: add-class\n"
+                + "subject: thin base\nparent: Pizza\nreason: Bases differ.\n```\n"
+                + "```ontoboard-proposal\naction: add-relation\nsubject: has base\n```\n"
+                + "```ontoboard-proposal\naction: add-class\nsubject: Cheese Topping\n```");
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("- Add the class thin base, under Pizza: not decided\n"
+                + "  - adds: 'thin base' SubClassOf Pizza\n  - why: Bases differ."), text);
+        assertTrue(text.contains("- Add the relation has base: not decided\n"
+                + "  - adds: ObjectProperty: 'has base'"), text);
+        assertTrue(!text.contains("now: "), text);
+        // One that cannot be applied adds nothing, and no empty line says it does.
+        assertTrue(text.contains("- Add the class Cheese Topping: cannot be applied ('Cheese"
+                + " Topping' already names cheese topping"), text);
+        assertTrue(!text.contains("adds: \n"), text);
+    }
+
     /** Review 1.139.0 I1: the log says what was written, under the ontology's names. */
     @Test
     void theLogRecordsTheAxiomAsWritten() throws IOException {

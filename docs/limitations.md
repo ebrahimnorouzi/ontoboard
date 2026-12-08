@@ -13,8 +13,9 @@ What OntoBoard does not do today, and the constraints of what it does.
 - **No mappings, no DOSDP pattern editing, no pattern mining.** There is no SSSOM support: a
   mapping is an annotation only. A project's DOSDP patterns are built as ODK builds them, but
   nothing in OntoBoard writes or edits a pattern file.
-- **The [assistant](assistant.md) suggests, it does not build.** It answers questions, explains
-  reasoner problems and suggests changes as cards; it does not build hierarchies or import terms.
+- **The [assistant](assistant.md) suggests; you decide.** It answers questions, explains reasoner
+  problems and suggests changes as cards, new classes and relations among them; it does not add
+  individuals, data properties or annotation properties, and it does not import terms.
   On Protégé 5.5.0 on macOS it can reach only local models. A reasoner problem it explained is
   checked again by running the reasoner, which takes as long as the reasoner does.
 - **Turning an ontology into an ODK repository records earlier versions as published.** They are

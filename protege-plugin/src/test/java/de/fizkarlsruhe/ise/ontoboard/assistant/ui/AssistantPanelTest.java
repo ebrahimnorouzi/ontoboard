@@ -437,6 +437,36 @@ class AssistantPanelTest {
         assertFalse(card.contains("veggie"), card);
     }
 
+    /**
+     * C1 (1.158.0): a new class is a card saying what Accept will add, and an axiom of the same
+     * answer that uses it is a card too, with the name the answer gave it.
+     */
+    @Test
+    void aNewClassIsACardWithWhatItAdds() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: thin base\n"
+                + "parent: Pizza\n```\n```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: 'thin base' SubClassOf hasTopping some 'cheese topping'\n```";
+
+        List<String> cards = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Bases.");
+            List<String> texts = new ArrayList<String>();
+            for (ProposalCard card : panel.cards()) {
+                texts.add(card.text());
+            }
+            return texts;
+        });
+
+        assertEquals(2, cards.size(), cards.toString());
+        assertTrue(cards.get(0).contains("Add the class thin base, under Pizza"), cards.get(0));
+        assertTrue(cards.get(0).contains("'thin base' SubClassOf Pizza"), cards.get(0));
+        assertTrue(cards.get(1).contains("'thin base' SubClassOf hasTopping some"
+                + " 'cheese topping'"), cards.get(1));
+        assertFalse(cards.get(1).contains("Cannot be applied"), cards.get(1));
+    }
+
     /** 1.139.0 review M6: "Write as OWL…" while an answer was coming dropped the sentence. */
     @Test
     void writeAsOwlIsDisabledWhileBusy() throws Exception {

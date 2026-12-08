@@ -498,6 +498,18 @@ class AssistantSessionProposalsTest {
                 + " vegetarian", turns.get(3).getMessage());
     }
 
+    /** C1 (1.158.0): Revise on a new class's card says which class, as the card does. */
+    @Test
+    void reviseANewClassCardNamesTheClass() {
+        Proposal added = answerWith(block("action: add-class\nsubject: thin base\nparent: Pizza"));
+        client.deltas = Arrays.asList("ok");
+
+        session.revise(added, "call it thin crust");
+
+        assertEquals("Revise your proposal for adding the class thin base, under Pizza: call it"
+                + " thin crust", session.turns().get(1).getMessage());
+    }
+
     @Test
     void reviseSendsTheFixedWordingAndMarksItRevised() {
         Proposal proposal = answerWith(block(DEFINITION));

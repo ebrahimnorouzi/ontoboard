@@ -188,11 +188,15 @@ gets a note that `only` alone does not say there is a value.
 - **Reject** leaves the ontology as it is.
 - **Revise…** asks for another version in your words.
 
-A suggestion can set a label, definition or comment; add a synonym, example or comment; or remove,
-add or replace one axiom, read with the OWL API's Manchester parser over your ontology's names. A
-name not in the ontology is reported, never declared. A suggestion that cannot be applied as
-written - an unknown or ambiguous term, an axiom that matches nothing, a value from an import, a
-value changed since - shows the reason and no Accept.
+A suggestion can set a label, definition or comment; add a synonym, example or comment; remove,
+add or replace one axiom, read with the OWL API's Manchester parser over your ontology's names; or
+add a class under its parent, or a relation. A new class or relation is provisional until you
+accept it: the same answer's other suggestions may use its name - "Add the class thin base, under
+pizza base" beside an axiom about thin bases - but no later answer knows it, and nothing is written
+under a provisional name. Any other name not in the ontology is reported, never declared. A
+suggestion that cannot be applied as written - an unknown or ambiguous term, a new term whose name
+the ontology already has, an axiom that matches nothing, a value from an import, a value changed
+since - shows the reason and no Accept.
 
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.
@@ -224,7 +228,8 @@ axiom written from a sentence says exactly that. See
 
 ## Limits
 
-- It changes annotations and one axiom at a time; it does not build a hierarchy or import terms.
+- It adds classes and relations (object properties), not individuals, data properties or
+  annotation properties, and it does not import terms.
 - It reads the axioms Manchester syntax writes for a single axiom; anything else is refused.
 - Its answers come from a model and can be wrong; check them against the ontology and the
   reasoner.

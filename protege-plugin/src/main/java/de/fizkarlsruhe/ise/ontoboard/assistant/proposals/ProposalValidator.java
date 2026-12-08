@@ -9,9 +9,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.semanticweb.owlapi.model.EntityType;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom;
 import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLLiteral;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.parameters.Imports;
@@ -31,6 +34,9 @@ import org.semanticweb.owlapi.model.parameters.Imports;
  *   <li>A {@code remove-axiom} matches exactly one logical axiom of this ontology, compared as
  *       {@link AssistantRendering} writes it with whitespace normalised - the text the model was
  *       shown.</li>
+ *   <li>An {@code add-class} or {@code add-relation} names a term by a name no term has, once in
+ *       the answer; a new class's parent is a class of the ontology or one the answer adds. The
+ *       answer's other blocks may use the new names (C1, 1.158.0).</li>
  * </ul>
  *
  * <p>An instance keeps its name index and rendered axioms, so validating every proposal of an
@@ -43,6 +49,10 @@ public final class ProposalValidator {
     private Map<String, List<OWLAxiom>> own;
     private Map<String, List<OWLAxiom>> imported;
     private AxiomParser axioms;
+    /** The terms the answer being read adds (C1, 1.158.0); none outside an answer. */
+    private ProposedTerms terms = ProposedTerms.none();
+    /** Names the answer's refused blocks would have added, by how the parser compares names. */
+    private Map<String, String> refused = Collections.<String, String>emptyMap();
 
     public ProposalValidator(OWLOntology ontology) {
         this.ontology = ontology;
@@ -52,12 +62,59 @@ public final class ProposalValidator {
         return new ProposalValidator(ontology).validate(proposal);
     }
 
+    /**
+     * The blocks of one answer. The terms it adds are read first, so that its other blocks may
+     * use them (C1, 1.158.0). A new class whose parent is another new class needs that one valid,
+     * so they are read again, with the terms still valid, until none drops out.
+     */
     public List<Proposal> validateAll(List<Proposal> proposals) {
-        List<Proposal> checked = new ArrayList<Proposal>();
-        for (Proposal proposal : proposals) {
-            checked.add(validate(proposal));
+        Proposal[] checked = new Proposal[proposals.size()];
+        ProposedTerms known = ProposedTerms.of(proposals);
+        // A round can only lose terms: as many rounds as blocks is the most it takes.
+        for (int round = 0; round <= proposals.size(); round++) {
+            use(known);
+            Map<String, String> seen = new HashMap<String, String>();
+            List<Proposal> added = new ArrayList<Proposal>();
+            for (int i = 0; i < proposals.size(); i++) {
+                Proposal proposal = proposals.get(i);
+                if (proposal.getAction() != null && proposal.getAction().isNewTerm()) {
+                    checked[i] = newTerm(proposal, seen);
+                    added.add(checked[i]);
+                }
+            }
+            ProposedTerms next = ProposedTerms.of(added);
+            boolean settled = next.names().keySet().equals(known.names().keySet());
+            known = next;
+            if (settled) {
+                break;
+            }
         }
-        return checked;
+        use(known);
+        // What uses a new term whose block was refused says so, rather than asking for a block
+        // the answer has.
+        Map<String, String> notAdded = new HashMap<String, String>();
+        for (Proposal one : checked) {
+            if (one != null && one.getStatus() == Proposal.Status.INVALID) {
+                String name = ProposedTerms.spaced(one.getSubject());
+                if (!name.isEmpty() && added(name) == null) {
+                    notAdded.put(ProposedTerms.normal(name), name);
+                }
+            }
+        }
+        refused = notAdded;
+        List<Proposal> result = new ArrayList<Proposal>(proposals.size());
+        for (int i = 0; i < proposals.size(); i++) {
+            result.add(checked[i] != null ? checked[i] : validate(proposals.get(i)));
+        }
+        return result;
+    }
+
+    /** The terms an answer adds: names for the parser, and for the cards. */
+    private void use(ProposedTerms next) {
+        if (next != terms) {
+            terms = next;
+            axioms = null;
+        }
     }
 
     public Proposal validate(Proposal proposal) {
@@ -66,7 +123,10 @@ public final class ProposalValidator {
             // (1.149.0, the 1.148.0 bench reviewer's declined note).
             return proposal.invalid("OntoBoard does not know the action \""
                     + nonNull(proposal.getActionText()) + "\": it knows set, add, remove-axiom,"
-                    + " add-axiom and replace-axiom.");
+                    + " add-axiom, replace-axiom, add-class and add-relation.");
+        }
+        if (proposal.getAction().isNewTerm()) {
+            return newTerm(proposal, new HashMap<String, String>());
         }
         if (proposal.getAction() == Proposal.Action.REMOVE_AXIOM) {
             return axiom(proposal);
@@ -80,6 +140,98 @@ public final class ProposalValidator {
         return annotation(proposal);
     }
 
+    /**
+     * A class or relation the answer adds (C1, 1.158.0): named, by a name no term has yet, once in
+     * the answer; a class under a class that exists or that the answer adds.
+     *
+     * @param seen the names earlier blocks of the answer add, as the parser compares names, each
+     *     with the name as that block wrote it
+     */
+    private Proposal newTerm(Proposal proposal, Map<String, String> seen) {
+        boolean relation = proposal.getAction() == Proposal.Action.ADD_RELATION;
+        String kind = relation ? "relation" : "class";
+        final String name = ProposedTerms.spaced(proposal.getSubject());
+        if (name.isEmpty()) {
+            return proposal.invalid("It names no " + kind + ": the new " + kind
+                    + "'s name goes after \"subject:\".");
+        }
+        String before = seen.get(ProposedTerms.normal(name));
+        if (before == null) {
+            seen.put(ProposedTerms.normal(name), name);
+        }
+        // Taken by a term of any kind, as its own name or a synonym: an axiom naming it would no
+        // longer say which is meant.
+        NameResolver.Resolution taken = names().resolve(name);
+        if (!taken.getCandidates().isEmpty()) {
+            return proposal.invalid("'" + name + "' already names "
+                    + String.join(", ", taken.getCandidates())
+                    + (taken.isFound() ? " (" + taken.getIri() + ")" : "") + ": use "
+                    + (taken.isAmbiguous() ? "one of them" : "it") + " rather than adding another "
+                    + kind + ".");
+        }
+        if (before != null) {
+            return proposal.invalid("Another block of this answer adds '" + before
+                    + "' already.");
+        }
+        IRI parentIri = null;
+        String parent = proposal.getParent();
+        if (parent != null && !parent.trim().isEmpty()) {
+            if (relation) {
+                return proposal.invalid("A new relation takes no parent here; state a"
+                        + " sub-property with an add-axiom block of its own.");
+            }
+            // By name, as the parser compares names: read as a parent, the name would find this
+            // block's own term, and lose it once the block is refused.
+            if (ProposedTerms.normal(AxiomParser.unquote(parent)).equals(
+                    ProposedTerms.normal(name))) {
+                return proposal.invalid("A class cannot be its own parent.");
+            }
+            final String[] why = new String[1];
+            OWLClass found = parser().namedClass(parent, problem -> why[0] = problem);
+            if (found == null) {
+                return proposal.invalid(why[0] != null ? why[0] : "'" + parent.trim()
+                        + "' is not a class of this ontology or one this answer adds: give an"
+                        + " existing class as the parent, or add it with an add-class block of"
+                        + " its own.");
+            }
+            parentIri = found.isOWLThing() ? null : found.getIRI();
+        }
+        final IRI provisional = ProposedTerms.iriOf(proposal);
+        String shown;
+        if (relation) {
+            shown = "ObjectProperty: " + AssistantRendering.name(name);
+        } else if (parentIri == null) {
+            shown = "Class: " + AssistantRendering.name(name);
+        } else {
+            OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+            shown = AssistantRendering.render(ontology, factory.getOWLSubClassOfAxiom(
+                    factory.getOWLClass(provisional), factory.getOWLClass(parentIri)),
+                    iri -> iri.equals(provisional) ? name : terms.name(iri));
+        }
+        return proposal.newTerm(provisional, parentIri, shown);
+    }
+
+    /**
+     * Why an axiom could not be read; when it needs a new term whose block of the answer was
+     * refused, that (C1).
+     */
+    private String problem(AxiomParser.Result read) {
+        for (String token : read.getUnknown()) {
+            String name = refused.get(ProposedTerms.normal(AxiomParser.unquote(token)));
+            if (name != null) {
+                return "It needs '" + name + "', which this answer adds in a block that cannot"
+                        + " be applied.";
+            }
+        }
+        return read.getProblem();
+    }
+
+    /** A term the answer being read adds under this name (C1); else null. */
+    private IRI added(String name) {
+        IRI found = terms.iri(name, EntityType.CLASS);
+        return found != null ? found : terms.iri(name, EntityType.OBJECT_PROPERTY);
+    }
+
     /** An axiom to add: read against the ontology's names, and not one it already has. */
     private Proposal addition(Proposal proposal) {
         // Half of what was proposed vanished silently (review 1.140.0 M8).
@@ -90,7 +242,7 @@ public final class ProposalValidator {
         }
         AxiomParser.Result read = parser().parse(proposal.getAxiom());
         if (read.getAxiom() == null) {
-            return proposal.invalid(read.getProblem());
+            return proposal.invalid(problem(read));
         }
         OWLAxiom axiom = read.getAxiom();
         if (!axiom.isLogicalAxiom()) {
@@ -100,8 +252,8 @@ public final class ProposalValidator {
         if (alreadySays(axiom)) {
             return proposal.invalid("The ontology already says this.");
         }
-        return proposal.axioms(null, axiom, QuantifierNotes.of(ontology, axiom))
-                .shown(AssistantRendering.render(ontology, axiom), null);
+        return proposal.axioms(null, axiom, QuantifierNotes.of(ontology, axiom, terms::name))
+                .shown(AssistantRendering.render(ontology, axiom, terms::name), null);
     }
 
     /** An axiom, as shown, and the one to put in its place. */
@@ -116,7 +268,7 @@ public final class ProposalValidator {
         }
         AxiomParser.Result read = parser().parse(proposal.getWith());
         if (read.getAxiom() == null) {
-            return proposal.invalid("The new axiom: " + read.getProblem());
+            return proposal.invalid("The new axiom: " + problem(read));
         }
         OWLAxiom added = read.getAxiom();
         if (!added.isLogicalAxiom()) {
@@ -129,9 +281,10 @@ public final class ProposalValidator {
             return proposal.invalid("The ontology already says the new axiom; to drop the old"
                     + " one, a remove-axiom is enough.");
         }
-        return old.axioms(old.getMatchedAxiom(), added, QuantifierNotes.of(ontology, added))
+        return old.axioms(old.getMatchedAxiom(), added,
+                QuantifierNotes.of(ontology, added, terms::name))
                 .shown(AssistantRendering.render(ontology, old.getMatchedAxiom()),
-                        AssistantRendering.render(ontology, added));
+                        AssistantRendering.render(ontology, added, terms::name));
     }
 
     /**
@@ -171,7 +324,7 @@ public final class ProposalValidator {
 
     private AxiomParser parser() {
         if (axioms == null) {
-            axioms = new AxiomParser(ontology);
+            axioms = new AxiomParser(ontology, terms);
         }
         return axioms;
     }
@@ -200,15 +353,19 @@ public final class ProposalValidator {
                 return proposal.invalid("\"" + proposal.getSubject() + "\" is ambiguous: it"
                         + " names " + String.join(", ", found.getCandidates()) + ".");
             }
-            if (!found.isFound()) {
-                return proposal.invalid("\"" + proposal.getSubject() + "\" is not in this"
-                        + " ontology.");
+            // C1 (1.158.0): or a term the same answer adds.
+            subject = found.isFound() ? found.getIri() : added(proposal.getSubject());
+            if (subject == null) {
+                String name = refused.get(ProposedTerms.normal(proposal.getSubject()));
+                return proposal.invalid(name != null ? "It is about '" + name + "', which this"
+                        + " answer adds in a block that cannot be applied."
+                        : "\"" + proposal.getSubject() + "\" is not in this ontology.");
             }
-            subject = found.getIri();
         }
         // On Accept the card's term is checked again by its IRI, not its name, which another
         // card of the same answer may have just changed (1.138.0 review R5).
-        if (ontology.getEntitiesInSignature(subject, Imports.INCLUDED).isEmpty()) {
+        if (!terms.names().containsKey(subject)
+                && ontology.getEntitiesInSignature(subject, Imports.INCLUDED).isEmpty()) {
             return proposal.invalid("The term is no longer in this ontology.");
         }
         String value = proposal.getValueText();

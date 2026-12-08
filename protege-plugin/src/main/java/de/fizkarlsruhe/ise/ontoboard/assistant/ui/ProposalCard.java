@@ -222,7 +222,9 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
             // As Accept writes them, under the ontology's names (review 1.139.0 I1).
             if (next.getAction() == Proposal.Action.REMOVE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()), old);
-            } else if (next.getAction() == Proposal.Action.ADD_AXIOM) {
+            } else if (next.getAction() == Proposal.Action.ADD_AXIOM
+                    || (next.getAction() != null && next.getAction().isNewTerm())) {
+                // C1 (1.158.0): a new term as what it adds, under the name the answer gave.
                 document.insertString(0, nonNull(next.getShownAxiom()), added);
             } else if (next.getAction() == Proposal.Action.REPLACE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()) + "\n", old);

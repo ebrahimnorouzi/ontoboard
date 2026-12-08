@@ -245,10 +245,10 @@ public final class DecisionTable {
         return "";
     }
 
-    /** What the card wrote under it: the value, or the axiom added. */
+    /** What the card wrote under it: the value, the axiom added, or the term added (C1). */
     private static String now(Proposal proposal) {
         Proposal.Action action = proposal.getAction();
-        if (action == Proposal.Action.ADD_AXIOM) {
+        if (action == Proposal.Action.ADD_AXIOM || (action != null && action.isNewTerm())) {
             return nonNull(proposal.getShownAxiom());
         }
         if (action == Proposal.Action.REPLACE_AXIOM) {

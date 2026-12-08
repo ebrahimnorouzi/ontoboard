@@ -210,6 +210,63 @@ class ProposalChangesTest {
         assertTrue(ProposalChanges.removed(proposal).isEmpty());
     }
 
+    /**
+     * C1 (1.158.0): a new class is declared, labelled in English and put under its parent, each
+     * axiom naming the model - under the IRI it was minted, never its provisional one.
+     */
+    @Test
+    void aNewClassIsDeclaredLabelledAndPlacedUnderItsParent() {
+        Proposal thin = offered("action: add-class\nsubject: thin base\nparent: Pizza");
+        IRI minted = IRI.create("http://example.org/mini-pizza#ThinBase");
+        java.util.Map<IRI, IRI> asMinted = java.util.Collections.singletonMap(
+                thin.getSubjectIri(), minted);
+
+        List<OWLOntologyChange> changes = ProposalChanges.build(pizza, thin,
+                "OntoBoard assistant (test)", asMinted);
+
+        java.util.Set<OWLAxiom> written = new java.util.HashSet<OWLAxiom>();
+        for (OWLOntologyChange change : changes) {
+            assertTrue(change instanceof AddAxiom, change.toString());
+            assertFalse(change.toString().contains(ProposedTerms.PREFIX), change.toString());
+            assertTrue(change.getAxiom().getAnnotations().toString()
+                    .contains("OntoBoard assistant (test)"), change.toString());
+            written.add(change.getAxiom().getAxiomWithoutAnnotations());
+        }
+        assertEquals(new java.util.HashSet<OWLAxiom>(java.util.Arrays.asList(
+                factory.getOWLDeclarationAxiom(factory.getOWLClass(minted)),
+                factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(), minted,
+                        factory.getOWLLiteral("thin base", "en")),
+                factory.getOWLSubClassOfAxiom(factory.getOWLClass(minted),
+                        factory.getOWLClass(MiniPizza.iri("Pizza"))))), written);
+        // Not minted, nothing is built: a provisional IRI is never written.
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ProposalChanges.build(pizza, thin, null));
+        // What the record keeps: the same three, under the IRI the card has.
+        assertEquals(3, ProposalChanges.added(thin, factory).size());
+    }
+
+    /** C1: an axiom using a new term is written under the term's minted IRI, or not at all. */
+    @Test
+    void anAxiomUsingANewTermIsWrittenUnderItsMintedIri() {
+        List<Proposal> checked = new ProposalValidator(pizza).validateAll(ProposalBlock.parse(
+                "```ontoboard-proposal\naction: add-class\nsubject: thin base\n```\n"
+                        + "```ontoboard-proposal\naction: add-axiom\n"
+                        + "axiom: 'thin base' SubClassOf hasTopping some 'cheese topping'\n```"));
+        IRI minted = IRI.create("http://example.org/mini-pizza#ThinBase");
+
+        List<OWLOntologyChange> changes = ProposalChanges.build(pizza, checked.get(1), null,
+                java.util.Collections.singletonMap(checked.get(0).getSubjectIri(), minted));
+
+        assertEquals(1, changes.size());
+        assertEquals(factory.getOWLSubClassOfAxiom(factory.getOWLClass(minted),
+                factory.getOWLObjectSomeValuesFrom(
+                        factory.getOWLObjectProperty(MiniPizza.iri("hasTopping")),
+                        factory.getOWLClass(MiniPizza.iri("CheeseTopping")))),
+                changes.get(0).getAxiom());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ProposalChanges.build(pizza, checked.get(1), null));
+    }
+
     /** C7 (1.158.0): a kind is the card's title without the term; "an" before a vowel. */
     @Test
     void aKindIsTheTitleWithoutTheTerm() {
@@ -542,9 +599,20 @@ class ProposalChangesTest {
 
         ProposalCheck.check(pizza, Reasoners.Choice.HERMIT.newFactory(), proposal);
 
+        // A ticking task is out of the queue while it runs, so empty is empty for three ticks of
+        // 200 ms (1.158.0: one empty reading let a tick of the reasoner stopEndsAWaitingCheckAtOnce
+        // leaves behind through, and the assertion then saw it back).
         long end = System.currentTimeMillis() + 10_000;
-        while (ProposalCheck.queuedWatchdogTasks() > 0 && System.currentTimeMillis() < end) {
-            Thread.sleep(50);
+        long emptySince = 0;
+        while (System.currentTimeMillis() < end) {
+            if (ProposalCheck.queuedWatchdogTasks() > 0) {
+                emptySince = 0;
+            } else if (emptySince == 0) {
+                emptySince = System.currentTimeMillis();
+            } else if (System.currentTimeMillis() - emptySince > 600) {
+                break;
+            }
+            Thread.sleep(20);
         }
         assertEquals(0, ProposalCheck.queuedWatchdogTasks());
     }

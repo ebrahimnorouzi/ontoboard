@@ -31,6 +31,16 @@ public final class AssistantRendering {
     }
 
     public static String render(final OWLOntology ontology, OWLObject object) {
+        return render(ontology, object, iri -> null);
+    }
+
+    /**
+     * As {@link #render(OWLOntology, OWLObject)}, but a term {@code names} names is written by that
+     * name (C1, 1.158.0): a class an answer adds has no label in the ontology yet, only the name
+     * the answer gave it. {@code names} answers null for every other term.
+     */
+    public static String render(final OWLOntology ontology, OWLObject object,
+            final java.util.function.Function<IRI, String> names) {
         if (object == null) {
             return "";
         }
@@ -52,7 +62,8 @@ public final class AssistantRendering {
                         return "rdf:" + iri.substring(RDF.length());
                     }
                 }
-                return name(unique(ontology, entity));
+                String given = names.apply(entity.getIRI());
+                return name(given != null ? given : unique(ontology, entity));
             }
 
             @Override
