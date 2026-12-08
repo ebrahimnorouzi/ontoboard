@@ -736,6 +736,15 @@ public final class ReleaseHistory {
      */
     public static Releases releases(List<Entry> releasesNewestFirst, Progress progress,
             java.util.function.Consumer<Version> each, Loader loader) {
+        return releases(releasesNewestFirst, progress, each, loader, null);
+    }
+
+    /**
+     * The same, until {@code stop} is set: the release being read is the last (1.158.0's review;
+     * a History closed while it read went on to the end of them). Null for no stop.
+     */
+    public static Releases releases(List<Entry> releasesNewestFirst, Progress progress,
+            java.util.function.Consumer<Version> each, Loader loader, Stop stop) {
         List<Entry> oldestFirst = new ArrayList<Entry>(releasesNewestFirst);
         Collections.reverse(oldestFirst);
         List<Version> versions = new ArrayList<Version>();
@@ -744,6 +753,9 @@ public final class ReleaseHistory {
         try (GitTags.Reading reading = GitTags.reading(oldestFirst.isEmpty() ? null
                 : oldestFirst.get(0).projectRoot)) {
             for (int at = 0; at < oldestFirst.size(); at++) {
+                if (stop != null && stop.isStopped()) {
+                    break;
+                }
                 Entry entry = oldestFirst.get(at);
                 if (progress != null) {
                     progress.reading(entry.version(), at + 1, oldestFirst.size());
@@ -963,7 +975,8 @@ public final class ReleaseHistory {
     /**
      * A stop that History's "Compare without reasoning" sets (N2, 1.158.0): the working copy's
      * reasoning ends at once, its reasoners interrupted, and the copy is compared as it is. On
-     * PMDco's closure HermiT used Release's whole 3-minute limit, with nothing to stop it.
+     * PMDco's closure HermiT used Release's whole 3-minute limit, with nothing to stop it. Closing
+     * History sets one too, for the reading as well.
      */
     public static final class Stop {
         private volatile boolean stopped;
