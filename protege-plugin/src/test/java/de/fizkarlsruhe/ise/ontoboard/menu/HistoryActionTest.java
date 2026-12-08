@@ -11,7 +11,9 @@ import java.awt.GraphicsEnvironment;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -48,7 +50,8 @@ class HistoryActionTest {
         HistoryAction history = new HistoryAction();
         history.lister = (root, id) -> {
             waitOn(found);
-            return Collections.<ReleaseHistory.Entry>emptyList();
+            return new ReleaseHistory.Listing(Collections.<ReleaseHistory.Entry>emptyList(),
+                    Collections.<String>emptyList(), false);
         };
         JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
                 editFile(project), project, workingCopy("A")));
@@ -138,6 +141,70 @@ class HistoryActionTest {
                 assertTrue(history.statusText().contains("compared without reasoning: stopped"),
                         history.statusText());
                 assertFalse(history.stopReasoning().isShowing(), "nothing is left to stop");
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The version tags that hold no release are named (N2, 1.158.0), where History said nothing:
+     * on PMDco 14 of its 24 tags. The line names the first five, its tooltip every one.
+     */
+    @Test
+    void theTagsLeftOutAreNamed(@TempDir File project) throws Exception {
+        List<String> tags = Arrays.asList("v2.0.8", "v2.0.7", "v2.0.6", "v2.0.5", "v2.0.4",
+                "v2.0.3", "v2.0.0");
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), tags, false);
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, null));
+        try {
+            until(() -> !history.leftOutText().isEmpty(), "the tags left out named");
+            onTheEventThread(() -> {
+                assertEquals("7 tags hold no release of demo at the project's root - no "
+                        + "demo.owl, and no file declaring its ontology IRI - and are not "
+                        + "listed: v2.0.8, v2.0.7, v2.0.6, v2.0.5, v2.0.4 and 2 more.",
+                        history.leftOutText());
+                assertTrue(history.leftOutToolTip().contains("v2.0.3, v2.0.0"),
+                        history.leftOutToolTip());
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+        assertEquals("1 tag holds no demo.owl at the project's root and is not listed: v1.0.0. "
+                + "Neither the edit file nor a release named demo.owl declares the ontology's "
+                + "IRI, so which of its files would be the release cannot be told.",
+                HistoryAction.tagsLeftOutLine("demo", Arrays.asList("v1.0.0"), true));
+    }
+
+    /**
+     * A repository whose git could not be asked, or did not answer: the window says so, where it
+     * listed the folders as if they were every release (1.158.0's Review Focus 1).
+     */
+    @Test
+    void theWindowSaysWhenGitDidNotAnswer(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false, true);
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, null));
+        try {
+            until(() -> !history.leftOutText().isEmpty(), "why the tags are not listed");
+            onTheEventThread(() -> {
+                assertEquals("git could not be asked, or did not answer, which tags hold "
+                        + "releases of demo: releases kept only as git tags are not listed.",
+                        history.leftOutText());
                 return null;
             });
         } finally {

@@ -179,6 +179,50 @@ class ReleaseHistoryTest {
         assertEquals(new java.util.HashSet<Thread>(), left, "no thread is left reasoning");
     }
 
+    /**
+     * A reasoner that does not stop when asked (1.158.0's Review Focus 3): Stop still frees History
+     * at once, and what goes on is said - its thread is left to end by itself, using the machine
+     * meanwhile - never hidden.
+     */
+    @Test
+    void aReasonerThatDoesNotStopWhenAskedIsSaidToRunOn() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology copy = manager.createOntology(IRI.create("https://example.org/demo.owl"));
+        manager.addAxiom(copy, DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + "A"))));
+        Set<Thread> before = reasoningThreads();
+        ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
+                new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
+        Thread asking = new Thread(() -> {
+            try {
+                answered.set(ReleaseHistory.asReleased(copy, "HermiT", SlowReasoner.deaf(3_000),
+                        60_000, stop));
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+        asking.start();
+        Thread.sleep(500);
+
+        long stopped = System.nanoTime();
+        stop.stop();
+        asking.join(5_000);
+
+        assertTrue(System.nanoTime() - stopped < 1_500_000_000L, "History is free at once");
+        assertEquals("the working copy compared without reasoning: stopped - HermiT did not stop "
+                + "when asked, and runs on in the background until it ends",
+                answered.get().said());
+        long end = System.nanoTime() + 10_000_000_000L;
+        Set<Thread> left = reasoningThreads();
+        left.removeAll(before);
+        while (!left.isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(50);
+            left = reasoningThreads();
+            left.removeAll(before);
+        }
+        assertEquals(new java.util.HashSet<Thread>(), left, "it ended by itself");
+    }
+
     private static Set<Thread> reasoningThreads() {
         Set<Thread> alive = new java.util.HashSet<Thread>();
         for (Thread thread : Thread.getAllStackTraces().keySet()) {

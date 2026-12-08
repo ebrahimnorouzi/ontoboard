@@ -78,26 +78,65 @@ final class ReleaseTags {
         }
     }
 
+    /**
+     * What git says of a project's release tags: those that hold the ontology, each with the file,
+     * and the version tags that hold no release of it - which History names (N2, 1.158.0), where
+     * it said nothing.
+     */
+    static final class Answer {
+        /** None: no repository, or no release tags. */
+        static final Answer NONE = new Answer(new LinkedHashMap<String, Held>(),
+                Collections.<String>emptyList(), false, false);
+        /** None, as git could not be asked - none installed, say - or did not answer. */
+        static final Answer UNANSWERED = new Answer(new LinkedHashMap<String, Held>(),
+                Collections.<String>emptyList(), false, true);
+
+        /** The tags that hold the ontology, each with the file it holds, newest first. */
+        final Map<String, Held> held;
+        /** The version tags that hold no release of it at the project's root, newest first. */
+        final List<String> leftOut;
+        /**
+         * Whether tags were left out with nothing to know a release by: neither the edit file nor
+         * a release under the usual name declares the ontology's IRI.
+         */
+        final boolean iriUnknown;
+        /** Whether git could not be asked, or did not answer (1.158.0's Review Focus 1). */
+        final boolean unanswered;
+
+        Answer(Map<String, Held> held, List<String> leftOut, boolean iriUnknown) {
+            this(held, leftOut, iriUnknown, false);
+        }
+
+        private Answer(Map<String, Held> held, List<String> leftOut, boolean iriUnknown,
+                boolean unanswered) {
+            this.held = Collections.unmodifiableMap(new LinkedHashMap<String, Held>(held));
+            this.leftOut = Collections.unmodifiableList(new java.util.ArrayList<String>(leftOut));
+            this.iriUnknown = iriUnknown;
+            this.unanswered = unanswered;
+        }
+    }
+
     /** An answer, and the state of the tag refs it was given in. */
     private static final class Kept {
         final String state;
-        final Map<String, Held> held;
+        final Answer answer;
 
-        Kept(String state, Map<String, Held> held) {
+        Kept(String state, Answer answer) {
             this.state = state;
-            this.held = held;
+            this.answer = answer;
         }
     }
 
     /**
      * The release tags that hold the ontology at the project's root - {@code <id>.owl}, else in
-     * another syntax ({@link #SUFFIXES}) - each with the file it holds, in GitTags' order (newest
-     * first); empty where there is no repository, or no git.
+     * another syntax ({@link #SUFFIXES}), else under a name of its own - each with the file it
+     * holds, in GitTags' order (newest first), and the version tags that hold none; none where
+     * there is no repository, and none, said so, where git could not be asked or did not answer.
      */
-    static Map<String, Held> holding(File projectRoot, String id, ProcessRunner.Runner git) {
+    static Answer holding(File projectRoot, String id, ProcessRunner.Runner git) {
         File dotGit = dotGitAbove(projectRoot);
         if (dotGit == null) {
-            return new LinkedHashMap<String, Held>();
+            return Answer.NONE;
         }
         String key = projectRoot.getAbsolutePath() + '|' + id;
         long read = System.currentTimeMillis();
@@ -106,29 +145,27 @@ final class ReleaseTags {
         if (state != null) {
             Kept kept = KEPT.get(key);
             if (kept != null && kept.state.equals(state)) {
-                return new LinkedHashMap<String, Held>(kept.held);
+                return kept.answer;
             }
         }
-        Map<String, Held> held = ask(projectRoot, id, git);
-        if (state != null && held != null && newest[0] <= read - SETTLED_MILLIS) {
-            KEPT.put(key, new Kept(state, Collections.unmodifiableMap(
-                    new LinkedHashMap<String, Held>(held))));
+        Answer answer = ask(projectRoot, id, git);
+        if (state != null && answer != null && newest[0] <= read - SETTLED_MILLIS) {
+            KEPT.put(key, new Kept(state, answer));
         } else {
             KEPT.remove(key);
         }
-        return held == null ? new LinkedHashMap<String, Held>() : held;
+        return answer == null ? Answer.UNANSWERED : answer;
     }
 
     /** What git says, or null when it could not be asked or did not answer. */
-    private static Map<String, Held> ask(File projectRoot, String id,
-            ProcessRunner.Runner git) {
+    private static Answer ask(File projectRoot, String id, ProcessRunner.Runner git) {
         List<String> named = GitTags.releasesOrNull(projectRoot, git);
         if (named == null) {
             return null;
         }
         Map<String, Held> held = new LinkedHashMap<String, Held>();
         if (named.isEmpty()) {
-            return held;
+            return Answer.NONE;
         }
         List<String> paths = new java.util.ArrayList<String>();
         for (String suffix : SUFFIXES) {
@@ -141,20 +178,25 @@ final class ReleaseTags {
         for (Map.Entry<String, String[]> one : found.entrySet()) {
             held.put(one.getKey(), new Held(one.getValue()[0], one.getValue()[1]));
         }
-        return underNamesOfTheirOwn(projectRoot, id, named, held);
+        // The tags' trees and files through one git process (N2, 1.158.0).
+        try (GitTags.Reading reading = GitTags.reading(projectRoot)) {
+            return underNamesOfTheirOwn(projectRoot, id, named, held);
+        }
     }
 
     /**
      * The release tags that hold none of the usual names, each with the file at its root whose
-     * ontology IRI is the edit file's - nfdicore's v1.0.0 holds nfdico.ttl, declaring http://
-     * where the edit file says https:// (1.155.0). Of several, the shortest name: the release,
-     * not a variant of it ("nfdico_with_mappings.ttl"). In the tags' order.
+     * ontology IRI is the release's ({@link #releaseIri}) - nfdicore's v1.0.0 holds nfdico.ttl,
+     * declaring http:// where the edit file says https:// (1.155.0); PMDco's v2 tags hold
+     * pmd_core.ttl (1.158.0). In the tags' order, and the version tags that hold no such file
+     * named apart.
      */
-    private static Map<String, Held> underNamesOfTheirOwn(File projectRoot, String id,
-            List<String> named, Map<String, Held> held) {
+    private static Answer underNamesOfTheirOwn(File projectRoot, String id, List<String> named,
+            Map<String, Held> held) {
         String iri = null;
         boolean read = false;
         Map<String, Held> found = new LinkedHashMap<String, Held>();
+        List<String> leftOut = new java.util.ArrayList<String>();
         for (String tag : named) {
             if (held.containsKey(tag)) {
                 found.put(tag, held.get(tag));
@@ -164,31 +206,60 @@ final class ReleaseTags {
                 continue;
             }
             if (!read) {
-                iri = OntologyIriScan.of(editFileOf(projectRoot, id));
+                iri = releaseIri(projectRoot, id, named, held);
                 read = true;
             }
-            if (iri == null) {
-                continue;
+            Held own = iri == null ? null : underANameOfItsOwn(projectRoot, tag, iri);
+            if (own != null) {
+                found.put(tag, own);
+            } else {
+                leftOut.add(tag);
             }
-            List<String[]> candidates = new java.util.ArrayList<String[]>();
-            for (String[] file : GitTags.rootFiles(projectRoot, tag)) {
-                for (String suffix : SUFFIXES) {
-                    if (file[1].toLowerCase(java.util.Locale.ROOT).endsWith(suffix)) {
-                        candidates.add(file);
-                    }
-                }
+        }
+        return new Answer(found, leftOut, read && iri == null);
+    }
+
+    /**
+     * The ontology IRI a release is known by: the edit file's - else, for an edit file that
+     * declares none, as ODK's build gives the release its IRI (PMDco's edit file is
+     * {@code Ontology(Import(...))}), that of the newest release under the usual name that
+     * declares one (N2, 1.158.0). Null when nothing declares one: nothing is guessed then.
+     */
+    private static String releaseIri(File projectRoot, String id, List<String> named,
+            Map<String, Held> held) {
+        String iri = OntologyIriScan.of(editFileOf(projectRoot, id));
+        for (int at = 0; iri == null && at < named.size(); at++) {
+            Held usual = held.get(named.get(at));
+            if (usual != null) {
+                iri = OntologyIriScan.of(GitTags.fileAt(projectRoot, named.get(at), usual.path));
             }
-            candidates.sort((a, b) -> a[1].length() != b[1].length()
-                    ? Integer.compare(a[1].length(), b[1].length()) : a[1].compareTo(b[1]));
-            for (String[] candidate : candidates) {
-                if (OntologyIriScan.same(iri, OntologyIriScan.of(
-                        GitTags.fileAt(projectRoot, tag, candidate[1])))) {
-                    found.put(tag, new Held(candidate[0], candidate[1]));
-                    break;
+        }
+        return iri;
+    }
+
+    /**
+     * The file at a tag's root that declares {@code iri} - alike but for http and https and a
+     * trailing slash or hash ({@link OntologyIriScan#same}) - or null. Of several, the shortest
+     * name: the release, not a variant of it ("nfdico_with_mappings.ttl").
+     */
+    private static Held underANameOfItsOwn(File projectRoot, String tag, String iri) {
+        List<String[]> candidates = new java.util.ArrayList<String[]>();
+        for (String[] file : GitTags.rootFiles(projectRoot, tag)) {
+            for (String suffix : SUFFIXES) {
+                if (file[1].toLowerCase(java.util.Locale.ROOT).endsWith(suffix)) {
+                    candidates.add(file);
                 }
             }
         }
-        return found;
+        candidates.sort((a, b) -> a[1].length() != b[1].length()
+                ? Integer.compare(a[1].length(), b[1].length()) : a[1].compareTo(b[1]));
+        for (String[] candidate : candidates) {
+            if (OntologyIriScan.same(iri, OntologyIriScan.of(
+                    GitTags.fileAt(projectRoot, tag, candidate[1])))) {
+                return new Held(candidate[0], candidate[1]);
+            }
+        }
+        return null;
     }
 
     /** The project's edit file, {@code src/ontology/<id>-edit.*}, or null. */

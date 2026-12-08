@@ -76,13 +76,16 @@ public class HistoryAction extends ProtegeOWLAction {
     /** The working copy's file, whose project says which reasoner Release would use (A1). */
     private File workingCopyFile;
 
-    /** How History finds a project's releases: {@link ReleaseHistory#releasesOf}, or a test's. */
+    /**
+     * How History finds a project's releases, and the tags left out: {@link
+     * ReleaseHistory#listing}, or a test's.
+     */
     interface Lister {
-        List<ReleaseHistory.Entry> list(File projectRoot, String id);
+        ReleaseHistory.Listing list(File projectRoot, String id);
     }
 
     /** Asked off the Swing thread (N2, 1.158.0): it runs git, seconds a process on a busy PC. */
-    Lister lister = ReleaseHistory::releasesOf;
+    Lister lister = ReleaseHistory::listing;
     /** How it reads one release: {@link ReleaseHistory.Entry#load}, or a test's. */
     ReleaseHistory.Loader loader = ReleaseHistory.Entry::load;
 
@@ -96,6 +99,8 @@ public class HistoryAction extends ProtegeOWLAction {
     WorkingCopyReader workingCopyReader = ReleaseHistory::workingCopyVersion;
     /** "Compare without reasoning": shown while the working copy is reasoned. */
     private JButton stopReasoning;
+    /** The tags left out, named beneath the status line (N2, 1.158.0); hidden when none were. */
+    private JLabel leftOut;
     /** The working copy's reasoning that runs, or null. */
     private ReleaseHistory.Stop reasoning;
 
@@ -254,9 +259,13 @@ public class HistoryAction extends ProtegeOWLAction {
                 status.setText("Stopping the reasoning over the working copy...");
             }
         });
+        leftOut = new JLabel();
+        leftOut.setBorder(BorderFactory.createEmptyBorder(0, 8, 4, 8));
+        leftOut.setVisible(false);
         JPanel top = new JPanel(new BorderLayout(8, 0));
         top.add(status, BorderLayout.CENTER);
         top.add(stopReasoning, BorderLayout.EAST);
+        top.add(leftOut, BorderLayout.SOUTH);
         // Closed while the working copy is reasoned: the reasoner stops with the window.
         dialog.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -305,6 +314,69 @@ public class HistoryAction extends ProtegeOWLAction {
         return stopReasoning;
     }
 
+    /** For a test: the line naming the tags left out; empty when none were. */
+    String leftOutText() {
+        return leftOut == null ? "" : leftOut.getText();
+    }
+
+    /** For a test: that line's tooltip, every tag left out. */
+    String leftOutToolTip() {
+        return leftOut == null || leftOut.getToolTipText() == null ? ""
+                : leftOut.getToolTipText();
+    }
+
+    /** How many tags the line names; its tooltip names them all. */
+    private static final int TAGS_NAMED = 5;
+
+    /**
+     * The line naming the version tags that hold no release (N2, 1.158.0): "7 tags hold no
+     * release of pmdco at the project's root - no pmdco.owl, and no file declaring its ontology
+     * IRI - and are not listed: v2.0.8, ... and 2 more." With nothing to know a release by, it
+     * says so: which file of theirs would be the release is not guessed.
+     */
+    static String tagsLeftOutLine(String id, List<String> tags, boolean iriUnknown) {
+        int count = tags.size();
+        StringBuilder named = new StringBuilder();
+        for (int at = 0; at < Math.min(count, TAGS_NAMED); at++) {
+            named.append(at == 0 ? "" : ", ").append(tags.get(at));
+        }
+        if (count > TAGS_NAMED) {
+            named.append(" and ").append(count - TAGS_NAMED).append(" more");
+        }
+        String tagsHold = count + (count == 1 ? " tag holds" : " tags hold");
+        String are = count == 1 ? "is" : "are";
+        if (iriUnknown) {
+            return tagsHold + " no " + id + ".owl at the project's root and " + are
+                    + " not listed: " + named + ". Neither the edit file nor a release named "
+                    + id + ".owl declares the ontology's IRI, so which of "
+                    + (count == 1 ? "its" : "their")
+                    + " files would be the release cannot be told.";
+        }
+        return tagsHold + " no release of " + id + " at the project's root - no " + id
+                + ".owl, and no file declaring its ontology IRI - and " + are + " not listed: "
+                + named + ".";
+    }
+
+    /**
+     * The tags left out, named beneath the status line, every one in its tooltip - or, where git
+     * could not be asked, that the tags are not listed (1.158.0's Review Focus 1).
+     */
+    private void saidLeftOut(String id, ReleaseHistory.Listing listing) {
+        if (listing.isGitUnanswered()) {
+            leftOut.setVisible(true);
+            leftOut.setText("git could not be asked, or did not answer, which tags hold releases "
+                    + "of " + id + ": releases kept only as git tags are not listed.");
+            leftOut.setToolTipText(null);
+            return;
+        }
+        List<String> tags = listing.tagsLeftOut();
+        leftOut.setVisible(!tags.isEmpty());
+        leftOut.setText(tags.isEmpty() ? "" : tagsLeftOutLine(id, tags, listing.isIriUnknown()));
+        leftOut.setToolTipText(tags.isEmpty() ? null
+                : "<html><body style='width:420px'>Not listed: "
+                        + escape(String.join(", ", tags)) + "</body></html>");
+    }
+
     /**
      * Finds the project's releases and reads them, each shown as soon as it is read, newest on
      * top, off the Swing thread; then the working copy, apart (N2, 1.158.0).
@@ -316,15 +388,24 @@ public class HistoryAction extends ProtegeOWLAction {
         against.removeAllItems();
         against.addItem(THE_ONE_BEFORE);
         status.setText("Looking for releases of " + id + "...");
+        leftOut.setVisible(false);
+        leftOut.setText("");
+        leftOut.setToolTipText(null);
         new SwingWorker<ReleaseHistory.Releases, Object>() {
             @Override
             protected ReleaseHistory.Releases doInBackground() throws Exception {
-                List<ReleaseHistory.Entry> kept = lister.list(projectRoot, id);
-                return ReleaseHistory.releases(kept,
-                        (version, index, of) -> publish("Read " + (index - 1) + " of " + of
-                                + " release" + (of == 1 ? "" : "s") + "; reading " + version
-                                + "..."),
-                        this::publish, loader);
+                // Finding the releases and reading them: what the tags hold through one git
+                // process (N2, 1.158.0).
+                try (de.fizkarlsruhe.ise.ontoboard.odk.GitTags.Reading reading =
+                        de.fizkarlsruhe.ise.ontoboard.odk.GitTags.reading(projectRoot)) {
+                    ReleaseHistory.Listing listing = lister.list(projectRoot, id);
+                    publish(listing);
+                    return ReleaseHistory.releases(listing.releases(),
+                            (version, index, of) -> publish("Read " + (index - 1) + " of " + of
+                                    + " release" + (of == 1 ? "" : "s") + "; reading " + version
+                                    + "..."),
+                            this::publish, loader);
+                }
             }
 
             @Override
@@ -332,6 +413,8 @@ public class HistoryAction extends ProtegeOWLAction {
                 for (Object chunk : chunks) {
                     if (chunk instanceof ReleaseHistory.Version) {
                         shown((ReleaseHistory.Version) chunk);
+                    } else if (chunk instanceof ReleaseHistory.Listing) {
+                        saidLeftOut(id, (ReleaseHistory.Listing) chunk);
                     } else {
                         status.setText(String.valueOf(chunk));
                     }
