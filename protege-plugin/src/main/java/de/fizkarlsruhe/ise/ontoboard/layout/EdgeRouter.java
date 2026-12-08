@@ -188,6 +188,23 @@ public final class EdgeRouter {
         return System.nanoTime();
     }
 
+    /**
+     * How many states the searches for lines routed on the calling thread have taken from their
+     * queues, all told (1.158.0, N3): what each line's own search cost, counted as the router counts
+     * it. The processor time a step takes varies with the machine, its load and the JVM - by twice
+     * within one run - and the steps do not, so a test can hold the router to them.
+     *
+     * <p>Counted before the lines that run together are looked at again, which stops at its time as
+     * often as at its steps: it may take as many steps again as these, or {@link #MOST_STEPS} where
+     * that is more.
+     */
+    public static long searchedOnThisThread() {
+        return SEARCHED.get()[0];
+    }
+
+    /** The steps of each thread's searches so far: see {@link #searchedOnThisThread}. */
+    private static final ThreadLocal<long[]> SEARCHED = ThreadLocal.withInitial(() -> new long[1]);
+
     private static boolean processorTimeCanBeRead() {
         try {
             return ProcessorClock.read() >= 0;
@@ -559,6 +576,7 @@ public final class EdgeRouter {
                     grid.cover(line.chip, 1);
                 }
             }
+            SEARCHED.get()[0] += grid.work;
             // No more search than the first pass took, so the same board comes out the same.
             grid.rerouteWhatRunsTogether(searched, drawn, frames, deadline,
                     grid.work + Math.max(grid.work, MOST_STEPS), boxes);
@@ -740,6 +758,7 @@ public final class EdgeRouter {
                     noWay.add(link.id);
                 }
             }
+            SEARCHED.get()[0] += grid.work;
             // Only the new lines are looked at again: the others are where they are drawn.
             grid.wallCap = wallCap;
             grid.rerouteWhatRunsTogether(searched, drawn, frames, deadline,
