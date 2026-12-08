@@ -159,15 +159,9 @@ public final class ProposalValidator {
         if (before == null) {
             seen.put(ProposedTerms.normal(name), name);
         }
-        // Taken by a term of any kind, as its own name or a synonym: an axiom naming it would no
-        // longer say which is meant.
-        NameResolver.Resolution taken = names().resolve(name);
-        if (!taken.getCandidates().isEmpty()) {
-            return proposal.invalid("'" + name + "' already names "
-                    + String.join(", ", taken.getCandidates())
-                    + (taken.isFound() ? " (" + taken.getIri() + ")" : "") + ": use "
-                    + (taken.isAmbiguous() ? "one of them" : "it") + " rather than adding another "
-                    + kind + ".");
+        String taken = taken(name, kind);
+        if (taken != null) {
+            return proposal.invalid(taken);
         }
         if (before != null) {
             return proposal.invalid("Another block of this answer adds '" + before
@@ -209,6 +203,38 @@ public final class ProposalValidator {
                     iri -> iri.equals(provisional) ? name : terms.name(iri));
         }
         return proposal.newTerm(provisional, parentIri, shown);
+    }
+
+    /**
+     * Why a new term may not have this name, or null (C1). Taken by a term of any kind, as its own
+     * name or a synonym: an axiom naming it would no longer say which is meant.
+     */
+    private String taken(String name, String kind) {
+        NameResolver.Resolution taken = names().resolve(name);
+        if (taken.getCandidates().isEmpty()) {
+            return null;
+        }
+        return "'" + name + "' already names " + String.join(", ", taken.getCandidates())
+                + (taken.isFound() ? " (" + taken.getIri() + ")" : "") + ": use "
+                + (taken.isAmbiguous() ? "one of them" : "it") + " rather than adding another "
+                + kind + ".";
+    }
+
+    /**
+     * A new term on Accept (C1, 1.158.0): its name still no term's - one made on the board
+     * meanwhile, say - and its parent still a class here.
+     */
+    private String stillNew(Proposal proposal) {
+        String taken = taken(ProposedTerms.spaced(proposal.getSubject()),
+                proposal.getAction() == Proposal.Action.ADD_RELATION ? "relation" : "class");
+        if (taken != null) {
+            return taken;
+        }
+        IRI parent = proposal.getParentIri();
+        if (parent != null && !ontology.containsClassInSignature(parent, Imports.INCLUDED)) {
+            return "Its parent is no longer in the ontology: <" + parent + ">.";
+        }
+        return null;
     }
 
     /**
@@ -294,6 +320,9 @@ public final class ProposalValidator {
      * read again: another card of the same answer may have renamed a term it names.
      */
     public static String stillFits(OWLOntology ontology, Proposal proposal) {
+        if (proposal.getAction() != null && proposal.getAction().isNewTerm()) {
+            return new ProposalValidator(ontology).stillNew(proposal);
+        }
         OWLAxiom removed = proposal.getMatchedAxiom();
         if (removed != null && !ontology.containsAxiom(removed)) {
             return "The axiom is already gone from the ontology.";

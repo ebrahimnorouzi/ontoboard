@@ -683,16 +683,36 @@ public final class TermMinter {
      *     worse than not creating one
      */
     public IRI mintFor(OWLOntology ontology, String label, EntityFactory.Kind kind) {
-        if (style != Style.READABLE) {
-            return mintFor(ontology, label);
+        return mintFor(ontology, label, kind, Collections.<String>emptySet());
+    }
+
+    /**
+     * The IRI for one of several new terms minted before any is declared (C1, 1.158.0): the
+     * assistant's Accept may make a class and a relation at once.
+     *
+     * @param alsoTaken identifiers minted for the others, each taken as the ontology's own are
+     * @throws IllegalArgumentException also when the IRI is one of {@code alsoTaken}: two names
+     *     that make one identifier - "thin base" and "thin/base" - would declare one term with
+     *     two labels
+     */
+    public IRI mintFor(OWLOntology ontology, String label, EntityFactory.Kind kind,
+            Set<String> alsoTaken) {
+        IRI iri;
+        if (style == Style.READABLE) {
+            iri = IRI.create(readableNamespace + readableName(label, kind));
+            if (!ontology.getEntitiesInSignature(iri,
+                    org.semanticweb.owlapi.model.parameters.Imports.INCLUDED).isEmpty()) {
+                throw new IllegalArgumentException(iri + " is the name of a term this ontology has "
+                        + "already. Give the new " + (kind == EntityFactory.Kind.CLASS ? "class"
+                                : kind == EntityFactory.Kind.INDIVIDUAL ? "individual" : "property")
+                        + " another name.");
+            }
+        } else {
+            iri = mint(ontology, label, alsoTaken);
         }
-        IRI iri = IRI.create(readableNamespace + readableName(label, kind));
-        if (!ontology.getEntitiesInSignature(iri,
-                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED).isEmpty()) {
-            throw new IllegalArgumentException(iri + " is the name of a term this ontology has "
-                    + "already. Give the new " + (kind == EntityFactory.Kind.CLASS ? "class"
-                            : kind == EntityFactory.Kind.INDIVIDUAL ? "individual" : "property")
-                    + " another name.");
+        if (alsoTaken.contains(iri.toString())) {
+            throw new IllegalArgumentException(iri + " is the identifier another new term gets"
+                    + " too. Give the two different names.");
         }
         return iri;
     }
@@ -706,10 +726,15 @@ public final class TermMinter {
         if (style == Style.READABLE) {
             return mintFor(ontology, label, EntityFactory.Kind.CLASS);
         }
+        return mint(ontology, label, Collections.<String>emptySet());
+    }
+
+    /** By the numbered or the from-name style, each of {@code alsoTaken} taken as well. */
+    private IRI mint(OWLOntology ontology, String label, Set<String> alsoTaken) {
         if (!isNumeric()) {
             return IRI.create(namespaceForNewTerms(ontology) + localNameFor(label));
         }
-        Set<String> taken = new HashSet<String>();
+        Set<String> taken = new HashSet<String>(alsoTaken);
         for (OWLEntity entity : ontology.getSignature()) {
             taken.add(entity.getIRI().toString());
         }

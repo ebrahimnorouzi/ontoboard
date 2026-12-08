@@ -272,6 +272,41 @@ class DecisionSummaryTest {
         assertEquals("no", only(undone).get(DecisionSummary.IN_EFFECT));
     }
 
+    /**
+     * C1 (1.158.0): an accepted new class is recorded under the IRI it was minted, with what was
+     * written for it - its declaration, label and parent - and is in effect until taken back.
+     */
+    @Test
+    void anAcceptedNewClassIsInEffectUntilTakenBack() throws IOException {
+        Proposal offered = ProposalValidator.validate(pizza, ProposalBlock.parse(
+                "```ontoboard-proposal\naction: add-class\nsubject: thin base\nparent: Pizza\n```")
+                .get(0));
+        assertEquals(Proposal.Status.OFFERED, offered.getStatus(), offered.getProblem());
+        Map<IRI, IRI> minted = Collections.singletonMap(offered.getSubjectIri(),
+                MiniPizza.iri("ThinBase"));
+        List<OWLOntologyChange> changes = ProposalChanges.build(pizza, offered,
+                "OntoBoard assistant (ollama qwen2.5:7b)", minted);
+        pizza.getOWLOntologyManager().applyChanges(changes);
+        Turn turn = new Turn("Help.", Collections.<String>emptyList(), "Ollama", QWEN);
+        turn.setProposals(Arrays.asList(offered.mintedAs(minted, factory)
+                .withStatus(Proposal.Status.ACCEPTED)));
+        saved(ProjectFolder.ConversationSharing.PRIVATE, "2026-12-05-100000-ollama",
+                DecisionTable.rows(Arrays.asList(turn), proposal -> null));
+
+        Map<String, String> kept = only(DecisionSummary.of(project).checkedAgainst(pizza,
+                "pizza-edit.owl"));
+        undo(pizza, changes);
+        Map<String, String> undone = only(DecisionSummary.of(project).checkedAgainst(pizza,
+                "pizza-edit.owl"));
+
+        assertEquals(MiniPizza.NS + "ThinBase", kept.get("iri"));
+        assertEquals(3, kept.get("adds").split("\n").length, kept.get("adds"));
+        assertFalse(kept.get("adds").contains("urn:ontoboard:proposed:"), kept.get("adds"));
+        assertEquals("yes", kept.get(DecisionSummary.IN_EFFECT),
+                "the declaration, the label and the parent are all there");
+        assertEquals("no", undone.get(DecisionSummary.IN_EFFECT));
+    }
+
     /** What the person writes on the axiom later, or the model's name on it, changes nothing. */
     @Test
     void annotationsOnTheAxiomDoNotMatter() throws IOException {

@@ -4,8 +4,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.util.OWLObjectDuplicator;
 
 /**
  * One change the model suggested, as the person sees it on a card: what it is, why, and what
@@ -421,6 +424,29 @@ public final class Proposal {
         String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
                 ? "Add an " : "Add a ") : action == Action.SET ? "Set the " : "";
         return verb + (what == null ? "" : what);
+    }
+
+    /**
+     * The same proposal, each provisional IRI it holds replaced by the IRI that term was minted
+     * under (C1, 1.158.0): its term, its parent, its axiom.
+     */
+    public Proposal mintedAs(Map<IRI, IRI> minted, OWLDataFactory factory) {
+        if (minted.isEmpty()) {
+            return this;
+        }
+        Builder b = toBuilder();
+        b.subjectIri = minted(minted, subjectIri);
+        b.parentIri = minted(minted, parentIri);
+        if (newAxiom != null) {
+            b.newAxiom = new OWLObjectDuplicator(factory, minted)
+                    .<OWLAxiom>duplicateObject(newAxiom);
+        }
+        return b.build();
+    }
+
+    private static IRI minted(Map<IRI, IRI> minted, IRI iri) {
+        IRI to = iri == null ? null : minted.get(iri);
+        return to != null ? to : iri;
     }
 
     /** INVALID, with a reason a person can act on. */

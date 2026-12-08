@@ -198,6 +198,15 @@ suggestion that cannot be applied as written - an unknown or ambiguous term, a n
 the ontology already has, an axiom that matches nothing, a value from an import, a value changed
 since - shows the reason and no Accept.
 
+Accept gives a new class or relation its identifier as **New subclass…** and **Create relation**
+on the board do: in an ODK project a number from your ID range, after you claim one if the project
+has only ODK's placeholder ranges; elsewhere one made from its name. It gets the board's
+provenance where the project keeps it, and the answer's other suggestions then use the new
+identifier. A suggestion that uses a new term waits for it: its Accept asks you to accept the new
+term first. Rejecting a new term, or sending it back with **Revise…**, leaves the suggestions that
+need it nothing to apply, and each says why. If the identifier made from a name is one a term of
+the ontology already has, the card says so, and **Revise…** can ask for another name.
+
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.
 

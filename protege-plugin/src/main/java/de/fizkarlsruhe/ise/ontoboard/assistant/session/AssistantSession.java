@@ -23,6 +23,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
 import java.util.ArrayList;
@@ -35,12 +36,16 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.EntityType;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntologyCreationException;
 import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 /**
@@ -94,6 +99,7 @@ public final class AssistantSession {
     private String lastMessage;
 
     private ProposalApplier applier;
+    private TermMinting minting;
     private boolean provenance = true;
     private OWLReasonerFactory reasonerFactory;
     private String reasonerName = "";
@@ -139,6 +145,14 @@ public final class AssistantSession {
     /** Without one, Accept changes nothing and says so. */
     public void setProposalApplier(ProposalApplier applier) {
         this.applier = applier;
+    }
+
+    /**
+     * How Accept mints a new class or relation (C1, 1.158.0); without one, a new term's Accept
+     * changes nothing and says so.
+     */
+    public void setTermMinting(TermMinting minting) {
+        this.minting = minting;
     }
 
     /** Whether what Accept adds names the model, as {@code dcterms:contributor} (spec D5). */
@@ -744,10 +758,22 @@ public final class AssistantSession {
         }
         Turn turn = proposalTurns.get(now.getId());
         OWLOntology ontology = access.ontology();
+        // C1 (1.158.0): a change using a term this answer adds waits for that term's card.
+        Proposal needed = needs(turn, now);
+        if (needed != null) {
+            if (needed.getStatus() == Proposal.Status.OFFERED) {
+                notice("Accept \"" + needed.describe() + "\" first: this change needs it.");
+            } else {
+                update(turn, now.invalid(whyNot(needed)));
+            }
+            return;
+        }
+        boolean newTerm = now.getAction() != null && now.getAction().isNewTerm();
         Proposal ready;
-        if (now.getAction() != null && now.getAction().isLogic()) {
+        if (now.getAction() != null && (now.getAction().isLogic() || newTerm)) {
             // The axioms the card showed, checked as they are: reading the text again by name
             // failed once another card of the answer renamed a term it uses (review 1.139.0 I2).
+            // A new term: its name still free, its parent still here (C1).
             String why = ProposalValidator.stillFits(ontology, now);
             if (why != null) {
                 update(turn, now.invalid(why));
@@ -774,9 +800,41 @@ public final class AssistantSession {
             notice("This view cannot change the ontology; nothing was applied.");
             return;
         }
+        Map<IRI, IRI> minted = Collections.<IRI, IRI>emptyMap();
+        List<OWLOntologyChange> stamps = Collections.<OWLOntologyChange>emptyList();
+        if (newTerm) {
+            // Minted as the board mints (C1, N8): the provisional IRI is never written.
+            if (minting == null) {
+                notice("This view cannot make new terms; nothing was applied.");
+                return;
+            }
+            String name = ProposedTerms.spaced(ready.getSubject());
+            List<IRI> iris = minting.mint(ontology, Collections.singletonList(name),
+                    Collections.<EntityType<?>>singletonList(
+                            ready.getAction() == Proposal.Action.ADD_RELATION
+                                    ? EntityType.OBJECT_PROPERTY : EntityType.CLASS));
+            if (iris == null || iris.size() != 1 || iris.get(0) == null) {
+                notice("No identifier could be minted for " + name + ", so nothing was applied.");
+                return;
+            }
+            // A name made into an identifier a term has already - ThinBase, labelled otherwise -
+            // would give that term another label, not make one.
+            if (!ontology.getEntitiesInSignature(iris.get(0), Imports.INCLUDED).isEmpty()) {
+                update(turn, now.invalid("Its identifier would be <" + iris.get(0) + ">, which a"
+                        + " term of this ontology has already: Revise can ask for another name."));
+                return;
+            }
+            minted = Collections.singletonMap(ready.getSubjectIri(), iris.get(0));
+            stamps = minting.stamp(ontology, iris.get(0));
+        }
         String by = provenance ? "OntoBoard assistant (" + turn.getModel() + ")" : null;
-        applier.apply(ProposalChanges.build(ontology, ready, by));
-        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        List<OWLOntologyChange> changes = new ArrayList<OWLOntologyChange>(
+                ProposalChanges.build(ontology, ready, by, minted));
+        changes.addAll(stamps);
+        applier.apply(changes);
+        OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        update(turn, ready.mintedAs(minted, factory).withStatus(Proposal.Status.ACCEPTED));
+        follow(turn, minted, factory);
         // The session's own change, heard here whatever the host's listener does. A repair
         // accepted, the chip still told the model the ontology was inconsistent: the reasoner is
         // asked at once (1.151.0, asked by the person).
@@ -790,12 +848,89 @@ public final class AssistantSession {
         }
     }
 
-    /** The person declined it; it stays on the card, marked. */
+    /**
+     * The person declined it; it stays on the card, marked. A new term rejected leaves what needs
+     * it nothing to apply (C1).
+     */
     public void reject(Proposal proposal) {
         Proposal now = current(proposal);
         if (now != null && (now.getStatus() == Proposal.Status.OFFERED
                 || now.getStatus() == Proposal.Status.INVALID)) {
-            update(proposalTurns.get(now.getId()), now.withStatus(Proposal.Status.REJECTED));
+            Turn turn = proposalTurns.get(now.getId());
+            Proposal rejected = now.withStatus(Proposal.Status.REJECTED);
+            update(turn, rejected);
+            dropWhatNeeds(turn, rejected);
+        }
+    }
+
+    /**
+     * The card of this answer that adds a term this change uses and is not yet in the ontology
+     * (C1, 1.158.0): a class its axiom names, the class it goes under, the term it is about.
+     * Null when it uses none.
+     */
+    private static Proposal needs(Turn turn, Proposal now) {
+        Set<IRI> uses = ProposedTerms.usedBy(now);
+        if (turn == null || uses.isEmpty()) {
+            return null;
+        }
+        for (Proposal other : turn.getProposals()) {
+            if (other.getId() != now.getId() && other.getAction() != null
+                    && other.getAction().isNewTerm() && uses.contains(other.getSubjectIri())) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    /** Why what needs this new term cannot be applied, as the card's status says (C1). */
+    private static String whyNot(Proposal needed) {
+        String name = "It needs '" + ProposedTerms.spaced(needed.getSubject()) + "', which ";
+        if (needed.getStatus() == Proposal.Status.REJECTED) {
+            return name + "was rejected.";
+        }
+        if (needed.getStatus() == Proposal.Status.REVISED) {
+            return name + "was sent back for revision.";
+        }
+        return name + "this answer adds in a block that cannot be applied.";
+    }
+
+    /**
+     * What needs a new term that will not be made from its card - rejected, or sent back to be
+     * revised - cannot be applied, and says why; and what needs those, in turn (C1, 1.158.0).
+     */
+    private void dropWhatNeeds(Turn turn, Proposal card) {
+        if (turn == null || card.getAction() == null || !card.getAction().isNewTerm()
+                || card.getSubjectIri() == null) {
+            return;
+        }
+        String why = whyNot(card);
+        for (Proposal listed : new ArrayList<Proposal>(turn.getProposals())) {
+            // As it is now: one dropped further down this loop is not dropped again.
+            Proposal other = turn.proposal(listed.getId());
+            if (other != null && other.getId() != card.getId()
+                    && other.getStatus() == Proposal.Status.OFFERED
+                    && ProposedTerms.usedBy(other).contains(card.getSubjectIri())) {
+                Proposal dropped = other.invalid(why);
+                update(turn, dropped);
+                dropWhatNeeds(turn, dropped);
+            }
+        }
+    }
+
+    /**
+     * The answer's open cards, each provisional IRI they hold as the term was minted (C1,
+     * 1.158.0): the axiom that used the new class, a class under it, its definition.
+     */
+    private void follow(Turn turn, Map<IRI, IRI> minted, OWLDataFactory factory) {
+        if (turn == null || minted.isEmpty()) {
+            return;
+        }
+        for (Proposal listed : new ArrayList<Proposal>(turn.getProposals())) {
+            Proposal other = turn.proposal(listed.getId());
+            if (other != null && other.getStatus() == Proposal.Status.OFFERED
+                    && !Collections.disjoint(ProposedTerms.usedBy(other), minted.keySet())) {
+                update(turn, other.mintedAs(minted, factory));
+            }
         }
     }
 
@@ -828,7 +963,11 @@ public final class AssistantSession {
         int before = turns.size();
         send("Revise your proposal for " + what + ": " + request.trim());
         if (turns.size() > before) {
-            update(proposalTurns.get(now.getId()), now.withStatus(Proposal.Status.REVISED));
+            Turn turn = proposalTurns.get(now.getId());
+            Proposal revised = now.withStatus(Proposal.Status.REVISED);
+            update(turn, revised);
+            // C1: the revised term comes in the new answer; this card's will not be made.
+            dropWhatNeeds(turn, revised);
             return true;
         }
         return false;

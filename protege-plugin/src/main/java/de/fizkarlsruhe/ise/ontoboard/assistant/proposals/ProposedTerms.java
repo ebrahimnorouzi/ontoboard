@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -80,6 +81,29 @@ public final class ProposedTerms {
         return iri != null && iri.toString().startsWith(PREFIX);
     }
 
+    /**
+     * The provisional IRIs a proposal holds besides its own term's (C1, 1.158.0): in the axiom it
+     * adds, as the parent it goes under, as the term it is about. Empty for one using no new term.
+     */
+    public static Set<IRI> usedBy(Proposal proposal) {
+        Set<IRI> used = new LinkedHashSet<IRI>();
+        if (proposal.getNewAxiom() != null) {
+            for (OWLEntity entity : proposal.getNewAxiom().getSignature()) {
+                if (isProposed(entity.getIRI())) {
+                    used.add(entity.getIRI());
+                }
+            }
+        }
+        if (isProposed(proposal.getParentIri())) {
+            used.add(proposal.getParentIri());
+        }
+        boolean itsOwn = proposal.getAction() != null && proposal.getAction().isNewTerm();
+        if (!itsOwn && isProposed(proposal.getSubjectIri())) {
+            used.add(proposal.getSubjectIri());
+        }
+        return used;
+    }
+
     /** A provisional IRI anywhere in the axiom: a term, or an annotation's subject or value. */
     public static boolean usedIn(OWLAxiom axiom) {
         for (OWLEntity entity : axiom.getSignature()) {
@@ -138,8 +162,8 @@ public final class ProposedTerms {
         return names.isEmpty();
     }
 
-    /** As written, spaces collapsed: the name a new term's label gets. */
-    static String spaced(String name) {
+    /** As written, spaces collapsed: the name a new term's label gets, and is minted from. */
+    public static String spaced(String name) {
         return name == null ? "" : name.trim().replaceAll("\\s+", " ");
     }
 

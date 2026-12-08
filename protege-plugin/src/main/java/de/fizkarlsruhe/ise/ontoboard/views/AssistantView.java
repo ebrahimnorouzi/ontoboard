@@ -296,6 +296,11 @@ public class AssistantView extends AbstractOWLViewComponent {
                     JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION);
             // Through the model manager: one Edit > Undo, and every view hears of it.
             session.setProposalApplier(changes -> getOWLModelManager().applyChanges(changes));
+            // A new term accepted is minted as the board mints it (C1, 1.158.0): the project's
+            // identifier style, a range claimed first, the board's provenance stamp.
+            session.setTermMinting(NewTermSteps.minting(this, getOWLEditorKit(),
+                    () -> fileOf(ontology),
+                    de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator::editorName));
             session.setCheckExecutor(checker);
             final AssistantSession recorded = session;
             ConversationRecorder.attach(session, () -> ProjectFolder.of(fileOf(ontology)),
