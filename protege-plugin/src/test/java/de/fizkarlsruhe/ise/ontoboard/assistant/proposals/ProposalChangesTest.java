@@ -156,6 +156,75 @@ class ProposalChangesTest {
         assertTrue(pizza.containsAxiom(proposal.getNewAxiom()));
     }
 
+    /**
+     * C7 (1.158.0): what a decision's record says the change adds and removes is what Accept
+     * writes, annotations aside. A set's old values, struck through on the card, are not among
+     * what it removes: they are in the record's "was".
+     */
+    @Test
+    void theRecordedAxiomsAreWhatAcceptWrites() {
+        String disjoint = AssistantRendering.render(pizza, factory.getOWLDisjointClassesAxiom(
+                factory.getOWLClass(MiniPizza.iri("VegetarianTopping")),
+                factory.getOWLClass(MiniPizza.iri("MeatTopping"))));
+        String cheese = AssistantRendering.render(pizza, factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(MiniPizza.iri("CheeseTopping")),
+                factory.getOWLClass(MiniPizza.iri("VegetarianTopping"))));
+        String[] blocks = {
+            "action: set\nsubject: vegetarian pizza\nproperty: definition\n"
+                    + "value: A pizza whose toppings are all vegetarian.",
+            "action: set\nsubject: vegetarian pizza\nproperty: label\nlanguage: de\n"
+                    + "value: Gemüsepizza",
+            "action: add\nsubject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie",
+            "action: add-axiom\n"
+                    + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'cheese topping'",
+            "action: remove-axiom\naxiom: " + disjoint,
+            "action: replace-axiom\naxiom: " + cheese
+                    + "\nwith: 'cheese topping' SubClassOf PizzaTopping"};
+        for (String block : blocks) {
+            Proposal proposal = offered(block);
+            java.util.Set<OWLAxiom> added = new java.util.HashSet<OWLAxiom>();
+            java.util.Set<OWLAxiom> removed = new java.util.HashSet<OWLAxiom>();
+            for (OWLOntologyChange change : ProposalChanges.build(pizza, proposal,
+                    "OntoBoard assistant (ollama qwen2.5:7b)")) {
+                (change.isAddAxiom() ? added : removed).add(
+                        change.getAxiom().getAxiomWithoutAnnotations());
+            }
+
+            assertEquals(added, new java.util.HashSet<OWLAxiom>(
+                    ProposalChanges.added(proposal, factory)), block);
+            assertEquals(proposal.getAction() == Proposal.Action.SET
+                    ? java.util.Collections.<OWLAxiom>emptySet() : removed,
+                    new java.util.HashSet<OWLAxiom>(ProposalChanges.removed(proposal)), block);
+        }
+    }
+
+    /** C7 (1.158.0): a proposal that resolved to nothing records nothing added or removed. */
+    @Test
+    void aProposalThatCannotBeAppliedRecordsNoAxioms() {
+        Proposal proposal = ProposalValidator.validate(pizza, ProposalBlock.parse(
+                "```ontoboard-proposal\naction: set\nsubject: calzone of the moon\n"
+                        + "property: label\nvalue: moon\n```").get(0));
+
+        assertEquals(Proposal.Status.INVALID, proposal.getStatus());
+        assertTrue(ProposalChanges.added(proposal, factory).isEmpty());
+        assertTrue(ProposalChanges.removed(proposal).isEmpty());
+    }
+
+    /** C7 (1.158.0): a kind is the card's title without the term; "an" before a vowel. */
+    @Test
+    void aKindIsTheTitleWithoutTheTerm() {
+        assertEquals("Set the definition", offered("action: set\nsubject: vegetarian pizza\n"
+                + "property: definition\nvalue: A pizza.").kind());
+        assertEquals("Add an example", offered("action: add\nsubject: vegetarian pizza\n"
+                + "property: example\nvalue: A pizza with spinach.").kind());
+        Proposal german = offered("action: set\nsubject: vegetarian pizza\nproperty: label\n"
+                + "language: de\nvalue: Gemüsepizza");
+        assertEquals("Set the label", german.kind());
+        assertEquals("Set the label of vegetarian pizza (de)", german.describe());
+        assertEquals("Add an example of vegetarian pizza", offered("action: add\n"
+                + "subject: vegetarian pizza\nproperty: example\nvalue: Spinach.").describe());
+    }
+
     private OWLAxiom injectClash() {
         OWLNamedIndividual x = factory.getOWLNamedIndividual(MiniPizza.iri("x"));
         pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLClassAssertionAxiom(

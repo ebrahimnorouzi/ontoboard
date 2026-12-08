@@ -1082,11 +1082,14 @@ class ConversationRecorderTest {
         return files[0];
     }
 
-    /** Every file in conversations/released/, one after another: what git sees. */
+    /**
+     * Every file in conversations/released/, one after another: what git sees - the tables of
+     * decisions beside the conversations among them (C7, 1.158.0).
+     */
     private String released() throws IOException {
         StringBuilder all = new StringBuilder();
         File[] files = project.conversationsDirectory(ProjectFolder.ConversationSharing.RELEASED)
-                .listFiles((folder, name) -> name.endsWith(".md"));
+                .listFiles(File::isFile);
         if (files != null) {
             for (File file : files) {
                 all.append(read(file));
@@ -1486,6 +1489,41 @@ class ConversationRecorderTest {
         assertFalse(session.isBusy());
         assertFalse(released().contains("asked while the choice could not be read"), released());
         assertTrue(released().contains("after that"), released());
+    }
+
+    /**
+     * C7 (1.158.0): a released table holds the decisions of the released turns only, and the
+     * private one those of the whole conversation, as their Markdown files do.
+     */
+    @Test
+    void aReleasedTableHoldsOnlyTheReleasedTurns() throws IOException {
+        project.setSavingConversations(true);
+        sharing = ProjectFolder.ConversationSharing.PRIVATE;
+        reply = DEFINITION;
+        session.send("asked while private");
+        sharing = ProjectFolder.ConversationSharing.RELEASED;
+        session.send("answered when the switch was seen");
+        session.send("asked after the switch");
+
+        session.accept(session.turns().get(2).getProposals().get(0));
+
+        File releasedTable = table(in(ProjectFolder.ConversationSharing.RELEASED));
+        File privateTable = table(in(ProjectFolder.ConversationSharing.PRIVATE));
+        List<java.util.Map<String, String>> released = DecisionTable.read(read(releasedTable));
+        List<java.util.Map<String, String>> kept = DecisionTable.read(read(privateTable));
+        assertEquals(1, released.size(), read(releasedTable));
+        assertEquals("asked after the switch", released.get(0).get("question"));
+        assertEquals("accepted", released.get(0).get("decision"));
+        assertEquals(3, kept.size(), read(privateTable));
+        assertEquals("asked while private", kept.get(0).get("question"));
+        assertEquals("accepted", kept.get(2).get("decision"));
+        assertFalse(released().contains("asked while private"), released());
+    }
+
+    /** The table of decisions beside a saved conversation. */
+    private static File table(File markdown) {
+        return new File(markdown.getParentFile(),
+                markdown.getName().replaceAll("\\.md$", "") + ".tsv");
     }
 
     /**

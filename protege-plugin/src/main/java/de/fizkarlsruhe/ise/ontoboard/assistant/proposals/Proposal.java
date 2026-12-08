@@ -169,6 +169,7 @@ public final class Proposal {
     private final List<String> notes;
     private final String shownAxiom;
     private final String shownWith;
+    private final long decided;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -194,6 +195,7 @@ public final class Proposal {
                 : Collections.unmodifiableList(b.replaced);
         this.shownAxiom = b.shownAxiom;
         this.shownWith = b.shownWith;
+        this.decided = b.decided;
     }
 
     public int getId() {
@@ -317,10 +319,53 @@ public final class Proposal {
         return replaced;
     }
 
+    /** Accepted, rejected or revised: the decision's time is kept with it (C7, 1.158.0). */
     public Proposal withStatus(Status next) {
         Builder b = toBuilder();
         b.status = next;
+        if (next == Status.ACCEPTED || next == Status.REJECTED || next == Status.REVISED) {
+            b.decided = System.currentTimeMillis();
+        }
         return b.build();
+    }
+
+    /**
+     * When the person accepted, rejected or asked to revise it, in milliseconds since the epoch;
+     * 0 until then (C7, 1.158.0).
+     */
+    public long getDecided() {
+        return decided;
+    }
+
+    /**
+     * What the card's title says without the term: "Set the definition", "Add a synonym", "Add an
+     * axiom" - how History counts the decisions by kind (C7, 1.158.0). An action OntoBoard does not
+     * know keeps the model's word for it.
+     */
+    public String kind() {
+        String words = title();
+        if (action != null || actionText == null) {
+            return words;
+        }
+        return (actionText.trim() + " " + words).trim();
+    }
+
+    /** The title's words before the term. */
+    private String title() {
+        if (action == Action.REMOVE_AXIOM) {
+            return "Remove an axiom";
+        }
+        if (action == Action.ADD_AXIOM) {
+            return "Add an axiom";
+        }
+        if (action == Action.REPLACE_AXIOM) {
+            return "Replace an axiom";
+        }
+        String what = property == null ? propertyText : property.getWord();
+        // "Add an example": it said "Add a example" (C7, 1.158.0).
+        String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
+                ? "Add an " : "Add a ") : action == Action.SET ? "Set the " : "";
+        return verb + (what == null ? "" : what);
     }
 
     /** INVALID, with a reason a person can act on. */
@@ -358,18 +403,10 @@ public final class Proposal {
 
     /** "set definition of Concept", "remove-axiom": what a card's title says. */
     public String describe() {
-        if (action == Action.REMOVE_AXIOM) {
-            return "Remove an axiom";
+        if (action != null && action.isLogic()) {
+            return title();
         }
-        if (action == Action.ADD_AXIOM) {
-            return "Add an axiom";
-        }
-        if (action == Action.REPLACE_AXIOM) {
-            return "Replace an axiom";
-        }
-        String verb = action == Action.ADD ? "Add a " : action == Action.SET ? "Set the " : "";
-        String what = property == null ? propertyText : property.getWord();
-        return verb + (what == null ? "" : what) + (subject == null ? "" : " of " + subject)
+        return title() + (subject == null ? "" : " of " + subject)
                 + (language == null ? "" : " (" + language + ")");
     }
 
@@ -398,6 +435,7 @@ public final class Proposal {
         b.notes = notes;
         b.shownAxiom = shownAxiom;
         b.shownWith = shownWith;
+        b.decided = decided;
         return b;
     }
 
@@ -422,6 +460,7 @@ public final class Proposal {
         List<String> notes;
         String shownAxiom;
         String shownWith;
+        long decided;
 
         Builder(int id) {
             this.id = id;

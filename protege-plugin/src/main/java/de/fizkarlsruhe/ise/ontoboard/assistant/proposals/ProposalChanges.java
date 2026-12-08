@@ -3,10 +3,8 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import org.semanticweb.owlapi.model.AddAxiom;
 import org.semanticweb.owlapi.model.IRI;
-import org.semanticweb.owlapi.model.OWLAnnotation;
 import org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -45,24 +43,11 @@ public final class ProposalChanges {
             throw new IllegalArgumentException("Only an offered proposal is applied: " + proposal);
         }
         List<OWLOntologyChange> changes = new ArrayList<OWLOntologyChange>();
-        if (proposal.getAction() == Proposal.Action.REMOVE_AXIOM) {
-            changes.add(new RemoveAxiom(ontology, proposal.getMatchedAxiom()));
-            return changes;
-        }
-        if (proposal.getAction() == Proposal.Action.ADD_AXIOM
-                || proposal.getAction() == Proposal.Action.REPLACE_AXIOM) {
-            if (proposal.getAction() == Proposal.Action.REPLACE_AXIOM) {
-                changes.add(new RemoveAxiom(ontology, proposal.getMatchedAxiom()));
-            }
-            OWLAxiom added = proposal.getNewAxiom();
-            if (provenance != null) {
-                OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
-                added = added.getAnnotatedAxiom(Collections.singleton(factory.getOWLAnnotation(
-                        factory.getOWLAnnotationProperty(CONTRIBUTOR),
-                        factory.getOWLLiteral(provenance))));
-            }
-            changes.add(new AddAxiom(ontology, added));
-            return changes;
+        // The matched axiom as the ontology holds it, its own annotations with it: without them
+        // it is another axiom, and removing that would remove nothing.
+        OWLAxiom matched = ProposalCheck.removed(proposal);
+        if (matched != null) {
+            changes.add(new RemoveAxiom(ontology, matched));
         }
         if (proposal.getAction() == Proposal.Action.SET) {
             for (OWLAnnotationAssertionAxiom old : ProposalValidator.inLanguage(
@@ -72,17 +57,47 @@ public final class ProposalChanges {
             }
         }
         OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        for (OWLAxiom added : added(proposal, factory)) {
+            changes.add(new AddAxiom(ontology, provenance == null ? added
+                    : added.getAnnotatedAxiom(Collections.singleton(factory.getOWLAnnotation(
+                            factory.getOWLAnnotationProperty(CONTRIBUTOR),
+                            factory.getOWLLiteral(provenance))))));
+        }
+        return changes;
+    }
+
+    /**
+     * The axioms the change adds, without annotations: the value as an annotation assertion, or
+     * the new axiom (C7, 1.158.0). What a decision's record keeps, to tell later whether an
+     * accepted change is still in the ontology. Nothing for a proposal that resolved to no term or
+     * axiom.
+     */
+    public static List<OWLAxiom> added(Proposal proposal, OWLDataFactory factory) {
+        Proposal.Action action = proposal.getAction();
+        if (action == Proposal.Action.ADD_AXIOM || action == Proposal.Action.REPLACE_AXIOM) {
+            return proposal.getNewAxiom() == null ? Collections.<OWLAxiom>emptyList()
+                    : Collections.singletonList(proposal.getNewAxiom().getAxiomWithoutAnnotations());
+        }
+        if ((action != Proposal.Action.SET && action != Proposal.Action.ADD)
+                || proposal.getSubjectIri() == null || proposal.getPropertyIri() == null) {
+            return Collections.emptyList();
+        }
         OWLLiteral value = proposal.getLanguage() == null
                 ? factory.getOWLLiteral(proposal.getValueText())
                 : factory.getOWLLiteral(proposal.getValueText(), proposal.getLanguage());
-        Set<OWLAnnotation> annotations = provenance == null
-                ? Collections.<OWLAnnotation>emptySet()
-                : Collections.singleton(factory.getOWLAnnotation(
-                        factory.getOWLAnnotationProperty(CONTRIBUTOR),
-                        factory.getOWLLiteral(provenance)));
-        changes.add(new AddAxiom(ontology, factory.getOWLAnnotationAssertionAxiom(
+        return Collections.<OWLAxiom>singletonList(factory.getOWLAnnotationAssertionAxiom(
                 factory.getOWLAnnotationProperty(proposal.getPropertyIri()),
-                proposal.getSubjectIri(), value, annotations)));
-        return changes;
+                proposal.getSubjectIri(), value));
+    }
+
+    /**
+     * The axiom the change removes, without annotations: the matched one of a removal or a
+     * replacement (C7, 1.158.0). A set's old values, struck through on the card, are not among
+     * them: the record keeps them as the values they were.
+     */
+    public static List<OWLAxiom> removed(Proposal proposal) {
+        OWLAxiom matched = ProposalCheck.removed(proposal);
+        return matched == null ? Collections.<OWLAxiom>emptyList()
+                : Collections.singletonList(matched.getAxiomWithoutAnnotations());
     }
 }

@@ -60,23 +60,33 @@ public final class ConversationLog {
     }
 
     private final File file;
+    private final File table;
     private final Header header;
 
     private ConversationLog(File file, Header header) {
         this.file = file;
+        this.table = tableOf(file);
         this.header = header;
     }
 
     /**
      * A log in {@code directory} named {@code stem.md}, or {@code stem-2.md} and so on when that
-     * name is taken: two conversations started in the same second are two files.
+     * name is taken: two conversations started in the same second are two files. A name whose
+     * table is left without its Markdown is taken too (C7, 1.158.0).
      */
     public static ConversationLog start(File directory, String stem, Header header) {
         File file = new File(directory, stem + ".md");
-        for (int n = 2; file.exists(); n++) {
+        for (int n = 2; file.exists() || tableOf(file).exists(); n++) {
             file = new File(directory, stem + "-" + n + ".md");
         }
         return new ConversationLog(file, header);
+    }
+
+    /** "2026-11-06-143012-ollama.tsv" beside "2026-11-06-143012-ollama.md". */
+    static File tableOf(File markdown) {
+        String name = markdown.getName();
+        return new File(markdown.getParentFile(), (name.endsWith(".md")
+                ? name.substring(0, name.length() - ".md".length()) : name) + ".tsv");
     }
 
     /** "2026-11-06-143012-ollama": the start, in local time, and the connection's name. */
@@ -92,15 +102,38 @@ public final class ConversationLog {
         return file;
     }
 
-    /** Writes the whole conversation, keys redacted, replacing what the file held. */
+    /**
+     * The table of its decisions beside it, one row per proposal (C7, 1.158.0): see
+     * {@link DecisionTable}.
+     */
+    public File getTable() {
+        return table;
+    }
+
+    /**
+     * Writes the whole conversation, keys redacted, replacing what the file held - and the table
+     * of its decisions beside it, from the same turns (C7, 1.158.0).
+     */
     public void write(List<Turn> turns, Collection<String> keys,
             Function<Proposal, ProposalCheck.Check> checks) throws IOException {
         File directory = file.getAbsoluteFile().getParentFile();
         Files.createDirectories(directory.toPath());
-        String text = KeyRedactor.redact(render(turns, checks), keys);
-        File partial = new File(directory, file.getName() + ".part");
+        replace(file, KeyRedactor.redact(render(turns, checks), keys));
+        List<java.util.Map<String, String>> rows = DecisionTable.rows(turns, checks);
+        // Value by value: a key matched across the whitespace between two values would take the
+        // tab between them with it.
+        for (java.util.Map<String, String> row : rows) {
+            row.replaceAll((column, value) -> KeyRedactor.redact(value, keys));
+        }
+        replace(table, DecisionTable.text(rows));
+    }
+
+    /** Written whole beside it first, then moved over it: a crash leaves the file as it was. */
+    private static void replace(File target, String text) throws IOException {
+        File partial = new File(target.getAbsoluteFile().getParentFile(),
+                target.getName() + ".part");
         Files.write(partial.toPath(), text.getBytes(StandardCharsets.UTF_8));
-        Files.move(partial.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        Files.move(partial.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
     String render(List<Turn> turns, Function<Proposal, ProposalCheck.Check> checks) {

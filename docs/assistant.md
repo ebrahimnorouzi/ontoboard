@@ -135,6 +135,14 @@ records the OntoBoard version, the ontology, the connection and role, each turn'
 time and tokens, and what you did with each suggestion. The **History** tab lists the project's
 saved conversations; **Save…** writes the one you see to a file of your choice.
 
+Beside each conversation, a table of the same name ending in `.tsv` keeps its decisions, one row
+per suggestion: the turn and when it was asked, the model, your question, the kind of change (*Set
+the definition*, *Add an axiom*, …), the term, the old and new value or axiom, the model's reason,
+the reasoner's verdict, what you did and when, and the axioms the change adds and removes. It goes
+where its conversation goes, kept private or released, and opens in a spreadsheet: tab-separated,
+UTF-8, a value with a tab, a line break or a quote in double quotes. A conversation saved before
+1.158.0 has no table.
+
 ## Asking
 
 - **The term's lines.** Each label, definition and axiom of the selected term has a ✦ button:

@@ -143,6 +143,32 @@ class AssistantSessionProposalsTest {
         assertEquals(Proposal.Status.ACCEPTED, heard.changed.get(0).getStatus());
     }
 
+    /** C7 (1.158.0): Accept, Reject and Revise keep when they were decided; an offer has no time. */
+    @Test
+    void acceptRejectAndReviseKeepWhenTheyWereDecided() {
+        Proposal accepted = answerWith(block(DEFINITION));
+        assertEquals(0, accepted.getDecided(), "not decided yet");
+        long before = System.currentTimeMillis();
+
+        session.accept(accepted);
+        session.reject(answerWith(block("action: set\nsubject: vegetarian pizza\n"
+                + "property: comment\nvalue: Popular.")));
+        assertTrue(session.revise(answerWith(block("action: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie")), "shorter"));
+
+        long after = System.currentTimeMillis();
+        List<Proposal.Status> statuses = new ArrayList<Proposal.Status>();
+        for (int turn = 0; turn < 3; turn++) {
+            Proposal decided = session.turns().get(turn).getProposals().get(0);
+            statuses.add(decided.getStatus());
+            assertTrue(decided.getDecided() >= before && decided.getDecided() <= after,
+                    decided + " decided at " + decided.getDecided() + ", not between " + before
+                            + " and " + after);
+        }
+        assertEquals(Arrays.asList(Proposal.Status.ACCEPTED, Proposal.Status.REJECTED,
+                Proposal.Status.REVISED), statuses);
+    }
+
     @Test
     void acceptingTwiceAppliesOnce() {
         Proposal proposal = answerWith(block(DEFINITION));

@@ -168,6 +168,40 @@ class ConversationLogTest {
         assertTrue(text.indexOf("First?") < text.indexOf("Second?"), text);
     }
 
+    /** C7 (1.158.0): the decisions as a table beside the Markdown, whole at each write. */
+    @Test
+    void theDecisionsAreATableBesideTheConversation() throws IOException {
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+        Turn first = answered("my key is sk-test-1234567890abcdef, write a definition.", REPLY);
+        first.replaceProposal(first.getProposals().get(0).withStatus(Proposal.Status.ACCEPTED));
+        java.util.List<String> keys = Arrays.asList("sk-test-1234567890abcdef");
+
+        log.write(Arrays.asList(first), keys, proposal -> null);
+        log.write(Arrays.asList(first, answered("Again?", REPLY)), keys, proposal -> null);
+
+        assertEquals(new File(dir, "t.tsv"), log.getTable());
+        String table = new String(Files.readAllBytes(log.getTable().toPath()),
+                StandardCharsets.UTF_8);
+        assertFalse(table.contains("sk-test-1234567890abcdef"), table);
+        java.util.List<java.util.Map<String, String>> rows = DecisionTable.read(table);
+        assertEquals(2, rows.size(), table);
+        assertEquals("accepted", rows.get(0).get("decision"));
+        assertTrue(rows.get(0).get("question").contains("(your key)"), table);
+        assertEquals("2", rows.get(1).get("turn"));
+        assertEquals("not decided", rows.get(1).get("decision"));
+    }
+
+    /** C7 (1.158.0): a table left without its Markdown is not overwritten by a later conversation. */
+    @Test
+    void aTableLeftAloneKeepsItsName() throws IOException {
+        Files.write(new File(dir, "t.tsv").toPath(), "turn\n".getBytes(StandardCharsets.UTF_8));
+
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        assertEquals(new File(dir, "t-2.md"), log.getFile());
+        assertEquals(new File(dir, "t-2.tsv"), log.getTable());
+    }
+
     @Test
     void theFileNameIsTheStartAndTheConnection() {
         String expected = new SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT)

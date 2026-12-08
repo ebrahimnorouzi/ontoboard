@@ -1,0 +1,208 @@
+package de.fizkarlsruhe.ise.ontoboard.assistant.history;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.robot.Reasoners;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.semanticweb.owlapi.model.OWLOntology;
+
+/**
+ * C7 (1.158.0): the decisions of a saved conversation as a table beside it, one row per proposal,
+ * with the model, the question and what became of it - read back by its columns' names, for
+ * History's summary, a spreadsheet and the study's scripts.
+ */
+class DecisionTableTest {
+
+    private final OWLOntology pizza = MiniPizza.load();
+
+    private static final String QUESTION = "Help me with vegetarian pizza.";
+
+    private static String block(String body) {
+        return "```ontoboard-proposal\n" + body + "\n```\n";
+    }
+
+    /** The definition, a synonym, an axiom, a term that is not there, a comment: in that order. */
+    private static final String REPLY = "Here is what I suggest.\n"
+            + block("action: set\nsubject: vegetarian pizza\nproperty: definition\n"
+                    + "value: A pizza whose toppings are all vegetarian.\nreason: Names the genus.")
+            + block("action: add\nsubject: vegetarian pizza\nproperty: synonym\n"
+                    + "value: veggie pie")
+            + block("action: add-axiom\n"
+                    + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'cheese topping'")
+            + block("action: set\nsubject: calzone of the moon\nproperty: label\nvalue: moon")
+            + block("action: set\nsubject: vegetarian pizza\nproperty: comment\n"
+                    + "value: Popular.");
+
+    private Turn answered(String question, String reply) {
+        Turn turn = new Turn(question, Arrays.asList("vegetarian pizza"), "Ollama",
+                "ollama qwen2.5:7b");
+        turn.append(reply);
+        turn.finish(new Reply(reply, 1840, 96, "stop", 4200));
+        turn.setProposals(new ProposalValidator(pizza).validateAll(ProposalBlock.parse(reply)));
+        return turn;
+    }
+
+    private static String iso(long millis) {
+        return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)
+                .format(new Date(millis));
+    }
+
+    @Test
+    void eachProposalIsARowWithItsDecision() {
+        Turn turn = answered(QUESTION, REPLY);
+        List<Proposal> offered = turn.getProposals();
+        assertEquals(5, offered.size());
+        assertEquals(Proposal.Status.INVALID, offered.get(3).getStatus());
+        long before = System.currentTimeMillis();
+        turn.replaceProposal(offered.get(0).withStatus(Proposal.Status.ACCEPTED));
+        turn.replaceProposal(offered.get(1).withStatus(Proposal.Status.REJECTED));
+        turn.replaceProposal(offered.get(2).withStatus(Proposal.Status.REVISED));
+        long after = System.currentTimeMillis();
+        Proposal axiom = turn.getProposals().get(2);
+        ProposalCheck.Check check = ProposalCheck.check(pizza,
+                Reasoners.Choice.HERMIT.newFactory(), axiom);
+
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(turn),
+                proposal -> proposal.getId() == axiom.getId() ? check : null);
+
+        assertEquals(5, rows.size());
+        for (Map<String, String> row : rows) {
+            assertEquals(DecisionTable.COLUMNS, new ArrayList<String>(row.keySet()));
+            assertEquals("1", row.get("turn"));
+            assertEquals(iso(turn.getStarted()), row.get("asked"));
+            assertEquals("ollama qwen2.5:7b", row.get("model"));
+            assertEquals(QUESTION, row.get("question"));
+        }
+        for (int i = 0; i < 3; i++) {
+            Proposal decided = turn.getProposals().get(i);
+            assertTrue(decided.getDecided() >= before && decided.getDecided() <= after,
+                    "decided between " + before + " and " + after + ": " + decided.getDecided());
+            assertEquals(iso(decided.getDecided()), rows.get(i).get("decided"));
+        }
+
+        Map<String, String> definition = rows.get(0);
+        assertEquals("Set the definition", definition.get("kind"));
+        assertEquals("vegetarian pizza", definition.get("term"));
+        assertEquals(MiniPizza.iri("VegetarianPizza").toString(), definition.get("iri"));
+        assertEquals("A pizza with no meat.", definition.get("was"));
+        assertEquals("A pizza whose toppings are all vegetarian.", definition.get("now"));
+        assertEquals("Names the genus.", definition.get("why"));
+        assertEquals("accepted", definition.get("decision"));
+        assertEquals("", definition.get("reasoner"));
+        assertEquals("", definition.get("problem"));
+        String adds = definition.get("adds");
+        assertTrue(adds.startsWith("AnnotationAssertion("), adds);
+        assertTrue(adds.contains("<http://purl.obolibrary.org/obo/IAO_0000115>"), adds);
+        assertTrue(adds.contains("<" + MiniPizza.iri("VegetarianPizza") + ">"), adds);
+        assertTrue(adds.contains("\"A pizza whose toppings are all vegetarian.\""), adds);
+        assertEquals("", definition.get("removes"), "a set's old values are in was");
+
+        Map<String, String> synonym = rows.get(1);
+        assertEquals("Add a synonym", synonym.get("kind"));
+        assertEquals("veggie pie", synonym.get("now"));
+        assertEquals("rejected", synonym.get("decision"));
+        assertTrue(synonym.get("adds").contains("\"veggie pie\""), synonym.get("adds"));
+
+        Map<String, String> added = rows.get(2);
+        assertEquals("Add an axiom", added.get("kind"));
+        assertEquals("'vegetarian pizza' SubClassOf hasTopping some 'cheese topping'",
+                added.get("now"));
+        assertEquals("revision asked", added.get("decision"));
+        assertEquals(check.describe(), added.get("reasoner"));
+        assertTrue(added.get("adds").startsWith("SubClassOf("), added.get("adds"));
+        assertTrue(added.get("adds").contains("<" + MiniPizza.iri("CheeseTopping") + ">"),
+                added.get("adds"));
+        assertEquals("", added.get("removes"));
+
+        Map<String, String> notThere = rows.get(3);
+        assertEquals("Set the label", notThere.get("kind"));
+        assertEquals("calzone of the moon", notThere.get("term"));
+        assertEquals("cannot be applied", notThere.get("decision"));
+        assertEquals(offered.get(3).getProblem(), notThere.get("problem"));
+        assertEquals("", notThere.get("decided"));
+        assertEquals("", notThere.get("adds"), "nothing resolved, nothing to add");
+
+        Map<String, String> comment = rows.get(4);
+        assertEquals("Set the comment", comment.get("kind"));
+        assertEquals("not decided", comment.get("decision"));
+        assertEquals("", comment.get("decided"));
+    }
+
+    /** Turns are numbered from 1 as the Markdown numbers them, and a turn without cards has no row. */
+    @Test
+    void rowsAreNumberedByTheirTurn() {
+        Turn plain = answered("What is a pizza?", "A dish.");
+        Turn second = answered(QUESTION, REPLY);
+
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(plain, second),
+                proposal -> null);
+
+        assertEquals(5, rows.size());
+        assertEquals("2", rows.get(0).get("turn"));
+    }
+
+    @Test
+    void textWithTabsLineBreaksQuotesAndNonAsciiReadsBackExactly() throws IOException {
+        Map<String, String> row = new LinkedHashMap<String, String>();
+        for (String column : DecisionTable.COLUMNS) {
+            row.put(column, "");
+        }
+        String question = "Is \"∃ hasTopping\" right?\tTab,\nnew line,\r\nand ü; \"quoted\"";
+        row.put("question", question);
+        row.put("now", "a\tb");
+        row.put("adds", "SubClassOf(<http://e.org/a> <http://e.org/b>)\nSubClassOf(<http://e.org/c>"
+                + " <http://e.org/d>)");
+        row.put("why", "\"");
+
+        String text = DecisionTable.text(Collections.singletonList(row));
+        List<Map<String, String>> back = DecisionTable.read(text);
+
+        assertEquals(1, back.size());
+        assertEquals(row, back.get(0));
+        assertEquals(String.join("\t", DecisionTable.COLUMNS), text.substring(0,
+                text.indexOf('\n')), "the header row names the columns");
+    }
+
+    /** A colleague's table from another version: an extra column, two swapped. */
+    @Test
+    void columnsAreReadByName() throws IOException {
+        String text = "decision\tturn\tsomething new\tkind\n"
+                + "accepted\t3\t42\tSet the label\n";
+
+        List<Map<String, String>> rows = DecisionTable.read(text);
+
+        assertEquals(1, rows.size());
+        assertEquals("accepted", rows.get(0).get("decision"));
+        assertEquals("3", rows.get(0).get("turn"));
+        assertEquals("Set the label", rows.get(0).get("kind"));
+        assertEquals("", rows.get(0).get("model"), "a column the table lacks reads empty");
+    }
+
+    @Test
+    void aTableCutShortSaysWhereItStopped() {
+        String text = "turn\tquestion\n1\t\"never closed\n2\tsecond\n";
+
+        IOException stopped = assertThrows(IOException.class, () -> DecisionTable.read(text));
+
+        assertTrue(stopped.getMessage().contains("line 2"), stopped.getMessage());
+    }
+}
