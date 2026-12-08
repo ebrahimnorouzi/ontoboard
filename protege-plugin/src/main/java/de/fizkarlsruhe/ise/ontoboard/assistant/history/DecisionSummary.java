@@ -258,17 +258,28 @@ public final class DecisionSummary {
                 iris.add(named.group(1));
             }
         }
+        String wanted = plain(axiom);
         if (iris.isEmpty()) {
             // Only the standard vocabulary: every axiom, once.
-            return around.computeIfAbsent("", all -> renderedAll(ontology)).contains(axiom);
+            return around.computeIfAbsent("", all -> renderedAll(ontology)).contains(wanted);
         }
         for (String iri : iris) {
             if (around.computeIfAbsent(iri, key -> renderedAround(ontology, IRI.create(key)))
-                    .contains(axiom)) {
+                    .contains(wanted)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * A rendering with each xsd:string written as the plain literal it is equal to in OWL 2. The
+     * assistant writes "text"^^xsd:string; the file has it without the datatype, and Protégé
+     * 5.6.9's OWL API (4.5.29) reads it back as a plain literal, "text" - a definition saved and
+     * opened again read as undone (Task 19's hand check).
+     */
+    static String plain(String rendering) {
+        return rendering.replace("\"^^xsd:string", "\"");
     }
 
     /** Every axiom of the ontology and its imports that names this IRI, rendered. */
@@ -278,11 +289,11 @@ public final class DecisionSummary {
         for (OWLOntology part : ontology.getImportsClosure()) {
             for (OWLEntity entity : entities) {
                 for (OWLAxiom axiom : part.getReferencingAxioms(entity)) {
-                    rendered.add(DecisionTable.render(axiom));
+                    rendered.add(plain(DecisionTable.render(axiom)));
                 }
             }
             for (OWLAxiom axiom : part.getAnnotationAssertionAxioms(iri)) {
-                rendered.add(DecisionTable.render(axiom));
+                rendered.add(plain(DecisionTable.render(axiom)));
             }
         }
         return rendered;
@@ -292,7 +303,7 @@ public final class DecisionSummary {
         Set<String> rendered = new HashSet<String>();
         for (OWLOntology part : ontology.getImportsClosure()) {
             for (OWLAxiom axiom : part.getAxioms()) {
-                rendered.add(DecisionTable.render(axiom));
+                rendered.add(plain(DecisionTable.render(axiom)));
             }
         }
         return rendered;

@@ -413,6 +413,166 @@ class SchemaGraphTest {
     }
 
     /**
+     * A box the assistant proposes stays where it is drawn once accepted, and a fold over it opens
+     * then (N11, 1.158.0). Placed where a box the fold hid stands, the barbecue sauce of Task 19's
+     * hand check was kept on top of pesto: what the board hides keeps its place, so a proposed box
+     * is placed clear of it too.
+     */
+    @Test
+    void aProposedBoxIsPlacedClearOfTheBoxesTheBoardHides() {
+        String proposed = "urn:ontoboard:proposed:1";
+        CanvasLayout layout = new CanvasLayout();
+        layout.nodes.put(AGENT, new CanvasLayout.NodeLayout(100, 100));
+        // Person, under Agent, folded away: not drawn, its place kept where a subclass goes.
+        layout.nodes.put(PERSON, new CanvasLayout.NodeLayout(140, 180));
+        SchemaGraph graph = new SchemaGraph();
+        graph.placeUnder(Collections.singletonMap(proposed, AGENT));
+
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(AGENT, NodeKind.CLASS, "Agent"),
+                        new CanvasNode(proposed, NodeKind.CLASS, "pizza base").asProposed()),
+                Collections.singletonList(new CanvasEdge("sub|" + proposed + "|" + AGENT,
+                        proposed, AGENT, "", CanvasEdge.Kind.SUBCLASS).asProposed())), layout);
+
+        com.mxgraph.model.mxGeometry box = ((mxCell) graph.getCellForId(proposed)).getGeometry();
+        assertTrue(CanvasPlacement.isFree(
+                Collections.singletonList(new java.awt.Rectangle(140, 180, 160, 40)),
+                box.getRectangle()), "drawn where Person stands, folded away: " + box);
+    }
+
+    /**
+     * Task 19: a box the board hides and has no size for - one just accepted, folded away - counts
+     * as a name with its identifier under it, as it does where a class made by hand is placed.
+     */
+    @Test
+    void aHiddenBoxWithoutASizeCountsWithItsIdentifier() {
+        String proposed = "urn:ontoboard:proposed:1";
+        CanvasLayout layout = new CanvasLayout();
+        layout.nodes.put(AGENT, new CanvasLayout.NodeLayout(100, 100));
+        CanvasLayout.NodeLayout hidden = new CanvasLayout.NodeLayout(140, 180);
+        hidden.w = 0;
+        hidden.h = 0;
+        layout.nodes.put(PERSON, hidden);
+        SchemaGraph graph = new SchemaGraph();
+        graph.placeUnder(Collections.singletonMap(proposed, AGENT));
+
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(AGENT, NodeKind.CLASS, "Agent"),
+                        new CanvasNode(proposed, NodeKind.CLASS, "pizza base").asProposed()),
+                Collections.<CanvasEdge>emptyList()), layout);
+
+        com.mxgraph.model.mxGeometry box = ((mxCell) graph.getCellForId(proposed)).getGeometry();
+        assertTrue(CanvasPlacement.isFree(
+                Collections.singletonList(new java.awt.Rectangle(140, 180, 160, 60)),
+                box.getRectangle()), "too near Person, folded away: " + box);
+    }
+
+    /**
+     * Task 19: a new class has only its name while it is proposed, and its identifier under that
+     * once it is made, where it was drawn (N11). Placed by the smaller size, pesto topping and white
+     * sauce topping touched the moment they were accepted. Each is placed with room for that line,
+     * whether they come at one drawing or one after the other, and whatever the board has: the
+     * pizza example's own classes have readable names and no identifier under them, and its new
+     * ones are numbered.
+     */
+    @Test
+    void aNewTermIsPlacedWithRoomForItsIdentifier() {
+        String base = "http://example.org/PIZZA_00";
+        for (java.util.List<CanvasNode> board : Arrays.asList(
+                Collections.singletonList(
+                        new CanvasNode(base + "00001", NodeKind.CLASS, "pizza topping")),
+                Collections.singletonList(new CanvasNode("http://example.org/PizzaTopping",
+                        NodeKind.CLASS, "pizza topping")),
+                Collections.<CanvasNode>emptyList())) {
+            for (boolean atOnce : new boolean[] {true, false}) {
+                java.util.List<java.awt.Rectangle> made = proposedThenMade(board, atOnce,
+                        base + "10000", base + "10001", base + "10002");
+                for (int i = 1; i < made.size(); i++) {
+                    assertTrue(CanvasPlacement.isFree(made.subList(0, i), made.get(i)),
+                            "on the board " + board + ", at once " + atOnce + ": " + made);
+                }
+            }
+        }
+    }
+
+    /**
+     * Sauce topping, under the board's one class if it has one, and two kinds of it: proposed, and
+     * then made where each was drawn, as the board keeps them. Where the three stand then.
+     */
+    private static java.util.List<java.awt.Rectangle> proposedThenMade(
+            java.util.List<CanvasNode> board, boolean atOnce, String... identifiers) {
+        String[] names = {"sauce topping", "pesto topping", "white sauce topping"};
+        String proposed = "urn:ontoboard:proposed:";
+        CanvasLayout layout = new CanvasLayout();
+        java.util.Map<String, String> under = new java.util.HashMap<String, String>();
+        for (CanvasNode node : board) {
+            layout.nodes.put(node.getId(), new CanvasLayout.NodeLayout(100, 100));
+            under.put(proposed + 0, node.getId());
+        }
+        under.put(proposed + 1, proposed + 0);
+        under.put(proposed + 2, proposed + 0);
+        SchemaGraph graph = new SchemaGraph();
+        graph.placeUnder(under);
+        java.util.List<CanvasNode> drawn = new java.util.ArrayList<CanvasNode>(board);
+        java.util.List<CanvasNode> kept = new java.util.ArrayList<CanvasNode>(board);
+        for (int i = 0; i < names.length; i++) {
+            drawn.add(new CanvasNode(proposed + i, NodeKind.CLASS, names[i]).asProposed());
+            kept.add(new CanvasNode(identifiers[i], NodeKind.CLASS, names[i]));
+            if (!atOnce || i == names.length - 1) {
+                graph.render(new Projection(drawn, Collections.<CanvasEdge>emptyList()), layout);
+            }
+        }
+        for (int i = 0; i < names.length; i++) {
+            com.mxgraph.model.mxGeometry at =
+                    ((mxCell) graph.getCellForId(proposed + i)).getGeometry();
+            CanvasLayout.NodeLayout place = new CanvasLayout.NodeLayout(at.getX(), at.getY());
+            place.w = 0;
+            place.h = 0;
+            layout.nodes.put(identifiers[i], place);
+        }
+        graph.render(new Projection(kept, Collections.<CanvasEdge>emptyList()), layout);
+        java.util.List<java.awt.Rectangle> made = new java.util.ArrayList<java.awt.Rectangle>();
+        for (String identifier : identifiers) {
+            made.add(((mxCell) graph.getCellForId(identifier)).getGeometry().getRectangle());
+        }
+        return made;
+    }
+
+    /**
+     * A box kept without a size is as big as its label once it is made (N11), and the next one is
+     * placed by what is drawn: counted as 160 x 40, the sauces of Task 19's hand check, each taller
+     * than that, touched.
+     */
+    @Test
+    void aBoxStoredWithoutASizeCountsAsBigAsItIsDrawn() {
+        String proposed = "urn:ontoboard:proposed:1";
+        CanvasLayout layout = new CanvasLayout();
+        layout.nodes.put(AGENT, new CanvasLayout.NodeLayout(100, 100));
+        CanvasLayout.NodeLayout kept = new CanvasLayout.NodeLayout(140, 180);
+        kept.w = 0;
+        kept.h = 0;
+        layout.nodes.put(PERSON, kept);
+        CanvasNode agent = new CanvasNode(AGENT, NodeKind.CLASS, "Agent");
+        CanvasNode person = new CanvasNode(PERSON, NodeKind.CLASS, "a person whose name, with all"
+                + " that is said about them in it, takes more than the one line of a small box");
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(Arrays.asList(agent, person),
+                Collections.<CanvasEdge>emptyList()), layout);
+        java.awt.Rectangle drawn =
+                ((mxCell) graph.getCellForId(PERSON)).getGeometry().getRectangle();
+        assertTrue(drawn.height > 40, "more than one line: " + drawn);
+
+        graph.placeUnder(Collections.singletonMap(proposed, AGENT));
+        graph.render(new Projection(Arrays.asList(agent, person,
+                new CanvasNode(proposed, NodeKind.CLASS, "pizza base").asProposed()),
+                Collections.<CanvasEdge>emptyList()), layout);
+
+        com.mxgraph.model.mxGeometry box = ((mxCell) graph.getCellForId(proposed)).getGeometry();
+        assertTrue(CanvasPlacement.isFree(Collections.singletonList(drawn), box.getRectangle()),
+                box.getRectangle() + " is too near " + drawn);
+    }
+
+    /**
      * One moment for all the routing one action does: the board routed when it is already past
      * has its relation drawn by the plain connector, says so, and is routed in full by the next call
      * that brings time - though the board did not change, which otherwise costs nothing.

@@ -58,6 +58,53 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
         return gesture;
     }
 
+    /** True while a mouse button is down on the board; the panning handler, told of all, says. */
+    private transient boolean pressed;
+
+    /** What waits until nobody has the board in hand, in order; and what looks whether so. */
+    private final transient java.util.List<Runnable> waiting = new java.util.ArrayList<Runnable>();
+    private transient javax.swing.Timer looking;
+
+    /**
+     * Whether somebody has the board in hand: a mouse button down on it - a drag, a pan, a marquee -
+     * or a name being typed into one of its boxes.
+     */
+    public boolean isInUse() {
+        return pressed || isEditing();
+    }
+
+    /**
+     * Runs {@code then} when nobody has the board in hand: at once, or a moment after the release
+     * or the end of the typing, in the order asked for (Task 19, 1.158.0). For what moves the board
+     * whenever it happens to come - an answer of the assistant, minutes after the question, with
+     * its bar above the board: what is being dragged would be dropped as far off as the board had
+     * moved. On the event thread.
+     */
+    public void whenFree(Runnable then) {
+        if (waiting.isEmpty() && !isInUse()) {
+            then.run();
+            return;
+        }
+        waiting.add(then);
+        if (looking == null) {
+            looking = new javax.swing.Timer(150, event -> runWhatWaited());
+            looking.start();
+        }
+    }
+
+    private void runWhatWaited() {
+        if (looking == null || isInUse()) {
+            return;
+        }
+        looking.stop();
+        looking = null;
+        java.util.List<Runnable> waited = new java.util.ArrayList<Runnable>(waiting);
+        waiting.clear();
+        for (Runnable then : waited) {
+            then.run();
+        }
+    }
+
     /** Which tooltips are kept open. Never null, so the view can pin without checking. */
     private final transient PinnedTooltips pins = new PinnedTooltips();
 
@@ -186,8 +233,16 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
 
             private transient java.awt.Point pressedAt;
 
+            /** Sent only while no button is down: a release a dialog took is known from it. */
+            @Override
+            public void mouseMoved(java.awt.event.MouseEvent event) {
+                pressed = false;
+                super.mouseMoved(event);
+            }
+
             @Override
             public void mousePressed(java.awt.event.MouseEvent event) {
+                pressed = true;
                 // ONLY WHEN THIS PRESS ACTUALLY STARTED A PAN. The first version recorded every
                 // press and then consumed any release that had travelled, which ate the release
                 // of a NODE DRAG and of a RUBBERBAND - and mxGraphHandler.mouseReleased, which
@@ -206,6 +261,7 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
 
             @Override
             public void mouseReleased(java.awt.event.MouseEvent event) {
+                pressed = false;
                 java.awt.Point now = inThisComponent(event);
                 if (pressedAt != null && now != null && CanvasPan.movedFarEnough(
                         pressedAt.x, pressedAt.y, now.x, now.y, getTolerance())) {

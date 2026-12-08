@@ -10,11 +10,13 @@ import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.model.OntologyProjection;
 import de.fizkarlsruhe.ise.ontoboard.model.Projection;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -58,7 +60,8 @@ final class ProposalOnTheBoard {
 
     /**
      * What the board does with the boxes of changes accepted (N11): keeps each where it is drawn,
-     * a member under the term it stays as - and the view saves the board.
+     * a member under the term it stays as - and the view saves the board. Asked also when they
+     * drew no box: a new relation is one only where properties are drawn as boxes (Task 19).
      */
     interface Keeping {
         /** @param places by the id a box is drawn with, the term it stays on the board as */
@@ -75,7 +78,10 @@ final class ProposalOnTheBoard {
     private final ProposalBar bar;
     private Asking asking;
     private BoardProposal shown;
+    /** Of the answer shown, also one that draws nothing; null with none, or when it broke. */
     private ProposalPreview preview;
+    /** Whether the answer shown has yet to be brought into view: {@link #toBringIntoView}. */
+    private boolean unseen;
     /** What was typed for a revision the session did not send, and for which change (N11). */
     private String unsent;
     private int unsentFor;
@@ -104,6 +110,7 @@ final class ProposalOnTheBoard {
     void show(BoardProposal proposal) {
         if (proposal != shown) {
             tell(null);
+            unseen = proposal != null;
         }
         shown = proposal;
         if (proposal != null) {
@@ -174,7 +181,6 @@ final class ProposalOnTheBoard {
             return projection;
         }
         if (drawn == null) {
-            preview = null;
             if (told != null && shown == null) {
                 ended();
             } else {
@@ -186,6 +192,20 @@ final class ProposalOnTheBoard {
         bar.deciding(true);
         bar.setVisible(true);
         return drawn;
+    }
+
+    /**
+     * The boxes to bring into view now that the board has drawn the answer (Task 19): where to look
+     * for one just shown - as it comes, or on Show on the board - and none at any drawing after
+     * that, so the board stays where it is while its changes are decided. The bar said "3 classes
+     * and 4 lines, dashed" above a part of the board that had none of them.
+     */
+    List<String> toBringIntoView() {
+        if (!unseen || preview == null || preview.isEmpty()) {
+            return Collections.emptyList();
+        }
+        unseen = false;
+        return preview.whereToLook();
     }
 
     /** Where the boxes the preview adds go: see {@link ProposalPreview#anchors}. */
@@ -374,9 +394,6 @@ final class ProposalOnTheBoard {
                     + " be told", broke);
             return;
         }
-        if (places.isEmpty()) {
-            return;
-        }
         try {
             keeping.keep(places);
         } catch (RuntimeException broke) {
@@ -391,15 +408,26 @@ final class ProposalOnTheBoard {
      * the term it stays as, at the place its box is drawn, as big as its label once it is made. A
      * term already a member - drawn by the preview while a fold or a layer switch hid it - keeps
      * the place and size the board has for it, if it has one; one no longer drawn is passed over.
-     * A fold over a term kept opens, as it does for a class made under it: what was accepted is
-     * not folded out of sight the moment it exists (review).
+     * A term the changes made is new, whatever the board has under its identifier: a class taken
+     * back with Edit &gt; Undo keeps its place on a board of chosen terms, and the next new class
+     * can be given the same identifier (Task 19). A fold over a term kept opens, as it does for a
+     * class made under it: what was accepted is not folded out of sight the moment it exists
+     * (review).
+     *
+     * <p>On a board that shows everything, all else the changes brought comes on with them (Task
+     * 19): a new relation, no box on a UML-like board, or an imported one they are the first to
+     * use. Left to the next drawing it was new to the board, and a board that arranges itself is
+     * laid out again for anything new: the classes just accepted went from where they were drawn.
      *
      * @param ontology the ontology with the changes applied, which says what is under a fold
      * @param places by the id a box is drawn with, the term it stays on the board as
+     * @param broughtAlong as {@link CanvasMembership#includeNewTerms} takes it
+     * @return whether the board is another one now: an accepted definition leaves it as it was
      */
-    static void keepWhereDrawn(OWLOntology ontology, SchemaGraph graph, CanvasLayout layout,
-            Map<String, String> places) {
+    static boolean keepWhereDrawn(OWLOntology ontology, SchemaGraph graph, CanvasLayout layout,
+            Map<String, String> places, Supplier<? extends Collection<String>> broughtAlong) {
         CanvasMembership membership = new CanvasMembership(layout);
+        boolean changed = false;
         Set<String> kept = new LinkedHashSet<String>();
         for (Map.Entry<String, String> place : places.entrySet()) {
             Object cell = graph.getCellForId(place.getKey());
@@ -408,26 +436,30 @@ final class ProposalOnTheBoard {
                 continue;
             }
             String term = place.getValue();
-            if (!membership.contains(term) || !layout.nodes.containsKey(term)) {
+            // Drawn under an identifier of the preview's own, not its own: made by the changes.
+            boolean isNew = !term.equals(place.getKey());
+            if (isNew || !membership.contains(term) || !layout.nodes.containsKey(term)) {
                 CanvasLayout.NodeLayout at = new CanvasLayout.NodeLayout(box.getX(), box.getY());
                 at.w = 0;
                 at.h = 0;
                 layout.nodes.put(term, at);
+                changed = true;
             }
-            membership.add(term);
+            changed |= membership.add(term);
             kept.add(term);
         }
-        if (ontology == null || kept.isEmpty()) {
-            return;
-        }
-        for (String root : new ArrayList<String>(layout.collapsed)) {
-            Set<String> under = OntologyProjection.everythingUnder(ontology, root);
-            for (String term : kept) {
-                if (!term.equals(root) && under.contains(term)) {
-                    layout.collapsed.remove(root);
-                    break;
+        if (!kept.isEmpty()) {
+            for (String root : new ArrayList<String>(layout.collapsed)) {
+                Set<String> under = OntologyProjection.everythingUnder(ontology, root);
+                for (String term : kept) {
+                    if (!term.equals(root) && under.contains(term)) {
+                        changed |= layout.collapsed.remove(root);
+                        break;
+                    }
                 }
             }
         }
+        return membership.includeNewTerms(ontology, broughtAlong, SchemaCanvasView.EVERYTHING_LIMIT)
+                || changed;
     }
 }

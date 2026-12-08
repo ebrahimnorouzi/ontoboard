@@ -13,6 +13,7 @@ import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasEdge;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
+import de.fizkarlsruhe.ise.ontoboard.model.NodeKind;
 import de.fizkarlsruhe.ise.ontoboard.model.Projection;
 import java.util.Collection;
 import java.util.HashMap;
@@ -25,6 +26,8 @@ public class SchemaGraph extends mxGraph {
 
     private static final double DEFAULT_W = 160;
     private static final double DEFAULT_H = 40;
+    /** A box with its identifier under its name: one stored without a size, when it is not drawn. */
+    private static final double WITH_IDENTIFIER_H = 60;
 
     /** As wide as a box gets to fit its label on one line; past this it wraps and grows down. */
     private static final double WIDEST = 320;
@@ -286,6 +289,22 @@ public class SchemaGraph extends mxGraph {
         return false;
     }
 
+    /**
+     * The room a box is given: its size, but a new term's with one line more, for the identifier
+     * under its name once it is made. It stays where the preview drew it then (N11), and two sauces
+     * 20 px apart while they were dashed touched the moment they were accepted (Task 19). Whatever
+     * the board's own classes are called, as for a class made by hand: the pizza example's have
+     * readable names, and its new ones are numbered.
+     */
+    private java.awt.Dimension roomFor(CanvasNode node, String style, double w, double h) {
+        if (!node.isProposed() || (node.getKind() != NodeKind.CLASS
+                && node.getKind() != NodeKind.OBJECT_PROPERTY)) {
+            return new java.awt.Dimension((int) w, (int) h);
+        }
+        double[] made = fittedSize(node.getLabel() + "\n ", style, node.getRows());
+        return new java.awt.Dimension((int) Math.max(w, made[0]), (int) Math.max(h, made[1]));
+    }
+
     /** A free place for a new box: under its anchor when it has one drawn (N10). */
     private java.awt.Point placeFor(String id, java.util.List<java.awt.Rectangle> taken, int w,
             int h) {
@@ -440,17 +459,40 @@ public class SchemaGraph extends mxGraph {
                             (int) (frame.h <= 0 ? 220 : frame.h)));
                 }
             }
+            Set<String> drawnNow = new HashSet<String>();
             for (CanvasNode node : projection.getNodes()) {
+                drawnNow.add(node.getId());
                 CanvasLayout.NodeLayout stored = layout.nodes.get(node.getId());
                 Object cell = cellsById.get(node.getId());
+                com.mxgraph.model.mxGeometry at =
+                        cell == null ? null : getModel().getGeometry(cell);
                 if (stored != null) {
-                    taken.add(new java.awt.Rectangle((int) stored.x, (int) stored.y,
-                            (int) (stored.w <= 0 ? DEFAULT_W : stored.w),
-                            (int) (stored.h <= 0 ? DEFAULT_H : stored.h)));
-                } else if (cell != null && getModel().getGeometry(cell) != null) {
-                    com.mxgraph.model.mxGeometry at = getModel().getGeometry(cell);
-                    taken.add(new java.awt.Rectangle((int) at.getX(), (int) at.getY(),
-                            (int) at.getWidth(), (int) at.getHeight()));
+                    // One stored without a size, as big as its label, is as big as it is drawn:
+                    // counted as 160 x 40, the next box touched it or lay over it (Task 19).
+                    double w = stored.w > 0 ? stored.w : at == null ? DEFAULT_W : at.getWidth();
+                    double h = stored.h > 0 ? stored.h : at == null ? DEFAULT_H : at.getHeight();
+                    taken.add(new java.awt.Rectangle((int) stored.x, (int) stored.y, (int) w,
+                            (int) h));
+                } else if (at != null) {
+                    taken.add(new java.awt.Rectangle(
+                            new java.awt.Point((int) at.getX(), (int) at.getY()),
+                            roomFor(node, getModel().getStyle(cell), at.getWidth(),
+                                    at.getHeight())));
+                }
+            }
+            if (previewing) {
+                // What the board hides now - folded away, behind a layer switch, outside Show only
+                // this - keeps its place and comes back to it. A box the assistant's preview adds,
+                // new or brought on, stays where it is drawn once accepted (N11), so it is placed
+                // clear of those places too: Task 19's hand check had a new class kept on top of a
+                // box its parent's fold had hidden.
+                for (Map.Entry<String, CanvasLayout.NodeLayout> place : layout.nodes.entrySet()) {
+                    CanvasLayout.NodeLayout stored = place.getValue();
+                    if (stored != null && !drawnNow.contains(place.getKey())) {
+                        taken.add(new java.awt.Rectangle((int) stored.x, (int) stored.y,
+                                (int) (stored.w <= 0 ? DEFAULT_W : stored.w),
+                                (int) (stored.h <= 0 ? WITH_IDENTIFIER_H : stored.h)));
+                    }
                 }
             }
             Set<String> previewNow = new HashSet<String>();
@@ -529,12 +571,14 @@ public class SchemaGraph extends mxGraph {
                         x = stored.x;
                         y = stored.y;
                     } else {
-                        java.awt.Point free = placeFor(node.getId(), taken, (int) w, (int) h);
+                        java.awt.Dimension room = roomFor(node, style, w, h);
+                        java.awt.Point free = placeFor(node.getId(), taken, room.width,
+                                room.height);
                         x = free.x;
                         y = free.y;
                         // Claimed before the next one is asked for, or they would all be offered
                         // the same slot and stack.
-                        taken.add(new java.awt.Rectangle(free.x, free.y, (int) w, (int) h));
+                        taken.add(new java.awt.Rectangle(free, room));
                     }
                     cell = insertVertex(getDefaultParent(), node.getId(), label, x, y, w, h, style);
                     cellsById.put(node.getId(), cell);
@@ -1622,6 +1666,12 @@ public class SchemaGraph extends mxGraph {
         String id = getIdForCell(cell);
         // Null while mxGraph's constructor builds the view, before this class's fields exist.
         if (focused == null || id == null || isAnnotationId(id)) {
+            return 100;
+        }
+        // The assistant's preview is there to be looked at, whatever is selected: it was faded with
+        // the rest, and a new class's line to its parent was as quiet as any out of a frame (Task
+        // 19, 1.158.0).
+        if (isPreview(cell)) {
             return 100;
         }
         if (getModel().isEdge(cell)) {

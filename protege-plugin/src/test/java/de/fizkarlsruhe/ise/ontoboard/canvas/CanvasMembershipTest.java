@@ -6,10 +6,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import java.io.File;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.AddImport;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 
 class CanvasMembershipTest {
 
@@ -45,6 +54,91 @@ class CanvasMembershipTest {
         assertFalse(membership.contains(NS + "Person"));
         assertEquals(axiomsBefore, ontology.getAxiomCount(),
                 "removing from the canvas must never delete axioms");
+    }
+
+    /**
+     * A board that shows the whole ontology takes on each term the ontology has gained, under its
+     * parent when that is placed. The view's own until 1.158.0, when what an accepted answer of
+     * the assistant made began to come on the same way.
+     */
+    @Test
+    void aBoardThatShowsEverythingTakesOnWhatIsNewToIt() {
+        CanvasLayout layout = new CanvasLayout();
+        layout.showsEverything = Boolean.TRUE;
+        layout.nodes.put(NS + "Agent", new CanvasLayout.NodeLayout(300, 40));
+        layout.onCanvas.add(NS + "Agent");
+        layout.hidden.add(NS + "Organization");
+        CanvasMembership board = new CanvasMembership(layout);
+
+        assertTrue(board.includeNewTerms(ontology, Collections::emptySet, 100));
+
+        assertEquals(new HashSet<String>(Arrays.asList(NS + "Agent", NS + "Person", NS + "alice",
+                NS + "worksFor")), board.asSet(), "all but the one somebody hid");
+        CanvasLayout.NodeLayout person = layout.nodes.get(NS + "Person");
+        assertTrue(person != null && person.x > 300 && person.y > 40, "under Agent");
+        assertFalse(layout.nodes.containsKey(NS + "worksFor"), "under nothing: where there is room");
+        assertFalse(board.includeNewTerms(ontology, Collections::emptySet, 100),
+                "nothing is new to it any more");
+    }
+
+    /** No more than such a board shows: the ontology's own terms first, by their identifiers. */
+    @Test
+    void aBoardThatShowsEverythingTakesOnNoMoreThanItShows() {
+        CanvasLayout layout = new CanvasLayout();
+        layout.showsEverything = Boolean.TRUE;
+        layout.onCanvas.add(NS + "Agent");
+
+        assertTrue(new CanvasMembership(layout).includeNewTerms(ontology, Collections::emptySet, 2));
+
+        assertEquals(Arrays.asList(NS + "Agent", NS + "Organization"), layout.onCanvas);
+    }
+
+    /** A board of chosen terms has what was chosen; one not filled yet is filled as a whole. */
+    @Test
+    void noOtherBoardTakesOnWhatIsNew() {
+        CanvasLayout chosen = new CanvasLayout();
+        chosen.onCanvas.add(NS + "Agent");
+        assertFalse(new CanvasMembership(chosen).includeNewTerms(ontology, () -> {
+            throw new AssertionError("read from the project's files, so not asked for here");
+        }, 100));
+        assertEquals(Collections.singletonList(NS + "Agent"), chosen.onCanvas);
+
+        CanvasLayout empty = new CanvasLayout();
+        empty.showsEverything = Boolean.TRUE;
+        assertFalse(new CanvasMembership(empty).includeNewTerms(ontology, Collections::emptySet,
+                100));
+        assertTrue(empty.onCanvas.isEmpty(), empty.onCanvas.toString());
+        assertFalse(new CanvasMembership(empty).includeNewTerms(null, Collections::emptySet, 100));
+    }
+
+    /**
+     * What an import holds only because a term chosen from it needs it stays off such a board
+     * until the ontology itself uses it - an accepted line through an imported relation, say.
+     */
+    @Test
+    void whatAnImportBroughtAlongComesOnOnceTheOntologyUsesIt() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        IRI module = IRI.create("http://example.org/module");
+        OWLObjectProperty hasPart = factory.getOWLObjectProperty(IRI.create(module + "#hasPart"));
+        manager.addAxiom(manager.createOntology(module), factory.getOWLDeclarationAxiom(hasPart));
+        OWLOntology edit = manager.createOntology(IRI.create("http://example.org/edit"));
+        manager.applyChange(new AddImport(edit, factory.getOWLImportsDeclaration(module)));
+        OWLClass pizza = factory.getOWLClass(IRI.create("http://example.org/edit#Pizza"));
+        manager.addAxiom(edit, factory.getOWLDeclarationAxiom(pizza));
+        String relation = hasPart.getIRI().toString();
+        CanvasLayout layout = new CanvasLayout();
+        layout.showsEverything = Boolean.TRUE;
+        layout.onCanvas.add(pizza.getIRI().toString());
+        CanvasMembership board = new CanvasMembership(layout);
+
+        assertFalse(board.includeNewTerms(edit, () -> Collections.singleton(relation), 100));
+        assertFalse(board.contains(relation), "only brought along");
+
+        manager.addAxiom(edit, factory.getOWLSubClassOfAxiom(pizza,
+                factory.getOWLObjectSomeValuesFrom(hasPart, pizza)));
+        assertTrue(board.includeNewTerms(edit, () -> Collections.singleton(relation), 100));
+        assertTrue(board.contains(relation), "the ontology's own now");
     }
 
     @Test

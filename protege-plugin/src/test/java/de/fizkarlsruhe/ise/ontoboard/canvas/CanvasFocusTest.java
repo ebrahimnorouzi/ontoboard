@@ -50,8 +50,8 @@ class CanvasFocusTest {
         assertEquals(100, strength(graph, NS + "C"), "and nothing is faded without a focus");
     }
 
-    @Test
-    void onADenseBoardDisjointnessWaitsForFocusAndRelationsAreQuiet() {
+    /** A class with more subclasses than a board may have lines and not be dense, and these. */
+    private static SchemaGraph denseBoard(CanvasEdge... more) {
         List<CanvasNode> nodes = new ArrayList<CanvasNode>();
         List<CanvasEdge> edges = new ArrayList<CanvasEdge>();
         nodes.add(new CanvasNode(NS + "Root", NodeKind.CLASS, "Root"));
@@ -60,13 +60,20 @@ class CanvasFocusTest {
             edges.add(new CanvasEdge("sub|" + i, NS + "C" + i, NS + "Root", "",
                     CanvasEdge.Kind.SUBCLASS));
         }
-        edges.add(new CanvasEdge("disj|1", NS + "C1", NS + "C2", "", CanvasEdge.Kind.DISJOINT));
-        edges.add(new CanvasEdge("rest|1", NS + "C3", NS + "C4", "r",
-                CanvasEdge.Kind.OBJECT_PROPERTY));
+        Collections.addAll(edges, more);
         SchemaGraph graph = new SchemaGraph();
         graph.render(new Projection(nodes, edges), new CanvasLayout());
-
         assertTrue(graph.isDense());
+        return graph;
+    }
+
+    @Test
+    void onADenseBoardDisjointnessWaitsForFocusAndRelationsAreQuiet() {
+        SchemaGraph graph = denseBoard(
+                new CanvasEdge("disj|1", NS + "C1", NS + "C2", "", CanvasEdge.Kind.DISJOINT),
+                new CanvasEdge("rest|1", NS + "C3", NS + "C4", "r",
+                        CanvasEdge.Kind.OBJECT_PROPERTY));
+
         assertFalse(graph.isCellVisible(graph.getCellForId("disj|1")));
         assertEquals(SchemaGraph.QUIET, strength(graph, "rest|1"));
 
@@ -98,6 +105,85 @@ class CanvasFocusTest {
         assertFalse(graph.isCellVisible(graph.getCellForId("disj|own")), "the board's own waits");
         assertTrue(graph.isCellVisible(graph.getCellForId("disj|new")), "proposed: drawn");
         assertTrue(graph.isCellVisible(graph.getCellForId("disj|gone")), "taken away: drawn, struck");
+    }
+
+    /**
+     * Task 19 (1.158.0): an answer that came while some other box was selected was drawn faded with
+     * the rest of the board, under a bar that counted what it proposes. A selection fades what is
+     * not about it; what the assistant adds or takes away is there to be looked at.
+     */
+    @Test
+    void aSelectionFadesNothingOfTheAssistantsPreview() {
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                java.util.Arrays.asList(new CanvasNode(NS + "Other", NodeKind.CLASS, "Other"),
+                        new CanvasNode(NS + "A", NodeKind.CLASS, "A"),
+                        new CanvasNode(NS + "B", NodeKind.CLASS, "B"),
+                        new CanvasNode(NS + "New", NodeKind.CLASS, "New").asProposed()),
+                java.util.Arrays.asList(
+                        new CanvasEdge("sub|own", NS + "A", NS + "B", "", CanvasEdge.Kind.SUBCLASS),
+                        new CanvasEdge("sub|new", NS + "New", NS + "A", "",
+                                CanvasEdge.Kind.SUBCLASS).asProposed(),
+                        new CanvasEdge("rest|gone", NS + "B", NS + "A", "r",
+                                CanvasEdge.Kind.OBJECT_PROPERTY).asRemoved())), new CanvasLayout());
+
+        graph.setFocus(Collections.singletonList(NS + "Other"));
+
+        assertEquals(java.util.Arrays.asList(SchemaGraph.FADED, SchemaGraph.FADED),
+                java.util.Arrays.asList(strength(graph, NS + "A"), strength(graph, "sub|own")),
+                "the board's own box and line");
+        assertEquals(java.util.Arrays.asList(100, 100, 100),
+                java.util.Arrays.asList(strength(graph, NS + "New"), strength(graph, "sub|new"),
+                        strength(graph, "rest|gone")),
+                "the box and the line proposed, and the line taken away");
+    }
+
+    /**
+     * Task 19 (1.158.0): the board draws a line out of a frame quietly, and a new class stands
+     * outside its parent's. On the pizza example the line that said where a new branch goes, sauce
+     * topping under pizza topping, was drawn at 30%.
+     */
+    @Test
+    void aProposedLineOutOfAFrameIsDrawnInFull() {
+        CanvasLayout layout = new CanvasLayout();
+        CanvasLayout.FrameLayout frame = new CanvasLayout.FrameLayout();
+        frame.id = SchemaGraph.FRAME_ID_PREFIX + "toppings";
+        frame.label = "toppings";
+        frame.x = 60;
+        frame.y = 60;
+        frame.w = 400;
+        frame.h = 200;
+        layout.frames.add(frame);
+        layout.nodes.put(NS + "Topping", new CanvasLayout.NodeLayout(100, 120));
+        layout.nodes.put(NS + "Own", new CanvasLayout.NodeLayout(100, 400));
+        layout.nodes.put(NS + "New", new CanvasLayout.NodeLayout(400, 400));
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                java.util.Arrays.asList(new CanvasNode(NS + "Topping", NodeKind.CLASS, "Topping"),
+                        new CanvasNode(NS + "Own", NodeKind.CLASS, "Own"),
+                        new CanvasNode(NS + "New", NodeKind.CLASS, "New").asProposed()),
+                java.util.Arrays.asList(
+                        new CanvasEdge("sub|own", NS + "Own", NS + "Topping", "",
+                                CanvasEdge.Kind.SUBCLASS),
+                        new CanvasEdge("sub|new", NS + "New", NS + "Topping", "",
+                                CanvasEdge.Kind.SUBCLASS).asProposed())), layout);
+        graph.routeEdges();
+
+        assertEquals(SchemaGraph.QUIET, strength(graph, "sub|own"), "the board's own");
+        assertEquals(100, strength(graph, "sub|new"), "the one proposed");
+    }
+
+    /** Task 19 (1.158.0): nor is a proposed relation one more of a dense board's quiet ones. */
+    @Test
+    void onADenseBoardAProposedRelationIsDrawnInFull() {
+        SchemaGraph graph = denseBoard(
+                new CanvasEdge("rest|own", NS + "C1", NS + "C2", "r",
+                        CanvasEdge.Kind.OBJECT_PROPERTY),
+                new CanvasEdge("rest|new", NS + "C3", NS + "C4", "r",
+                        CanvasEdge.Kind.OBJECT_PROPERTY).asProposed());
+
+        assertEquals(SchemaGraph.QUIET, strength(graph, "rest|own"), "the board's own");
+        assertEquals(100, strength(graph, "rest|new"), "the one proposed");
     }
 
     /** "classification:Conce" over "pt" - a 160px box for every label - is not a label. */

@@ -422,6 +422,32 @@ public final class ProposalPreview {
         return Collections.unmodifiableMap(anchors);
     }
 
+    /**
+     * The boxes to look for it at (Task 19): those it adds; when it adds none, those it changes and
+     * those its lines, added or struck, start at. Not the lines themselves: the rectangle around a
+     * long one is most of the board, in sight where nothing of the line is.
+     */
+    public List<String> whereToLook() {
+        Set<String> boxes = new LinkedHashSet<String>();
+        for (CanvasNode node : added) {
+            boxes.add(node.getId());
+        }
+        if (boxes.isEmpty()) {
+            boxes.addAll(changed.keySet());
+            for (CanvasEdge edge : proposedEdges) {
+                boxes.add(edge.getSourceId());
+            }
+            if (!removedEdges.isEmpty()) {
+                for (CanvasEdge edge : sources.before.getEdges()) {
+                    if (removedEdges.contains(edge.getId())) {
+                        boxes.add(edge.getSourceId());
+                    }
+                }
+            }
+        }
+        return new ArrayList<String>(boxes);
+    }
+
     /** Whether it draws nothing over the board. */
     public boolean isEmpty() {
         return added.isEmpty() && changed.isEmpty() && proposedEdges.isEmpty()

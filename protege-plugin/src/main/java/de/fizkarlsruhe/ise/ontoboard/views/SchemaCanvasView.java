@@ -228,16 +228,21 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon,
             places -> {
-                // Board history, as for anything else put on the board: Ctrl+Z here takes the
-                // boxes off again, and an older Ctrl+Z does not bring back a board without them.
-                rememberBoard("keeping the accepted changes on the board");
-                ProposalOnTheBoard.keepWhereDrawn(getOWLModelManager().getActiveOntology(),
-                        graph, layout, places);
+                OWLOntology active = getOWLModelManager().getActiveOntology();
+                CanvasLayout before = layout.copy();
+                boolean changed = ProposalOnTheBoard.keepWhereDrawn(active, graph, layout, places,
+                        () -> broughtAlongBy(active));
                 if (isolated != null) {
                     // Show only this: what was accepted is shown with what it was shown beside.
                     isolated.addAll(places.values());
                 }
-                saveLayoutTo(layoutFile);
+                if (changed) {
+                    // Board history, as for anything else put on the board: Ctrl+Z here takes the
+                    // boxes off again, and an older Ctrl+Z does not bring back a board without
+                    // them. None for a definition accepted, which leaves the board as it was.
+                    rememberBoard("keeping the accepted changes on the board", before);
+                    saveLayoutTo(layoutFile);
+                }
             });
 
     /** How the window's assistant reaches this board while the view is open (N10). */
@@ -453,16 +458,19 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         centre = new JPanel(cards);
         centre.add(buildBoardLayers(), "canvas");
         // The window's assistant draws an answer's changes on this board (N10, 1.158.0); its
-        // session's listeners may call from elsewhere, so the board changes on its own thread.
+        // session's listeners may call from elsewhere, so the board changes on its own thread. The
+        // bar above the board comes and goes with them, so not under a drag (Task 19).
         assistantBoard = new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board() {
             @Override
             public void preview(de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardProposal proposal) {
-                onTheEventThread(() -> proposalOnTheBoard.show(proposal));
+                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
+                        () -> proposalOnTheBoard.show(proposal)));
             }
 
             @Override
             public void endPreview() {
-                onTheEventThread(proposalOnTheBoard::hide);
+                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
+                        proposalOnTheBoard::hide));
             }
         };
         de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(getOWLEditorKit(),
@@ -2282,7 +2290,12 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * @param action phrased to complete "Undid: ..." - for instance "adding 7 terms"
      */
     private void rememberBoard(String action) {
-        history.record(action, layout);
+        rememberBoard(action, layout);
+    }
+
+    /** The same, after an action that may change nothing: the board as it was before it. */
+    private void rememberBoard(String action, CanvasLayout before) {
+        history.record(action, before);
     }
 
     /**
@@ -5988,6 +6001,28 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         // in left it saying "no match" (1.135.1).
         if (!arranging) {
             searchAgainQuietly();
+            bringTheAnswerIntoView();
+        }
+    }
+
+    /**
+     * Scrolls to an answer of the assistant the board has just been given to draw, unless some of it
+     * is in sight (Task 19): once for each time it is shown, as {@link ProposalOnTheBoard} says.
+     */
+    private void bringTheAnswerIntoView() {
+        final java.util.List<Object> cells = new java.util.ArrayList<Object>();
+        for (String id : proposalOnTheBoard.toBringIntoView()) {
+            Object cell = graph.getCellForId(id);
+            if (cell != null) {
+                cells.add(cell);
+            }
+        }
+        if (!cells.isEmpty()) {
+            // After the layout that gives the bar its strip above the board, and not under a drag
+            // begun since the answer was shown.
+            javax.swing.SwingUtilities.invokeLater(() -> onceSized(graphComponent.getViewport(),
+                    () -> ((CollaborativeGraphComponent) graphComponent).whenFree(
+                            () -> bringIntoViewIfOffScreen(cells))));
         }
     }
 
@@ -6247,36 +6282,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
     }
 
-    /**
-     * A term the ontology gained since the board was last drawn joins it, next to its parent
-     * when its parent is placed - a class created in the class hierarchy appears beside its
-     * superclass rather than wherever there happens to be room.
-     */
+    /** What the ontology gained since the board was last drawn joins it: whether any did. */
     private boolean includeNewTerms() {
         OWLOntology ontology = getOWLModelManager().getActiveOntology();
-        if (ontology == null || !Boolean.TRUE.equals(layout.showsEverything)
-                || layout.onCanvas.isEmpty()) {
-            return false;
-        }
-        boolean added = false;
-        java.util.List<String> terms = OntologyProjection.termsToShow(ontology, layout.hidden,
-                broughtAlongBy(ontology));
-        java.util.Set<String> on = membership.asSet();
-        for (String iri : terms.subList(0, Math.min(terms.size(), EVERYTHING_LIMIT))) {
-            if (on.contains(iri)) {
-                continue;
-            }
-            membership.add(iri);
-            added = true;
-            double[] near = OntologyProjection.besideItsParent(ontology, iri, layout);
-            if (near != null) {
-                CanvasLayout.NodeLayout placed = new CanvasLayout.NodeLayout(near[0], near[1]);
-                placed.w = 0;
-                placed.h = 0;
-                layout.nodes.put(iri, placed);
-            }
-        }
-        return added;
+        return membership.includeNewTerms(ontology, () -> broughtAlongBy(ontology),
+                EVERYTHING_LIMIT);
     }
 
     /** What {@link #broughtAlongBy} last worked out, and for which state of the imports. */
