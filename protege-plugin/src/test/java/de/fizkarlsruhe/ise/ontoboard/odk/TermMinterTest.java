@@ -253,6 +253,57 @@ class TermMinterTest {
     }
 
     /**
+     * The 1.158.0 review: the sheets declare their terms in a component the edit file imports, and
+     * number them from the same ranges. Only the edit file's own terms were counted as taken, so a
+     * class made on the board was given the number of a sheet's term.
+     */
+    @Test
+    void aNumberATermInAComponentHasIsNotGivenAgain(@TempDir Path dir) throws Exception {
+        IRI sheet = IRI.create("http://purl.obolibrary.org/obo/mwo/components/steels.owl");
+        OWLOntology component = manager.createOntology(sheet);
+        manager.addAxiom(component, factory.getOWLDeclarationAxiom(factory.getOWLClass(
+                IRI.create("http://purl.obolibrary.org/obo/MWO_0001000"))));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(ontology,
+                factory.getOWLImportsDeclaration(sheet)));
+        TermMinter minter = TermMinter.forOntologyFile(odkProject(dir, "alice"), "alice");
+
+        assertEquals("http://purl.obolibrary.org/obo/MWO_0001001",
+                minter.mintFor(ontology, "steel plate", EntityFactory.Kind.CLASS).toString(),
+                "MWO_0001000 is a term of the component");
+    }
+
+    /**
+     * The 1.158.0 review: where the name makes the identifier, a second "thin base" made on the
+     * board - or a "thin/base" - was given the first one's. Nothing new was made: the old term got
+     * the new one's label and parent. Refused, as a readable name is, and an import's terms count.
+     */
+    @Test
+    void aNameWhoseIdentifierATermHasAlreadyIsRefused() throws Exception {
+        String ns = "http://purl.obolibrary.org/obo/mwo.owl#";
+        IRI elsewhere = IRI.create("http://example.org/imported.owl");
+        OWLOntology imported = manager.createOntology(elsewhere);
+        manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(
+                factory.getOWLClass(IRI.create(ns + "ThinBase"))));
+        manager.addAxiom(imported, factory.getOWLDeclarationAxiom(
+                factory.getOWLObjectProperty(IRI.create(ns + "HasBase"))));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(ontology,
+                factory.getOWLImportsDeclaration(elsewhere)));
+        TermMinter minter = TermMinter.forOntologyFile(null, "alice");
+
+        IllegalArgumentException aClass = assertThrows(IllegalArgumentException.class,
+                () -> minter.mintFor(ontology, "thin/base", EntityFactory.Kind.CLASS));
+        IllegalArgumentException aProperty = assertThrows(IllegalArgumentException.class,
+                () -> minter.mintFor(ontology, "has base", EntityFactory.Kind.OBJECT_PROPERTY));
+
+        assertEquals(ns + "ThinBase is the name of a term this ontology has already. Give the new "
+                + "class another name.", aClass.getMessage());
+        assertEquals(ns + "HasBase is the name of a term this ontology has already. Give the new "
+                + "property another name.", aProperty.getMessage());
+        assertEquals(ns + "DeepPanBase",
+                minter.mintFor(ontology, "deep pan base", EntityFactory.Kind.CLASS).toString());
+    }
+
+    /**
      * Creating a term with a colliding identifier is worse than not creating it, so an editor with
      * no range is refused rather than falling back to a name-derived IRI - which would silently
      * put a term outside the project's own identifier scheme.

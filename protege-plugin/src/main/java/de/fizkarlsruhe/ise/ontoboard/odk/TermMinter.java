@@ -677,18 +677,22 @@ public final class TermMinter {
     /**
      * The IRI for a new term whose label is {@code label}.
      *
-     * @throws IllegalArgumentException when a from-name IRI cannot be built from the label
+     * @throws IllegalArgumentException when a from-name IRI cannot be built from the label, or a
+     *     term has that IRI already: see {@link #refuseTaken}
      * @throws IdRanges.NoRangeException when numeric minting is not possible for this editor,
      *     which is deliberately not caught here - creating a term with a colliding identifier is
      *     worse than not creating one
      */
     public IRI mintFor(OWLOntology ontology, String label, EntityFactory.Kind kind) {
-        return mintFor(ontology, label, kind, Collections.<String>emptySet());
+        IRI iri = mintFor(ontology, label, kind, Collections.<String>emptySet());
+        refuseTaken(ontology, iri, kind);
+        return iri;
     }
 
     /**
      * The IRI for one of several new terms minted before any is declared (C1, 1.158.0): the
-     * assistant's Accept may make a class and a relation at once.
+     * assistant's Accept may make a class and a relation at once. A from-name IRI a term has
+     * already is left to the caller, which says so on the new term's card.
      *
      * @param alsoTaken identifiers minted for the others, each taken as the ontology's own are
      * @throws IllegalArgumentException also when the IRI is one of {@code alsoTaken}: two names
@@ -700,13 +704,7 @@ public final class TermMinter {
         IRI iri;
         if (style == Style.READABLE) {
             iri = IRI.create(readableNamespace + readableName(label, kind));
-            if (!ontology.getEntitiesInSignature(iri,
-                    org.semanticweb.owlapi.model.parameters.Imports.INCLUDED).isEmpty()) {
-                throw new IllegalArgumentException(iri + " is the name of a term this ontology has "
-                        + "already. Give the new " + (kind == EntityFactory.Kind.CLASS ? "class"
-                                : kind == EntityFactory.Kind.INDIVIDUAL ? "individual" : "property")
-                        + " another name.");
-            }
+            refuseTaken(ontology, iri, kind);
         } else {
             iri = mint(ontology, label, alsoTaken);
         }
@@ -715,6 +713,21 @@ public final class TermMinter {
                     + " too. Give the two different names.");
         }
         return iri;
+    }
+
+    /**
+     * Refuses an IRI a term of the ontology or its imports has: the new term would be that one. On
+     * the board "thin/base" beside a "thin base" made nothing, and gave the old class the new one's
+     * label and parent (1.158.0's review; readable names were refused so from the start).
+     */
+    private static void refuseTaken(OWLOntology ontology, IRI iri, EntityFactory.Kind kind) {
+        if (!ontology.getEntitiesInSignature(iri,
+                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED).isEmpty()) {
+            throw new IllegalArgumentException(iri + " is the name of a term this ontology has "
+                    + "already. Give the new " + (kind == EntityFactory.Kind.CLASS ? "class"
+                            : kind == EntityFactory.Kind.INDIVIDUAL ? "individual" : "property")
+                    + " another name.");
+        }
     }
 
     /**
@@ -735,7 +748,10 @@ public final class TermMinter {
             return IRI.create(namespaceForNewTerms(ontology) + localNameFor(label));
         }
         Set<String> taken = new HashSet<String>(alsoTaken);
-        for (OWLEntity entity : ontology.getSignature()) {
+        // The imports' terms as well: a sheet's are numbered from the same ranges and declared in
+        // a component, and a class made on the board was given one's number (1.158.0's review).
+        for (OWLEntity entity : ontology.getSignature(
+                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED)) {
             taken.add(entity.getIRI().toString());
         }
         taken.addAll(releasedIdentifiers(rangesFile, ranges));
