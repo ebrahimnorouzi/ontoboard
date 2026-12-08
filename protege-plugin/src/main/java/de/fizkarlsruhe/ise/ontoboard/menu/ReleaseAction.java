@@ -327,7 +327,8 @@ public class ReleaseAction extends OntoBoardAction {
         // Declined, the offer was the refusal.
         String cure = variables == null ? null : DosdpOffer.forRelease(route.refusal());
         if (cure != null) {
-            if (!DosdpOffer.ask(getOWLWorkspace(), cure, "Cannot release", false)) {
+            if (DosdpOffer.ask(getOWLWorkspace(), cure, "Cannot release", false)
+                    != DosdpOffer.Answer.INSTALLED) {
                 return null;
             }
             String[] cannot = whyTheEngineCannot(editFile, variables);

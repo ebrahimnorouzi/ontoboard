@@ -101,4 +101,27 @@ class DosdpOfferTest {
         assertEquals(java.util.Arrays.asList(DosdpOffer.DOWNLOAD, "Not now"),
                 ResultDialogTest.optionTexts(without), "with no assistant to ask, as before");
     }
+
+    /**
+     * The 1.158.0 review: "Ask the assistant" was taken for "Not now", so Build went on to its
+     * form, a window in front of the column the answer comes in. Asked, nothing goes on; "Not now",
+     * the X and a download that failed go on without DOSDP-Tools where Build can.
+     */
+    @Test
+    void askingTheAssistantIsNoNotNow() {
+        java.util.function.BooleanSupplier never = () -> {
+            throw new AssertionError("downloaded without being asked to");
+        };
+        javax.swing.JOptionPane pane = DosdpOffer.offer(WANTED, "Cannot build", true,
+                new ResultDialogTest.Asked(), ResultDialogTest.NO_KEYS);
+        ResultDialogTest.option(pane, "Ask the assistant").doClick();
+
+        assertEquals(DosdpOffer.Answer.ASKED, DosdpOffer.answer(pane.getValue(), never));
+        assertEquals(DosdpOffer.Answer.DECLINED, DosdpOffer.answer("Not now", never));
+        assertEquals(DosdpOffer.Answer.DECLINED, DosdpOffer.answer(null, never), "the X");
+        assertEquals(DosdpOffer.Answer.INSTALLED,
+                DosdpOffer.answer(DosdpOffer.DOWNLOAD, () -> true));
+        assertEquals(DosdpOffer.Answer.DECLINED,
+                DosdpOffer.answer(DosdpOffer.DOWNLOAD, () -> false), "the download failed");
+    }
 }
