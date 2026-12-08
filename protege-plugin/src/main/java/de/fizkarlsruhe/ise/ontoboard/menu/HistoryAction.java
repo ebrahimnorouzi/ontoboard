@@ -86,6 +86,19 @@ public class HistoryAction extends ProtegeOWLAction {
     /** How it reads one release: {@link ReleaseHistory.Entry#load}, or a test's. */
     ReleaseHistory.Loader loader = ReleaseHistory.Entry::load;
 
+    /** How History reads the working copy, compared with the newest release, until stopped. */
+    interface WorkingCopyReader {
+        ReleaseHistory.Version read(OWLOntology workingCopy, File editFile,
+                OWLOntology newestRelease, ReleaseHistory.Stop stop) throws Exception;
+    }
+
+    /** Read apart, after the releases are shown (N2, 1.158.0): on PMDco HermiT took minutes. */
+    WorkingCopyReader workingCopyReader = ReleaseHistory::workingCopyVersion;
+    /** "Compare without reasoning": shown while the working copy is reasoned. */
+    private JButton stopReasoning;
+    /** The working copy's reasoning that runs, or null. */
+    private ReleaseHistory.Stop reasoning;
+
     @Override
     public void initialise() {
     }
@@ -230,10 +243,33 @@ public class HistoryAction extends ProtegeOWLAction {
 
         status = new JLabel("Looking for releases of " + id + "...");
         status.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        stopReasoning = new JButton("Compare without reasoning");
+        stopReasoning.setToolTipText("Stops reasoning over the working copy, and compares it with "
+                + "the releases as it is");
+        stopReasoning.setVisible(false);
+        stopReasoning.addActionListener(e -> {
+            if (reasoning != null) {
+                reasoning.stop();
+                stopReasoning.setEnabled(false);
+                status.setText("Stopping the reasoning over the working copy...");
+            }
+        });
+        JPanel top = new JPanel(new BorderLayout(8, 0));
+        top.add(status, BorderLayout.CENTER);
+        top.add(stopReasoning, BorderLayout.EAST);
+        // Closed while the working copy is reasoned: the reasoner stops with the window.
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent event) {
+                if (reasoning != null) {
+                    reasoning.stop();
+                }
+            }
+        });
 
         JPanel content = new JPanel(new BorderLayout(0, 4));
         content.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        content.add(status, BorderLayout.NORTH);
+        content.add(top, BorderLayout.NORTH);
         content.add(split, BorderLayout.CENTER);
         content.add(bottom, BorderLayout.SOUTH);
         dialog.setContentPane(content);
@@ -254,9 +290,24 @@ public class HistoryAction extends ProtegeOWLAction {
         return model == null ? 0 : model.getRowCount();
     }
 
+    /** For a test: the table of versions. */
+    JTable table() {
+        return table;
+    }
+
+    /** For a test: what is said of the chosen version, as HTML. */
+    String detailsText() {
+        return details == null ? "" : details.getText();
+    }
+
+    /** For a test: "Compare without reasoning". */
+    JButton stopReasoning() {
+        return stopReasoning;
+    }
+
     /**
-     * Finds the project's releases and reads them - each shown as soon as it is read, newest on
-     * top - then the working copy, all off the Swing thread (N2, 1.158.0).
+     * Finds the project's releases and reads them, each shown as soon as it is read, newest on
+     * top, off the Swing thread; then the working copy, apart (N2, 1.158.0).
      */
     private void find(final String id, final File editFile, final File projectRoot) {
         workingCopyFile = editFile;
@@ -265,22 +316,15 @@ public class HistoryAction extends ProtegeOWLAction {
         against.removeAllItems();
         against.addItem(THE_ONE_BEFORE);
         status.setText("Looking for releases of " + id + "...");
-        new SwingWorker<Void, Object>() {
+        new SwingWorker<ReleaseHistory.Releases, Object>() {
             @Override
-            protected Void doInBackground() throws Exception {
+            protected ReleaseHistory.Releases doInBackground() throws Exception {
                 List<ReleaseHistory.Entry> kept = lister.list(projectRoot, id);
-                ReleaseHistory.Releases read = ReleaseHistory.releases(kept,
+                return ReleaseHistory.releases(kept,
                         (version, index, of) -> publish("Read " + (index - 1) + " of " + of
                                 + " release" + (of == 1 ? "" : "s") + "; reading " + version
                                 + "..."),
                         this::publish, loader);
-                if (workingCopy != null) {
-                    publish("Read " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
-                            + "; reading the working copy...");
-                    publish(ReleaseHistory.workingCopyVersion(workingCopy, editFile,
-                            read.newest()));
-                }
-                return null;
             }
 
             @Override
@@ -296,36 +340,90 @@ public class HistoryAction extends ProtegeOWLAction {
 
             @Override
             protected void done() {
+                ReleaseHistory.Releases read;
                 try {
-                    get();
+                    read = get();
                 } catch (Exception failed) {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
                     status.setText("Could not read the history: " + cause.getMessage());
                     return;
                 }
-                against.removeAllItems();
-                against.addItem(THE_ONE_BEFORE);
-                for (ReleaseHistory.Version version : versions) {
-                    against.addItem(version.getName());
-                }
-                int releases = versions.size() - 1;
-                // A1 (1.156.0): how the working copy was reasoned - as Release would - said.
-                String reasoning = versions.isEmpty() ? null : versions.get(0).getReasoning();
-                status.setText(releases <= 0
-                        ? "No releases yet. A release is a git tag such as v1.0.0 that holds "
-                                + id + ".owl, or a copy under releases/. "
-                                + "Build and release > Release... makes one, and it will be "
-                                + "listed here."
-                        : releases + " release" + (releases == 1 ? "" : "s") + ", newest first, "
-                                + "and the working copy above them"
-                                + (reasoning == null ? "" : " - " + reasoning)
-                                + ". Choose one to see what changed in it.");
-                // The newest, unless one was chosen while the others were read.
-                if (!versions.isEmpty() && table.getSelectedRow() < 0) {
-                    table.setRowSelectionInterval(0, 0);
+                if (workingCopy == null) {
+                    finish(id);
+                } else {
+                    reason(id, editFile, read);
                 }
             }
         }.execute();
+    }
+
+    /**
+     * The working copy, reasoned as Release would and compared with the newest release, while the
+     * releases can be chosen; "Compare without reasoning" ends it (N2, 1.158.0).
+     */
+    private void reason(final String id, final File editFile,
+            final ReleaseHistory.Releases read) {
+        final ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        reasoning = stop;
+        int releases = read.newestFirst().size();
+        String reasoner = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseReasoners.preselected(editFile);
+        long minutes = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict.DEFAULT_LIMIT_MILLIS
+                / 60_000;
+        status.setText(releases + " release" + (releases == 1 ? "" : "s") + " shown; reasoning "
+                + "over the working copy with " + reasoner + ", as Release would - up to "
+                + minutes + " minute" + (minutes == 1 ? "" : "s") + ". Choose a release meanwhile.");
+        stopReasoning.setEnabled(true);
+        stopReasoning.setVisible(true);
+        new SwingWorker<ReleaseHistory.Version, Void>() {
+            @Override
+            protected ReleaseHistory.Version doInBackground() throws Exception {
+                return workingCopyReader.read(workingCopy, editFile, read.newest(), stop);
+            }
+
+            @Override
+            protected void done() {
+                reasoning = null;
+                stopReasoning.setVisible(false);
+                try {
+                    shown(get());
+                } catch (Exception failed) {
+                    Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
+                    status.setText("Could not read the working copy: " + cause.getMessage());
+                    return;
+                }
+                finish(id);
+            }
+        }.execute();
+    }
+
+    /** Once every version is read: the list to compare with, and what was read, said. */
+    private void finish(final String id) {
+        against.removeAllItems();
+        against.addItem(THE_ONE_BEFORE);
+        int releases = 0;
+        String how = null;
+        for (ReleaseHistory.Version version : versions) {
+            against.addItem(version.getName());
+            if (version.isWorkingCopy()) {
+                // A1 (1.156.0): how the working copy was reasoned - as Release would - said.
+                how = version.getReasoning();
+            } else {
+                releases++;
+            }
+        }
+        status.setText(releases == 0
+                ? "No releases yet. A release is a git tag such as v1.0.0 that holds "
+                        + id + ".owl, or a copy under releases/. "
+                        + "Build and release > Release... makes one, and it will be "
+                        + "listed here."
+                : releases + " release" + (releases == 1 ? "" : "s") + ", newest first, "
+                        + "and the working copy above them"
+                        + (how == null ? "" : " - " + how)
+                        + ". Choose one to see what changed in it.");
+        // The newest, unless one was chosen while the others were read.
+        if (!versions.isEmpty() && table.getSelectedRow() < 0) {
+            table.setRowSelectionInterval(0, 0);
+        }
     }
 
     /**

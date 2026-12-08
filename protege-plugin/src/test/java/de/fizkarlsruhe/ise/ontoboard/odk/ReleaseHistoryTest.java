@@ -137,6 +137,59 @@ class ReleaseHistoryTest {
     }
 
     /**
+     * N2 (1.158.0): History's "Compare without reasoning" ends the working copy's reasoning at
+     * once - not at Release's 3-minute limit, which on PMDco's closure HermiT used whole - and
+     * leaves no thread reasoning behind it.
+     */
+    @Test
+    void stopEndsTheWorkingCopysReasoningWithinASecond() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology copy = manager.createOntology(IRI.create("https://example.org/demo.owl"));
+        manager.addAxiom(copy, DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + "A"))));
+        Set<Thread> before = reasoningThreads();
+        ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
+                new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
+        Thread asking = new Thread(() -> {
+            try {
+                answered.set(ReleaseHistory.asReleased(copy, "HermiT", SlowReasoner.factory(),
+                        60_000, stop));
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+        asking.start();
+        Thread.sleep(500);
+
+        long stopped = System.nanoTime();
+        stop.stop();
+        asking.join(5_000);
+
+        assertTrue(System.nanoTime() - stopped < 1_000_000_000L, "it ended within a second");
+        assertEquals("the working copy compared without reasoning: stopped",
+                answered.get().said());
+        long end = System.nanoTime() + 2_000_000_000L;
+        Set<Thread> left = reasoningThreads();
+        left.removeAll(before);
+        while (!left.isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(50);
+            left = reasoningThreads();
+            left.removeAll(before);
+        }
+        assertEquals(new java.util.HashSet<Thread>(), left, "no thread is left reasoning");
+    }
+
+    private static Set<Thread> reasoningThreads() {
+        Set<Thread> alive = new java.util.HashSet<Thread>();
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.isAlive() && thread.getName().startsWith("OntoBoard history reasoning")) {
+                alive.add(thread);
+            }
+        }
+        return alive;
+    }
+
+    /**
      * The working copy is compared as a release would be, its imports folded in.
      *
      * <p>A release is merged; the edit file is not. Compared as they are, every term an import

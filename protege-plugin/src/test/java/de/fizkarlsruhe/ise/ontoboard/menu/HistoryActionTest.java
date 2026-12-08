@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static de.fizkarlsruhe.ise.ontoboard.menu.FindTermsWindowTest.onTheEventThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -90,6 +91,56 @@ class HistoryActionTest {
             until(() -> history.rows() == 4, "the three releases and the working copy shown");
         } finally {
             last.countDown();
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The working copy reasoned apart (N2, 1.158.0): its releases are shown and can be chosen
+     * meanwhile, and "Compare without reasoning" ends it, the working copy then shown compared as
+     * it is.
+     */
+    @Test
+    void theReleasesCanBeChosenWhileTheWorkingCopyIsReasoned(@TempDir File project)
+            throws Exception {
+        release(project, "1.0.0", "A");
+        release(project, "1.1.0", "A", "B");
+        CountDownLatch reasoning = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.workingCopyReader = (copy, file, newest, stop) -> {
+            reasoning.countDown();
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!stop.isStopped() && System.nanoTime() < end) {
+                Thread.sleep(20);
+            }
+            return ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
+        };
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, workingCopy("A", "B", "C")));
+        try {
+            assertTrue(reasoning.await(20, TimeUnit.SECONDS), "the working copy is reasoned");
+            until(() -> history.rows() == 2, "the two releases shown");
+            onTheEventThread(() -> {
+                assertTrue(history.statusText().contains("reasoning"), history.statusText());
+                assertTrue(history.stopReasoning().isShowing(),
+                        "Compare without reasoning is offered");
+                history.table().setRowSelectionInterval(0, 0);
+                assertTrue(history.detailsText().contains("1.1.0"),
+                        "a release chosen meanwhile shows what changed in it");
+                history.stopReasoning().doClick();
+                return null;
+            });
+            until(() -> history.rows() == 3, "the working copy shown once stopped");
+            onTheEventThread(() -> {
+                assertTrue(history.statusText().contains("compared without reasoning: stopped"),
+                        history.statusText());
+                assertFalse(history.stopReasoning().isShowing(), "nothing is left to stop");
+                return null;
+            });
+        } finally {
             onTheEventThread(() -> {
                 dialog.dispose();
                 return null;

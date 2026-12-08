@@ -680,7 +680,13 @@ public final class ReleaseHistory {
      */
     public static Version workingCopyVersion(OWLOntology workingCopy, File workingCopyFile,
             OWLOntology newestRelease) throws OWLOntologyCreationException {
-        AsReleased working = asReleasedFor(workingCopy, workingCopyFile);
+        return workingCopyVersion(workingCopy, workingCopyFile, newestRelease, null);
+    }
+
+    /** The same, its reasoning ended at once when {@code stop} is set (N2, 1.158.0). */
+    public static Version workingCopyVersion(OWLOntology workingCopy, File workingCopyFile,
+            OWLOntology newestRelease, Stop stop) throws OWLOntologyCreationException {
+        AsReleased working = asReleasedFor(workingCopy, workingCopyFile, stop);
         Version version = versionOf(WORKING_COPY, workingCopyFile, null, working.ontology(),
                 newestRelease);
         version.reasoning = working.said();
@@ -848,9 +854,32 @@ public final class ReleaseHistory {
      */
     public static AsReleased asReleasedFor(OWLOntology workingCopy, File editFile)
             throws OWLOntologyCreationException {
+        return asReleasedFor(workingCopy, editFile, null);
+    }
+
+    /** The same, ended at once when {@code stop} is set (N2, 1.158.0); null for no stop. */
+    public static AsReleased asReleasedFor(OWLOntology workingCopy, File editFile, Stop stop)
+            throws OWLOntologyCreationException {
         String name = ReleaseReasoners.preselected(editFile);
         return asReleased(workingCopy, name, ReleaseReasoners.factory(name),
-                ReleaseVerdict.DEFAULT_LIMIT_MILLIS);
+                ReleaseVerdict.DEFAULT_LIMIT_MILLIS, stop);
+    }
+
+    /**
+     * A stop that History's "Compare without reasoning" sets (N2, 1.158.0): the working copy's
+     * reasoning ends at once, its reasoners interrupted, and the copy is compared as it is. On
+     * PMDco's closure HermiT used Release's whole 3-minute limit, with nothing to stop it.
+     */
+    public static final class Stop {
+        private volatile boolean stopped;
+
+        public void stop() {
+            stopped = true;
+        }
+
+        public boolean isStopped() {
+            return stopped;
+        }
     }
 
     /**
@@ -861,12 +890,20 @@ public final class ReleaseHistory {
     static AsReleased asReleased(OWLOntology workingCopy, String name,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
             throws OWLOntologyCreationException {
-        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis);
+        return asReleased(workingCopy, name, reasoner, limitMillis, null);
+    }
+
+    /** The same, ended at once when {@code stop} is set; null for no stop. */
+    static AsReleased asReleased(OWLOntology workingCopy, String name,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
+            Stop stop) throws OWLOntologyCreationException {
+        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis, stop);
         if (done.failure == null) {
             return new AsReleased(done.ontology, "the working copy reasoned with " + name
                     + ", as Release would");
         }
-        String why = done.timedOut
+        String why = done.stopped ? "stopped"
+                : done.timedOut
                 ? name + " did not finish within " + ReleaseVerdict.seconds(limitMillis)
                 : inconsistent(done.failure) ? name + " finds it inconsistent"
                 : name + " could not reason it (" + firstLineOf(done.failure) + ")";
@@ -882,18 +919,22 @@ public final class ReleaseHistory {
         Throwable failure;
         boolean reasonedAtAll;
         boolean timedOut;
+        boolean stopped;
     }
+
+    /** How often a reasoning that runs looks at its stop, in milliseconds. */
+    private static final long STOP_LOOKED_AT_MILLIS = 200;
 
     /**
      * {@link #reasoned} on a worker thread, for no longer than {@code limitMillis}. On the limit
      * the reasoner is interrupted and left; on an Error from it - a StackOverflowError, an
      * OutOfMemoryError, which failed the whole history - the working copy is compared without
      * reasoning, which the views say. Never the copy the worker was given: it may still be
-     * changing it.
+     * changing it. A {@code stop} set meanwhile ends it the same way at once (N2, 1.158.0).
      */
     private static Reasoned reasonedWithin(final OWLOntology workingCopy,
-            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
-            throws OWLOntologyCreationException {
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
+            Stop stop) throws OWLOntologyCreationException {
         final Interruptible watched = new Interruptible(reasoner);
         java.util.concurrent.ExecutorService worker =
                 java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
@@ -906,13 +947,33 @@ public final class ReleaseHistory {
                 worker.submit(() -> reasoned(workingCopy, watched));
         worker.shutdown();
         Reasoned unreasoned = new Reasoned();
+        long deadline = System.nanoTime()
+                + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(limitMillis);
         try {
-            return asked.get(limitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (java.util.concurrent.TimeoutException late) {
-            watched.interrupt();
-            asked.cancel(true);
-            unreasoned.timedOut = true;
-            unreasoned.failure = late;
+            while (true) {
+                if (stop != null && stop.isStopped()) {
+                    watched.interrupt();
+                    asked.cancel(true);
+                    unreasoned.stopped = true;
+                    unreasoned.failure = new java.util.concurrent.CancellationException("stopped");
+                    break;
+                }
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    watched.interrupt();
+                    asked.cancel(true);
+                    unreasoned.timedOut = true;
+                    unreasoned.failure = new java.util.concurrent.TimeoutException();
+                    break;
+                }
+                try {
+                    return asked.get(Math.min(left, java.util.concurrent.TimeUnit.MILLISECONDS
+                            .toNanos(STOP_LOOKED_AT_MILLIS)),
+                            java.util.concurrent.TimeUnit.NANOSECONDS);
+                } catch (java.util.concurrent.TimeoutException notYet) {
+                    // The stop and the limit, looked at again.
+                }
+            }
         } catch (java.util.concurrent.ExecutionException failed) {
             unreasoned.failure = failed.getCause() == null ? failed : failed.getCause();
         } catch (InterruptedException interrupted) {
