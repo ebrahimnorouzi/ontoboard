@@ -76,6 +76,16 @@ public class HistoryAction extends ProtegeOWLAction {
     /** The working copy's file, whose project says which reasoner Release would use (A1). */
     private File workingCopyFile;
 
+    /** How History finds a project's releases: {@link ReleaseHistory#releasesOf}, or a test's. */
+    interface Lister {
+        List<ReleaseHistory.Entry> list(File projectRoot, String id);
+    }
+
+    /** Asked off the Swing thread (N2, 1.158.0): it runs git, seconds a process on a busy PC. */
+    Lister lister = ReleaseHistory::releasesOf;
+    /** How it reads one release: {@link ReleaseHistory.Entry#load}, or a test's. */
+    ReleaseHistory.Loader loader = ReleaseHistory.Entry::load;
+
     @Override
     public void initialise() {
     }
@@ -98,15 +108,25 @@ public class HistoryAction extends ProtegeOWLAction {
         }
         File projectRoot = ReleaseAction.projectRootOf(editFile);
         String id = Release.ontologyIdFrom(editFile);
-        List<ReleaseHistory.Entry> kept = ReleaseHistory.releasesOf(projectRoot, id);
-        show(id, kept, editFile, projectRoot);
+        // The window first, its releases after (N2, 1.158.0): they were looked for here, on the
+        // Swing thread, and on PMDco under load Protege stood still before History showed at all.
+        showFor(javax.swing.SwingUtilities.getWindowAncestor(getOWLWorkspace()),
+                getOWLWorkspace(), id, editFile, projectRoot, workingCopy);
     }
 
-    private void show(final String id, final List<ReleaseHistory.Entry> kept,
-            final File editFile, final File projectRoot) {
-        final JDialog dialog = new JDialog(
-                javax.swing.SwingUtilities.getWindowAncestor(getOWLWorkspace()),
-                "History of " + id, java.awt.Dialog.ModalityType.MODELESS);
+    /**
+     * Opens the window at once, then finds the releases and reads them off the Swing thread, each
+     * shown as it is read (N2, 1.158.0).
+     *
+     * @param parent     the window it belongs to; null for a test
+     * @param relativeTo where it opens; null for the screen's middle
+     * @return the window, open
+     */
+    JDialog showFor(java.awt.Window parent, java.awt.Component relativeTo, final String id,
+            final File editFile, final File projectRoot, OWLOntology workingCopy) {
+        this.workingCopy = workingCopy;
+        final JDialog dialog = new JDialog(parent, "History of " + id,
+                java.awt.Dialog.ModalityType.MODELESS);
 
         model = new VersionsModel();
         table = new JTable(model);
@@ -208,8 +228,7 @@ public class HistoryAction extends ProtegeOWLAction {
         right.add(close);
         bottom.add(right, BorderLayout.EAST);
 
-        status = new JLabel("Reading " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
-                + "...");
+        status = new JLabel("Looking for releases of " + id + "...");
         status.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
         JPanel content = new JPanel(new BorderLayout(0, 4));
@@ -219,41 +238,71 @@ public class HistoryAction extends ProtegeOWLAction {
         content.add(bottom, BorderLayout.SOUTH);
         dialog.setContentPane(content);
         dialog.setSize(1100, 720);
-        dialog.setLocationRelativeTo(getOWLWorkspace());
+        dialog.setLocationRelativeTo(relativeTo);
         dialog.setVisible(true);
-        read(id, kept, editFile);
+        find(id, editFile, projectRoot);
+        return dialog;
     }
 
-    /** Reads the releases and the working copy, and shows them. */
-    private void read(final String id, final List<ReleaseHistory.Entry> kept,
-            final File editFile) {
+    /** For a test: what the line above the table says. */
+    String statusText() {
+        return status == null ? "" : status.getText();
+    }
+
+    /** For a test: how many rows the table shows. */
+    int rows() {
+        return model == null ? 0 : model.getRowCount();
+    }
+
+    /**
+     * Finds the project's releases and reads them - each shown as soon as it is read, newest on
+     * top - then the working copy, all off the Swing thread (N2, 1.158.0).
+     */
+    private void find(final String id, final File editFile, final File projectRoot) {
         workingCopyFile = editFile;
-        status.setText("Reading " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
-                + "...");
-        new SwingWorker<List<ReleaseHistory.Version>, String>() {
+        versions.clear();
+        model.fireTableDataChanged();
+        against.removeAllItems();
+        against.addItem(THE_ONE_BEFORE);
+        status.setText("Looking for releases of " + id + "...");
+        new SwingWorker<Void, Object>() {
             @Override
-            protected List<ReleaseHistory.Version> doInBackground() throws Exception {
-                return ReleaseHistory.of(kept, workingCopy, editFile,
-                        (version, index, of) -> publish("Reading " + version + " (" + index
-                                + " of " + of + ")..."));
+            protected Void doInBackground() throws Exception {
+                List<ReleaseHistory.Entry> kept = lister.list(projectRoot, id);
+                ReleaseHistory.Releases read = ReleaseHistory.releases(kept,
+                        (version, index, of) -> publish("Read " + (index - 1) + " of " + of
+                                + " release" + (of == 1 ? "" : "s") + "; reading " + version
+                                + "..."),
+                        this::publish, loader);
+                if (workingCopy != null) {
+                    publish("Read " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
+                            + "; reading the working copy...");
+                    publish(ReleaseHistory.workingCopyVersion(workingCopy, editFile,
+                            read.newest()));
+                }
+                return null;
             }
 
             @Override
-            protected void process(List<String> said) {
-                status.setText(said.get(said.size() - 1));
+            protected void process(List<Object> chunks) {
+                for (Object chunk : chunks) {
+                    if (chunk instanceof ReleaseHistory.Version) {
+                        shown((ReleaseHistory.Version) chunk);
+                    } else {
+                        status.setText(String.valueOf(chunk));
+                    }
+                }
             }
 
             @Override
             protected void done() {
                 try {
-                    versions.clear();
-                    versions.addAll(get());
+                    get();
                 } catch (Exception failed) {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
                     status.setText("Could not read the history: " + cause.getMessage());
                     return;
                 }
-                model.fireTableDataChanged();
                 against.removeAllItems();
                 against.addItem(THE_ONE_BEFORE);
                 for (ReleaseHistory.Version version : versions) {
@@ -271,11 +320,21 @@ public class HistoryAction extends ProtegeOWLAction {
                                 + "and the working copy above them"
                                 + (reasoning == null ? "" : " - " + reasoning)
                                 + ". Choose one to see what changed in it.");
-                if (!versions.isEmpty()) {
+                // The newest, unless one was chosen while the others were read.
+                if (!versions.isEmpty() && table.getSelectedRow() < 0) {
                     table.setRowSelectionInterval(0, 0);
                 }
             }
         }.execute();
+    }
+
+    /**
+     * One version read, shown on top of those read before it: read oldest first, each is the
+     * newest so far, and the working copy comes last. A row chosen meanwhile stays chosen.
+     */
+    private void shown(ReleaseHistory.Version version) {
+        versions.add(0, version);
+        model.fireTableRowsInserted(0, 0);
     }
 
     private static final String THE_ONE_BEFORE = "the version before";
@@ -477,7 +536,7 @@ public class HistoryAction extends ProtegeOWLAction {
                     status.setText("Stopped after " + fetched + " of " + missing.size()
                             + ". What was downloaded is read.");
                 }
-                read(id, ReleaseHistory.releasesOf(projectRoot, id), editFile);
+                find(id, editFile, projectRoot);
             }
         }.execute();
     }

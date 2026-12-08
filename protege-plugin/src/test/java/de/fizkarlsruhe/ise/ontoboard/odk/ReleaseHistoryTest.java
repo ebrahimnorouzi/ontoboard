@@ -108,6 +108,35 @@ class ReleaseHistoryTest {
     }
 
     /**
+     * N2 (1.158.0): each release is handed over as soon as it is read - History shows it then -
+     * compared with the one read before it, and the newest's ontology is kept for the working copy
+     * to be compared with. PMDco's ten releases took 33 s, and nothing showed until the last of
+     * them and the working copy were done.
+     */
+    @Test
+    void eachReleaseIsHandedOverAsItIsRead(@TempDir File root) throws Exception {
+        kept(root, "1.0.0", demo("A"));
+        kept(root, "1.1.0", demo("A", "B"));
+        kept(root, "1.2.0", demo("A", "B", "C"));
+        List<ReleaseHistory.Entry> found = ReleaseHistory.releasesOf(root, "demo", NO_GIT);
+        List<String> happened = new ArrayList<String>();
+
+        ReleaseHistory.Releases read = ReleaseHistory.releases(found, null,
+                version -> happened.add("handed " + version.getName() + ": "
+                        + version.describeChange()),
+                entry -> {
+                    happened.add("read " + entry.version());
+                    return entry.load();
+                });
+
+        assertEquals(Arrays.asList("read 1.0.0", "handed 1.0.0: First release",
+                "read 1.1.0", "handed 1.1.0: +1 class", "read 1.2.0", "handed 1.2.0: +1 class"),
+                happened, "each handed over before the next is read");
+        assertEquals("[1.2.0, 1.1.0, 1.0.0]", names(read.newestFirst()));
+        assertEquals(set("A", "B", "C"), classesOf(read.newest()));
+    }
+
+    /**
      * The working copy is compared as a release would be, its imports folded in.
      *
      * <p>A release is merged; the edit file is not. Compared as they are, every term an import

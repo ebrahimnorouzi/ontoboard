@@ -596,42 +596,95 @@ public final class ReleaseHistory {
      */
     public static List<Version> of(List<Entry> releasesNewestFirst, OWLOntology workingCopy,
             File workingCopyFile, Progress progress) throws OWLOntologyCreationException {
+        final int total = releasesNewestFirst.size() + (workingCopy == null ? 0 : 1);
+        Releases read = releases(releasesNewestFirst, progress == null ? null
+                : (version, index, of) -> progress.reading(version, index, total), null,
+                Entry::load);
+        List<Version> versions = new ArrayList<Version>(read.newestFirst());
+        if (workingCopy != null) {
+            if (progress != null) {
+                progress.reading(WORKING_COPY, total, total);
+            }
+            versions.add(0, workingCopyVersion(workingCopy, workingCopyFile, read.newest()));
+        }
+        return versions;
+    }
+
+    /** Reads one release's ontology: {@link Entry#load}, or a test's. */
+    public interface Loader {
+        OWLOntology load(Entry entry) throws OWLOntologyCreationException;
+    }
+
+    /** The releases read, newest first, and the ontology of the newest that could be read. */
+    public static final class Releases {
+        private final List<Version> newestFirst;
+        private final OWLOntology newest;
+
+        Releases(List<Version> newestFirst, OWLOntology newest) {
+            this.newestFirst = Collections.unmodifiableList(newestFirst);
+            this.newest = newest;
+        }
+
+        public List<Version> newestFirst() {
+            return newestFirst;
+        }
+
+        /** What the working copy is compared with: the newest release read, or null. */
+        public OWLOntology newest() {
+            return newest;
+        }
+    }
+
+    /**
+     * Every release given, read oldest first, each handed to {@code each} as soon as it is read,
+     * compared with the one read before it (N2, 1.158.0: History shows each then - PMDco's ten
+     * took 33 s, and nothing showed until the last and the working copy were done).
+     *
+     * @param each   given each release as it is read; null for none
+     * @param loader what reads a release's ontology: {@code Entry::load}
+     */
+    public static Releases releases(List<Entry> releasesNewestFirst, Progress progress,
+            java.util.function.Consumer<Version> each, Loader loader) {
         List<Entry> oldestFirst = new ArrayList<Entry>(releasesNewestFirst);
         Collections.reverse(oldestFirst);
-        int total = oldestFirst.size() + (workingCopy == null ? 0 : 1);
-
         List<Version> versions = new ArrayList<Version>();
         OWLOntology previous = null;
         for (int at = 0; at < oldestFirst.size(); at++) {
             Entry entry = oldestFirst.get(at);
             if (progress != null) {
-                progress.reading(entry.version(), at + 1, total);
+                progress.reading(entry.version(), at + 1, oldestFirst.size());
             }
             // One that cannot be read is shown as such, and the next is compared with the last
             // one that could (1.155.0: History stopped at the first it could not read).
-            OWLOntology release;
+            Version version;
             try {
-                release = entry.load();
-                versions.add(versionOf(entry.version(), entry.file(), entry, release, previous));
+                OWLOntology release = loader.load(entry);
+                version = versionOf(entry.version(), entry.file(), entry, release, previous);
+                previous = release;
             } catch (OWLOntologyCreationException | RuntimeException unreadable) {
-                versions.add(Version.unreadable(entry.version(), entry.file(), entry,
-                        firstLineOf(unreadable)));
-                continue;
+                version = Version.unreadable(entry.version(), entry.file(), entry,
+                        firstLineOf(unreadable));
             }
-            previous = release;
-        }
-        if (workingCopy != null) {
-            if (progress != null) {
-                progress.reading(WORKING_COPY, total, total);
-            }
-            AsReleased working = asReleasedFor(workingCopy, workingCopyFile);
-            Version version = versionOf(WORKING_COPY, workingCopyFile, null, working.ontology(),
-                    previous);
-            version.reasoning = working.said();
             versions.add(version);
+            if (each != null) {
+                each.accept(version);
+            }
         }
         Collections.reverse(versions);
-        return versions;
+        return new Releases(versions, previous);
+    }
+
+    /**
+     * The working copy as a release would hold it, reasoned as Release would (A1, 1.156.0), and
+     * compared with {@code newestRelease}.
+     */
+    public static Version workingCopyVersion(OWLOntology workingCopy, File workingCopyFile,
+            OWLOntology newestRelease) throws OWLOntologyCreationException {
+        AsReleased working = asReleasedFor(workingCopy, workingCopyFile);
+        Version version = versionOf(WORKING_COPY, workingCopyFile, null, working.ontology(),
+                newestRelease);
+        version.reasoning = working.said();
+        return version;
     }
 
     /** What went wrong, in its first line - a parser's message runs on for a page. */
