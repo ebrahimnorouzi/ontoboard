@@ -197,6 +197,23 @@ public final class AssistantPanel extends JPanel implements SessionListener {
             public boolean revise(Proposal proposal, String request) {
                 return session != null && session.revise(proposal, request);
             }
+
+            @Override
+            public String acceptAll(Turn turn) {
+                return session == null ? "No conversation is shown." : session.acceptAll(turn);
+            }
+
+            @Override
+            public void rejectAll(Turn turn) {
+                if (session != null) {
+                    session.rejectAll(turn);
+                }
+            }
+
+            @Override
+            public String conflicts(Turn turn) {
+                return session == null ? null : session.conflicts(turn);
+            }
         });
         needs = new NeedsBar(found -> {
             if (session != null) {
@@ -622,6 +639,11 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     @Override
     public void onProposalChecked(Proposal proposal, ProposalCheck.Check check) {
         conversation.proposalChecked(proposal, check);
+    }
+
+    @Override
+    public void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
+        conversation.togetherChecked(turn);
     }
 
     @Override

@@ -184,6 +184,7 @@ public final class Proposal {
     private final String shownAxiom;
     private final String shownWith;
     private final long decided;
+    private final int together;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -212,6 +213,7 @@ public final class Proposal {
         this.shownAxiom = b.shownAxiom;
         this.shownWith = b.shownWith;
         this.decided = b.decided;
+        this.together = b.together;
     }
 
     public int getId() {
@@ -390,6 +392,23 @@ public final class Proposal {
     }
 
     /**
+     * How many changes the one Accept that applied this one applied - Accept all on its answer
+     * (N9, 1.158.0); 0 for one accepted on its own, or not accepted.
+     */
+    public int getTogether() {
+        return together;
+    }
+
+    /** Accepted with the answer's other open changes, as one change, all at one moment (N9). */
+    public Proposal acceptedTogether(int count, long at) {
+        Builder b = toBuilder();
+        b.status = Status.ACCEPTED;
+        b.decided = at;
+        b.together = count;
+        return b.build();
+    }
+
+    /**
      * What the card's title says without the term: "Set the definition", "Add a synonym", "Add an
      * axiom" - how History counts the decisions by kind (C7, 1.158.0). An action OntoBoard does not
      * know keeps the model's word for it.
@@ -525,6 +544,7 @@ public final class Proposal {
         b.shownAxiom = shownAxiom;
         b.shownWith = shownWith;
         b.decided = decided;
+        b.together = together;
         return b;
     }
 
@@ -552,6 +572,7 @@ public final class Proposal {
         String shownAxiom;
         String shownWith;
         long decided;
+        int together;
 
         Builder(int id) {
             this.id = id;

@@ -170,8 +170,19 @@ public final class ConversationLog {
             }
             if (!turn.getProposals().isEmpty()) {
                 out.append("\n**Proposals**\n\n");
+                int together = 0;
                 for (Proposal proposal : turn.getProposals()) {
                     proposal(out, proposal, checks.apply(proposal));
+                    together = Math.max(together, proposal.getTogether());
+                }
+                // N9 (1.158.0): accepted by Accept all, and what the reasoner found of them all.
+                if (together > 0) {
+                    out.append("\nAccepted together: ").append(together)
+                            .append(" changes, one Undo.\n");
+                }
+                if (turn.getTogetherCheck() != null) {
+                    out.append("\nChecked together: ").append(turn.getTogetherCheck().describe())
+                            .append('\n');
                 }
             }
         }

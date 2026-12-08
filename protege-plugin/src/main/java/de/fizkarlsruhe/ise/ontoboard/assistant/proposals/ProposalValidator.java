@@ -224,14 +224,15 @@ public final class ProposalValidator {
      * A new term on Accept (C1, 1.158.0): its name still no term's - one made on the board
      * meanwhile, say - and its parent still a class here.
      */
-    private String stillNew(Proposal proposal) {
+    private String stillNew(Proposal proposal, Set<IRI> coming) {
         String taken = taken(ProposedTerms.spaced(proposal.getSubject()),
                 proposal.getAction() == Proposal.Action.ADD_RELATION ? "relation" : "class");
         if (taken != null) {
             return taken;
         }
         IRI parent = proposal.getParentIri();
-        if (parent != null && !ontology.containsClassInSignature(parent, Imports.INCLUDED)) {
+        if (parent != null && !coming.contains(parent)
+                && !ontology.containsClassInSignature(parent, Imports.INCLUDED)) {
             return "Its parent is no longer in the ontology: <" + parent + ">.";
         }
         return null;
@@ -320,8 +321,17 @@ public final class ProposalValidator {
      * read again: another card of the same answer may have renamed a term it names.
      */
     public static String stillFits(OWLOntology ontology, Proposal proposal) {
+        return stillFits(ontology, proposal, Collections.<IRI>emptySet());
+    }
+
+    /**
+     * As {@link #stillFits(OWLOntology, Proposal)}, for a card accepted with others of its answer
+     * (N9, 1.158.0): the terms in {@code coming} are added in the same change, so a card may name
+     * them, and a new class may have one as its parent.
+     */
+    public static String stillFits(OWLOntology ontology, Proposal proposal, Set<IRI> coming) {
         if (proposal.getAction() != null && proposal.getAction().isNewTerm()) {
-            return new ProposalValidator(ontology).stillNew(proposal);
+            return new ProposalValidator(ontology).stillNew(proposal, coming);
         }
         OWLAxiom removed = proposal.getMatchedAxiom();
         if (removed != null && !ontology.containsAxiom(removed)) {
@@ -332,8 +342,8 @@ public final class ProposalValidator {
             return null;
         }
         for (org.semanticweb.owlapi.model.OWLEntity entity : added.getSignature()) {
-            if (!entity.isBuiltIn() && !ontology.containsEntityInSignature(entity,
-                    Imports.INCLUDED)) {
+            if (!entity.isBuiltIn() && !coming.contains(entity.getIRI())
+                    && !ontology.containsEntityInSignature(entity, Imports.INCLUDED)) {
                 return "A term it uses is no longer in the ontology: <" + entity.getIRI() + ">.";
             }
         }

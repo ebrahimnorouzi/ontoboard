@@ -175,6 +175,36 @@ class DecisionTableTest {
         assertTrue(adds[2].contains("<" + MiniPizza.iri("Pizza") + ">"), adds[2]);
     }
 
+    /**
+     * N9 (1.158.0): changes accepted together keep a row each, decided at one moment, and say how
+     * many the one Accept applied; one accepted on its own says nothing there.
+     */
+    @Test
+    void changesAcceptedTogetherSayHowMany() {
+        Turn turn = answered(QUESTION, REPLY);
+        long decided = System.currentTimeMillis() - 60_000L;
+        for (int i : new int[] {0, 1, 2, 4}) {
+            turn.replaceProposal(turn.getProposals().get(i).acceptedTogether(4, decided));
+        }
+        Turn alone = answered(QUESTION, block("action: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie"));
+        alone.replaceProposal(alone.getProposals().get(0).withStatus(Proposal.Status.ACCEPTED));
+
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(turn, alone),
+                proposal -> null);
+
+        assertEquals(DecisionTable.COLUMNS.indexOf("decided") + 1,
+                DecisionTable.COLUMNS.indexOf("together"), DecisionTable.COLUMNS.toString());
+        for (int i : new int[] {0, 1, 2, 4}) {
+            assertEquals("accepted", rows.get(i).get("decision"));
+            assertEquals(iso(decided), rows.get(i).get("decided"));
+            assertEquals("4", rows.get(i).get("together"));
+        }
+        assertEquals("", rows.get(3).get("together"), "the one that cannot be applied");
+        assertEquals("accepted", rows.get(5).get("decision"));
+        assertEquals("", rows.get(5).get("together"), "accepted on its own");
+    }
+
     /** Turns are numbered from 1 as the Markdown numbers them, and a turn without cards has no row. */
     @Test
     void rowsAreNumberedByTheirTurn() {

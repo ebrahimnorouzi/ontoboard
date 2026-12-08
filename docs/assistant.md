@@ -138,7 +138,8 @@ saved conversations; **Save…** writes the one you see to a file of your choice
 Beside each conversation, a table of the same name ending in `.tsv` keeps its decisions, one row
 per suggestion: the turn and when it was asked, the model, your question, the kind of change (*Set
 the definition*, *Add an axiom*, …), the term, the old and new value or axiom, the model's reason,
-the reasoner's verdict, what you did and when, and the axioms the change adds and removes. It goes
+the reasoner's verdict, what you did and when, how many changes **Accept all** accepted with it
+(empty for one accepted on its own), and the axioms the change adds and removes. It goes
 where its conversation goes, kept private or released, and opens in a spreadsheet: tab-separated,
 UTF-8, a value with a tab, a line break or a quote in double quotes. A conversation saved before
 1.158.0 has no table.
@@ -206,6 +207,18 @@ identifier. A suggestion that uses a new term waits for it: its Accept asks you 
 term first. Rejecting a new term, or sending it back with **Revise…**, leaves the suggestions that
 need it nothing to apply, and each says why. If the identifier made from a name is one a term of
 the ontology already has, the card says so, and **Revise…** can ask for another name.
+
+An answer with two or more open suggestions has a bar above its cards. **Accept all** applies
+every open one as one change, so one **Edit > Undo** takes all of it back: each is checked once
+more against the ontology as it is now, the new terms are made together, and the suggestions that
+use them get their identifiers. It is all or nothing. If one no longer fits, its card says why,
+and nothing is applied. Two suggestions that cannot go in together, such as two definitions for
+one term in one language, or two that remove the same axiom, are named on the bar, and **Accept
+all** waits until you reject one. **Reject all** declines every open suggestion. When an answer
+changes the logic or adds terms in two or more suggestions, the reasoner also checks all of them
+together on one copy, and the bar shows what it found: "HermiT, on a copy with these 2 changes:
+Margherita becomes unsatisfiable." Two axioms can each be harmless alone and not together. The
+conversation's Markdown says what was accepted together and what the reasoner found.
 
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.

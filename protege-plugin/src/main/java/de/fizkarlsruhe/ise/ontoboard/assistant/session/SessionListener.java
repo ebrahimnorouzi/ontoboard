@@ -54,4 +54,11 @@ public interface SessionListener {
     /** What the reasoner says about a removal, checked on a copy in the background. */
     default void onProposalChecked(Proposal proposal, ProposalCheck.Check check) {
     }
+
+    /**
+     * What the reasoner says about an answer's open changes all together, checked on a copy as
+     * each card's are (N9, 1.158.0); also kept on the turn.
+     */
+    default void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
+    }
 }

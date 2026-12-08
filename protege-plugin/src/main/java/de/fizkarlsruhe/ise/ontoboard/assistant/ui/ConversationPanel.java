@@ -76,6 +76,10 @@ final class ConversationPanel extends JPanel implements Scrollable {
             if (turn.getError() != null) {
                 add(line(turn.getError()));
             }
+            if (!turn.getProposals().isEmpty()) {
+                // N9 (1.158.0): shown while two or more of them are open.
+                add(new AnswerBar(turn, actions));
+            }
             for (Proposal proposal : turn.getProposals()) {
                 add(new ProposalCard(proposal, checks.apply(proposal), actions));
             }
@@ -114,6 +118,9 @@ final class ConversationPanel extends JPanel implements Scrollable {
                 card.show(proposal);
             }
         }
+        for (AnswerBar bar : bars()) {
+            bar.refresh();
+        }
         changed(false);
     }
 
@@ -121,6 +128,16 @@ final class ConversationPanel extends JPanel implements Scrollable {
         for (ProposalCard card : cards()) {
             if (card.getProposal().getId() == proposal.getId()) {
                 card.setCheck(check);
+            }
+        }
+        changed(false);
+    }
+
+    /** What the reasoner found of an answer's changes together (N9): said on its bar. */
+    void togetherChecked(Turn turn) {
+        for (AnswerBar bar : bars()) {
+            if (bar.getTurn() == turn) {
+                bar.refresh();
             }
         }
         changed(false);
@@ -234,12 +251,26 @@ final class ConversationPanel extends JPanel implements Scrollable {
         return found;
     }
 
+    List<AnswerBar> bars() {
+        List<AnswerBar> found = new ArrayList<AnswerBar>();
+        for (Component child : getComponents()) {
+            if (child instanceof AnswerBar) {
+                found.add((AnswerBar) child);
+            }
+        }
+        return found;
+    }
+
     /** Everything the conversation says, in order. */
     String text() {
         StringBuilder out = new StringBuilder();
         for (Component child : getComponents()) {
             if (child instanceof Bubble) {
                 out.append(((Bubble) child).getText()).append('\n');
+            } else if (child instanceof AnswerBar) {
+                if (child.isVisible()) {
+                    out.append(((AnswerBar) child).text());
+                }
             } else if (child instanceof ProposalCard) {
                 out.append(((ProposalCard) child).text());
             } else if (child instanceof JTextArea) {

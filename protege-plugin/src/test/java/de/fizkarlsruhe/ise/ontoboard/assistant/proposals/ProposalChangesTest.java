@@ -681,4 +681,41 @@ class ProposalChangesTest {
         assertTrue(check.getUnsatisfiableAfter().isEmpty());
         assertTrue(check.isSolved(), check.describe());
     }
+
+    /**
+     * N9 (1.158.0): changes checked together as well as alone - Margherita under vegetarian pizza
+     * is fine, Margherita with a meat topping is fine, and the two together leave Margherita
+     * without instances.
+     */
+    @Test
+    void twoAxiomsSatisfiableAloneAreCheckedTogether() {
+        org.semanticweb.owlapi.model.OWLClass margherita =
+                factory.getOWLClass(MiniPizza.iri("Margherita"));
+        OWLAxiom vegetarian = factory.getOWLSubClassOfAxiom(margherita,
+                factory.getOWLClass(MiniPizza.iri("VegetarianPizza")));
+        OWLAxiom meat = factory.getOWLSubClassOfAxiom(margherita,
+                factory.getOWLObjectSomeValuesFrom(
+                        factory.getOWLObjectProperty(MiniPizza.iri("hasTopping")),
+                        factory.getOWLClass(MiniPizza.iri("MeatTopping"))));
+        org.semanticweb.owlapi.reasoner.OWLReasonerFactory hermit =
+                Reasoners.Choice.HERMIT.newFactory();
+        java.util.Set<OWLAxiom> axioms = ProposalCheck.snapshot(pizza);
+        ProposalCheck.Verdict before = ProposalCheck.before(axioms, hermit,
+                new ProposalCheck.Run());
+        for (OWLAxiom alone : java.util.Arrays.asList(vegetarian, meat)) {
+            ProposalCheck.Check check = ProposalCheck.after(axioms, before, hermit, null, alone,
+                    "HermiT", new ProposalCheck.Run());
+            assertTrue(check.isSafe(), check.describe());
+        }
+
+        ProposalCheck.Check together = ProposalCheck.after(axioms, before, hermit,
+                java.util.Collections.<OWLAxiom>emptySet(),
+                new java.util.HashSet<OWLAxiom>(java.util.Arrays.asList(vegetarian, meat)),
+                "HermiT", new ProposalCheck.Run()).about("these 2 changes");
+
+        assertEquals(java.util.Arrays.asList("Margherita"), together.getNewlyUnsatisfiable());
+        assertFalse(together.isSafe());
+        assertEquals("HermiT, on a copy with these 2 changes: Margherita becomes unsatisfiable.",
+                together.describe());
+    }
 }

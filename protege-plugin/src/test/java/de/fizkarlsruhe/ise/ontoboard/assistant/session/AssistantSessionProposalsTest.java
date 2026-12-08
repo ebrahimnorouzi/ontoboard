@@ -850,4 +850,246 @@ class AssistantSessionProposalsTest {
         assertTrue(session.turns().isEmpty());
         assertFalse(heard.notices.isEmpty());
     }
+
+    // ------------------------------------- N9: an answer's changes accepted together, one Undo
+
+    /** Three classes, a relation and a definition: one answer, five cards. */
+    private static final String BASES = block("action: add-class\nsubject: pizza base")
+            + block("action: add-class\nsubject: thin base\nparent: pizza base")
+            + block("action: add-class\nsubject: deep pan base\nparent: pizza base")
+            + block("action: add-relation\nsubject: has base")
+            + block("action: set\nsubject: thin base\nproperty: definition\n"
+                    + "value: A pizza base rolled thin.");
+
+    /** The term the ontology labels so; null when none is. */
+    private IRI labelled(String label) {
+        for (org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom assertion : pizza.getAxioms(
+                org.semanticweb.owlapi.model.AxiomType.ANNOTATION_ASSERTION)) {
+            if (assertion.getProperty().isLabel() && assertion.getSubject() instanceof IRI
+                    && assertion.getValue().asLiteral().isPresent()
+                    && assertion.getValue().asLiteral().get().getLiteral().equals(label)) {
+                return (IRI) assertion.getSubject();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * N9 (1.158.0): Accept all on an answer's open cards hands the applier one list - one
+     * applyChanges, so one Edit > Undo - and Protégé's own history, undoing it, leaves the
+     * ontology as it was.
+     */
+    @Test
+    void acceptAllAppliesOneListAndOneUndoTakesItAllBack() {
+        session.setTermMinting(TermMinting.fromNames());
+        org.semanticweb.owlapi.model.OWLOntologyManager manager = pizza.getOWLOntologyManager();
+        // As Protégé keeps its history: what the manager applied, one entry for each call.
+        org.protege.editor.owl.model.history.HistoryManagerImpl history =
+                new org.protege.editor.owl.model.history.HistoryManagerImpl(manager);
+        manager.addOntologyChangeListener(history::logChanges);
+        java.util.Set<OWLAxiom> before = new java.util.HashSet<OWLAxiom>(pizza.getAxioms());
+        answerWith(BASES);
+        Turn turn = session.turns().get(0);
+        for (Proposal card : turn.getProposals()) {
+            assertEquals(Proposal.Status.OFFERED, card.getStatus(), card + ": " + card.getProblem());
+        }
+
+        assertEquals(null, session.conflicts(turn));
+        assertEquals(null, session.acceptAll(turn));
+
+        assertEquals(1, applied.size(), "one list, so one Undo");
+        IRI base = labelled("pizza base");
+        IRI thin = labelled("thin base");
+        IRI deepPan = labelled("deep pan base");
+        IRI hasBase = labelled("has base");
+        assertTrue(base != null && thin != null && deepPan != null && hasBase != null,
+                pizza.getAxioms().toString());
+        assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(thin), factory.getOWLClass(base))));
+        assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(deepPan), factory.getOWLClass(base))));
+        assertTrue(pizza.containsObjectPropertyInSignature(hasBase));
+        assertTrue(pizza.getAnnotationAssertionAxioms(thin).stream().anyMatch(assertion ->
+                assertion.getProperty().getIRI().toString().endsWith("IAO_0000115")
+                        && assertion.getValue().asLiteral().get().getLiteral()
+                                .equals("A pizza base rolled thin.")),
+                pizza.getAnnotationAssertionAxioms(thin).toString());
+        long decided = turn.getProposals().get(0).getDecided();
+        for (Proposal card : turn.getProposals()) {
+            assertEquals(Proposal.Status.ACCEPTED, card.getStatus(), card.toString());
+            assertEquals(5, card.getTogether(), card.toString());
+            assertEquals(decided, card.getDecided(), "accepted at one moment: " + card);
+            assertFalse(ProposedTerms.isProposed(card.getSubjectIri()), card.toString());
+        }
+        assertEquals(1, history.getLoggedChanges().size(), "one Undo");
+
+        history.undo();
+
+        assertEquals(before, new java.util.HashSet<OWLAxiom>(pizza.getAxioms()));
+    }
+
+    /**
+     * N9: one card that no longer fits - its axiom gone since the answer - and Accept all applies
+     * nothing: it says which card and why, and that card cannot be applied.
+     */
+    @Test
+    void acceptAllAppliesNothingWhenOneNoLongerFits() {
+        OWLAxiom margherita = factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(MiniPizza.iri("Margherita")),
+                factory.getOWLClass(MiniPizza.iri("NamedPizza")));
+        answerWith(block(DEFINITION) + block("action: remove-axiom\naxiom: "
+                + AssistantRendering.render(pizza, margherita)));
+        Turn turn = session.turns().get(0);
+        assertEquals(Proposal.Status.OFFERED, turn.getProposals().get(1).getStatus(),
+                turn.getProposals().get(1).getProblem());
+        pizza.getOWLOntologyManager().removeAxiom(pizza, margherita);
+
+        String why = session.acceptAll(turn);
+
+        assertTrue(applied.isEmpty());
+        assertEquals("Nothing was applied: \"Remove an axiom\" no longer fits. The axiom is"
+                + " already gone from the ontology.", why);
+        assertEquals(Proposal.Status.OFFERED, turn.getProposals().get(0).getStatus());
+        assertEquals(Proposal.Status.INVALID, turn.getProposals().get(1).getStatus());
+        assertEquals("The axiom is already gone from the ontology.",
+                turn.getProposals().get(1).getProblem());
+    }
+
+    /** N9: two settings of one definition cannot go in together; Accept all says so. */
+    @Test
+    void twoSettingsOfOneAnnotationCannotBeAcceptedTogether() {
+        answerWith(block(DEFINITION) + block("action: set\nsubject: vegetarian pizza\n"
+                + "property: definition\nvalue: A pizza without meat or fish."));
+        Turn turn = session.turns().get(0);
+
+        String conflict = session.conflicts(turn);
+
+        assertEquals("Two of these set the definition of vegetarian pizza: reject one first.",
+                conflict);
+        assertEquals(conflict, session.acceptAll(turn));
+        assertTrue(applied.isEmpty());
+        for (Proposal card : turn.getProposals()) {
+            assertEquals(Proposal.Status.OFFERED, card.getStatus(), card.toString());
+        }
+    }
+
+    /**
+     * N9: the reasoner checks the answer as a whole as well as each card - two axioms, each
+     * harmless alone, leave Margherita without instances together.
+     */
+    @Test
+    void theWholeAnswerIsCheckedTogetherAsWellAsEachCard() {
+        session.setReasoner(Reasoners.Choice.HERMIT.newFactory(), "HermiT");
+        List<ProposalCheck.Check> together = new ArrayList<ProposalCheck.Check>();
+        session.addListener(new SessionListener() {
+            @Override
+            public void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
+                together.add(check);
+            }
+        });
+
+        answerWith(block("action: add-axiom\naxiom: Margherita SubClassOf 'vegetarian pizza'")
+                + block("action: add-axiom\naxiom: Margherita SubClassOf hasTopping some"
+                        + " MeatTopping"));
+
+        assertEquals(2, heard.checks.size());
+        for (ProposalCheck.Check alone : heard.checks) {
+            assertTrue(alone.isSafe(), alone.describe());
+        }
+        assertEquals(1, together.size());
+        assertEquals(Arrays.asList("Margherita"), together.get(0).getNewlyUnsatisfiable());
+        assertEquals("HermiT, on a copy with these 2 changes: Margherita becomes unsatisfiable.",
+                together.get(0).describe());
+        assertTrue(together.get(0) == session.turns().get(0).getTogetherCheck());
+    }
+
+    /**
+     * N9: every card that no longer fits says so after one Accept all, not one per press - a new
+     * class whose name a term took since, the change that uses that class, and a removal of an
+     * axiom already gone - and nothing is applied.
+     */
+    @Test
+    void acceptAllMarksEveryCardThatNoLongerFitsAtOnce() {
+        session.setTermMinting(TermMinting.fromNames());
+        OWLAxiom margherita = factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(MiniPizza.iri("Margherita")),
+                factory.getOWLClass(MiniPizza.iri("NamedPizza")));
+        answerWith(block(THIN_BASE) + block(USES_IT)
+                + block("action: remove-axiom\naxiom: " + AssistantRendering.render(pizza,
+                        margherita))
+                + block(DEFINITION));
+        Turn turn = session.turns().get(0);
+        for (Proposal card : turn.getProposals()) {
+            assertEquals(Proposal.Status.OFFERED, card.getStatus(), card + ": " + card.getProblem());
+        }
+        // Since the answer: a class named thin base, and the axiom gone.
+        IRI slim = MiniPizza.iri("SlimBase");
+        pizza.getOWLOntologyManager().addAxiom(pizza,
+                factory.getOWLDeclarationAxiom(factory.getOWLClass(slim)));
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), slim, factory.getOWLLiteral("thin base", "en")));
+        pizza.getOWLOntologyManager().removeAxiom(pizza, margherita);
+
+        String why = session.acceptAll(turn);
+
+        assertTrue(applied.isEmpty());
+        assertTrue(why.startsWith("Nothing was applied: \"Add the class thin base, under Pizza\""
+                + " no longer fits. 'thin base' already names"), why);
+        List<Proposal> cards = turn.getProposals();
+        assertEquals(Proposal.Status.INVALID, cards.get(0).getStatus());
+        assertEquals(Proposal.Status.INVALID, cards.get(1).getStatus());
+        assertEquals("It needs 'thin base', which this answer adds in a block that cannot be"
+                + " applied.", cards.get(1).getProblem());
+        assertEquals(Proposal.Status.INVALID, cards.get(2).getStatus());
+        assertEquals("The axiom is already gone from the ontology.", cards.get(2).getProblem());
+        assertEquals(Proposal.Status.OFFERED, cards.get(3).getStatus());
+    }
+
+    /**
+     * N9, found in Task 13: Accept all checks each identifier made from a name, as Accept does - one
+     * a term has already is refused, and nothing is applied.
+     */
+    @Test
+    void acceptAllRefusesAnIdentifierATermHasAlready() {
+        session.setTermMinting(TermMinting.fromNames());
+        IRI existing = MiniPizza.iri("ThinBase");
+        pizza.getOWLOntologyManager().addAxiom(pizza,
+                factory.getOWLDeclarationAxiom(factory.getOWLClass(existing)));
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), existing, factory.getOWLLiteral("slim base", "en")));
+        answerWith(block(THIN_BASE) + block(DEFINITION));
+        Turn turn = session.turns().get(0);
+
+        String why = session.acceptAll(turn);
+
+        assertTrue(applied.isEmpty());
+        String taken = "Its identifier would be <http://example.org/mini-pizza#ThinBase>, which a"
+                + " term of this ontology has already: Revise can ask for another name.";
+        assertEquals("Nothing was applied: \"Add the class thin base, under Pizza\" cannot be"
+                + " made. " + taken, why);
+        assertEquals(Proposal.Status.INVALID, turn.getProposals().get(0).getStatus());
+        assertEquals(taken, turn.getProposals().get(0).getProblem());
+        assertEquals(Proposal.Status.OFFERED, turn.getProposals().get(1).getStatus());
+    }
+
+    /** N9: a removal and a replacement of the same axiom cannot be accepted together. */
+    @Test
+    void twoChangesTakingAwayOneAxiomCannotBeAcceptedTogether() {
+        OWLAxiom margherita = factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(MiniPizza.iri("Margherita")),
+                factory.getOWLClass(MiniPizza.iri("NamedPizza")));
+        String shown = AssistantRendering.render(pizza, margherita);
+        answerWith(block("action: remove-axiom\naxiom: " + shown)
+                + block("action: replace-axiom\naxiom: " + shown
+                        + "\nwith: Margherita SubClassOf Pizza"));
+        Turn turn = session.turns().get(0);
+        for (Proposal card : turn.getProposals()) {
+            assertEquals(Proposal.Status.OFFERED, card.getStatus(), card + ": " + card.getProblem());
+        }
+
+        assertEquals("Two of these take away the same axiom, " + shown + ": reject one first.",
+                session.conflicts(turn));
+        assertEquals(session.conflicts(turn), session.acceptAll(turn));
+        assertTrue(applied.isEmpty());
+    }
 }

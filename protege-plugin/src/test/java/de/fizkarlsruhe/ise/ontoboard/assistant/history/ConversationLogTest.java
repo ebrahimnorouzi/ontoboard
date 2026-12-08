@@ -9,12 +9,15 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.robot.Reasoners;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
@@ -150,6 +153,42 @@ class ConversationLogTest {
         assertTrue(text.contains("- Add the class Cheese Topping: cannot be applied ('Cheese"
                 + " Topping' already names cheese topping"), text);
         assertTrue(!text.contains("adds: \n"), text);
+    }
+
+    /**
+     * N9 (1.158.0): changes accepted together are said so under the answer - how many, and one
+     * Undo - with what the reasoner found of them together.
+     */
+    @Test
+    void changesAcceptedTogetherAreSaidSo() throws IOException {
+        Turn turn = answered("Cheese.", "```ontoboard-proposal\naction: add\n"
+                + "subject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'cheese topping'\n```");
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> added =
+                new java.util.HashSet<org.semanticweb.owlapi.model.OWLAxiom>();
+        long decided = System.currentTimeMillis();
+        for (Proposal offered : new ArrayList<Proposal>(turn.getProposals())) {
+            added.addAll(de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges.added(
+                    offered, pizza.getOWLOntologyManager().getOWLDataFactory()));
+            turn.replaceProposal(offered.acceptedTogether(2, decided));
+        }
+        org.semanticweb.owlapi.reasoner.OWLReasonerFactory hermit =
+                Reasoners.Choice.HERMIT.newFactory();
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> axioms =
+                ProposalCheck.snapshot(pizza);
+        turn.setTogetherCheck(ProposalCheck.after(axioms, ProposalCheck.before(axioms, hermit,
+                new ProposalCheck.Run()), hermit,
+                Collections.<org.semanticweb.owlapi.model.OWLAxiom>emptySet(), added, "HermiT",
+                new ProposalCheck.Run()).about("these 2 changes"), 2);
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("\nAccepted together: 2 changes, one Undo.\n"), text);
+        assertTrue(text.contains("\nChecked together: HermiT, on a copy with these 2 changes: the"
+                + " ontology stays consistent, and no class becomes unsatisfiable.\n"), text);
     }
 
     /** Review 1.139.0 I1: the log says what was written, under the ontology's names. */

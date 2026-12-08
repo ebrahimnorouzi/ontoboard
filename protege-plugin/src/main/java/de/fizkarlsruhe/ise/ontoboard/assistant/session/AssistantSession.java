@@ -13,6 +13,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelCallException;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClients;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextBuilder;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.Problems;
@@ -27,8 +28,12 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -789,10 +794,7 @@ public final class AssistantSession {
             // Review I1: applied only as the card showed it. If the term changed meanwhile,
             // what Accept would replace is not what was struck through.
             if (!sameChange(now, ready)) {
-                String what = now.getProperty() == null ? "value"
-                        : now.getProperty().getWord();
-                update(turn, now.invalid("The term's " + what + " changed since this was"
-                        + " suggested; ask again to see a suggestion against it as it is now."));
+                update(turn, now.invalid(changedSince(now)));
                 return;
             }
         }
@@ -817,11 +819,9 @@ public final class AssistantSession {
                 notice("No identifier could be minted for " + name + ", so nothing was applied.");
                 return;
             }
-            // A name made into an identifier a term has already - ThinBase, labelled otherwise -
-            // would give that term another label, not make one.
-            if (!ontology.getEntitiesInSignature(iris.get(0), Imports.INCLUDED).isEmpty()) {
-                update(turn, now.invalid("Its identifier would be <" + iris.get(0) + ">, which a"
-                        + " term of this ontology has already: Revise can ask for another name."));
+            String taken = identifierTaken(ontology, iris.get(0));
+            if (taken != null) {
+                update(turn, now.invalid(taken));
                 return;
             }
             minted = Collections.singletonMap(ready.getSubjectIri(), iris.get(0));
@@ -861,6 +861,232 @@ public final class AssistantSession {
             update(turn, rejected);
             dropWhatNeeds(turn, rejected);
         }
+    }
+
+    /**
+     * Accepts an answer's open changes together (N9, 1.158.0): each checked again as Accept checks
+     * one, the new terms minted together, and every change handed to the applier as one list, so
+     * one Edit &gt; Undo takes all of it back. All or nothing: a change that no longer fits is
+     * marked so on its card, as are the changes that need a term it would have made, and nothing
+     * is applied.
+     *
+     * @return null when it was applied; else why nothing was, for the answer's bar
+     */
+    public String acceptAll(Turn turn) {
+        List<Proposal> open = open(turn);
+        if (open.size() < 2) {
+            return "Accept all is for two or more open changes; accept this one on its card.";
+        }
+        String conflict = conflicts(turn);
+        if (conflict != null) {
+            return conflict;
+        }
+        if (applier == null) {
+            return "This view cannot change the ontology; nothing was applied.";
+        }
+        OWLOntology ontology = access.ontology();
+        // The terms the answer adds are made in the same change: the others may use them.
+        Set<IRI> coming = new LinkedHashSet<IRI>();
+        List<Proposal> terms = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction().isNewTerm() && card.getSubjectIri() != null) {
+                coming.add(card.getSubjectIri());
+                terms.add(card);
+            }
+        }
+        List<Proposal> ready = new ArrayList<Proposal>();
+        List<Proposal> failed = new ArrayList<Proposal>();
+        String why = null;
+        for (Proposal card : open) {
+            Proposal checked = again(turn, ontology, card, coming);
+            if (checked.getStatus() == Proposal.Status.OFFERED) {
+                ready.add(checked);
+            } else {
+                if (why == null) {
+                    why = "Nothing was applied: \"" + card.describe() + "\" no longer fits. "
+                            + checked.getProblem();
+                }
+                failed.add(checked);
+            }
+        }
+        if (why != null) {
+            // Every card that no longer fits says so, not one per press.
+            for (Proposal card : failed) {
+                update(turn, card);
+                dropWhatNeeds(turn, card);
+            }
+            return why;
+        }
+        Map<IRI, IRI> minted = Collections.<IRI, IRI>emptyMap();
+        List<OWLOntologyChange> stamps = new ArrayList<OWLOntologyChange>();
+        if (!terms.isEmpty()) {
+            if (minting == null) {
+                return "This view cannot make new terms; nothing was applied.";
+            }
+            List<String> names = new ArrayList<String>();
+            List<EntityType<?>> types = new ArrayList<EntityType<?>>();
+            for (Proposal term : terms) {
+                names.add(ProposedTerms.spaced(term.getSubject()));
+                types.add(term.getAction() == Proposal.Action.ADD_RELATION
+                        ? EntityType.OBJECT_PROPERTY : EntityType.CLASS);
+            }
+            // Together, as the board mints several: no two the same, one range claimed once.
+            List<IRI> iris = minting.mint(ontology, names, types);
+            if (iris == null || iris.size() != names.size() || iris.contains(null)) {
+                return "No identifiers could be minted for " + String.join(", ", names)
+                        + ", so nothing was applied.";
+            }
+            minted = new LinkedHashMap<IRI, IRI>();
+            for (int i = 0; i < terms.size(); i++) {
+                String taken = identifierTaken(ontology, iris.get(i));
+                if (taken != null) {
+                    Proposal refused = terms.get(i).invalid(taken);
+                    update(turn, refused);
+                    dropWhatNeeds(turn, refused);
+                    return "Nothing was applied: \"" + terms.get(i).describe()
+                            + "\" cannot be made. " + taken;
+                }
+                minted.put(terms.get(i).getSubjectIri(), iris.get(i));
+            }
+            for (IRI iri : iris) {
+                stamps.addAll(minting.stamp(ontology, iri));
+            }
+        }
+        String by = provenance ? "OntoBoard assistant (" + turn.getModel() + ")" : null;
+        // Two cards making the same change - one axiom added twice - make it once.
+        Set<OWLOntologyChange> changes = new LinkedHashSet<OWLOntologyChange>();
+        for (Proposal card : ready) {
+            changes.addAll(ProposalChanges.build(ontology, card, by, minted));
+        }
+        changes.addAll(stamps);
+        applier.apply(new ArrayList<OWLOntologyChange>(changes));
+        OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        long decided = System.currentTimeMillis();
+        boolean logic = false;
+        for (Proposal card : ready) {
+            update(turn, card.mintedAs(minted, factory).acceptedTogether(ready.size(), decided));
+            logic |= card.getAction().isLogic();
+        }
+        ontologyChanged(logic);
+        if (logic && reasonerFactory != null && asking == null && !busy) {
+            List<ContextItem> stale = stale();
+            if (!stale.isEmpty()) {
+                askAgain(stale);
+            }
+        }
+        return null;
+    }
+
+    /** The person declined every open change of the answer (N9); each stays on its card, marked. */
+    public void rejectAll(Turn turn) {
+        for (Proposal card : open(turn)) {
+            update(turn, card.withStatus(Proposal.Status.REJECTED));
+        }
+    }
+
+    /**
+     * Why an answer's open changes cannot be accepted together, or null (N9, 1.158.0): two give
+     * one term's label or definition in one language, or one sets a value another adds to; or two
+     * take away the same axiom. Each could be accepted alone.
+     */
+    public String conflicts(Turn turn) {
+        Map<List<Object>, Proposal> writes = new HashMap<List<Object>, Proposal>();
+        Set<OWLAxiom> removing = new HashSet<OWLAxiom>();
+        for (Proposal card : open(turn)) {
+            Proposal.Action action = card.getAction();
+            if ((action == Proposal.Action.SET || action == Proposal.Action.ADD)
+                    && card.getProperty() != null) {
+                List<Object> key = Arrays.<Object>asList(card.getSubjectIri(),
+                        card.getPropertyIri(), card.getLanguage());
+                Proposal other = writes.get(key);
+                if (other != null && (replaces(card) || replaces(other))) {
+                    return "Two of these set the " + card.getProperty().getWord() + " of "
+                            + ProposedTerms.spaced(card.getSubject()) + ": reject one first.";
+                }
+                if (other == null || replaces(card)) {
+                    writes.put(key, card);
+                }
+            }
+            OWLAxiom removed = ProposalCheck.removed(card);
+            if (removed != null && !removing.add(removed)) {
+                return "Two of these take away the same axiom, "
+                        + AssistantRendering.render(access.ontology(), removed)
+                        + ": reject one first.";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A value that is the term's only one in its language once applied: a set, a label, a
+     * definition.
+     */
+    private static boolean replaces(Proposal card) {
+        return card.getAction() == Proposal.Action.SET
+                || card.getProperty() == Proposal.Property.LABEL
+                || card.getProperty() == Proposal.Property.DEFINITION;
+    }
+
+    /** The answer's cards still to decide: offered, each with an action. */
+    private static List<Proposal> open(Turn turn) {
+        List<Proposal> open = new ArrayList<Proposal>();
+        if (turn != null) {
+            for (Proposal card : turn.getProposals()) {
+                if (card.getStatus() == Proposal.Status.OFFERED && card.getAction() != null) {
+                    open.add(card);
+                }
+            }
+        }
+        return open;
+    }
+
+    /**
+     * A card of Accept all, checked again as Accept checks one (N9, 1.158.0), the terms in
+     * {@code coming} made in the same change: OFFERED and ready to apply, or INVALID and why.
+     */
+    private Proposal again(Turn turn, OWLOntology ontology, Proposal card, Set<IRI> coming) {
+        Set<IRI> missing = new LinkedHashSet<IRI>(ProposedTerms.usedBy(card));
+        missing.removeAll(coming);
+        if (!missing.isEmpty()) {
+            for (Proposal other : turn.getProposals()) {
+                if (other.getAction() != null && other.getAction().isNewTerm()
+                        && missing.contains(other.getSubjectIri())) {
+                    return card.invalid(whyNot(other));
+                }
+            }
+            return card.invalid("It needs a term this answer adds in a block that cannot be"
+                    + " applied.");
+        }
+        if (card.getAction().isLogic() || card.getAction().isNewTerm()) {
+            String why = ProposalValidator.stillFits(ontology, card, coming);
+            return why == null ? card : card.invalid(why);
+        }
+        if (coming.contains(card.getSubjectIri())) {
+            // About a term made in this change: nothing of it can have changed meanwhile.
+            return card;
+        }
+        Proposal ready = ProposalValidator.validate(ontology, card);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            return ready;
+        }
+        return sameChange(card, ready) ? ready : card.invalid(changedSince(card));
+    }
+
+    /** Review I1: what Accept would replace is not what the card struck through. */
+    private static String changedSince(Proposal card) {
+        String what = card.getProperty() == null ? "value" : card.getProperty().getWord();
+        return "The term's " + what + " changed since this was suggested; ask again to see a"
+                + " suggestion against it as it is now.";
+    }
+
+    /**
+     * A name made into an identifier a term has already - ThinBase, labelled otherwise - would
+     * give that term another label, not make one (C1). Null when the identifier is free.
+     */
+    private static String identifierTaken(OWLOntology ontology, IRI iri) {
+        return ontology.getEntitiesInSignature(iri, Imports.INCLUDED).isEmpty() ? null
+                : "Its identifier would be <" + iri + ">, which a term of this ontology has"
+                        + " already: Revise can ask for another name.";
     }
 
     /**
@@ -1003,30 +1229,65 @@ public final class AssistantSession {
     /**
      * Each offered change to the logic - a removal, an addition, a replacement - checked on
      * copies in the background. The snapshot is taken here, on the editor's thread, where the
-     * ontology may be read; the ontology as it is is reasoned once for all of them.
+     * ontology may be read; the ontology as it is is reasoned once for all of them. An answer
+     * with two or more changes to the logic or new terms is also checked as a whole, every open
+     * change on one copy, as Accept all would apply them (N9, 1.158.0): two axioms each harmless
+     * alone may not be together.
+     *
+     * @return how many checks were started: the cards', and the whole answer's
      */
     private int check(List<Proposal> proposals, final Turn turn) {
         if (reasonerFactory == null) {
             return 0;
         }
         List<Proposal> logic = new ArrayList<Proposal>();
+        List<Proposal> open = new ArrayList<Proposal>();
+        int changesLogic = 0;
         for (Proposal proposal : proposals) {
-            if (proposal.getAction() != null && proposal.getAction().isLogic()
-                    && proposal.getStatus() == Proposal.Status.OFFERED) {
+            if (proposal.getAction() == null
+                    || proposal.getStatus() != Proposal.Status.OFFERED) {
+                continue;
+            }
+            open.add(proposal);
+            if (proposal.getAction().isLogic()) {
                 logic.add(proposal);
             }
+            if (proposal.getAction().isLogic() || proposal.getAction().isNewTerm()) {
+                changesLogic++;
+            }
         }
-        if (logic.isEmpty()) {
+        final boolean whole = changesLogic >= 2;
+        if (logic.isEmpty() && !whole) {
             return 0;
         }
         final OWLReasonerFactory factory = reasonerFactory;
         final String name = reasonerName.isEmpty() ? "the reasoner" : reasonerName;
         final Set<OWLAxiom> snapshot = ProposalCheck.snapshot(access.ontology());
+        // Every open change, as Accept all builds them: the new terms under their provisional
+        // IRIs, which name nothing else.
+        final Set<OWLAxiom> removedAll = new HashSet<OWLAxiom>();
+        final Set<OWLAxiom> addedAll = new HashSet<OWLAxiom>();
+        if (whole) {
+            OWLDataFactory df = access.ontology().getOWLOntologyManager().getOWLDataFactory();
+            for (Proposal proposal : open) {
+                OWLAxiom removed = ProposalCheck.removed(proposal);
+                if (removed != null) {
+                    removedAll.add(removed);
+                }
+                addedAll.addAll(ProposalChanges.added(proposal, df));
+            }
+        }
+        final int changes = open.size();
+        final String what = "these " + changes + " changes";
         final ProposalCheck.Run run = new ProposalCheck.Run();
         runs.add(run);
-        pendingChecks += logic.size();
-        status("Checking " + logic.size() + (logic.size() == 1 ? " proposal" : " proposals")
-                + " with " + name + "…", true);
+        pendingChecks += logic.size() + (whole ? 1 : 0);
+        String cards = logic.size() + (logic.size() == 1 ? " proposal" : " proposals");
+        status(!whole ? "Checking " + cards + " with " + name + "…"
+                : logic.isEmpty() ? "Checking the answer's " + changes + " changes together"
+                        + " with " + name + "…"
+                : "Checking " + cards + ", and all " + changes + " changes together, with "
+                        + name + "…", true);
         final List<Proposal> toCheck = new ArrayList<Proposal>(logic);
         Executor executor = checkExecutor != null ? checkExecutor : background;
         try {
@@ -1053,6 +1314,24 @@ public final class AssistantSession {
                     final ProposalCheck.Check verdict = check;
                     ui.execute(() -> checked(proposal, verdict, turn));
                 }
+                if (whole) {
+                    ProposalCheck.Check together;
+                    try {
+                        if (run.isCancelled()) {
+                            together = ProposalCheck.failed(name, "Stopped before it ran.");
+                        } else {
+                            if (before == null) {
+                                before = ProposalCheck.before(snapshot, factory, run);
+                            }
+                            together = ProposalCheck.after(snapshot, before, factory, removedAll,
+                                    addedAll, name, run);
+                        }
+                    } catch (Throwable failed) {
+                        together = ProposalCheck.failed(name, String.valueOf(failed));
+                    }
+                    final ProposalCheck.Check verdict = together.about(what);
+                    ui.execute(() -> togetherChecked(turn, verdict, changes));
+                }
                 ui.execute(() -> runs.remove(run));
             });
         } catch (RuntimeException refused) {
@@ -1061,8 +1340,27 @@ public final class AssistantSession {
                 checked(proposal, ProposalCheck.failed(name, "The check could not start: "
                         + refused), turn);
             }
+            if (whole) {
+                togetherChecked(turn, ProposalCheck.failed(name, "The check could not start: "
+                        + refused).about(what), changes);
+            }
         }
-        return logic.size();
+        return logic.size() + (whole ? 1 : 0);
+    }
+
+    /**
+     * What the reasoner found of the whole answer (N9): kept on the turn with how many changes it
+     * had, and told.
+     */
+    private void togetherChecked(Turn turn, ProposalCheck.Check check, int changes) {
+        turn.setTogetherCheck(check, changes);
+        for (SessionListener listener : listeners) {
+            listener.onTogetherChecked(turn, check);
+        }
+        pendingChecks--;
+        if (pendingChecks == 0 && !busy) {
+            status(done(turn), false);
+        }
     }
 
     private void checked(Proposal proposal, ProposalCheck.Check check, Turn turn) {
