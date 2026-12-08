@@ -51,7 +51,7 @@ class AssistantPanelTest {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Swing needs a display");
     }
 
-    private final class TestHost implements AssistantPanel.Host {
+    private class TestHost implements AssistantPanel.Host {
         @Override
         public List<TermLine> lines() {
             return TermLines.of(pizza, selected);
@@ -650,6 +650,71 @@ class AssistantPanelTest {
         });
 
         assertEquals(Arrays.asList("Accept all (off)", "Reject all", "says why"), seen);
+    }
+
+    /** A host whose window has a board, or not, and that records what is shown on it. */
+    private final class BoardHost extends TestHost {
+        final boolean board;
+        final List<String> shownOnBoard = new ArrayList<String>();
+        String refusal;
+
+        BoardHost(boolean board) {
+            this.board = board;
+        }
+
+        @Override
+        public boolean hasBoard() {
+            return board;
+        }
+
+        @Override
+        public String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+            shownOnBoard.add(turn.getMessage());
+            return refusal;
+        }
+    }
+
+    /**
+     * N10 (1.158.0): an answer's bar brings its changes back onto the board - "Show on the board",
+     * there while a board is open in the window - and says why when it cannot.
+     */
+    @Test
+    void showOnTheBoardHandsTheAnswersChangesToTheBoard() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: thin base\n"
+                + "parent: Pizza\n```\n```ontoboard-proposal\naction: add-axiom\naxiom: Margherita"
+                + " SubClassOf hasTopping some MeatTopping\n```";
+
+        List<String> seen = onEdt(() -> {
+            List<String> found = new ArrayList<String>();
+            for (boolean board : new boolean[] {false, true}) {
+                BoardHost host = new BoardHost(board);
+                AssistantPanel panel = new AssistantPanel(host);
+                AssistantSession session = session(Arrays.asList(reply));
+                panel.showSession(session);
+                session.send("Bases.");
+                ConversationPanel conversation = find(panel, ConversationPanel.class);
+                AbstractButton show = null;
+                for (AbstractButton button : buttons(conversation)) {
+                    if ("Show on the board".equals(button.getText())
+                            && shown(button, conversation)) {
+                        show = button;
+                    }
+                }
+                if (show == null) {
+                    found.add("no button");
+                    continue;
+                }
+                show.doClick();
+                found.add(String.valueOf(host.shownOnBoard));
+                host.refusal = "The board is closed.";
+                show.doClick();
+                found.add(conversation.text().contains("The board is closed.") ? "says why"
+                        : conversation.text());
+            }
+            return found;
+        });
+
+        assertEquals(Arrays.asList("no button", "[Bases.]", "says why"), seen);
     }
 
     /** 1.139.0 review M6: "Write as OWL…" while an answer was coming dropped the sentence. */

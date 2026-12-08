@@ -76,6 +76,30 @@ class CanvasFocusTest {
         assertEquals(100, strength(graph, "rest|1"), "full strength for its class");
     }
 
+    /**
+     * N10 (1.158.0): a disjointness the assistant proposes, or takes away, is what the preview is
+     * there to show; it waited for one of its classes to be selected, as the board's own do, and
+     * the bar counted a line nobody could see (review).
+     */
+    @Test
+    void aLineTheAssistantProposesOrTakesAwayDoesNotWaitForASelection() {
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                java.util.Arrays.asList(new CanvasNode(NS + "A", NodeKind.CLASS, "A"),
+                        new CanvasNode(NS + "B", NodeKind.CLASS, "B"),
+                        new CanvasNode(NS + "C", NodeKind.CLASS, "C")),
+                java.util.Arrays.asList(
+                        new CanvasEdge("disj|own", NS + "A", NS + "C", "", CanvasEdge.Kind.DISJOINT),
+                        new CanvasEdge("disj|new", NS + "A", NS + "B", "", CanvasEdge.Kind.DISJOINT)
+                                .asProposed(),
+                        new CanvasEdge("disj|gone", NS + "B", NS + "C", "",
+                                CanvasEdge.Kind.DISJOINT).asRemoved())), new CanvasLayout());
+
+        assertFalse(graph.isCellVisible(graph.getCellForId("disj|own")), "the board's own waits");
+        assertTrue(graph.isCellVisible(graph.getCellForId("disj|new")), "proposed: drawn");
+        assertTrue(graph.isCellVisible(graph.getCellForId("disj|gone")), "taken away: drawn, struck");
+    }
+
     /** "classification:Conce" over "pt" - a 160px box for every label - is not a label. */
     @Test
     void aBoxIsWideEnoughForItsLongestLine() {

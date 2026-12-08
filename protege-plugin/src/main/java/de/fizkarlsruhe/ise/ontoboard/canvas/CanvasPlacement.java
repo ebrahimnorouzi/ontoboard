@@ -87,4 +87,23 @@ public final class CanvasPlacement {
         }
         return true;
     }
+
+    /**
+     * The first free place under a box, as a subclass stands under its parent: indented, below
+     * it, and further down while that touches something (N10, 1.158.0). Null when nothing is free
+     * within 8,000 px.
+     */
+    public static java.awt.Point below(List<Rectangle> taken, Rectangle anchor, int width,
+            int height) {
+        int x = anchor.x + (int) de.fizkarlsruhe.ise.ontoboard.layout.HierarchyColumns.INDENT;
+        int y = anchor.y + anchor.height
+                + (int) de.fizkarlsruhe.ise.ontoboard.layout.HierarchyColumns.UNDER;
+        for (int step = 0; step < 400; step++) {
+            Rectangle slot = new Rectangle(x, y + step * 20, width, height);
+            if (isFree(taken, slot)) {
+                return slot.getLocation();
+            }
+        }
+        return null;
+    }
 }

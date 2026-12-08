@@ -220,6 +220,22 @@ together on one copy, and the bar shows what it found: "HermiT, on a copy with t
 Margherita becomes unsatisfiable." Two axioms can each be harmless alone and not together. The
 conversation's Markdown says what was accepted together and what the reasoner found.
 
+While the OntoBoard tab's board is open, the newest answer that adds classes or relations, or
+adds, removes or replaces axioms, is drawn on it before anything changes. New classes and lines
+are dashed in a colour of their own, a class whose rows change is drawn with them, and a line the
+answer would take away is faded, with "remove" on it. A new class stands under its parent, or
+under the class it is related to; a class the answer names that is not on the board comes onto it
+while the preview shows, at the end of the line the answer draws to it. A bar above the board
+says what is proposed - "The assistant proposes 3 classes and 4 lines, dashed." - with
+**Accept all**, **Reject all** and **Hide**; the board's key explains the dash. **Hide** leaves
+the board as it was, and the answer stays off it while you decide its suggestions in the column.
+Otherwise, decide a suggestion in the column and the board drops it; once none is open, the
+preview goes. An answer with two or more open suggestions has **Show on the board** on its bar,
+to draw it again or to draw an older answer instead. Only one answer is drawn at a time;
+switching to another ontology, or **Clear** in the column, takes it off. The preview is never
+part of the board: what the board saves, **Arrange** and an export to DOT leave it out, while a
+PNG or SVG exported as it shows has it dashed, as on screen.
+
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.
 

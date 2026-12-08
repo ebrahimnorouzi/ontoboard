@@ -89,6 +89,10 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     private final Map<OWLOntologyID, AssistantSession> sessions =
             new HashMap<OWLOntologyID, AssistantSession>();
+    /** By session: which of its answers the window's board draws (N10, 1.158.0). */
+    private final Map<AssistantSession, de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews>
+            previews = new java.util.IdentityHashMap<AssistantSession,
+                    de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews>();
     private ExecutorService background;
     /** Reasoner checks of proposed removals, apart from model calls (1.138.0, review I4). */
     private ExecutorService checker;
@@ -234,11 +238,18 @@ public class AssistantView extends AbstractOWLViewComponent {
         getOWLWorkspace().getOWLSelectionModel().removeListener(selectionListener);
         getOWLModelManager().removeListener(modelListener);
         getOWLModelManager().removeOntologyChangeListener(changeListener);
+        // The board's bar acts on this column's answers (N10): with the column gone, so is the
+        // preview.
+        AssistantSessions.Board board = AssistantSessions.boardOf(getOWLEditorKit());
+        if (board != null && !previews.isEmpty()) {
+            board.endPreview();
+        }
         AssistantSessions.unregister(getOWLEditorKit());
         for (AssistantSession session : sessions.values()) {
             session.stop();
         }
         sessions.clear();
+        previews.clear();
         if (background != null) {
             background.shutdownNow();
         }
@@ -308,6 +319,35 @@ public class AssistantView extends AbstractOWLViewComponent {
                             preferences.conversationSharing(folder.key())),
                     turn -> header(ontology, recorded, turn), this::knownKeys,
                     notice -> panel.onNotice(notice), problem -> panel.onNotice(problem));
+            // An answer's open changes drawn on the window's board (N10, 1.158.0) - only while
+            // this session's ontology is the one the board shows.
+            de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board =
+                    new de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews(
+                            () -> getOWLModelManager().getActiveOntology() == ontology
+                                    ? AssistantSessions.boardOf(getOWLEditorKit()) : null,
+                            new de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews
+                                    .Decisions() {
+                                @Override
+                                public void accept(
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                                proposal) {
+                                    recorded.accept(proposal);
+                                }
+
+                                @Override
+                                public String acceptAll(
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+                                    return recorded.acceptAll(turn);
+                                }
+
+                                @Override
+                                public void rejectAll(
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+                                    recorded.rejectAll(turn);
+                                }
+                            });
+            session.addListener(board);
+            previews.put(session, board);
             sessions.put(ontology.getOntologyID(), session);
             configure(session, ontology);
         }
@@ -704,6 +744,18 @@ public class AssistantView extends AbstractOWLViewComponent {
         @Override
         public void openSettings() {
             showSettings();
+        }
+
+        @Override
+        public boolean hasBoard() {
+            return AssistantSessions.boardOf(getOWLEditorKit()) != null;
+        }
+
+        @Override
+        public String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+            de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board =
+                    shown == null ? null : previews.get(shown);
+            return board == null ? "No board is open in this window." : board.show(turn);
         }
 
         @Override

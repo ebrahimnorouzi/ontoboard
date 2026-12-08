@@ -31,6 +31,8 @@ final class AnswerBar extends JPanel implements StackLayout.Measured {
     private final JLabel count = new JLabel();
     private final JButton acceptAll = new JButton("Accept all");
     private final JButton rejectAll = new JButton("Reject all");
+    /** Draws the answer's changes on the window's board instead of another's (N10, 1.158.0). */
+    private final JButton showOnBoard = new JButton("Show on the board");
     private final JTextArea note = ProposalCard.area();
     private final JTextArea problem = ProposalCard.area();
     private final JTextArea together = ProposalCard.area();
@@ -60,10 +62,18 @@ final class AnswerBar extends JPanel implements StackLayout.Measured {
             actions.rejectAll(turn);
             refresh();
         });
+        showOnBoard.setToolTipText("Draw this answer's changes on the board, dashed, before"
+                + " anything changes.");
+        showOnBoard.addActionListener(event -> {
+            refused = null;
+            refused = actions.showOnBoard(turn);
+            refresh();
+        });
         JPanel buttons = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 1));
         buttons.setOpaque(false);
         buttons.add(acceptAll);
         buttons.add(rejectAll);
+        buttons.add(showOnBoard);
         note.setText("One change: one Edit > Undo takes all of it back.");
         note.setForeground(Bubble.muted());
         problem.setForeground(ProposalCard.WARN);
@@ -82,12 +92,16 @@ final class AnswerBar extends JPanel implements StackLayout.Measured {
     /** Shown while two or more of the answer's changes are open; says what stands in the way. */
     void refresh() {
         int open = 0;
+        boolean drawn = false;
         for (Proposal card : turn.getProposals()) {
             if (card.getStatus() == Proposal.Status.OFFERED && card.getAction() != null) {
                 open++;
+                drawn |= card.getAction().isLogic() || card.getAction().isNewTerm();
             }
         }
         setVisible(open >= 2);
+        // Only for changes a board draws - to the logic, or new terms - and while one is open.
+        showOnBoard.setVisible(drawn && actions.canShowOnBoard(turn));
         count.setText(open + " changes in this answer");
         String conflict = open >= 2 ? actions.conflicts(turn) : null;
         acceptAll.setEnabled(conflict == null);

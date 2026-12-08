@@ -220,6 +220,16 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     /** What the board last drew, for an export that works from the model. */
     private Projection lastProjection;
 
+    /**
+     * An answer's open changes, drawn dashed over the board with a bar saying what they are, until
+     * they are accepted, rejected or hidden (N10, 1.158.0). Never in the board's membership, which
+     * is saved: a proposed class has no IRI until it is accepted.
+     */
+    private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon);
+
+    /** How the window's assistant reaches this board while the view is open (N10). */
+    private de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board assistantBoard;
+
     /** The two halves of the gesture mode, in a button group so exactly one is on. */
     private javax.swing.JToggleButton panButton;
     private javax.swing.JToggleButton selectButton;
@@ -429,6 +439,21 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         cards = new CardLayout();
         centre = new JPanel(cards);
         centre.add(buildBoardLayers(), "canvas");
+        // The window's assistant draws an answer's changes on this board (N10, 1.158.0); its
+        // session's listeners may call from elsewhere, so the board changes on its own thread.
+        assistantBoard = new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board() {
+            @Override
+            public void preview(de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardProposal proposal) {
+                onTheEventThread(() -> proposalOnTheBoard.show(proposal));
+            }
+
+            @Override
+            public void endPreview() {
+                onTheEventThread(proposalOnTheBoard::hide);
+            }
+        };
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(getOWLEditorKit(),
+                assistantBoard);
         centre.add(new StartPanel(this::openTheGuide,
                 () -> createEntityAt(EntityFactory.Kind.CLASS, 80, 80), this::runNewProjectWizard,
                 this::openExistingProject, null, this::showEverything), "start");
@@ -547,7 +572,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             // release. What that guard actually did was swallow the step for any second drag started
             // within 800ms of the first - move one node, immediately move another, press Ctrl+Z, and
             // both went back with no way to take back only the second.
-            if (!movingProgrammatically) {
+            // Only the assistant's new boxes moved: nothing of the board's is kept, so it is not
+            // the board arranged by hand, nor a step to undo (N10, 1.158.0 review).
+            Object[] moved = (Object[]) event.getProperty("cells");
+            boolean onlyThePreview = moved != null && moved.length > 0;
+            for (Object cell : moved == null ? new Object[0] : moved) {
+                onlyThePreview &= onlyThePreviews(cell);
+            }
+            if (!movingProgrammatically && !onlyThePreview) {
                 rememberBoard(mxEvent.CELLS_RESIZED.equals(event.getName())
                         ? "resizing things on the board" : "moving things on the board");
                 sayOnceThatMovesStayHere();
@@ -661,6 +693,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     @Override
     protected void disposeOWLView() {
+        if (assistantBoard != null) {
+            // Only this board: another opened in the window since is the one drawn on now.
+            de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.unregister(
+                    getOWLEditorKit(), assistantBoard);
+        }
         if (descriptionWatcher != null) {
             descriptionWatcher.stop();
         }
@@ -1876,13 +1913,16 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
             @Override
             public void doLayout() {
-                graphComponent.setBounds(0, 0, getWidth(), getHeight());
+                int margin = 12;
+                // What an answer proposes, in a strip along the top while it is drawn (N10,
+                // 1.158.0), and the board below it: drawn over the board, the bar hid its top row.
+                int top = proposalOnTheBoard.place(getWidth(), margin);
+                graphComponent.setBounds(0, top, getWidth(), Math.max(0, getHeight() - top));
                 // The window just changed size, so the slack a drag needs has too. Here rather
                 // than on a ComponentListener for the reason this class already documents: this
                 // runs before the first paint, so the board is draggable immediately instead of
                 // becoming draggable after the first resize.
                 giveTheBoardRoomToPan();
-                int margin = 12;
                 Dimension zoom = zoomCluster.getPreferredSize();
                 Dimension map = minimapPanel.getPreferredSize();
                 int right = getWidth() - margin;
@@ -1894,9 +1934,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // while they are open (1.155.0) - beside it they were 200px tall at 1024x768.
                 int panelBottom = bottom - zoom.height - 8
                         - (minimapPanel.isVisible() ? map.height + 8 : 0);
-                propertiesPanel.setBounds(right - propertiesPanel.getPreferredSize().width, margin,
-                        propertiesPanel.getPreferredSize().width,
-                        Math.max(120, panelBottom - margin));
+                propertiesPanel.setBounds(right - propertiesPanel.getPreferredSize().width,
+                        top + margin, propertiesPanel.getPreferredSize().width,
+                        Math.max(120, panelBottom - margin - top));
             }
 
             @Override
@@ -1908,6 +1948,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         layers.add(minimapPanel, javax.swing.JLayeredPane.PALETTE_LAYER);
         layers.add(zoomCluster, javax.swing.JLayeredPane.PALETTE_LAYER);
         layers.add(propertiesPanel, javax.swing.JLayeredPane.PALETTE_LAYER);
+        layers.add(proposalOnTheBoard.bar(), javax.swing.JLayeredPane.PALETTE_LAYER);
         return layers;
     }
 
@@ -5193,6 +5234,16 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             // pattern could be recognised by its terms gets its frame here.
             arrangeEverything(ontology, true, false);
         } else {
+            // Laid out without the assistant's preview, which is drawn again after (N10 review).
+            boolean previewing = proposalOnTheBoard.shown() != null;
+            if (previewing) {
+                arranging = true;
+                try {
+                    refresh();
+                } finally {
+                    arranging = false;
+                }
+            }
             movingProgrammatically = true;
             java.util.List<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Section> sections =
                     null;
@@ -5220,6 +5271,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
             }
             saveLayoutTo(layoutFile);
+            if (previewing) {
+                refresh();
+            }
         }
         // Fit afterwards, because even a well-shaped tree is bigger than the viewport: a corrected
         // 31-term hierarchy is 3694px wide, so on a 1200px panel the user saw six terms of thirty-one
@@ -5726,6 +5780,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         // "undo" would empty the board rather than restore it.
         history.clear();
         expansions.clear();
+        // An answer drawn on the board was about the ontology that was active (N10, 1.158.0).
+        proposalOnTheBoard.hide();
         if (!fillTheBoardIfNew()) {
             refresh();
         }
@@ -5832,8 +5888,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
 
         Drawing drawing = Drawing.from(effectiveLook());
-        Projection projection = drawBoard(getOWLModelManager().getActiveOntology(),
-                drawnMembers(getOWLModelManager().getActiveOntology()), showExpressions, drawing);
+        OWLOntology active = getOWLModelManager().getActiveOntology();
+        java.util.Set<String> members = drawnMembers(active);
+        Projection projection = drawBoard(active, members, showExpressions, drawing);
         if (!drawing.asBoxes) {
             dropEmptyPropertyFrames(layout.frames, projection);
         }
@@ -5853,8 +5910,18 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             projection = new Projection(relabelled, projection.getEdges());
         }
         // Kept because the DOT export needs the model rather than the rendered picture, and
-        // recomputing it at export time could disagree with what is on screen.
+        // recomputing it at export time could disagree with what is on screen. Without the
+        // assistant's preview: its provisional terms are not the ontology's (N10 review).
         lastProjection = projection;
+        // An answer's open changes over what the board draws, dashed (N10): a new class under its
+        // parent, a class they name brought on beside what they relate it to. Not while the board
+        // is arranged: its boxes are not the board's to lay out, and went on being laid out
+        // around after it went (review).
+        if (!arranging) {
+            projection = proposalOnTheBoard.over(active, members, showExpressions, drawing,
+                    projection);
+            graph.placeUnder(proposalOnTheBoard.anchors());
+        }
         boolean restyled = applyLook();
         graph.render(projection, layout);
         if (restyled) {
@@ -5937,6 +6004,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                             + " drawn straight and faded until you select a term."
                     : "Some lines could not be routed around the boxes and are drawn straight."
                             + " Select a term to bring its own lines forward.");
+        }
+    }
+
+    /** Runs this on Swing's thread: now when already on it, else as soon as it is free. */
+    private static void onTheEventThread(Runnable work) {
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            work.run();
+        } else {
+            javax.swing.SwingUtilities.invokeLater(work);
         }
     }
 
@@ -7087,9 +7163,18 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** Copies live cell geometry back into the layout so it survives the next save. */
     private void capturePositions() {
+        captureFrom(graph, layout, membership.asSet());
+    }
+
+    /**
+     * Copies where the board's boxes stand, and how big they are, into its layout: its members and
+     * the boxes the projection makes for them. Kept apart from the view so a test can capture a
+     * board it drew.
+     */
+    static void captureFrom(SchemaGraph graph, CanvasLayout layout, java.util.Set<String> members) {
         // The nodes the projection makes - restrictions, datatypes - as well as the terms: an
         // arrangement that placed them was otherwise undone by the next drawing.
-        java.util.Set<String> placed = membership.asSet();
+        java.util.Set<String> placed = new java.util.HashSet<String>(members);
         for (Object vertex : graph.getChildVertices(graph.getDefaultParent())) {
             String id = graph.getIdForCell(vertex);
             if (CanvasLayout.isDerived(id)) {
@@ -7110,13 +7195,41 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
                 com.mxgraph.model.mxGeometry geometry =
                         ((com.mxgraph.model.mxCell) cell).getGeometry();
-                return geometry == null ? null : new double[] {
+                if (geometry == null) {
+                    return null;
+                }
+                if (graph.isPreview(cell)) {
+                    // The assistant's preview is not the board's (N10, 1.158.0 review): a box it
+                    // adds is not kept, and one it changes - drawn bigger for the rows it would
+                    // have - keeps its own size, standing where it was put.
+                    CanvasLayout.NodeLayout stored = layout.nodes.get(id);
+                    return stored == null ? null : new double[] {
+                            geometry.getX(), geometry.getY(), stored.w, stored.h };
+                }
+                return new double[] {
                         geometry.getX(), geometry.getY(),
                         geometry.getWidth(), geometry.getHeight() };
             }
         });
-        // A label put somewhere holds while its line's ends stay; one moved, it goes (1.157.0).
-        de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.dropMoved(layout, graph.lineEnds());
+        // A label put somewhere holds while its line's ends stay; one moved, it goes (1.157.0). The
+        // ends of a line of a box the preview changes are where they were: the box is only drawn
+        // bigger for now (N10).
+        java.util.Map<String, double[]> ends = graph.lineEnds();
+        for (String line : graph.linesAtPreviewBoxes()) {
+            CanvasLayout.LabelLayout kept = layout.labels.get(line);
+            if (kept != null) {
+                ends.put(line, kept.ends);
+            }
+        }
+        de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.dropMoved(layout, ends);
+    }
+
+    /**
+     * Whether a box on the board is the assistant's preview and nothing of the board's (N10,
+     * 1.158.0): a box it adds. A box it changes is the board's, drawn bigger for now.
+     */
+    private boolean onlyThePreviews(Object cell) {
+        return graph.isPreview(cell) && layout.nodes.get(graph.getIdForCell(cell)) == null;
     }
 
     /**
@@ -7124,7 +7237,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * Undo takes it back.
      */
     private void keepLabel(String line, double x, double y) {
-        double[] ends = graph.endsOf(graph.getCellForId(line));
+        Object cell = graph.getCellForId(line);
+        // A line of the assistant's preview, or one it strikes, keeps no place: its label is the
+        // preview's (N10, 1.158.0 review).
+        double[] ends = graph.isPreview(cell) ? null : graph.endsOf(cell);
         if (ends == null) {
             return;
         }

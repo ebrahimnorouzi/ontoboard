@@ -88,6 +88,19 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         void saveConversation();
 
         void showWhatIsSent(String draft);
+
+        /** Whether the window has a board to draw an answer's changes on (N10, 1.158.0). */
+        default boolean hasBoard() {
+            return false;
+        }
+
+        /**
+         * Draws this answer's open changes on the window's board, instead of any other's (N10):
+         * null when drawn, else why not.
+         */
+        default String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+            return "No board is open in this window.";
+        }
     }
 
     /** A term offered when adding to the context by name: the person picks, nothing is guessed. */
@@ -213,6 +226,16 @@ public final class AssistantPanel extends JPanel implements SessionListener {
             @Override
             public String conflicts(Turn turn) {
                 return session == null ? null : session.conflicts(turn);
+            }
+
+            @Override
+            public boolean canShowOnBoard(Turn turn) {
+                return host.hasBoard();
+            }
+
+            @Override
+            public String showOnBoard(Turn turn) {
+                return host.showOnBoard(turn);
             }
         });
         needs = new NeedsBar(found -> {

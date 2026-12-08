@@ -437,4 +437,162 @@ class SchemaGraphTest {
         assertTrue(graph.isFullyRouted());
         assertNotNull(graph.routeOf(graph.getCellForId("rel|1")));
     }
+
+    /**
+     * N10 (1.158.0): what the assistant proposes is dashed in a colour nothing else on the board
+     * uses, and keeps its kind's style first, so a proposed subclass line still has its arrowhead;
+     * a line it takes away is dashed, faded and says "remove".
+     */
+    @Test
+    void proposedCellsAreDashedInTheProposalColour() {
+        String ink = SchemaStyles.PROPOSED_INK;
+        String base = "urn:ontoboard:proposed:1";
+        CanvasNode pizzaBase = new CanvasNode(base, NodeKind.CLASS, "pizza base");
+        String box = SchemaGraph.styleForTesting(pizzaBase.asProposed());
+        assertTrue(box.startsWith(SchemaStyles.CLASS + ";"), box);
+        assertTrue(box.contains(";dashed=1"), box);
+        assertTrue(box.contains(";strokeColor=" + ink), box);
+        assertTrue(box.contains("dashPattern=" + SchemaStyles.PROPOSED_DASH), box);
+        assertFalse(SchemaGraph.styleForTesting(pizzaBase).contains(ink));
+
+        CanvasEdge sub = new CanvasEdge("sub|" + base + "|" + PERSON, base, PERSON, "",
+                CanvasEdge.Kind.SUBCLASS);
+        String line = SchemaGraph.lineStyle(sub.asProposed());
+        assertTrue(line.startsWith(SchemaStyles.SUBCLASS + ";"), line);
+        assertTrue(line.contains(";strokeColor=" + ink), line);
+        assertTrue(line.contains(";dashed=1"), line);
+        assertTrue(line.contains("dashPattern=" + SchemaStyles.PROPOSED_DASH), line);
+        assertEquals(SchemaStyles.SUBCLASS, SchemaGraph.lineStyle(sub), "as it was, unproposed");
+        CanvasEdge knows = new CanvasEdge("rel|2", PERSON, AGENT, "∀ knows",
+                CanvasEdge.Kind.OBJECT_PROPERTY);
+        String struck = SchemaGraph.lineStyle(knows.asRemoved());
+        assertTrue(struck.startsWith(SchemaStyles.ONLY + ";"), struck);
+        assertTrue(struck.contains(";dashed=1"), struck);
+        // Faded by a tint, not by opacity, which the exported key reads as an imported term.
+        assertTrue(struck.contains(";strokeColor=" + SchemaStyles.REMOVED_INK), struck);
+        assertFalse(struck.contains("opacity="), struck);
+
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(PERSON, NodeKind.CLASS, "Person"),
+                        new CanvasNode(AGENT, NodeKind.CLASS, "Agent"), pizzaBase.asProposed()),
+                Arrays.asList(sub.asProposed(), knows.asRemoved())), new CanvasLayout());
+        assertTrue(graph.getModel().getStyle(graph.getCellForId(base)).contains(ink));
+        assertTrue(graph.getModel().getStyle(graph.getCellForId(sub.getId())).contains(ink));
+        assertEquals("remove: ∀ knows", graph.getModel().getValue(graph.getCellForId("rel|2")));
+        assertEquals("", graph.getModel().getValue(graph.getCellForId(sub.getId())));
+
+        for (java.util.Map.Entry<String, java.util.Map<String, Object>> named
+                : graph.getStylesheet().getStyles().entrySet()) {
+            if (!named.getKey().equals(SchemaStyles.PROPOSED)) {
+                for (Object value : named.getValue().values()) {
+                    assertFalse(ink.equalsIgnoreCase(String.valueOf(value)), named.getKey());
+                }
+            }
+        }
+        assertTrue(graph.getStylesheet().getStyles().containsKey(SchemaStyles.PROPOSED),
+                "the key's row has a style of its own, as every row has");
+        for (String colour : PrefixColours.palette()) {
+            assertFalse(ink.equalsIgnoreCase(colour), colour);
+            assertFalse(SchemaStyles.REMOVED_INK.equalsIgnoreCase(colour), colour);
+        }
+        assertFalse(ink.equalsIgnoreCase(SchemaStyles.UNSATISFIABLE_STROKE));
+    }
+
+    /**
+     * N10 (1.158.0 review): the board tells the preview's cells from its own - a box it adds or
+     * changes, a line it adds or strikes - so that none of it is kept: not a label put on one of its
+     * lines, not a drag of one of its boxes taken for the person arranging the board.
+     */
+    @Test
+    void theBoardTellsThePreviewsCellsFromItsOwn() {
+        String base = "urn:ontoboard:proposed:1";
+        CanvasEdge sub = new CanvasEdge("sub|" + base + "|" + PERSON, base, PERSON, "",
+                CanvasEdge.Kind.SUBCLASS);
+        CanvasEdge knows = new CanvasEdge("rel|2", PERSON, AGENT, "∀ knows",
+                CanvasEdge.Kind.OBJECT_PROPERTY);
+        CanvasEdge own = new CanvasEdge("sub|" + PERSON + "|" + AGENT, PERSON, AGENT, "",
+                CanvasEdge.Kind.SUBCLASS);
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(PERSON, NodeKind.CLASS, "Person").asProposed(),
+                        new CanvasNode(AGENT, NodeKind.CLASS, "Agent"),
+                        new CanvasNode(base, NodeKind.CLASS, "pizza base").asProposed()),
+                Arrays.asList(sub.asProposed(), knows.asRemoved(), own)), new CanvasLayout());
+
+        assertTrue(graph.isPreview(graph.getCellForId(base)), "a box it adds");
+        assertTrue(graph.isPreview(graph.getCellForId(PERSON)), "a box whose rows it changes");
+        assertTrue(graph.isPreview(graph.getCellForId(sub.getId())), "a line it adds");
+        assertTrue(graph.isPreview(graph.getCellForId("rel|2")), "a line it strikes");
+        assertFalse(graph.isPreview(graph.getCellForId(AGENT)));
+        assertFalse(graph.isPreview(graph.getCellForId(own.getId())));
+        assertFalse(graph.isPreview(null));
+    }
+
+    /**
+     * The board writes nothing on a sub-property line - the arrowhead says it - and so a line the
+     * assistant takes away said nothing either, where every other struck line says "remove"
+     * (N10, 1.158.0 review).
+     */
+    @Test
+    void aStruckSubPropertyLineSaysRemove() {
+        String p = "http://example.org/o#p";
+        String q = "http://example.org/o#q";
+        String r = "http://example.org/o#r";
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(p, NodeKind.OBJECT_PROPERTY, "p"),
+                        new CanvasNode(q, NodeKind.OBJECT_PROPERTY, "q"),
+                        new CanvasNode(r, NodeKind.OBJECT_PROPERTY, "r")),
+                Arrays.asList(new CanvasEdge("subprop|" + p + "|" + q, p, q, "rdfs:subPropertyOf",
+                        CanvasEdge.Kind.SUB_PROPERTY).asRemoved(),
+                        new CanvasEdge("subprop|" + q + "|" + r, q, r, "rdfs:subPropertyOf",
+                                CanvasEdge.Kind.SUB_PROPERTY))), new CanvasLayout());
+
+        assertEquals("remove", graph.convertValueToString(graph.getCellForId("subprop|" + p + "|" + q)));
+        assertEquals("", graph.convertValueToString(graph.getCellForId("subprop|" + q + "|" + r)),
+                "the board's own, as before");
+    }
+
+    /**
+     * N10 (1.158.0, from the board's picture): the board's own lines are dashed in reds too - "only"
+     * in plum, disjointness in red, a domain or range in tan - and beside a board's "only" line a
+     * proposed line read as one more of them. So a line the assistant adds or takes away is drawn
+     * heavier than any kind of line as well.
+     */
+    @Test
+    void aProposedOrStruckLineIsHeavierThanAnyKindOfLine() {
+        String base = "urn:ontoboard:proposed:1";
+        CanvasEdge sub = new CanvasEdge("sub|" + base + "|" + PERSON, base, PERSON, "",
+                CanvasEdge.Kind.SUBCLASS);
+        CanvasEdge knows = new CanvasEdge("rel|2", PERSON, AGENT, "∀ knows",
+                CanvasEdge.Kind.OBJECT_PROPERTY);
+        CanvasEdge only = new CanvasEdge("rel|3", AGENT, PERSON, "∀ knows",
+                CanvasEdge.Kind.OBJECT_PROPERTY);
+        SchemaGraph graph = new SchemaGraph();
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(PERSON, NodeKind.CLASS, "Person"),
+                        new CanvasNode(AGENT, NodeKind.CLASS, "Agent"),
+                        new CanvasNode(base, NodeKind.CLASS, "pizza base").asProposed()),
+                Arrays.asList(sub.asProposed(), knows.asRemoved(), only)), new CanvasLayout());
+
+        String width = com.mxgraph.util.mxConstants.STYLE_STROKEWIDTH;
+        float heaviest = 0;
+        for (String[] kind : BoardLook.LINES) {
+            heaviest = Math.max(heaviest, com.mxgraph.util.mxUtils.getFloat(
+                    graph.getStylesheet().getStyles().get(kind[0]), width, 1));
+        }
+        assertTrue(heaviest >= 1.6f, "the heaviest kind of line, " + heaviest);
+        for (String id : new String[] {sub.getId(), "rel|2"}) {
+            float drawn = com.mxgraph.util.mxUtils.getFloat(
+                    graph.getCellStyle(graph.getCellForId(id)), width, 1);
+            assertTrue(drawn >= heaviest + 0.8f, id + " is drawn " + drawn + " px wide, beside "
+                    + heaviest + " for the heaviest kind of line");
+        }
+        assertEquals(1.4f, com.mxgraph.util.mxUtils.getFloat(
+                graph.getCellStyle(graph.getCellForId("rel|3")), width, 1), 0.001f,
+                "the board's own \"only\" line, as it was");
+        assertTrue(graph.isPreview(graph.getCellForId(sub.getId())), "still told from the board's own");
+        assertTrue(graph.isPreview(graph.getCellForId("rel|2")), "still told from the board's own");
+    }
 }

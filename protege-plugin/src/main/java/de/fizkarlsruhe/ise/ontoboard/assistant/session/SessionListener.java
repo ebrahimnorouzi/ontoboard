@@ -61,4 +61,11 @@ public interface SessionListener {
      */
     default void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
     }
+
+    /**
+     * The conversation was forgotten: its turns, and their cards, are gone (N10, 1.158.0). A board
+     * drawing one of its answers takes it off.
+     */
+    default void onCleared() {
+    }
 }

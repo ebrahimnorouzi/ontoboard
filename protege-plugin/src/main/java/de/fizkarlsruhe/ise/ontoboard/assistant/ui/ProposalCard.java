@@ -53,6 +53,16 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
 
         /** Why the answer's open changes cannot be accepted together, or null. */
         String conflicts(Turn turn);
+
+        /** Whether a board is open to draw an answer's changes on (N10, 1.158.0). */
+        default boolean canShowOnBoard(Turn turn) {
+            return false;
+        }
+
+        /** Draws the answer's open changes on the board (N10): null when drawn, else why not. */
+        default String showOnBoard(Turn turn) {
+            return null;
+        }
     }
 
     private final Actions actions;

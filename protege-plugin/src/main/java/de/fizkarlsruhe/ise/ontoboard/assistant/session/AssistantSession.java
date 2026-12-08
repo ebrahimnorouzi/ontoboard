@@ -1435,13 +1435,19 @@ public final class AssistantSession {
         }
     }
 
-    /** Forgets the conversation; the session's cloud confirmation stands. */
+    /**
+     * Forgets the conversation; the session's cloud confirmation stands. The listeners hear it: a
+     * board drawing one of its answers takes it off (N10, 1.158.0).
+     */
     public void clear() {
         if (!busy) {
             turns.clear();
             proposalTurns.clear();
             checks.clear();
             lastMessage = null;
+            for (SessionListener listener : listeners) {
+                listener.onCleared();
+            }
         }
     }
 

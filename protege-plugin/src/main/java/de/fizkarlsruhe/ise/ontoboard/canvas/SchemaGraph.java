@@ -253,6 +253,54 @@ public class SchemaGraph extends mxGraph {
         fillByNamespace = fill;
     }
 
+    /** By box: the box it goes under when it first comes onto the board unplaced (N10). */
+    private Map<String, String> anchors = java.util.Collections.emptyMap();
+
+    /**
+     * Where boxes nothing has placed go when they first come onto the board: under the box named
+     * beside each, the first free place down from there (N10, 1.158.0) - a proposed class under its
+     * parent, a class brought on under the class it is related to. A box with no anchor, or whose
+     * anchor is not drawn, goes to the first free slot, as every unplaced box does. Kept for the
+     * drawings that follow, so a box placed before its anchor was drawn is placed by it next time.
+     */
+    public void placeUnder(Map<String, String> anchors) {
+        this.anchors = anchors == null ? java.util.Collections.<String, String>emptyMap()
+                : new HashMap<String, String>(anchors);
+    }
+
+    /** The boxes the assistant's preview changed or added at the last drawing (N10, 1.158.0). */
+    private Set<String> previewDrawn = new HashSet<String>();
+
+    /** Whether the projection carries the assistant's preview: a box or line it adds or strikes. */
+    private static boolean drawsAPreview(Projection projection) {
+        for (CanvasNode node : projection.getNodes()) {
+            if (node.isProposed()) {
+                return true;
+            }
+        }
+        for (CanvasEdge edge : projection.getEdges()) {
+            if (edge.isProposed() || edge.isRemoved()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A free place for a new box: under its anchor when it has one drawn (N10). */
+    private java.awt.Point placeFor(String id, java.util.List<java.awt.Rectangle> taken, int w,
+            int h) {
+        String anchor = anchors.get(id);
+        Object at = anchor == null ? null : cellsById.get(anchor);
+        com.mxgraph.model.mxGeometry box = at == null ? null : getModel().getGeometry(at);
+        if (box != null) {
+            java.awt.Point below = CanvasPlacement.below(taken, box.getRectangle(), w, h);
+            if (below != null) {
+                return below;
+            }
+        }
+        return CanvasPlacement.freeSlot(taken, w, h);
+    }
+
     /**
      * Draws the projection, changing only what changed.
      *
@@ -265,7 +313,13 @@ public class SchemaGraph extends mxGraph {
      */
     public void render(Projection projection, CanvasLayout layout) {
         keptLabels = layout.labels;
-        PrefixColours colours = new PrefixColours(layout.prefixColors, layout.prefixFills);
+        // While the assistant's preview is drawn, a namespace met for the first time is coloured
+        // as it would be and not kept: a new class's provisional IRI is a namespace of its own,
+        // and the board was saved with one for each (N10, 1.158.0 review).
+        boolean previewing = drawsAPreview(projection);
+        PrefixColours colours = new PrefixColours(previewing
+                ? new HashMap<String, String>(layout.prefixColors) : layout.prefixColors,
+                layout.prefixFills);
         // How faded an imported term is drawn: the look's, as installed (1.155.0).
         int importedOpacity = mxUtils.getInt(getStylesheet().getStyles().get(SchemaStyles.IMPORTED),
                 mxConstants.STYLE_OPACITY, SchemaStyles.IMPORTED_OPACITY);
@@ -399,6 +453,7 @@ public class SchemaGraph extends mxGraph {
                             (int) at.getWidth(), (int) at.getHeight()));
                 }
             }
+            Set<String> previewNow = new HashSet<String>();
             for (CanvasNode node : projection.getNodes()) {
                 CanvasLayout.NodeLayout stored = layout.nodes.get(node.getId());
                 String label = de.fizkarlsruhe.ise.ontoboard.model.Curies.displayLabel(
@@ -412,11 +467,25 @@ public class SchemaGraph extends mxGraph {
                     rowsById.put(node.getId(), rows);
                 }
                 Object cell = cellsById.get(node.getId());
+                if (node.isProposed()) {
+                    previewNow.add(node.getId());
+                }
+                // A box the assistant's preview changes, or changed at the last drawing: drawn
+                // from its own size, as big as its rows and name need if that is more, and that
+                // size not kept - the box is the board's, the rows are not yet (N10 review).
+                boolean previewed = stored != null && stored.w > 0 && stored.h > 0
+                        && (node.isProposed() || previewDrawn.contains(node.getId()));
                 if (cell != null) {
                     com.mxgraph.model.mxGeometry at = getModel().getGeometry(cell);
                     double w = stored != null && stored.w > 0 ? stored.w : at.getWidth();
                     double h = stored != null && stored.h > 0 ? stored.h : at.getHeight();
-                    if (!rows.equals(rowsWere)) {
+                    if (previewed) {
+                        if (!rows.isEmpty() || !label.equals(getModel().getValue(cell))) {
+                            double[] fits = fittedSize(label, style, rows);
+                            w = Math.max(w, fits[0]);
+                            h = Math.max(h, fits[1]);
+                        }
+                    } else if (!rows.equals(rowsWere)) {
                         // Rows came or went - a class's data properties drawn in its box, or not
                         // any more: the box takes the size they need, and keeps what it had been
                         // given beyond the size its rows needed before.
@@ -434,7 +503,9 @@ public class SchemaGraph extends mxGraph {
                         w = Math.max(w, fits[0]);
                         h = Math.max(h, fits[1]);
                     }
-                    keepTheSize(stored, w, h);
+                    if (!node.isProposed()) {
+                        keepTheSize(stored, w, h);
+                    }
                     boolean changed = stored == null
                             ? update(cell, label, style, at.getX(), at.getY(), w, h)
                             : update(cell, label, style, stored.x, stored.y, w, h);
@@ -449,7 +520,7 @@ public class SchemaGraph extends mxGraph {
                             : sized ? Math.max(stored.w, fitted[0]) : fitted[0];
                     double h = fitted == null ? stored.h
                             : sized ? Math.max(stored.h, fitted[1]) : fitted[1];
-                    if (sized) {
+                    if (sized && !node.isProposed()) {
                         keepTheSize(stored, w, h);
                     }
                     double x;
@@ -458,7 +529,7 @@ public class SchemaGraph extends mxGraph {
                         x = stored.x;
                         y = stored.y;
                     } else {
-                        java.awt.Point free = CanvasPlacement.freeSlot(taken, (int) w, (int) h);
+                        java.awt.Point free = placeFor(node.getId(), taken, (int) w, (int) h);
                         x = free.x;
                         y = free.y;
                         // Claimed before the next one is asked for, or they would all be offered
@@ -474,6 +545,7 @@ public class SchemaGraph extends mxGraph {
                     notedIds.add(node.getId());
                 }
             }
+            previewDrawn = previewNow;
 
             for (CanvasEdge edge : projection.getEdges()) {
                 Object source = cellsById.get(edge.getSourceId());
@@ -489,13 +561,14 @@ public class SchemaGraph extends mxGraph {
                     cellsById.remove(edge.getId());
                     cell = null;
                 }
+                String words = drawnLabel(edge);
                 if (cell == null) {
-                    cell = insertEdge(getDefaultParent(), edge.getId(), edge.getLabel(), source,
-                            target, style);
+                    cell = insertEdge(getDefaultParent(), edge.getId(), words, source, target,
+                            style);
                     cellsById.put(edge.getId(), cell);
                 } else {
-                    if (!edge.getLabel().equals(getModel().getValue(cell))) {
-                        getModel().setValue(cell, edge.getLabel());
+                    if (!words.equals(getModel().getValue(cell))) {
+                        getModel().setValue(cell, words);
                     }
                     if (!style.equals(getModel().getStyle(cell))) {
                         getModel().setStyle(cell, style);
@@ -1325,8 +1398,12 @@ public class SchemaGraph extends mxGraph {
             return text;
         }
         // The arrowhead says it, as a subclass's does; "rdfs:subPropertyOf" on each line of a
-        // property hierarchy only sat on the boxes beside it.
-        return SchemaStyles.SUB_PROPERTY.equals(baseStyleOf(cell)) ? "" : brokenIntoLines(text);
+        // property hierarchy only sat on the boxes beside it. One the assistant takes away says
+        // so, as every struck line does (N10, 1.158.0 review).
+        if (SchemaStyles.SUB_PROPERTY.equals(baseStyleOf(cell))) {
+            return isStruck(cell) ? "remove" : "";
+        }
+        return brokenIntoLines(text);
     }
 
     /** The longest a line of an arrow's label gets, in characters, before it breaks at a space. */
@@ -1500,6 +1577,11 @@ public class SchemaGraph extends mxGraph {
      * between two properties, which waits only when they stand apart (1.135.1).
      */
     private boolean waitsForFocus(Object cell) {
+        // What the assistant proposes, or takes away, is what its preview is there to show, and the
+        // bar counts it (N10, 1.158.0 review).
+        if (isPreview(cell)) {
+            return false;
+        }
         String kind = baseStyleOf(cell);
         if (SchemaStyles.DOMAIN_RANGE.equals(kind)) {
             return !domainLinesDrawnAlways().contains(getIdForCell(cell));
@@ -1771,7 +1853,11 @@ public class SchemaGraph extends mxGraph {
         // modelling error visible only to somebody who knows which shade of blue to look for is
         // not visible.
         // Outlined by kind, the stylesheet's outline for the kind shows (1.157.0, H6).
-        String stroke = node.isUnsatisfiable() ? SchemaStyles.UNSATISFIABLE_STROKE
+        // What the assistant proposes takes the outline from everything else, as an unsatisfiable
+        // class takes it from the namespace: while the preview shows, that it is not yet stated is
+        // what matters about it (N10, 1.158.0).
+        String stroke = node.isProposed() ? SchemaStyles.PROPOSED_INK
+                : node.isUnsatisfiable() ? SchemaStyles.UNSATISFIABLE_STROKE
                 : outlineByNamespace ? colours.colourFor(node.getId()) : null;
         // Filled by namespace, each namespace's fill (1.157.0, H6). An unsatisfiable class is
         // filled as the key shows it, which the board did not do.
@@ -1792,7 +1878,61 @@ public class SchemaGraph extends mxGraph {
                         ? ";strokeWidth=" + SchemaStyles.NOTED_STROKE_WIDTH : "")
                 // Opacity for an imported term - the one channel the four above leave free, and the
                 // only one that also survives a PNG or SVG export.
-                + (node.isImported() ? ";opacity=" + importedOpacity : "");
+                + (node.isImported() ? ";opacity=" + importedOpacity : "")
+                + (node.isProposed() ? PROPOSED_DASH : "");
+    }
+
+    /**
+     * Whether this cell is the assistant's preview (N10, 1.158.0): a box it adds or changes, a line
+     * it adds or strikes - each drawn with the proposal's dash, which nothing else on the board
+     * carries in its own style.
+     */
+    public boolean isPreview(Object cell) {
+        String style = cell == null ? null : getModel().getStyle(cell);
+        return style != null && style.endsWith(PROPOSED_DASH);
+    }
+
+    /** Whether this is a line the assistant's preview strikes (N10, 1.158.0). */
+    private boolean isStruck(Object cell) {
+        String style = getModel().getStyle(cell);
+        return style != null && style.contains(";" + mxConstants.STYLE_STROKECOLOR + "="
+                + SchemaStyles.REMOVED_INK);
+    }
+
+    /**
+     * The lines with an end on a box of the assistant's preview (N10, 1.158.0): such a box is drawn
+     * bigger for the rows it would have, and its lines' ends with it, though nothing moved.
+     */
+    public java.util.Set<String> linesAtPreviewBoxes() {
+        Set<String> lines = new HashSet<String>();
+        for (Object cell : mxGraphModel.getChildCells(getModel(), getDefaultParent(), false, true)) {
+            String id = getIdForCell(cell);
+            if (id != null && (isPreview(getModel().getTerminal(cell, true))
+                    || isPreview(getModel().getTerminal(cell, false)))) {
+                lines.add(id);
+            }
+        }
+        return lines;
+    }
+
+    /** The proposal's dash, appended to a proposed box's or line's style (N10, 1.158.0). */
+    private static final String PROPOSED_DASH = ";" + mxConstants.STYLE_DASHED + "=1;"
+            + mxConstants.STYLE_DASH_PATTERN + "=" + SchemaStyles.PROPOSED_DASH;
+
+    /** A proposed or struck line's width: see {@link SchemaStyles#PROPOSED_LINE_WIDTH}. */
+    private static final String PROPOSED_WEIGHT = ";" + mxConstants.STYLE_STROKEWIDTH + "="
+            + SchemaStyles.PROPOSED_LINE_WIDTH;
+
+    /**
+     * What a line says on the board: a line the proposal takes away says so, before what it is
+     * (N10, 1.158.0). Not in the model, whose label decides the line's style - "∀ knows" is drawn
+     * as "only".
+     */
+    private static String drawnLabel(CanvasEdge edge) {
+        if (!edge.isRemoved()) {
+            return edge.getLabel();
+        }
+        return edge.getLabel().isEmpty() ? "remove" : "remove: " + edge.getLabel();
     }
 
     /**
@@ -1931,7 +2071,28 @@ public class SchemaGraph extends mxGraph {
         }
     }
 
+    /**
+     * A line's kind's style, and over it the proposal's colour and dash when the assistant
+     * proposes it - or a faded tint of the colour when its proposal takes the line away, its words
+     * in the full colour (N10, 1.158.0).
+     */
     private static String styleFor(CanvasEdge edge) {
+        // Heavier than any kind of line too: the board's own are dashed in reds as well. The dash
+        // stays last, which is how the board tells the preview's cells from its own.
+        if (edge.isProposed()) {
+            return kindStyleFor(edge) + ";" + mxConstants.STYLE_STROKECOLOR + "="
+                    + SchemaStyles.PROPOSED_INK + ";" + mxConstants.STYLE_FONTCOLOR + "="
+                    + SchemaStyles.PROPOSED_INK + PROPOSED_WEIGHT + PROPOSED_DASH;
+        }
+        if (edge.isRemoved()) {
+            return kindStyleFor(edge) + ";" + mxConstants.STYLE_STROKECOLOR + "="
+                    + SchemaStyles.REMOVED_INK + ";" + mxConstants.STYLE_FONTCOLOR + "="
+                    + SchemaStyles.PROPOSED_INK + PROPOSED_WEIGHT + PROPOSED_DASH;
+        }
+        return kindStyleFor(edge);
+    }
+
+    private static String kindStyleFor(CanvasEdge edge) {
         switch (edge.getKind()) {
             case SUBCLASS:        return SchemaStyles.SUBCLASS;
             case DATA_PROPERTY:   return SchemaStyles.DATA_PROPERTY;

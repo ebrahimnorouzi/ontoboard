@@ -183,6 +183,41 @@ class CanvasLegendTest {
     }
 
     /**
+     * N10 (1.158.0): the key names what the assistant proposes - a marker in the proposal's colour
+     * and dash - and an exported key lists it where a proposed box or line is drawn, and lists
+     * nothing else for it: a line the proposal takes away is no imported term.
+     */
+    @Test
+    void theKeyNamesWhatTheAssistantProposes() {
+        CanvasLegend.Entry proposed = null;
+        CanvasLegend.Entry imported = null;
+        for (CanvasLegend.Entry entry : CanvasLegend.entries()) {
+            if (SchemaStyles.PROPOSED.equals(entry.getStyleName())) {
+                proposed = entry;
+            } else if (SchemaStyles.IMPORTED.equals(entry.getStyleName())) {
+                imported = entry;
+            }
+        }
+        assertNotNull(proposed, "no row explains the dashed boxes and lines a proposal draws");
+        assertEquals(CanvasLegend.Form.MODIFIER, proposed.getForm());
+        assertTrue(proposed.getLabel().toLowerCase().startsWith("proposed"), proposed.getLabel());
+        assertEquals(SchemaStyles.PROPOSED_INK, proposed.getStroke());
+        assertEquals(SchemaStyles.PROPOSED_DASH, proposed.getDashPattern());
+        assertTrue(proposed.getMeaning().contains("until"), proposed.getMeaning());
+
+        de.fizkarlsruhe.ise.ontoboard.model.CanvasNode box =
+                new de.fizkarlsruhe.ise.ontoboard.model.CanvasNode("urn:ontoboard:proposed:1",
+                        NodeKind.CLASS, "thin base");
+        CanvasEdge line = new CanvasEdge("sub|a|b", "a", "b", "", CanvasEdge.Kind.SUBCLASS);
+        Set<String> noted = new HashSet<String>();
+        assertTrue(proposed.shownBy(SchemaGraph.styleForTesting(box.asProposed()), "x", noted));
+        assertTrue(proposed.shownBy(SchemaGraph.lineStyle(line.asProposed()), "y", noted));
+        assertTrue(proposed.shownBy(SchemaGraph.lineStyle(line.asRemoved()), "y", noted));
+        assertFalse(proposed.shownBy(SchemaGraph.styleForTesting(box), "x", noted));
+        assertFalse(imported.shownBy(SchemaGraph.lineStyle(line.asRemoved()), "y", noted));
+    }
+
+    /**
      * Each kind of row appears once, in one run.
      *
      * <p>{@code LegendPanel} emits a section heading whenever the form changes as it walks this list,

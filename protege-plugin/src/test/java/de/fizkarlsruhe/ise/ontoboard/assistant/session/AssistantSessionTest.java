@@ -104,6 +104,13 @@ class AssistantSessionTest {
         public void onContextChanged(List<ContextItem> items) {
             context = items;
         }
+
+        int cleared;
+
+        @Override
+        public void onCleared() {
+            cleared++;
+        }
     }
 
     private final OWLOntology pizza = MiniPizza.load();
@@ -361,6 +368,16 @@ class AssistantSessionTest {
 
         assertEquals(1, session.turns().size());
         assertEquals(1, confirmations.size());
+    }
+
+    /** A board drawing one of the answers hears it, and takes it off (N10, 1.158.0 review). */
+    @Test
+    void clearTellsTheListeners() {
+        session.send("q");
+
+        session.clear();
+
+        assertEquals(1, heard.cleared);
     }
 
     @Test
