@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.odk.ProjectScripts;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptRun;
 import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
@@ -16,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
@@ -315,6 +317,12 @@ class ProjectScriptsWindowTest {
                 Collections.<String>emptyList(), false);
         /** The answer to "stop it and close the window?". */
         volatile boolean stopping = true;
+        /** Whether there is an assistant to ask about a failed run (N13). */
+        volatile boolean withAssistant = true;
+        /** What it was asked: each question, and the chips it came with. */
+        final List<List<ContextItem>> askedChips =
+                Collections.synchronizedList(new ArrayList<List<ContextItem>>());
+        final List<String> questions = Collections.synchronizedList(new ArrayList<String>());
 
         /** A run, made in the test. */
         interface Running {
@@ -386,6 +394,22 @@ class ProjectScriptsWindowTest {
         @Override
         public void close() {
             closed++;
+        }
+
+        @Override
+        public ResultDialog.Asking assistant() {
+            if (!withAssistant) {
+                return null;
+            }
+            return (chips, question) -> {
+                askedChips.add(chips);
+                questions.add(question);
+            };
+        }
+
+        @Override
+        public Collection<String> keys() {
+            return Collections.<String>emptyList();
         }
 
         /** The words of a component: its labels' and its text areas' texts. */

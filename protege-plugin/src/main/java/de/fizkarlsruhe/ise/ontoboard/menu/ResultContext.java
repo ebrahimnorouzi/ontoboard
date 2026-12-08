@@ -127,6 +127,22 @@ public final class ResultContext {
         return chips;
     }
 
+    /**
+     * A refusal before anything ran (N13, 1.158.0) - a release's, DOSDP-Tools' offer - as a
+     * result's chip named after the question that said it ("Result: Cannot release"): what was
+     * refused and why, its keys taken out.
+     */
+    static List<ContextItem> ofRefusal(String title, String refusal, Collection<String> keys) {
+        StringBuilder text = new StringBuilder();
+        text.append("OntoBoard: ").append(cut(oneLine(title), LINE)).append('\n');
+        text.append("Status: refused before anything ran\n");
+        String why = KeyRedactor.redact(refusal == null ? "" : refusal, keys).trim();
+        text.append(cut(why, Math.max(1, CAP - text.length() - 1))).append('\n');
+        List<ContextItem> chips = new ArrayList<ContextItem>();
+        chips.add(ContextItem.result("Result: " + oneLine(title), text.toString()));
+        return chips;
+    }
+
     /** "Result: Build failed": the chip's title, as the dialog's title and status say it. */
     static String titleOf(OperationResult result) {
         String ended;
@@ -262,7 +278,7 @@ public final class ResultContext {
      * Every key OntoBoard knows now or knew before in this session, as the column redacts what it
      * writes; outside Protégé, where there are no preferences, the keys this session has seen.
      */
-    private static Collection<String> knownKeys() {
+    static Collection<String> knownKeys() {
         try {
             AssistantPreferences preferences = AssistantPreferences.load();
             return KeyRedactor.everKnown(preferences.connections(), System.getenv(),

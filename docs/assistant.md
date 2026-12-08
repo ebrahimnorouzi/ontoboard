@@ -177,6 +177,18 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   is asked again before the problem goes with another question.
 - **When the assistant needs more**, it says so instead of guessing, and OntoBoard offers
   **Add … and ask again** with the terms it found by exact name.
+- **Ask the assistant** is beside *Save report...* on every result that did not finish or finished
+  with warnings: a build, a release, the quality report, *Check this ontology*, a fix's own result
+  and the rest. The result goes to the column as one chip, *Result: Build failed*. It holds what the
+  dialog shows: the summary, the table's first rows and the log's last lines, at most 6,000
+  characters, with a line saying what was left out. Every key OntoBoard knows is taken out first.
+  The question is "Explain this result: what went wrong, why, and how to fix it". The dialog then
+  stays open but no longer blocks the rest of Protégé, so its Fix buttons can still be pressed. A
+  right-click on a row of its table, **Ask the assistant about this row**, sends that row, with its
+  term as a chip. The same button is on the release's refusals before anything runs, on the offer
+  to download DOSDP-Tools, and in *Project scripts* after a script fails, with its command and the
+  last lines of its output. With no model set up, or while an answer is still coming, the question
+  waits in the box.
 
 A plain question works too; any change the model writes comes as a card.
 

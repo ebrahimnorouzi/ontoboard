@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import de.fizkarlsruhe.ise.ontoboard.Counted;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
 import de.fizkarlsruhe.ise.ontoboard.odk.ProjectScripts;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptArguments;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptRun;
@@ -16,6 +17,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import javax.swing.AbstractButton;
@@ -114,6 +116,12 @@ final class ProjectScriptsWindow {
 
         /** Closes the window: its edits are saved or discarded by then. */
         void close();
+
+        /** The assistant, asked about a run that failed (N13); null where there is none. */
+        ResultDialog.Asking assistant();
+
+        /** The keys taken out of what the assistant is asked: every one OntoBoard knows. */
+        Collection<String> keys();
     }
 
     /** How a run ended, and what Protege read again after it (N44). */
@@ -167,6 +175,8 @@ final class ProjectScriptsWindow {
     private final JButton stop = new JButton("Stop");
     private final JButton newScript = new JButton("New script...");
     private final JToggleButton whyButton = new JToggleButton("Why scripts?");
+    /** After a run that failed, beside what the status line says of it (N13). */
+    private final JButton ask = new JButton(ResultDialog.ASK);
     private final JButton close = new JButton("Close");
     private final JPanel content = new JPanel(new BorderLayout(0, 8));
 
@@ -184,6 +194,10 @@ final class ProjectScriptsWindow {
     private ProcessRunner.Cancellation running;
     private boolean stopRequested;
     private String runName;
+    /** The command the run going on, or the last one, ran. */
+    private String runCommand;
+    /** The last run, as a result for the assistant, when it failed; else null (N13). */
+    private OperationResult failure;
     private long startedAt;
     /** Lines from the run's thread, not yet in the output: at most the last {@link #KEPT}. */
     private final ArrayDeque<String> pending = new ArrayDeque<String>();
@@ -266,6 +280,10 @@ final class ProjectScriptsWindow {
         });
         newScript.addActionListener(event -> newScript());
         whyButton.addActionListener(event -> showWhy(!whyPane.isVisible()));
+        ask.setToolTipText("Ask the assistant what went wrong and how to fix it, with the "
+                + "command and the output's last lines as a chip");
+        ask.setVisible(false);
+        ask.addActionListener(event -> askAboutTheRun());
         close.addActionListener(event -> {
             if (running != null) {
                 if (!actions.stopToClose(runName)) {
@@ -349,6 +367,10 @@ final class ProjectScriptsWindow {
 
     AbstractButton whyButton() {
         return whyButton;
+    }
+
+    AbstractButton askButton() {
+        return ask;
     }
 
     /** What the status line says. */
@@ -638,6 +660,9 @@ final class ProjectScriptsWindow {
         running = stopping;
         stopRequested = false;
         runName = name;
+        runCommand = plan.asCommandLine();
+        failure = null;
+        ask.setVisible(false);
         startedAt = System.currentTimeMillis();
         synchronized (pending) {
             pending.clear();
@@ -743,10 +768,12 @@ final class ProjectScriptsWindow {
         buttons();
         if (failed instanceof IOException) {
             say("Could not start " + name + ": " + failed.getMessage());
+            offer(name);
             return;
         }
         if (failed != null || ran == null) {
             say(name + " failed: " + (failed == null ? "no outcome." : failed.toString()));
+            offer(name);
             return;
         }
         ProcessRunner.Outcome outcome = ran.outcome();
@@ -766,9 +793,51 @@ final class ProjectScriptsWindow {
             said += " " + ran.readAgain();
         }
         say(said);
+        // Stopped by the person, it is not a failure to explain.
+        if (!outcome.isSuccess() && !outcome.wasCancelled()) {
+            offer(name);
+        }
         if (!ran.notRead().isEmpty() && !closed) {
             actions.tell("Not read again", String.join("\n\n", ran.notRead()));
         }
+    }
+
+    /**
+     * A run that failed, offered to the assistant (N13), where there is one: Ask the assistant
+     * beside the status line, which says how it ended.
+     */
+    private void offer(String name) {
+        if (closed || actions.assistant() == null) {
+            return;
+        }
+        failure = failedRun(name, said(), runCommand, output.getText());
+        ask.setEnabled(true);
+        ask.setVisible(true);
+        content.revalidate();
+        content.repaint();
+    }
+
+    /** Asks the assistant about the run that failed, once. */
+    private void askAboutTheRun() {
+        ResultDialog.Asking asking = actions.assistant();
+        if (asking == null || failure == null) {
+            return;
+        }
+        ask.setEnabled(false);
+        asking.ask(ResultContext.of(failure, actions.keys()), Questions.explainResult());
+    }
+
+    /**
+     * A run that failed, as a result for the assistant (N13): how it ended and the command it ran,
+     * then the output as the window shows it - of which its chip keeps the last lines.
+     */
+    static OperationResult failedRun(String name, String ended, String command, String output) {
+        OperationResult.Builder run = OperationResult.of("Project script " + name);
+        for (String line : output.split("\n")) {
+            run.note(line);
+        }
+        return run.failed(ended)
+                .summary(command == null ? ended : ended + "\nThe command: " + command).build();
     }
 
     /** A time as minutes and seconds: 0:07, 12:30. */
@@ -977,7 +1046,10 @@ final class ProjectScriptsWindow {
         JPanel below = new JPanel(new BorderLayout(0, 4));
         below.add(new JLabel("Output"), BorderLayout.NORTH);
         below.add(outputPane, BorderLayout.CENTER);
-        below.add(status, BorderLayout.SOUTH);
+        JPanel statusRow = new JPanel(new BorderLayout(8, 0));
+        statusRow.add(status, BorderLayout.CENTER);
+        statusRow.add(ask, BorderLayout.EAST);
+        below.add(statusRow, BorderLayout.SOUTH);
         below.setMinimumSize(new Dimension(0, 140));
         below.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
 

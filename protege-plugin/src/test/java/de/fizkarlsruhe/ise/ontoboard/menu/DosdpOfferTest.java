@@ -1,9 +1,13 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
 import de.fizkarlsruhe.ise.ontoboard.odk.DosdpTools;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -67,5 +71,34 @@ class DosdpOfferTest {
         assertEquals(WANTED, DosdpOffer.forRelease(WANTED));
         assertNull(DosdpOffer.forRelease("Docker is not running."));
         assertNull(DosdpOffer.forRelease(null));
+    }
+
+    /**
+     * N13 (1.158.0): beside the offer's buttons, "Ask the assistant" - pressed, it closes the
+     * offer, a no to the download, and asks about the refusal, without the licence's words.
+     */
+    @Test
+    void theOfferCanAskTheAssistantInstead() {
+        ResultDialogTest.Asked asked = new ResultDialogTest.Asked();
+        javax.swing.JOptionPane pane = DosdpOffer.offer(WANTED, "Cannot release", false, asked,
+                ResultDialogTest.NO_KEYS);
+
+        assertEquals(java.util.Arrays.asList(DosdpOffer.DOWNLOAD, "Ask the assistant", "Cancel"),
+                ResultDialogTest.optionTexts(pane));
+        javax.swing.AbstractButton ask = ResultDialogTest.option(pane, "Ask the assistant");
+        ask.doClick();
+        assertSame(ask, pane.getValue(), "pressed, it closes the offer");
+        assertEquals(1, asked.chips.size());
+        java.util.List<ContextItem> chips = asked.chips.get(0);
+        assertEquals(1, chips.size(), chips.toString());
+        assertEquals("Result: Cannot release", chips.get(0).getTitle());
+        assertTrue(chips.get(0).getText().contains(WANTED), chips.get(0).getText());
+        assertFalse(chips.get(0).getText().contains("MIT License"), chips.get(0).getText());
+        assertEquals(Questions.explainResult(), asked.questions.get(0));
+
+        javax.swing.JOptionPane without = DosdpOffer.offer(WANTED, "Cannot build", true, null,
+                ResultDialogTest.NO_KEYS);
+        assertEquals(java.util.Arrays.asList(DosdpOffer.DOWNLOAD, "Not now"),
+                ResultDialogTest.optionTexts(without), "with no assistant to ask, as before");
     }
 }

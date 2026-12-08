@@ -1,27 +1,46 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.SecondaryLoop;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import javax.swing.table.DefaultTableModel;
+import org.protege.editor.owl.model.OWLWorkspace;
 
 /**
  * Shows an {@link OperationResult}, and lets it be saved.
@@ -63,31 +82,196 @@ public final class ResultDialog {
     /** How wide a warning with a fix is set beside its button, in the panel's CSS pixels. */
     private static final int FIX_TEXT = 300;
 
+    /** The button that asks the assistant about a result that failed or warned (N13, 1.158.0). */
+    static final String ASK = "Ask the assistant";
+
+    /** The table's right-click that asks about the row it is on (N13). */
+    static final String ASK_ROW = "Ask the assistant about this row";
+
+    /** Marks a result dialog, which goes on modeless when it is asked about (N13). */
+    private static final String RESULT = "ontoboard.resultDialog";
+
+    /**
+     * Asks the assistant (N12, N13, 1.158.0): these chips added to the column's conversation, and
+     * the question asked with them.
+     */
+    interface Asking {
+        void ask(List<ContextItem> chips, String question);
+    }
+
     /** Shows {@code result}, blocking until dismissed. */
     public static void show(Component parent, OperationResult result) {
-        // A fix is applied over this dialog, and its own result is shown over it in turn.
-        final Component[] over = {parent};
-        JPanel content = buildContent(result, fixable -> apply(over[0], fixable),
-                TermLink.opener(parent));
+        show(parent, result, asker(parent), ResultContext::knownKeys);
+    }
 
+    /**
+     * As {@link #show(Component, OperationResult)}: {@code asking} asks the assistant about the
+     * result - null offers no asking - with {@code keys} taken out first. Asked about, the dialog
+     * goes on modeless, beside the column (N13); this still returns only once it is closed, as the
+     * callers that go on after it expect.
+     */
+    static void show(Component parent, OperationResult result, Asking asking,
+            Supplier<Collection<String>> keys) {
+        JOptionPane pane = pane(parent, result, asking, keys);
+        JDialog dialog = pane.createDialog(parent, "OntoBoard: " + result.getOperation());
+        dialog.getRootPane().putClientProperty(RESULT, Boolean.TRUE);
+        dialog.setVisible(true);
+        untilClosed(dialog);
+        dialog.dispose();
+    }
+
+    /**
+     * The dialog's pane: the result, and under it Save report... and Close - and before them, for
+     * a result that failed or warned where there is an assistant to ask, Ask the assistant (N13).
+     */
+    static JOptionPane pane(final Component parent, final OperationResult result,
+            final Asking asking, final Supplier<Collection<String>> keys) {
+        final Component[] shown = new Component[1];
+        // Asked from the dialog, it goes on modeless first: the column is used beside it, and its
+        // Fix buttons can still be pressed.
+        final Asking fromHere = asking == null ? null : (chips, question) -> {
+            modeless(shown[0]);
+            asking.ask(chips, question);
+        };
+        // A fix is applied over this dialog, and its own result is shown over it in turn - asked
+        // about as this one is.
+        JPanel content = buildContent(result,
+                fixable -> apply(over(shown[0], parent), fixable, asking, keys),
+                TermLink.opener(parent), fromHere, keys);
+        shown[0] = content;
+
+        List<Object> options = new ArrayList<Object>();
+        if (asks(result, fromHere)) {
+            final JButton ask = new JButton(ASK);
+            ask.setToolTipText("Ask the assistant what went wrong and how to fix it, with this "
+                    + "result as a chip. This stays open beside the assistant's column.");
+            ask.addActionListener(a -> {
+                ask.setEnabled(false);
+                ask.setToolTipText("Asked: the answer comes in the assistant's column");
+                fromHere.ask(ResultContext.of(result, keys.get()), Questions.explainResult());
+            });
+            options.add(ask);
+        }
         JButton save = new JButton("Save report...");
         save.setToolTipText("Write the summary, the table and the log to a file");
         save.addActionListener(a -> saveWithChooser(parent, result));
-
-        JOptionPane pane = new JOptionPane(content, JOptionPane.PLAIN_MESSAGE,
-                JOptionPane.DEFAULT_OPTION, null, new Object[] {save, "Close"}, "Close");
-        javax.swing.JDialog dialog = pane.createDialog(parent,
-                "OntoBoard: " + result.getOperation());
-        over[0] = dialog;
-        dialog.setVisible(true);
+        options.add(save);
+        options.add("Close");
+        return new JOptionPane(content, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION,
+                null, options.toArray(), "Close");
     }
 
-    /** Applies a fix off the dispatch thread, as every operation runs, and shows its result. */
-    private static void apply(final Component over, final OperationResult.Fixable fixable) {
+    /**
+     * "Ask the assistant" for a refusal before anything ran (N13, 1.158.0): pressed, it closes
+     * the question {@code pane} asks, as its other buttons do, and asks the column why - the
+     * refusal a chip named after the question, its keys taken out.
+     */
+    static JButton askAbout(final JOptionPane pane, final String title, final String refusal,
+            final Asking asking, final Supplier<Collection<String>> keys) {
+        final JButton ask = new JButton(ASK);
+        ask.setToolTipText("Ask the assistant why, and how to get past it");
+        ask.addActionListener(a -> {
+            pane.setValue(ask);
+            asking.ask(ResultContext.ofRefusal(title, refusal, keys.get()),
+                    Questions.explainResult());
+        });
+        return ask;
+    }
+
+    /**
+     * The assistant of the workspace {@code parent} is in (N12): its column brought forward -
+     * placed where it is not - and asked. Null where there is no workspace, and then nothing
+     * offers to ask.
+     */
+    static Asking asker(Component parent) {
+        Component found = parent instanceof OWLWorkspace || parent == null ? parent
+                : SwingUtilities.getAncestorOfClass(OWLWorkspace.class, parent);
+        if (!(found instanceof OWLWorkspace)) {
+            return null;
+        }
+        final OWLWorkspace workspace = (OWLWorkspace) found;
+        final Object kit = workspace.getOWLEditorKit();
+        return (chips, question) -> AssistantSessions.ask(kit, chips, question,
+                () -> AssistantMenuActions.showTheColumn(workspace, kit));
+    }
+
+    /** Whether a result is asked about (N13): one that failed or warned, with someone to ask. */
+    private static boolean asks(OperationResult result, Asking asking) {
+        return asking != null && result.getStatus() != OperationResult.Status.SUCCEEDED;
+    }
+
+    /** The window {@code part} is shown in; {@code otherwise} before it is shown. */
+    private static Component over(Component part, Component otherwise) {
+        Window window = part == null ? null : SwingUtilities.getWindowAncestor(part);
+        return window != null ? window : otherwise;
+    }
+
+    /**
+     * The dialog {@code part} is shown in, and each result dialog it is shown over - a fix's result
+     * is shown over the result it fixed - made modeless where modal (N13): hidden from the inside
+     * out, which ends their modal waits, then shown again at once from the outside in, where they
+     * were. Only result dialogs: they still wait until closed ({@link #untilClosed}), where another
+     * dialog's caller would go on as if it had been closed.
+     */
+    private static void modeless(Component part) {
+        List<Dialog> modal = new ArrayList<Dialog>();
+        Window at = part == null ? null : SwingUtilities.getWindowAncestor(part);
+        while (at instanceof JDialog && at.isVisible()
+                && Boolean.TRUE.equals(((JDialog) at).getRootPane().getClientProperty(RESULT))) {
+            if (((Dialog) at).getModalityType() != Dialog.ModalityType.MODELESS) {
+                modal.add((Dialog) at);
+            }
+            at = at.getOwner();
+        }
+        // Inside out: a dialog hidden first is not shown again with the one it is over.
+        for (Dialog dialog : modal) {
+            dialog.setVisible(false);
+        }
+        for (int i = modal.size() - 1; i >= 0; i--) {
+            modal.get(i).setModalityType(Dialog.ModalityType.MODELESS);
+            modal.get(i).setVisible(true);
+        }
+    }
+
+    /**
+     * Waits while the dialog is still open after its modal wait ended - asked about, it went on
+     * modeless (N13) - events going on meanwhile, so that showing it returns once it is closed.
+     */
+    private static void untilClosed(final Dialog dialog) {
+        if (!dialog.isVisible()) {
+            return;
+        }
+        final SecondaryLoop loop = Toolkit.getDefaultToolkit().getSystemEventQueue()
+                .createSecondaryLoop();
+        ComponentAdapter closed = new ComponentAdapter() {
+            @Override
+            public void componentHidden(ComponentEvent event) {
+                // Going modeless hid it for a moment: that event can come once it is open again.
+                if (!dialog.isVisible()) {
+                    loop.exit();
+                }
+            }
+        };
+        dialog.addComponentListener(closed);
+        try {
+            if (dialog.isVisible()) {
+                loop.enter();
+            }
+        } finally {
+            dialog.removeComponentListener(closed);
+        }
+    }
+
+    /**
+     * Applies a fix off the dispatch thread, as every operation runs, and shows its result, asked
+     * about as the result it fixed is (N13).
+     */
+    private static void apply(final Component over, final OperationResult.Fixable fixable,
+            final Asking asking, final Supplier<Collection<String>> keys) {
         BackgroundRun.execute(over, fixable.fix().label(), () -> fixable.fix().apply(),
                 applied -> {
                     if (applied != null) {
-                        show(over, applied);
+                        show(over, applied, asking, keys);
                     }
                 });
     }
@@ -122,6 +306,19 @@ public final class ResultDialog {
     static JPanel buildContent(OperationResult result,
             java.util.function.Consumer<OperationResult.Fixable> applying,
             java.util.function.Consumer<String> opening) {
+        return buildContent(result, applying, opening, null, null);
+    }
+
+    /**
+     * As {@link #buildContent(OperationResult, java.util.function.Consumer,
+     * java.util.function.Consumer)}; for a result that failed or warned, a right-click on a row
+     * of its table asks {@code asking} about that row (N13, 1.158.0), {@code keys} taken out
+     * first. Null asks nothing.
+     */
+    static JPanel buildContent(OperationResult result,
+            java.util.function.Consumer<OperationResult.Fixable> applying,
+            java.util.function.Consumer<String> opening, Asking asking,
+            Supplier<Collection<String>> keys) {
         JPanel content = new JPanel(new BorderLayout(0, 8));
         Component header = header(result, applying);
         // The dialog cannot be resized, so what the header takes the log loses - and what is
@@ -144,7 +341,8 @@ public final class ResultDialog {
         } else {
             content.add(header, BorderLayout.NORTH);
         }
-        content.add(body(result, opening), BorderLayout.CENTER);
+        content.add(body(result, opening, asks(result, asking) ? asking : null, keys),
+                BorderLayout.CENTER);
         content.setPreferredSize(new Dimension(width, Math.min(TALLEST,
                 Math.max(usual, Math.min(headerHeight, room) + 8 + LOG_KEEPS))));
         return content;
@@ -210,11 +408,12 @@ public final class ResultDialog {
     }
 
     private static Component body(OperationResult result,
-            java.util.function.Consumer<String> opening) {
+            java.util.function.Consumer<String> opening, Asking asking,
+            Supplier<Collection<String>> keys) {
         JTabbedPane tabs = new JTabbedPane();
         if (result.hasTable()) {
             tabs.addTab("Results (" + result.getRows().size() + ")",
-                    new JScrollPane(table(result, opening)));
+                    new JScrollPane(table(result, opening, asking, keys)));
         }
         // Always a log tab, even when empty: an absent tab leaves the user wondering whether
         // there was a log they are not being shown.
@@ -242,6 +441,17 @@ public final class ResultDialog {
      */
     static JTable table(final OperationResult result,
             final java.util.function.Consumer<String> opening) {
+        return table(result, opening, null, null);
+    }
+
+    /**
+     * As {@link #table(OperationResult, java.util.function.Consumer)}, a right-click on a row
+     * asking {@code asking} about it (N13, 1.158.0) - the row it is, however the table is sorted -
+     * with {@code keys} taken out; null asks nothing.
+     */
+    static JTable table(final OperationResult result,
+            final java.util.function.Consumer<String> opening, final Asking asking,
+            final Supplier<Collection<String>> keys) {
         List<String> columns = result.getColumns();
         DefaultTableModel model = new DefaultTableModel(
                 columns.toArray(new Object[0]), 0) {
@@ -281,8 +491,45 @@ public final class ResultDialog {
                         > getCellRect(row, column, false).width;
                 return cut && value != null ? value.toString() : null;
             }
+
+            /** A right-click asks about the row it is on (N13): that row is the one chosen. */
+            @Override
+            public java.awt.Point getPopupLocation(MouseEvent event) {
+                int row = event == null ? -1 : rowAtPoint(event.getPoint());
+                if (row >= 0) {
+                    setRowSelectionInterval(row, row);
+                }
+                return super.getPopupLocation(event);
+            }
         };
         table.setAutoCreateRowSorter(true);
+        if (asking != null) {
+            final JPopupMenu menu = new JPopupMenu();
+            final JMenuItem item = new JMenuItem(ASK_ROW);
+            item.addActionListener(a -> {
+                int view = table.getSelectedRow();
+                if (view >= 0) {
+                    asking.ask(ResultContext.ofRow(result, table.convertRowIndexToModel(view),
+                            keys.get()), Questions.explainRow());
+                }
+            });
+            menu.add(item);
+            menu.addPopupMenuListener(new PopupMenuListener() {
+                @Override
+                public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
+                    item.setEnabled(table.getSelectedRow() >= 0);
+                }
+
+                @Override
+                public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+                }
+
+                @Override
+                public void popupMenuCanceled(PopupMenuEvent event) {
+                }
+            });
+            table.setComponentPopupMenu(menu);
+        }
         table.setFillsViewportHeight(true);
         if (opening != null && hasATerm(result)) {
             table.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));

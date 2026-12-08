@@ -287,9 +287,7 @@ public class ReleaseAction extends OntoBoardAction {
         ProcessRunner.Runner real = ProcessRunner.real();
         OdkReleaseForm.Start start = OdkReleaseForm.start(editFile, declared, today, real);
         if (start.refusal() != null) {
-            javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                    wrapped(start.refusal()), "Cannot release",
-                    javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            refuse(start.refusal());
             return null;
         }
         String found = MakeRun.containerRuntime(real);
@@ -338,9 +336,7 @@ public class ReleaseAction extends OntoBoardAction {
                     cannot[0], cannot[1]);
         }
         if (route.refusal() != null) {
-            javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                    wrapped(route.refusal()), "Cannot release",
-                    javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            refuse(route.refusal());
             return null;
         }
         odkRoute = route;
@@ -400,6 +396,34 @@ public class ReleaseAction extends OntoBoardAction {
     }
 
     /** A long sentence as a message a dialog shows at a readable width. */
+    /** The title of a refusal before the release runs, and its chip's name (N13). */
+    private static final String CANNOT_RELEASE = "Cannot release";
+
+    /**
+     * A refusal before the release runs, as it always said it - and beside OK, where there is an
+     * assistant to ask, "Ask the assistant" (N13, 1.158.0): pressed, the refusal closes and the
+     * column is asked why, the refusal as a chip.
+     */
+    static javax.swing.JOptionPane refusal(String refusal, ResultDialog.Asking asking,
+            java.util.function.Supplier<java.util.Collection<String>> keys) {
+        javax.swing.JOptionPane pane = new javax.swing.JOptionPane(wrapped(refusal),
+                javax.swing.JOptionPane.INFORMATION_MESSAGE);
+        if (asking != null) {
+            pane.setOptions(new Object[] {ResultDialog.askAbout(pane, CANNOT_RELEASE, refusal,
+                    asking, keys), "OK"});
+            pane.setInitialValue("OK");
+        }
+        return pane;
+    }
+
+    /** Says a refusal before the release runs, over the workspace (N13: it can be asked about). */
+    private void refuse(String refusal) {
+        javax.swing.JDialog dialog = refusal(refusal, ResultDialog.asker(getOWLWorkspace()),
+                ResultContext::knownKeys).createDialog(getOWLWorkspace(), CANNOT_RELEASE);
+        dialog.setVisible(true);
+        dialog.dispose();
+    }
+
     static javax.swing.JComponent wrapped(String message) {
         javax.swing.JTextArea text = new javax.swing.JTextArea(message);
         text.setEditable(false);
