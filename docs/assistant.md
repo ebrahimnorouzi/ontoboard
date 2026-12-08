@@ -143,6 +143,14 @@ where its conversation goes, kept private or released, and opens in a spreadshee
 UTF-8, a value with a tab, a line break or a quote in double quotes. A conversation saved before
 1.158.0 has no table.
 
+History's first entry, **All conversations: the decisions**, sums the tables up when the tab
+opens: how many conversations were counted (your own kept private, and everyone's released), how
+many suggestions were accepted, rejected, sent back for a revision, could not be applied or were
+not decided, and the same counts by kind of change and by model. It names a conversation saved
+before 1.158.0 as not counted, and a table it could read only in part, with why. **Copy as TSV**
+copies every row of every table counted, each with its file and whether it is released, for a
+spreadsheet.
+
 ## Asking
 
 - **The term's lines.** Each label, definition and axiom of the selected term has a ✦ button:

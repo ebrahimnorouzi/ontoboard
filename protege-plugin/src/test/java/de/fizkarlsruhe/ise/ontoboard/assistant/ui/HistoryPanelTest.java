@@ -3,6 +3,8 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionSummary;
+import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionTable;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
 import java.awt.GraphicsEnvironment;
 import java.io.File;
@@ -59,13 +61,69 @@ class HistoryPanelTest {
             HistoryPanel panel = new HistoryPanel(() -> project);
             panel.reload();
             List<String> names = panel.listedNames();
-            panel.select(0);
+            panel.select(1);
             return new Object[] {names, panel.shownText()};
         });
 
-        assertEquals(Arrays.asList("2026-11-06-143012-claude.md", "2026-11-05-090000-ollama.md"),
-                seen[0]);
+        assertEquals(Arrays.asList(DecisionSummary.TITLE, "2026-11-06-143012-claude.md",
+                "2026-11-05-090000-ollama.md"), seen[0], "the summary first (C7, 1.158.0)");
         assertEquals("# newer conversation", seen[1]);
+    }
+
+    /** C7 (1.158.0): the decisions summed up come first, chosen when the tab opens. */
+    @Test
+    void theSummaryComesFirstAndIsChosen() throws Exception {
+        ProjectFolder project = ProjectFolder.of(new File(dir, "pizza-edit.owl"));
+        saved(project, "2026-12-05-100000-ollama", "accepted");
+
+        String shown = onEdt(() -> {
+            HistoryPanel panel = new HistoryPanel(() -> project);
+            panel.reload();
+            return panel.shownText();
+        });
+
+        assertTrue(shown.startsWith(DecisionSummary.TITLE), shown);
+        assertTrue(shown.contains("1 conversation counted"), shown);
+        assertTrue(shown.contains("1 proposal: 1 accepted."), shown);
+    }
+
+    /** C7 (1.158.0): Copy as TSV copies every row, each with its file, for a spreadsheet. */
+    @Test
+    void copyAsTsvCopiesEveryRowWithItsFile() throws Exception {
+        ProjectFolder project = ProjectFolder.of(new File(dir, "pizza-edit.owl"));
+        saved(project, "2026-12-05-100000-ollama", "accepted");
+        saved(project, "2026-12-05-110000-ollama", "rejected");
+        AtomicReference<String> copied = new AtomicReference<String>();
+
+        onEdt(() -> {
+            HistoryPanel panel = new HistoryPanel(() -> project);
+            panel.setClipboard(copied::set);
+            panel.reload();
+            panel.copyTsv();
+            return null;
+        });
+
+        List<java.util.Map<String, String>> rows = DecisionTable.read(copied.get());
+        assertEquals(2, rows.size(), copied.get());
+        assertEquals("2026-12-05-110000-ollama.tsv", rows.get(0).get("file"));
+        assertEquals("rejected", rows.get(0).get("decision"));
+        assertEquals("2026-12-05-100000-ollama.tsv", rows.get(1).get("file"));
+    }
+
+    /** A conversation kept private and its table with one decision. */
+    private static void saved(ProjectFolder project, String stem, String decision)
+            throws Exception {
+        File conversations = new File(project.getDirectory(), "conversations");
+        conversations.mkdirs();
+        Files.write(new File(conversations, stem + ".md").toPath(),
+                "# conversation".getBytes(StandardCharsets.UTF_8));
+        java.util.Map<String, String> row = new java.util.LinkedHashMap<String, String>();
+        row.put("turn", "1");
+        row.put("model", "ollama qwen2.5:7b");
+        row.put("kind", "Set the definition");
+        row.put("decision", decision);
+        Files.write(new File(conversations, stem + ".tsv").toPath(),
+                DecisionTable.text(Arrays.asList(row)).getBytes(StandardCharsets.UTF_8));
     }
 
     @Test

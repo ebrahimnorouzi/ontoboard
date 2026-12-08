@@ -120,7 +120,20 @@ public final class DecisionTable {
      * @throws IOException where a quoted value is never closed, naming the line it starts on
      */
     public static List<Map<String, String>> read(String text) throws IOException {
-        List<List<String>> records = records(text);
+        List<String> problems = new ArrayList<String>();
+        List<Map<String, String>> rows = read(text, problems);
+        if (!problems.isEmpty()) {
+            throw new IOException(problems.get(0));
+        }
+        return rows;
+    }
+
+    /**
+     * A table read as far as it goes (C7, 1.158.0, for History's summary): the rows before a
+     * quoted value that is never closed, and why it stops added to {@code problems}.
+     */
+    public static List<Map<String, String>> read(String text, List<String> problems) {
+        List<List<String>> records = records(text, problems);
         List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
         if (records.isEmpty()) {
             return rows;
@@ -139,7 +152,7 @@ public final class DecisionTable {
         return rows;
     }
 
-    private static List<List<String>> records(String text) throws IOException {
+    private static List<List<String>> records(String text, List<String> problems) {
         List<List<String>> records = new ArrayList<List<String>>();
         List<String> record = new ArrayList<String>();
         StringBuilder field = new StringBuilder();
@@ -192,8 +205,10 @@ public final class DecisionTable {
             i++;
         }
         if (quoted) {
-            throw new IOException("A quoted value starting on line " + quoteLine
+            // The record it is in is left out, and every one before it kept.
+            problems.add("A quoted value starting on line " + quoteLine
                     + " is never closed, so the table stops there");
+            return records;
         }
         if (field.length() > 0 || !record.isEmpty()) {
             record.add(field.toString());
