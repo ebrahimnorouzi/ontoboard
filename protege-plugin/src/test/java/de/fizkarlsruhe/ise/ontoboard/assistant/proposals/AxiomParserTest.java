@@ -357,6 +357,39 @@ class AxiomParserTest {
     }
 
     /**
+     * Protege shows a red triangle once anything has logged an error. The OWL API's own way to
+     * make this parser logs one each time, so an answer with an axiom looked like a failure
+     * (1.158.0).
+     */
+    @Test
+    void readingAnAxiomLogsNoError() {
+        // Off in logback-test.xml, for the managers the tests make.
+        ch.qos.logback.classic.Logger injector = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger("org.semanticweb.owlapi.utilities.Injector");
+        ch.qos.logback.classic.Level before = injector.getLevel();
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> seen =
+                new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi
+                        .ILoggingEvent>();
+        seen.setContext(injector.getLoggerContext());
+        seen.start();
+        injector.addAppender(seen);
+        injector.setLevel(ch.qos.logback.classic.Level.ERROR);
+        try {
+            assertNotNull(parse("Margherita SubClassOf hasTopping only VegetarianTopping")
+                    .getAxiom());
+        } finally {
+            injector.setLevel(before);
+            injector.detachAppender(seen);
+        }
+
+        List<String> logged = new ArrayList<String>();
+        for (ch.qos.logback.classic.spi.ILoggingEvent event : seen.list) {
+            logged.add(event.getFormattedMessage());
+        }
+        assertEquals(new ArrayList<String>(), logged);
+    }
+
+    /**
      * The contract that makes add and replace work: every axiom the assistant shows the model
      * parses back to itself, so an axiom the model copies is the axiom it saw.
      */

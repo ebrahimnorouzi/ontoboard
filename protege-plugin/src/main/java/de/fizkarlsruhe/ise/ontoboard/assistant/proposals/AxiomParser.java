@@ -4,8 +4,8 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.chat.NameResolver;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.expression.OWLEntityChecker;
+import org.semanticweb.owlapi.manchestersyntax.parser.ManchesterOWLSyntaxParserImpl;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAnnotationProperty;
 import org.semanticweb.owlapi.model.OWLAxiom;
@@ -19,6 +19,7 @@ import org.semanticweb.owlapi.model.OWLNaryClassAxiom;
 import org.semanticweb.owlapi.model.OWLNaryIndividualAxiom;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyLoaderConfiguration;
 import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.util.mansyntax.ManchesterOWLSyntaxParser;
 import org.semanticweb.owlapi.vocab.OWL2Datatype;
@@ -295,8 +296,14 @@ public final class AxiomParser {
                     "InverseOf", "SubPropertyOf", "Characteristics", "some", "only", "and", "or",
                     "not", "value", "min", "max", "exactly", "that", "inverse", "Self"));
 
+    /**
+     * The OWL API's parser, made here: OWLManager.createManchesterParser() finds no loader
+     * configuration to give it and logs that as an error each time, for which Protege shows its
+     * red triangle though nothing failed (1.158.0).
+     */
     private ManchesterOWLSyntaxParser parser(Checker checker, String text) {
-        ManchesterOWLSyntaxParser parser = OWLManager.createManchesterParser();
+        ManchesterOWLSyntaxParser parser = new ManchesterOWLSyntaxParserImpl(
+                OWLOntologyLoaderConfiguration::new, factory);
         parser.setDefaultOntology(ontology);
         parser.setOWLEntityChecker(checker);
         parser.setStringToParse(text);

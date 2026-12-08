@@ -14,7 +14,9 @@
     java.util.function.Supplier<OWLOntologyLoaderConfiguration>" at ERROR for every ontology
     manager made on a plain class path - some 1,500 lines a run, the same in every OWL API 4.5.x,
     and of no consequence: the manager is made and works. Inside Protege the OWL API is the host's
-    bundle and the line does not occur. Left on, it buries any real error in the run's log.
+    bundle and a manager does not log it. OWLManager.createManchesterParser() does there too, which
+    is why AxiomParser makes its parser itself (AxiomParserTest turns this logger on to see).
+    Left on, it buries any real error in the run's log.
 -->
 <configuration>
   <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
