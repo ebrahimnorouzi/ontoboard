@@ -1,7 +1,10 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.session;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
@@ -17,6 +20,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -628,6 +632,166 @@ class AssistantSessionProposalsTest {
         assertEquals(Proposal.Status.INVALID, axiom.getStatus());
         assertEquals("It needs 'thin base', which was sent back for revision.",
                 axiom.getProblem());
+    }
+
+    /**
+     * N11 (1.158.0): a new class renamed before anything is written is made under the new name,
+     * and so is what uses it; the record keeps what the answer called it however often it was
+     * renamed, and renamed back, nothing was edited.
+     */
+    @Test
+    void aNewClassRenamedBeforeAcceptingIsMadeUnderTheNewName() {
+        session.setTermMinting(TermMinting.fromNames());
+        answerWith(block(THIN_BASE) + block(USES_IT));
+        Proposal thin = heard.offered.get(0);
+
+        assertNull(session.rename(thin, "crust"));
+        assertNull(session.rename(thin, "thin crust"));
+        Proposal renamed = session.turns().get(0).getProposals().get(0);
+        assertEquals("thin crust", renamed.getSubject());
+        assertEquals("renamed from 'thin base'", renamed.getEdited());
+        assertEquals(Proposal.Status.OFFERED, renamed.getStatus());
+        assertTrue(applied.isEmpty(), "nothing is written");
+        assertEquals(4, heard.changed.size(), "each rename: the card, and the change using it");
+        assertNull(session.rename(thin, "thin base"));
+        assertNull(session.turns().get(0).getProposals().get(0).getEdited(),
+                "renamed back: nothing edited");
+        assertNull(session.rename(thin, "Crisp"));
+
+        assertNull(session.acceptAll(session.turns().get(0)));
+
+        IRI minted = MiniPizza.iri("Crisp");
+        assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(minted), factory.getOWLClass(MiniPizza.iri("Pizza")))));
+        assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), minted, factory.getOWLLiteral("Crisp", "en"))));
+        assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(minted), factory.getOWLObjectSomeValuesFrom(
+                        factory.getOWLObjectProperty(MiniPizza.iri("hasTopping")),
+                        factory.getOWLClass(MiniPizza.iri("CheeseTopping"))))));
+        assertEquals("renamed from 'thin base'",
+                session.turns().get(0).getProposals().get(0).getEdited());
+    }
+
+    /**
+     * N11: a name in use - a term of the ontology's, or another new term of the answer - no name,
+     * a change that adds no term, or one already decided: nothing is renamed, and why not is said.
+     */
+    @Test
+    void aNewClassIsNotRenamedToANameInUseNorOnceDecided() {
+        answerWith(block(THIN_BASE)
+                + block("action: add-class\nsubject: crispy base\nparent: Pizza")
+                + block(USES_IT));
+        List<Proposal> before = new ArrayList<Proposal>(session.turns().get(0).getProposals());
+        Proposal thin = before.get(0);
+
+        String taken = session.rename(thin, "cheese topping");
+        assertNotNull(taken);
+        assertTrue(taken.startsWith("'cheese topping' already names"), taken);
+        assertEquals("This answer adds 'crispy base' already.",
+                session.rename(thin, " Crispy  Base "));
+        assertEquals("A new name is needed.", session.rename(thin, "  "));
+        assertEquals("Only a new class or relation can be renamed.",
+                session.rename(before.get(2), "crust"));
+        assertEquals(before, new ArrayList<Proposal>(session.turns().get(0).getProposals()),
+                "nothing changed");
+        assertTrue(heard.changed.isEmpty());
+
+        session.reject(before.get(1));
+        assertEquals("Only an open change can be renamed: this one was rejected.",
+                session.rename(before.get(1), "deep base"));
+        assertTrue(applied.isEmpty());
+    }
+
+    /**
+     * N11 (review): a new term sent back for revision is not made from this answer - the revised
+     * one comes in the next - so its name is free for another new term of the answer.
+     */
+    @Test
+    void aNameSentBackForRevisionIsFreeToRenameTo() {
+        answerWith(block(THIN_BASE) + block("action: add-class\nsubject: crust\nparent: Pizza"));
+        List<Proposal> cards = session.turns().get(0).getProposals();
+        client.deltas = Arrays.asList("ok");
+        assertTrue(session.revise(cards.get(1), "call it a rim"));
+        assertEquals(Proposal.Status.REVISED,
+                session.turns().get(0).getProposals().get(1).getStatus());
+
+        assertNull(session.rename(cards.get(0), "crust"));
+        assertEquals("crust", session.turns().get(0).getProposals().get(0).getSubject());
+    }
+
+    /**
+     * N11 (review): a listener that fails when told of changes applied - a board that could not
+     * keep their boxes - does not undo the Accept: the card says accepted, and a second Accept
+     * writes nothing again.
+     */
+    @Test
+    void aListenerThatFailsWhenChangesAreAppliedLeavesTheCardsAccepted() {
+        session.addListener(new SessionListener() {
+            @Override
+            public void onApplied(Turn turn, List<Proposal> cards, Map<IRI, IRI> minted) {
+                throw new IllegalStateException("the board could not keep the boxes");
+            }
+        });
+        Proposal proposal = answerWith(block(DEFINITION));
+
+        assertDoesNotThrow(() -> {
+            session.accept(proposal);
+        });
+
+        assertEquals(1, applied.size());
+        assertEquals(Proposal.Status.ACCEPTED,
+                session.turns().get(0).getProposals().get(0).getStatus());
+        session.accept(proposal);
+        assertEquals(1, applied.size(), "accepted once");
+    }
+
+    /**
+     * N11 (review): the reasoner's verdict names a new class as its card does now - renamed while
+     * the check ran, or after it - not by the name the answer gave it, nor by the identifier it
+     * has until it is made.
+     */
+    @Test
+    void theReasonerNamesANewTermAsItsCardDoesNow() {
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(Reasoners.Choice.HERMIT.newFactory(), "HermiT");
+        session.setTermMinting(TermMinting.fromNames());
+        List<ProposalCheck.Check> together = new ArrayList<ProposalCheck.Check>();
+        session.addListener(new SessionListener() {
+            @Override
+            public void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
+                together.add(check);
+            }
+        });
+        answerWith(block(THIN_BASE) + block("action: add-axiom\naxiom: 'thin base' SubClassOf"
+                + " (hasTopping some MeatTopping) and (hasTopping only VegetarianTopping)"));
+        Turn turn = session.turns().get(0);
+        Proposal thin = turn.getProposals().get(0);
+        Proposal clash = turn.getProposals().get(1);
+        assertEquals(Proposal.Status.OFFERED, clash.getStatus(),
+                String.valueOf(clash.getProblem()));
+
+        assertNull(session.rename(thin, "crust"));
+        for (Runnable check : new ArrayList<Runnable>(queued)) {
+            check.run();
+        }
+
+        String alone = "HermiT, on a copy with this change: crust becomes unsatisfiable.";
+        String both = "HermiT, on a copy with these 2 changes: crust becomes unsatisfiable.";
+        assertEquals(alone, session.checkOf(clash).describe());
+        assertEquals(alone, heard.checks.get(heard.checks.size() - 1).describe());
+        assertEquals(both, turn.getTogetherCheck().describe());
+        assertEquals(both, together.get(together.size() - 1).describe());
+
+        assertNull(session.rename(thin, "pan base"));
+
+        assertEquals(alone.replace("crust", "pan base"), session.checkOf(clash).describe());
+        assertEquals(alone.replace("crust", "pan base"),
+                heard.checks.get(heard.checks.size() - 1).describe(), "told again");
+        assertEquals(both.replace("crust", "pan base"), turn.getTogetherCheck().describe());
+        assertEquals(both.replace("crust", "pan base"),
+                together.get(together.size() - 1).describe(), "told again");
     }
 
     /** C1: with no identifier to give - no ID range - nothing is written, and the card stays. */

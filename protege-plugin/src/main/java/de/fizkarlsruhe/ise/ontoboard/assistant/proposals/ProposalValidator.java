@@ -191,18 +191,26 @@ public final class ProposalValidator {
             parentIri = found.isOWLThing() ? null : found.getIRI();
         }
         final IRI provisional = ProposedTerms.iriOf(proposal);
-        String shown;
+        return proposal.newTerm(provisional, parentIri, shownTerm(ontology, relation, provisional,
+                parentIri, iri -> iri.equals(provisional) ? name : terms.name(iri)));
+    }
+
+    /**
+     * What a new term's card shows (C1, 1.158.0): the relation, the class, or the class under its
+     * parent, under the names the answer gives its new terms.
+     */
+    private static String shownTerm(OWLOntology ontology, boolean relation, IRI term, IRI parent,
+            java.util.function.Function<IRI, String> names) {
+        String name = names.apply(term);
         if (relation) {
-            shown = "ObjectProperty: " + AssistantRendering.name(name);
-        } else if (parentIri == null) {
-            shown = "Class: " + AssistantRendering.name(name);
-        } else {
-            OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
-            shown = AssistantRendering.render(ontology, factory.getOWLSubClassOfAxiom(
-                    factory.getOWLClass(provisional), factory.getOWLClass(parentIri)),
-                    iri -> iri.equals(provisional) ? name : terms.name(iri));
+            return "ObjectProperty: " + AssistantRendering.name(name);
         }
-        return proposal.newTerm(provisional, parentIri, shown);
+        if (parent == null) {
+            return "Class: " + AssistantRendering.name(name);
+        }
+        OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
+        return AssistantRendering.render(ontology, factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(term), factory.getOWLClass(parent)), names);
     }
 
     /**
@@ -349,6 +357,143 @@ public final class ProposalValidator {
         }
         return new ProposalValidator(ontology).alreadySays(added)
                 ? "The ontology already says this." : null;
+    }
+
+    /** A new term renamed before anything is written (N11, 1.158.0): the cards, or why not. */
+    public static final class Renaming {
+        private final String why;
+        private final List<Proposal> changed;
+
+        Renaming(String why, List<Proposal> changed) {
+            this.why = why;
+            this.changed = changed;
+        }
+
+        /** Why nothing was renamed; null when it was. */
+        public String getWhy() {
+            return why;
+        }
+
+        /** The cards renamed or shown with the new name, the renamed one first. */
+        public List<Proposal> getChanged() {
+            return changed;
+        }
+    }
+
+    /**
+     * A new term of an answer renamed before anything is written (N11, 1.158.0): its card under the
+     * new name, and every open card of the answer that uses the term shown with it - a class under
+     * it, an axiom naming it, a value about it. Refused for no name, a name in use - by a term of
+     * the ontology, or by another open new term of the answer - a change that adds no term, and
+     * one already decided. The name it has already changes nothing.
+     *
+     * @param answer the answer's cards as they are now
+     */
+    public static Renaming rename(OWLOntology ontology, List<Proposal> answer, Proposal card,
+            String name) {
+        Proposal now = card;
+        for (Proposal listed : answer) {
+            if (listed.getId() == card.getId()) {
+                now = listed;
+            }
+        }
+        Proposal.Action action = now.getAction();
+        if (action == null || !action.isNewTerm() || now.getSubjectIri() == null) {
+            return refused("Only a new class or relation can be renamed.");
+        }
+        if (now.getStatus() != Proposal.Status.OFFERED) {
+            return refused("Only an open change can be renamed: this one "
+                    + decided(now.getStatus()) + ".");
+        }
+        String spaced = ProposedTerms.spaced(name);
+        if (spaced.isEmpty()) {
+            return refused("A new name is needed.");
+        }
+        if (spaced.equals(ProposedTerms.spaced(now.getSubject()))) {
+            return new Renaming(null, Collections.<Proposal>emptyList());
+        }
+        IRI term = now.getSubjectIri();
+        String wanted = ProposedTerms.normal(spaced);
+        // Only an open new term holds its name: one sent back for revision is not made from this
+        // answer, the revised one coming in the next (review).
+        Set<IRI> open = new LinkedHashSet<IRI>();
+        for (Proposal listed : answer) {
+            if (listed.getStatus() == Proposal.Status.OFFERED && listed.getSubjectIri() != null) {
+                open.add(listed.getSubjectIri());
+            }
+        }
+        for (Map.Entry<IRI, String> other : ProposedTerms.of(answer).names().entrySet()) {
+            if (!other.getKey().equals(term) && open.contains(other.getKey())
+                    && ProposedTerms.normal(other.getValue()).equals(wanted)) {
+                return refused("This answer adds '" + other.getValue() + "' already.");
+            }
+        }
+        boolean relation = action == Proposal.Action.ADD_RELATION;
+        String taken = new ProposalValidator(ontology).taken(spaced,
+                relation ? "relation" : "class");
+        if (taken != null) {
+            return refused(taken);
+        }
+        // The answer's new terms under their names once this one has its new name.
+        List<Proposal> after = new ArrayList<Proposal>(answer.size());
+        for (Proposal listed : answer) {
+            after.add(listed.getId() == now.getId() ? now.renamedTo(spaced, null) : listed);
+        }
+        ProposedTerms terms = ProposedTerms.of(after);
+        List<Proposal> changed = new ArrayList<Proposal>();
+        changed.add(now.renamedTo(spaced, shownTerm(ontology, relation, term, now.getParentIri(),
+                terms::name)));
+        for (Proposal other : answer) {
+            if (other.getId() != now.getId() && other.getStatus() == Proposal.Status.OFFERED
+                    && ProposedTerms.usedBy(other).contains(term)) {
+                changed.add(reshown(ontology, other, term, spaced, terms));
+            }
+        }
+        return new Renaming(null, changed);
+    }
+
+    private static Renaming refused(String why) {
+        return new Renaming(why, Collections.<Proposal>emptyList());
+    }
+
+    /** What became of a change no longer open, as "this one ..." goes on. */
+    private static String decided(Proposal.Status status) {
+        switch (status) {
+            case ACCEPTED:
+                return "was accepted";
+            case REJECTED:
+                return "was rejected";
+            case REVISED:
+                return "was sent back for revision";
+            default:
+                return "cannot be applied";
+        }
+    }
+
+    /**
+     * A card of the answer that uses a renamed term, shown with the new name (N11, 1.158.0): as
+     * the parent it goes under, the term it is about, or in the axiom it adds.
+     */
+    private static Proposal reshown(OWLOntology ontology, Proposal card, IRI term, String name,
+            ProposedTerms terms) {
+        Proposal.Action action = card.getAction();
+        boolean itsOwn = action.isNewTerm();
+        String subject = !itsOwn && term.equals(card.getSubjectIri()) ? name : card.getSubject();
+        String parent = term.equals(card.getParentIri()) ? name : card.getParent();
+        String axiomShown = card.getShownAxiom();
+        String withShown = card.getShownWith();
+        List<String> notes = card.getNotes();
+        if (itsOwn) {
+            axiomShown = shownTerm(ontology, action == Proposal.Action.ADD_RELATION,
+                    card.getSubjectIri(), card.getParentIri(), terms::name);
+        } else if (card.getNewAxiom() != null && action == Proposal.Action.ADD_AXIOM) {
+            axiomShown = AssistantRendering.render(ontology, card.getNewAxiom(), terms::name);
+            notes = QuantifierNotes.of(ontology, card.getNewAxiom(), terms::name);
+        } else if (card.getNewAxiom() != null && action == Proposal.Action.REPLACE_AXIOM) {
+            withShown = AssistantRendering.render(ontology, card.getNewAxiom(), terms::name);
+            notes = QuantifierNotes.of(ontology, card.getNewAxiom(), terms::name);
+        }
+        return card.reshown(subject, parent, axiomShown, withShown, notes);
     }
 
     /** In the ontology or its imports, with or without annotations. */

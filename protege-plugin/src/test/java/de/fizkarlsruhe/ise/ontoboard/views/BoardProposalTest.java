@@ -9,32 +9,58 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.mxgraph.model.mxCell;
 import com.mxgraph.model.mxGeometry;
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
+import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
+import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionTable;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardProposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.AssistantSession;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.OntologyAccess;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.TermMinting;
 import de.fizkarlsruhe.ise.ontoboard.canvas.SchemaGraph;
 import de.fizkarlsruhe.ise.ontoboard.canvas.SchemaStyles;
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.model.Projection;
 import java.awt.Component;
 import java.awt.Container;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.Test;
+import org.semanticweb.owlapi.model.AddAxiom;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyChange;
+import org.semanticweb.owlapi.model.RemoveAxiom;
 
 /**
  * N10 (1.158.0): the board draws the newest answer's open changes over itself, names them on a
- * bar - Accept all, Reject all, Hide - and is as it was once hidden.
+ * bar - Accept all, Reject all, Hide - and is as it was once hidden. N11: a right-click on a box
+ * or line of it accepts, rejects, renames or sends back the change behind it, and what is
+ * accepted stays on the board where the preview drew it.
  */
 class BoardProposalTest {
 
@@ -43,23 +69,39 @@ class BoardProposalTest {
     private static final String MARGHERITA = MiniPizza.iri("Margherita").toString();
     private static final String MEAT = MiniPizza.iri("MeatTopping").toString();
 
+    private static final String THIN_BASE =
+            ProposalPreviewTest.block("action: add-class\nsubject: thin base\nparent: Pizza");
+    private static final String CRISPY_BASE =
+            ProposalPreviewTest.block("action: add-class\nsubject: crispy base\nparent: thin base");
+    private static final String CHEESE_ON_IT = ProposalPreviewTest.block(
+            "action: add-axiom\naxiom: 'thin base' SubClassOf hasTopping some CheeseTopping");
+    private static final String MEAT_ON_MARGHERITA = ProposalPreviewTest.block(
+            "action: add-axiom\naxiom: Margherita SubClassOf hasTopping some MeatTopping");
+
     /** A board as the view draws one: its members, the proposal over them, in a graph. */
     private static final class Board {
         final OWLOntology ontology = MiniPizza.load();
-        final Set<String> members = new HashSet<String>(Arrays.asList(PIZZA, NAMED, MARGHERITA));
         final SchemaGraph graph = new SchemaGraph();
         final CanvasLayout layout = new CanvasLayout();
-        final ProposalOnTheBoard proposal = new ProposalOnTheBoard(this::draw);
+        /** What the view does with the boxes of changes accepted: the same, on this board. */
+        final ProposalOnTheBoard proposal = new ProposalOnTheBoard(this::draw,
+                places -> ProposalOnTheBoard.keepWhereDrawn(ontology, graph, layout, places));
         boolean expressions;
 
         Board() {
             layout.nodes.put(PIZZA, new CanvasLayout.NodeLayout(300, 40));
             layout.nodes.put(NAMED, new CanvasLayout.NodeLayout(300, 160));
             layout.nodes.put(MARGHERITA, new CanvasLayout.NodeLayout(300, 280));
-            layout.onCanvas.addAll(members);
+            layout.onCanvas.addAll(Arrays.asList(PIZZA, NAMED, MARGHERITA));
+        }
+
+        /** The board's members, kept in its layout as the view keeps them. */
+        Set<String> members() {
+            return new HashSet<String>(layout.onCanvas);
         }
 
         void draw() {
+            Set<String> members = members();
             Projection shown = SchemaCanvasView.drawBoard(ontology, members, expressions,
                     ProposalPreviewTest.UML);
             Projection drawn = proposal.over(ontology, members, expressions,
@@ -70,7 +112,7 @@ class BoardProposalTest {
 
         mxGeometry at(String id) {
             Object cell = graph.getCellForId(id);
-            assertNotNull(cell, id);
+            assertNotNull(cell, id + " is not on the board: " + cells());
             return graph.getModel().getGeometry(cell);
         }
 
@@ -86,6 +128,135 @@ class BoardProposalTest {
             }
             Collections.sort(lines);
             return String.join("\n", lines);
+        }
+
+        /** The line drawn from one box to the other, or null. */
+        Object lineBetween(String from, String to) {
+            for (Object edge : graph.getChildEdges(graph.getDefaultParent())) {
+                if (from.equals(graph.getIdForCell(graph.getModel().getTerminal(edge, true)))
+                        && to.equals(graph.getIdForCell(
+                                graph.getModel().getTerminal(edge, false)))) {
+                    return edge;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * A board drawing a real session's answers, wired as the window wires them (N11): the column's
+     * previews hand the board each answer with the session's decisions, so a box and its card are
+     * one proposal. The board's dialogs are answered by the test.
+     */
+    private static final class Answered {
+        final Board board = new Board();
+        final List<List<OWLOntologyChange>> applied = new ArrayList<List<OWLOntologyChange>>();
+        /** What the board's dialogs asked, in order. */
+        final List<String> asked = new ArrayList<String>();
+        final AssistantSession session;
+        /** What the person types into the board's next dialog; null cancels it. */
+        String typed;
+
+        Answered(final String reply) {
+            final OWLOntology ontology = board.ontology;
+            session = new AssistantSession(new OntologyAccess() {
+                @Override
+                public OWLOntology ontology() {
+                    return ontology;
+                }
+
+                @Override
+                public IRI selected() {
+                    return MiniPizza.iri("Pizza");
+                }
+
+                @Override
+                public File ontologyFile() {
+                    return null;
+                }
+            }, Runnable::run, Runnable::run);
+            session.setClientFactory((connection, key) -> new ModelClient() {
+                @Override
+                public List<String> listModels() {
+                    return Collections.emptyList();
+                }
+
+                @Override
+                public Reply chat(ChatRequest request, StreamListener listener) {
+                    listener.onText(reply);
+                    return new Reply(reply, 10, 5, "stop", 100);
+                }
+
+                @Override
+                public void stop() {
+                }
+            });
+            session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA)
+                    .withModel("qwen2.5:7b"), "");
+            session.setProposalApplier(changes -> {
+                applied.add(changes);
+                ontology.getOWLOntologyManager().applyChanges(changes);
+            });
+            session.setTermMinting(TermMinting.fromNames());
+            final AssistantSessions.Board window = new AssistantSessions.Board() {
+                @Override
+                public void preview(BoardProposal proposal) {
+                    board.proposal.show(proposal);
+                }
+
+                @Override
+                public void endPreview() {
+                    board.proposal.hide();
+                }
+            };
+            session.addListener(new BoardPreviews(() -> window, new BoardPreviews.Decisions() {
+                @Override
+                public void accept(Proposal proposal) {
+                    session.accept(proposal);
+                }
+
+                @Override
+                public String acceptAll(Turn turn) {
+                    return session.acceptAll(turn);
+                }
+
+                @Override
+                public void rejectAll(Turn turn) {
+                    session.rejectAll(turn);
+                }
+
+                @Override
+                public void reject(Proposal proposal) {
+                    session.reject(proposal);
+                }
+
+                @Override
+                public String rename(Proposal proposal, String name) {
+                    return session.rename(proposal, name);
+                }
+
+                @Override
+                public boolean revise(Proposal proposal, String request) {
+                    return session.revise(proposal, request);
+                }
+            }));
+            board.proposal.asking((title, question, initial) -> {
+                asked.add(question);
+                return typed;
+            });
+            board.draw();
+        }
+
+        /** The answer, drawn on the board as it arrives; every change of it open. */
+        Turn ask() {
+            session.send("Bases, please.");
+            List<Turn> turns = session.turns();
+            Turn turn = turns.get(turns.size() - 1);
+            for (Proposal card : turn.getProposals()) {
+                assertEquals(Proposal.Status.OFFERED, card.getStatus(),
+                        card + ": " + card.getProblem());
+            }
+            return turn;
         }
     }
 
@@ -138,6 +309,39 @@ class BoardProposalTest {
         return text.toString();
     }
 
+    /** The item with these words in the menu, or in one of its submenus; null when none has. */
+    static JMenuItem item(List<JMenuItem> menu, String text) {
+        for (JMenuItem item : menu) {
+            if (text.equals(item.getText())) {
+                return item;
+            }
+            if (item instanceof JMenu) {
+                for (Component child : ((JMenu) item).getMenuComponents()) {
+                    if (child instanceof JMenuItem && text.equals(((JMenuItem) child).getText())) {
+                        return (JMenuItem) child;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The menu's words, a submenu's items after its own, for a failure's message. */
+    static List<String> texts(List<JMenuItem> menu) {
+        List<String> texts = new ArrayList<String>();
+        for (JMenuItem item : menu) {
+            texts.add(item.getText() + (item.isEnabled() ? "" : " (disabled)"));
+            if (item instanceof JMenu) {
+                for (Component child : ((JMenu) item).getMenuComponents()) {
+                    if (child instanceof JMenuItem) {
+                        texts.add("  " + ((JMenuItem) child).getText());
+                    }
+                }
+            }
+        }
+        return texts;
+    }
+
     private static BoardProposal proposing(List<Proposal> open, int[] accepted, int[] rejected) {
         return new BoardProposal(() -> open, new BoardProposal.Actions() {
             @Override
@@ -150,7 +354,39 @@ class BoardProposalTest {
             public void rejectAll() {
                 rejected[0]++;
             }
+
+            @Override
+            public String accept(Proposal proposal) {
+                accepted[0]++;
+                return null;
+            }
+
+            @Override
+            public void reject(Proposal proposal) {
+                rejected[0]++;
+            }
+
+            @Override
+            public String rename(Proposal proposal, String name) {
+                return "Not renamed here.";
+            }
+
+            @Override
+            public boolean revise(Proposal proposal, String request) {
+                return false;
+            }
         });
+    }
+
+    /** Edit &gt; Undo of one change list: each change taken back, the last first. */
+    private static void undo(OWLOntology ontology, List<OWLOntologyChange> changes) {
+        List<OWLOntologyChange> back = new ArrayList<OWLOntologyChange>();
+        for (OWLOntologyChange change : changes) {
+            assertTrue(change.isAxiomChange(), change.toString());
+            back.add(0, change.isAddAxiom() ? new RemoveAxiom(ontology, change.getAxiom())
+                    : new AddAxiom(ontology, change.getAxiom()));
+        }
+        ontology.getOWLOntologyManager().applyChanges(back);
     }
 
     @Test
@@ -162,9 +398,7 @@ class BoardProposalTest {
             assertFalse(board.proposal.bar().isVisible(), "no bar without a proposal");
 
             List<Proposal> open = ProposalPreviewTest.open(board.ontology,
-                    ProposalPreviewTest.block("action: add-class\nsubject: thin base\nparent: Pizza")
-                    + ProposalPreviewTest.block("action: add-axiom\naxiom: Margherita SubClassOf"
-                            + " hasTopping some MeatTopping"));
+                    THIN_BASE + MEAT_ON_MARGHERITA);
             int[] accepted = {0};
             int[] rejected = {0};
             board.proposal.show(proposing(open, accepted, rejected));
@@ -205,9 +439,7 @@ class BoardProposalTest {
             assertEquals(0, board.proposal.place(700, 12), "no bar: the board starts at the top");
 
             List<Proposal> open = ProposalPreviewTest.open(board.ontology,
-                    ProposalPreviewTest.block("action: add-class\nsubject: thin base\nparent: Pizza")
-                    + ProposalPreviewTest.block("action: add-axiom\naxiom: Margherita SubClassOf"
-                            + " hasTopping some MeatTopping"));
+                    THIN_BASE + MEAT_ON_MARGHERITA);
             board.proposal.show(proposing(open, new int[1], new int[1]));
             for (int width : new int[] {1000, 700, 320}) {
                 int top = board.proposal.place(width, 12);
@@ -248,6 +480,30 @@ class BoardProposalTest {
         });
     }
 
+    /**
+     * N11 (review): a refusal said while the answer is still on the board - drawn or not - leaves
+     * the bar as it was, Accept all and Reject all still to be pressed; only an answer gone from
+     * the board leaves a bar with nothing to decide on it.
+     */
+    @Test
+    void aRefusalWhileTheAnswerIsShownLeavesItsBarAsItWas() throws Exception {
+        onEdt(() -> {
+            Board board = new Board();
+            board.proposal.show(new BoardProposal(() -> {
+                throw new IllegalStateException("a card that no longer reads");
+            }, null));
+
+            button(board.proposal.bar(), "Accept all").doClick();
+
+            String said = words(board.proposal.bar());
+            assertTrue(said.contains("could not be drawn")
+                    && said.contains("Nothing can be applied from here."), said);
+            assertTrue(button(board.proposal.bar(), "Accept all").isEnabled(), said);
+            assertTrue(button(board.proposal.bar(), "Reject all").isEnabled(), said);
+            return null;
+        });
+    }
+
     /** Every box and label place a layout keeps, and the namespaces' colours, a line each. */
     private static String kept(CanvasLayout layout) {
         List<String> lines = new ArrayList<String>();
@@ -284,7 +540,7 @@ class BoardProposalTest {
                     factory.getOWLDeclarationAxiom(
                             factory.getOWLDataProperty(MiniPizza.iri("hasPrice"))));
             board.draw();
-            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members);
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
             String line = "sub|" + NAMED + "|" + PIZZA;
             assertNotNull(board.graph.getCellForId(line), board.cells());
             de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.keep(board.layout, line, 420, 120,
@@ -294,18 +550,18 @@ class BoardProposalTest {
             List<Proposal> open = ProposalPreviewTest.open(board.ontology,
                     ProposalPreviewTest.block(
                             "action: add-axiom\naxiom: Pizza SubClassOf hasPrice some xsd:decimal")
-                    + ProposalPreviewTest.block("action: add-class\nsubject: thin base\nparent: Pizza")
+                    + THIN_BASE
                     + ProposalPreviewTest.block("action: add-axiom\naxiom: Margherita SubClassOf"
                             + " hasTopping some (MeatTopping and CheeseTopping)"));
             board.proposal.show(proposing(open, new int[1], new int[1]));
             assertTrue(board.graph.getModel().getStyle(board.graph.getCellForId(PIZZA))
                     .contains(SchemaStyles.PROPOSED_INK), "Pizza's new row is shown: " + board.cells());
 
-            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members);
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
             assertEquals(before, kept(board.layout), "kept while it shows");
 
             board.proposal.hide();
-            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members);
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
             assertEquals(before, kept(board.layout), "and once it goes");
             return null;
         });
@@ -316,10 +572,8 @@ class BoardProposalTest {
         onEdt(() -> {
             Board board = new Board();
             board.draw();
-            List<Proposal> open = ProposalPreviewTest.open(board.ontology,
-                    ProposalPreviewTest.block("action: add-class\nsubject: thin base\nparent: Pizza")
-                    + ProposalPreviewTest.block(
-                            "action: add-class\nsubject: crispy base\nparent: thin base")
+            List<Proposal> open = ProposalPreviewTest.open(board.ontology, THIN_BASE
+                    + CRISPY_BASE
                     + ProposalPreviewTest.block("action: add-class\nsubject: pizza base")
                     + ProposalPreviewTest.block("action: add-axiom\naxiom: Margherita SubClassOf"
                             + " hasTopping some 'pizza base'"));
@@ -348,6 +602,412 @@ class BoardProposalTest {
                             "no box on another: " + board.cells());
                 }
             }
+            return null;
+        });
+    }
+
+    /**
+     * N11 (1.158.0): a class the answer proposes, renamed on the board before anything is written:
+     * its card, its box and every change of the answer that uses it show the new name, and Accept
+     * makes the class under that name. The record says what the person changed.
+     */
+    @Test
+    void renamingAProposedClassRenamesItEverywhereBeforeAnythingIsWritten() throws Exception {
+        onEdt(() -> {
+            Answered answered = new Answered(THIN_BASE + CRISPY_BASE + CHEESE_ON_IT);
+            Turn turn = answered.ask();
+            List<Proposal> before = turn.getProposals();
+            String thin = before.get(0).getSubjectIri().toString();
+            answered.board.at(thin);
+
+            answered.typed = "crust";
+            List<JMenuItem> menu = answered.board.proposal.menuFor(thin);
+            JMenuItem rename = item(menu, "Rename…");
+            assertNotNull(rename, "a new class can be renamed: " + texts(menu));
+            rename.doClick();
+
+            assertEquals(1, answered.asked.size(), "the name is asked for once");
+            assertTrue(answered.applied.isEmpty(), "nothing is written before Accept");
+            List<Proposal> after = turn.getProposals();
+            assertEquals("Add the class crust, under Pizza", after.get(0).describe());
+            assertEquals(before.get(0).getShownAxiom().replace("'thin base'", "crust"),
+                    after.get(0).getShownAxiom());
+            assertEquals("Add the class crispy base, under crust", after.get(1).describe());
+            assertEquals(before.get(1).getShownAxiom().replace("'thin base'", "crust"),
+                    after.get(1).getShownAxiom());
+            assertEquals(before.get(2).getShownAxiom().replace("'thin base'", "crust"),
+                    after.get(2).getShownAxiom());
+            assertFalse(after.get(2).getShownAxiom().contains("thin base"),
+                    after.get(2).getShownAxiom());
+            for (Proposal card : after) {
+                assertEquals(Proposal.Status.OFFERED, card.getStatus(), card.getProblem());
+            }
+            String box = String.valueOf(answered.board.graph.getModel().getValue(
+                    answered.board.graph.getCellForId(thin)));
+            assertTrue(box.contains("crust") && !box.contains("thin base"),
+                    "the box says the new name: " + answered.board.cells());
+
+            button(answered.board.proposal.bar(), "Accept all").doClick();
+
+            assertEquals(1, answered.applied.size());
+            OWLOntology pizza = answered.board.ontology;
+            OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+            // As the board makes a class from its name with no project around it: one word is
+            // kept as typed ("thin base" would be ThinBase).
+            IRI crust = MiniPizza.iri("crust");
+            assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLSubClassOfAxiom(
+                    factory.getOWLClass(crust), factory.getOWLClass(MiniPizza.iri("Pizza")))),
+                    "made under the new name");
+            assertTrue(pizza.containsAxiomIgnoreAnnotations(factory.getOWLAnnotationAssertionAxiom(
+                    factory.getRDFSLabel(), crust, factory.getOWLLiteral("crust", "en"))));
+            List<Map<String, String>> rows = DecisionTable.rows(answered.session.turns(),
+                    proposal -> null);
+            assertEquals("crust", rows.get(0).get("term"));
+            assertEquals("renamed from 'thin base'", rows.get(0).get("edited"));
+            assertEquals("", rows.get(1).get("edited"),
+                    "shown with the new name; nobody edited it");
+            return null;
+        });
+    }
+
+    /**
+     * N11: a box rejected on the board rejects its card; what needs the class cannot be applied, as
+     * when the card is rejected in the column, and the board is drawn again without any of it.
+     */
+    @Test
+    void rejectingABoxRejectsItsCardAndWhatNeedsIt() throws Exception {
+        onEdt(() -> {
+            Answered answered = new Answered(THIN_BASE + CRISPY_BASE + CHEESE_ON_IT
+                    + MEAT_ON_MARGHERITA);
+            Turn turn = answered.ask();
+            String thin = turn.getProposals().get(0).getSubjectIri().toString();
+            String crispy = turn.getProposals().get(1).getSubjectIri().toString();
+            answered.board.at(thin);
+            answered.board.at(crispy);
+
+            List<JMenuItem> menu = answered.board.proposal.menuFor(thin);
+            JMenuItem reject = item(menu, "Reject this change");
+            assertNotNull(reject, texts(menu).toString());
+            reject.doClick();
+
+            List<Proposal> cards = turn.getProposals();
+            assertEquals(Proposal.Status.REJECTED, cards.get(0).getStatus());
+            for (int i : new int[] {1, 2}) {
+                assertEquals(Proposal.Status.INVALID, cards.get(i).getStatus(), cards.get(i) + "");
+                assertEquals("It needs 'thin base', which was rejected.",
+                        cards.get(i).getProblem());
+            }
+            assertEquals(Proposal.Status.OFFERED, cards.get(3).getStatus(),
+                    "a change that does not need it stays open");
+            assertNull(answered.board.graph.getCellForId(thin),
+                    "drawn again without it: " + answered.board.cells());
+            assertNull(answered.board.graph.getCellForId(crispy));
+            assertNotNull(answered.board.graph.getCellForId(MEAT), "the open change is drawn");
+            assertTrue(words(answered.board.proposal.bar())
+                    .contains("The assistant proposes 1 line, dashed."),
+                    words(answered.board.proposal.bar()));
+            assertTrue(answered.applied.isEmpty());
+            return null;
+        });
+    }
+
+    /**
+     * N11: Accept all from the board's bar is one change - one Edit &gt; Undo takes all of it
+     * back - and the boxes it made stay on the board where the preview drew them: the new classes
+     * under the IRIs they were made with, and the class the accepted line ends at, whatever the
+     * board showed before.
+     */
+    @Test
+    void acceptAllKeepsThePreviewsPlacesAndOneUndo() throws Exception {
+        onEdt(() -> {
+            Answered answered = new Answered(THIN_BASE + CRISPY_BASE + MEAT_ON_MARGHERITA);
+            OWLOntology pizza = answered.board.ontology;
+            Set<OWLAxiom> before = new HashSet<OWLAxiom>(pizza.getAxioms());
+            Turn turn = answered.ask();
+            String thin = turn.getProposals().get(0).getSubjectIri().toString();
+            String crispy = turn.getProposals().get(1).getSubjectIri().toString();
+            assertFalse(answered.board.members().contains(MEAT), "not on the board before");
+            double[][] drawn = {
+                {answered.board.at(thin).getX(), answered.board.at(thin).getY()},
+                {answered.board.at(crispy).getX(), answered.board.at(crispy).getY()},
+                {answered.board.at(MEAT).getX(), answered.board.at(MEAT).getY()}};
+
+            button(answered.board.proposal.bar(), "Accept all").doClick();
+
+            assertEquals(1, answered.applied.size(), "one change: one Edit > Undo");
+            assertFalse(answered.board.proposal.bar().isVisible(),
+                    "nothing open: the preview ends");
+            String[] made = {MiniPizza.iri("ThinBase").toString(),
+                MiniPizza.iri("CrispyBase").toString(), MEAT};
+            for (int i = 0; i < made.length; i++) {
+                assertTrue(answered.board.members().contains(made[i]),
+                        made[i] + " stays on the board: " + answered.board.members());
+                mxGeometry at = answered.board.at(made[i]);
+                assertEquals(drawn[i][0], at.getX(), 0.5, made[i] + ": " + answered.board.cells());
+                assertEquals(drawn[i][1], at.getY(), 0.5, made[i] + ": " + answered.board.cells());
+                assertFalse(answered.board.graph.isPreview(answered.board.graph.getCellForId(
+                        made[i])), "drawn as the board's own now");
+            }
+            Object line = answered.board.lineBetween(MARGHERITA, MEAT);
+            assertNotNull(line, "the line accepted is on the board: " + answered.board.cells());
+            assertFalse(answered.board.graph.isPreview(line));
+
+            undo(pizza, answered.applied.get(0));
+            assertEquals(before, new HashSet<OWLAxiom>(pizza.getAxioms()),
+                    "one Undo and the ontology is as it was");
+            return null;
+        });
+    }
+
+    /**
+     * N11: a line of the preview offers the change that draws it - a new class's line its class, an
+     * axiom's line the axiom, a struck line the removal - and a line or box of the board's own
+     * offers nothing of the assistant's. Only a new term is renamed; Revise sends the request.
+     */
+    @Test
+    void aLineOffersTheChangeThatDrawsItAndTheBoardsOwnNone() throws Exception {
+        onEdt(() -> {
+            OWLOntology mini = MiniPizza.load();
+            OWLDataFactory factory = mini.getOWLOntologyManager().getOWLDataFactory();
+            String removal = ProposalPreviewTest.block("action: remove-axiom\naxiom: "
+                    + AssistantRendering.render(mini, factory.getOWLSubClassOfAxiom(
+                            factory.getOWLClass(IRI.create(NAMED)),
+                            factory.getOWLClass(IRI.create(PIZZA)))));
+            Answered answered = new Answered(THIN_BASE + MEAT_ON_MARGHERITA + removal);
+            Turn turn = answered.ask();
+            List<Proposal> cards = turn.getProposals();
+            String thin = cards.get(0).getSubjectIri().toString();
+
+            Object classLine = answered.board.lineBetween(thin, PIZZA);
+            Object axiomLine = answered.board.lineBetween(MARGHERITA, MEAT);
+            Object struck = answered.board.lineBetween(NAMED, PIZZA);
+            Object own = answered.board.lineBetween(MARGHERITA, NAMED);
+            for (Object line : Arrays.asList(classLine, axiomLine, struck, own)) {
+                assertNotNull(line, answered.board.cells());
+            }
+            String[] lines = {answered.board.graph.getIdForCell(classLine),
+                answered.board.graph.getIdForCell(axiomLine),
+                answered.board.graph.getIdForCell(struck)};
+            // What the change is, said first: an axiom's card, with its axiom.
+            String[] says = {"Add the class thin base, under Pizza", "MeatTopping", "NamedPizza"};
+            for (int i = 0; i < lines.length; i++) {
+                List<JMenuItem> menu = answered.board.proposal.menuFor(lines[i]);
+                assertFalse(menu.isEmpty(), lines[i]);
+                String first = menu.get(0).getText();
+                assertTrue(first.startsWith(cards.get(i).describe()) && first.contains(says[i]),
+                        texts(menu) + "");
+                assertFalse(menu.get(0).isEnabled(), "the change it is, said first");
+                for (String offered : new String[] {"Accept this change", "Reject this change",
+                    "Ask the assistant to revise…"}) {
+                    assertNotNull(item(menu, offered), offered + ": " + texts(menu));
+                }
+                assertEquals(i == 0, item(menu, "Rename…") != null,
+                        "only a new class or relation is renamed: " + texts(menu));
+            }
+            assertTrue(answered.board.proposal.menuFor(
+                    answered.board.graph.getIdForCell(own)).isEmpty(), "the board's own line");
+            assertTrue(answered.board.proposal.menuFor(PIZZA).isEmpty(), "the board's own box");
+
+            item(answered.board.proposal.menuFor(lines[1]), "Reject this change").doClick();
+            assertEquals(Proposal.Status.REJECTED, turn.getProposals().get(1).getStatus());
+            assertEquals(Proposal.Status.OFFERED, turn.getProposals().get(0).getStatus());
+            assertEquals(Proposal.Status.OFFERED, turn.getProposals().get(2).getStatus());
+
+            answered.typed = "keep NamedPizza under Pizza";
+            item(answered.board.proposal.menuFor(lines[2]), "Ask the assistant to revise…")
+                    .doClick();
+            assertEquals(Arrays.asList("What should be different?"), answered.asked);
+            assertEquals(Proposal.Status.REVISED, turn.getProposals().get(2).getStatus());
+            assertEquals(2, answered.session.turns().size(), "the request went to the assistant");
+            assertTrue(answered.applied.isEmpty());
+            return null;
+        });
+    }
+
+    /**
+     * N11: a revision that was not sent is kept, as the card keeps it: the bar says so, and the
+     * next Ask for that change starts from what was typed.
+     */
+    @Test
+    void aRevisionNotSentIsKeptForTheNextAsk() throws Exception {
+        onEdt(() -> {
+            Board board = new Board();
+            List<Proposal> open = ProposalPreviewTest.open(board.ontology, THIN_BASE);
+            board.proposal.show(proposing(open, new int[1], new int[1]));
+            List<String> started = new ArrayList<String>();
+            board.proposal.asking((title, question, initial) -> {
+                started.add(initial);
+                return "  a thinner base  ";
+            });
+            String thin = open.get(0).getSubjectIri().toString();
+
+            item(board.proposal.menuFor(thin), "Ask the assistant to revise…").doClick();
+            assertTrue(words(board.proposal.bar()).contains("Not sent"),
+                    words(board.proposal.bar()));
+            item(board.proposal.menuFor(thin), "Ask the assistant to revise…").doClick();
+
+            assertEquals(Arrays.asList("", "a thinner base"), started);
+            return null;
+        });
+    }
+
+    /**
+     * N11 (review): an Accept on the board that applies nothing says why on the bar, also when
+     * the answer leaves the board with it - its one open change no longer fitting - until Hide.
+     */
+    @Test
+    void aFailedAcceptFromTheBoardSaysWhyAfterTheAnswerLeavesIt() throws Exception {
+        onEdt(() -> {
+            OWLOntology mini = MiniPizza.load();
+            OWLDataFactory factory = mini.getOWLOntologyManager().getOWLDataFactory();
+            OWLAxiom named = factory.getOWLSubClassOfAxiom(factory.getOWLClass(IRI.create(NAMED)),
+                    factory.getOWLClass(IRI.create(PIZZA)));
+            Answered answered = new Answered(ProposalPreviewTest.block(
+                    "action: remove-axiom\naxiom: " + AssistantRendering.render(mini, named)));
+            Turn turn = answered.ask();
+            Object struck = answered.board.lineBetween(NAMED, PIZZA);
+            assertNotNull(struck, answered.board.cells());
+            String line = answered.board.graph.getIdForCell(struck);
+            // Taken away meanwhile, elsewhere in Protégé: the change no longer fits.
+            OWLOntology pizza = answered.board.ontology;
+            pizza.getOWLOntologyManager().removeAxiom(pizza, named);
+
+            item(answered.board.proposal.menuFor(line), "Accept this change").doClick();
+
+            assertEquals(Proposal.Status.INVALID, turn.getProposals().get(0).getStatus());
+            assertTrue(answered.applied.isEmpty());
+            assertTrue(answered.board.proposal.bar().isVisible(), "the bar stays to say why");
+            String said = words(answered.board.proposal.bar());
+            assertTrue(said.contains("Nothing was applied") && said.contains("no longer fits"),
+                    said);
+            assertFalse(button(answered.board.proposal.bar(), "Accept all").isEnabled(),
+                    "nothing is left to accept");
+            button(answered.board.proposal.bar(), "Hide").doClick();
+            assertFalse(answered.board.proposal.bar().isVisible());
+            return null;
+        });
+    }
+
+    /**
+     * N11 (review): a class accepted under a folded class opens the fold, as New subclass... does,
+     * rather than vanish into it.
+     */
+    @Test
+    void whatIsKeptOpensTheFoldOverIt() throws Exception {
+        onEdt(() -> {
+            Answered answered = new Answered(ProposalPreviewTest.block(
+                    "action: add-class\nsubject: thin base\nparent: NamedPizza"));
+            answered.board.layout.collapsed.add(PIZZA);
+            Turn turn = answered.ask();
+            String thin = turn.getProposals().get(0).getSubjectIri().toString();
+
+            item(answered.board.proposal.menuFor(thin), "Accept this change").doClick();
+
+            assertTrue(answered.board.members().contains(MiniPizza.iri("ThinBase").toString()),
+                    answered.board.members() + "");
+            assertFalse(answered.board.layout.collapsed.contains(PIZZA), "the fold over it opens");
+            return null;
+        });
+    }
+
+    /**
+     * N11 (review): a term the board already has - drawn by the preview while a fold or a layer
+     * switch hides it - keeps where it stood and the size it was given when the board keeps what
+     * was accepted; one the board has not placed yet takes the place it was drawn at.
+     */
+    @Test
+    void whatIsKeptThatWasOnTheBoardKeepsItsPlaceAndSize() throws Exception {
+        onEdt(() -> {
+            Board board = new Board();
+            CanvasLayout.NodeLayout named = board.layout.nodes.get(NAMED);
+            named.w = 180;
+            named.h = 70;
+            board.draw();
+            // Drawn elsewhere by the preview, as it draws what the board hides.
+            Object cell = board.graph.getCellForId(NAMED);
+            mxGeometry elsewhere = (mxGeometry) board.graph.getModel().getGeometry(cell).clone();
+            elsewhere.setX(520);
+            elsewhere.setY(400);
+            board.graph.getModel().setGeometry(cell, elsewhere);
+
+            ProposalOnTheBoard.keepWhereDrawn(board.ontology, board.graph, board.layout,
+                    Collections.singletonMap(NAMED, NAMED));
+            CanvasLayout.NodeLayout kept = board.layout.nodes.get(NAMED);
+            assertEquals(300, kept.x, 0.5);
+            assertEquals(160, kept.y, 0.5);
+            assertEquals(180, kept.w, 0.5, "the size it was given by hand");
+            assertEquals(70, kept.h, 0.5);
+
+            board.layout.nodes.remove(MARGHERITA);
+            ProposalOnTheBoard.keepWhereDrawn(board.ontology, board.graph, board.layout,
+                    Collections.singletonMap(MARGHERITA, MARGHERITA));
+            CanvasLayout.NodeLayout placed = board.layout.nodes.get(MARGHERITA);
+            assertNotNull(placed, "a member not placed yet takes the place it was drawn at");
+            assertEquals(300, placed.x, 0.5);
+            assertEquals(280, placed.y, 0.5);
+            return null;
+        });
+    }
+
+    /**
+     * N11 (review): a change that only adds a row to a new class - a value's type, on a UML-like
+     * board - draws no line of its own; the class's box offers it beside the class's own change.
+     */
+    @Test
+    void aRowAChangeAddsToANewClassIsOfferedOnItsBox() throws Exception {
+        onEdt(() -> {
+            Answered answered = new Answered(THIN_BASE + ProposalPreviewTest.block(
+                    "action: add-axiom\naxiom: 'thin base' SubClassOf hasPrice some xsd:decimal"));
+            OWLOntology pizza = answered.board.ontology;
+            OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+            pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLDeclarationAxiom(
+                    factory.getOWLDataProperty(MiniPizza.iri("hasPrice"))));
+            Turn turn = answered.ask();
+            List<Proposal> cards = turn.getProposals();
+            String thin = cards.get(0).getSubjectIri().toString();
+            assertNotNull(answered.board.graph.getCellForId(thin), answered.board.cells());
+
+            List<JMenuItem> menu = answered.board.proposal.menuFor(thin);
+            assertEquals(2, menu.size(), texts(menu) + "");
+            assertTrue(menu.get(0).getText().startsWith(cards.get(0).describe()), texts(menu) + "");
+            assertTrue(menu.get(1).getText().startsWith(cards.get(1).describe()), texts(menu) + "");
+            JMenuItem reject = item(Collections.singletonList(menu.get(1)), "Reject this change");
+            assertNotNull(reject, texts(menu) + "");
+            reject.doClick();
+
+            assertEquals(Proposal.Status.REJECTED, turn.getProposals().get(1).getStatus());
+            assertEquals(Proposal.Status.OFFERED, turn.getProposals().get(0).getStatus());
+            return null;
+        });
+    }
+
+    /**
+     * N11 (review): a removal accepted takes its line away, and the class the preview brought on
+     * for that line goes with it: nothing on the board joins it any more.
+     */
+    @Test
+    void acceptingARemovalKeepsNothingAtTheEndOfItsStruckLine() throws Exception {
+        onEdt(() -> {
+            OWLOntology mini = MiniPizza.load();
+            OWLDataFactory factory = mini.getOWLOntologyManager().getOWLDataFactory();
+            String cheese = MiniPizza.iri("CheeseTopping").toString();
+            OWLAxiom some = factory.getOWLSubClassOfAxiom(
+                    factory.getOWLClass(IRI.create(MARGHERITA)),
+                    factory.getOWLObjectSomeValuesFrom(
+                            factory.getOWLObjectProperty(MiniPizza.iri("hasTopping")),
+                            factory.getOWLClass(IRI.create(cheese))));
+            Answered answered = new Answered(ProposalPreviewTest.block(
+                    "action: remove-axiom\naxiom: " + AssistantRendering.render(mini, some)));
+            Turn turn = answered.ask();
+            Object struck = answered.board.lineBetween(MARGHERITA, cheese);
+            assertNotNull(struck, "brought on for the struck line: " + answered.board.cells());
+
+            item(answered.board.proposal.menuFor(answered.board.graph.getIdForCell(struck)),
+                    "Accept this change").doClick();
+
+            assertEquals(Proposal.Status.ACCEPTED, turn.getProposals().get(0).getStatus());
+            assertFalse(answered.board.members().contains(cheese),
+                    answered.board.members() + "");
             return null;
         });
     }

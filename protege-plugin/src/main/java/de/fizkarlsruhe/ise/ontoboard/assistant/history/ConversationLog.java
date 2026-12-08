@@ -242,10 +242,15 @@ public final class ConversationLog {
                 out.append("  - reasoner: ").append(check.describe()).append('\n');
             }
         } else if (proposal.getAction() != null && proposal.getAction().isNewTerm()) {
-            // C1 (1.158.0): what the card said it adds, under the name the answer gave; one that
-            // cannot be applied adds nothing, and gets no line saying it does.
+            // C1 (1.158.0): what the card said it adds, under the name it shows - the answer's, or
+            // the one the person gave it on the board (N11); one that cannot be applied adds
+            // nothing, and gets no line saying it does.
             if (proposal.getShownAxiom() != null) {
                 out.append("  - adds: ").append(proposal.getShownAxiom()).append('\n');
+            }
+            // N11 (1.158.0): what the person changed before deciding, as the table's "edited".
+            if (proposal.getEdited() != null) {
+                out.append("  - edited: ").append(proposal.getEdited()).append('\n');
             }
         } else {
             for (String was : proposal.getReplaced()) {

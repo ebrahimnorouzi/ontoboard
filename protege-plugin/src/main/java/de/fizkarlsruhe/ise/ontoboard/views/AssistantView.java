@@ -345,6 +345,27 @@ public class AssistantView extends AbstractOWLViewComponent {
                                         de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
                                     recorded.rejectAll(turn);
                                 }
+
+                                @Override
+                                public void reject(
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                                proposal) {
+                                    recorded.reject(proposal);
+                                }
+
+                                @Override
+                                public String rename(
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                                proposal, String name) {
+                                    return recorded.rename(proposal, name);
+                                }
+
+                                @Override
+                                public boolean revise(
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                                proposal, String request) {
+                                    return recorded.revise(proposal, request);
+                                }
                             });
             session.addListener(board);
             previews.put(session, board);

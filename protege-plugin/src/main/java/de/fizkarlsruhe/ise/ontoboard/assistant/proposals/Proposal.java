@@ -185,6 +185,8 @@ public final class Proposal {
     private final String shownWith;
     private final long decided;
     private final int together;
+    /** The name the answer gave a new term the person renamed (N11, 1.158.0); null for none. */
+    private final String renamedFrom;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -214,6 +216,7 @@ public final class Proposal {
         this.shownWith = b.shownWith;
         this.decided = b.decided;
         this.together = b.together;
+        this.renamedFrom = b.renamedFrom;
     }
 
     public int getId() {
@@ -399,6 +402,51 @@ public final class Proposal {
         return together;
     }
 
+    /**
+     * What the person changed before deciding (N11, 1.158.0): "renamed from 'thin base'" for a new
+     * term renamed on the board; null for nothing - and for one renamed back to the answer's name.
+     */
+    public String getEdited() {
+        return renamedFrom == null ? null : "renamed from '" + renamedFrom + "'";
+    }
+
+    /**
+     * The name the answer gave a new term (N11, 1.158.0): what the reasoner's checks of the answer
+     * called it, however often it has been renamed since.
+     */
+    public String getAnswersName() {
+        return renamedFrom != null ? renamedFrom : ProposedTerms.spaced(subject);
+    }
+
+    /**
+     * A new term under another name, before anything is written (N11, 1.158.0), and what its card
+     * shows with it. What the answer called it is kept, however often it is renamed.
+     */
+    Proposal renamedTo(String name, String shown) {
+        Builder b = toBuilder();
+        String answered = getAnswersName();
+        b.renamedFrom = answered.equals(name) ? null : answered;
+        b.subject = name;
+        b.shownAxiom = shown;
+        return b.build();
+    }
+
+    /**
+     * Shown with a new term's new name (N11, 1.158.0): the name where the card writes it - as the
+     * parent it goes under, or the term it is about - its axioms as they will be written, and what
+     * the card says beside them. Nobody edited this card: what it changes is the same.
+     */
+    Proposal reshown(String subjectNamed, String parentNamed, String axiomShown, String withShown,
+            List<String> sayAlso) {
+        Builder b = toBuilder();
+        b.subject = subjectNamed;
+        b.parent = parentNamed;
+        b.shownAxiom = axiomShown;
+        b.shownWith = withShown;
+        b.notes = sayAlso;
+        return b.build();
+    }
+
     /** Accepted with the answer's other open changes, as one change, all at one moment (N9). */
     public Proposal acceptedTogether(int count, long at) {
         Builder b = toBuilder();
@@ -545,6 +593,7 @@ public final class Proposal {
         b.shownWith = shownWith;
         b.decided = decided;
         b.together = together;
+        b.renamedFrom = renamedFrom;
         return b;
     }
 
@@ -573,6 +622,7 @@ public final class Proposal {
         String shownWith;
         long decided;
         int together;
+        String renamedFrom;
 
         Builder(int id) {
             this.id = id;

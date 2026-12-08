@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -203,6 +204,39 @@ class DecisionTableTest {
         assertEquals("", rows.get(3).get("together"), "the one that cannot be applied");
         assertEquals("accepted", rows.get(5).get("decision"));
         assertEquals("", rows.get(5).get("together"), "accepted on its own");
+    }
+
+    /**
+     * N11 (1.158.0): a new class renamed on the board before it was accepted keeps one row, under
+     * the name it was made with, and says what the person changed in a column of its own, after
+     * together. The change that only shows the new name says nothing there.
+     */
+    @Test
+    void anEditBeforeAcceptingIsRecorded() {
+        Turn turn = answered(QUESTION, block("action: add-class\nsubject: thin base\nparent: Pizza")
+                + block("action: add-axiom\n"
+                        + "axiom: 'thin base' SubClassOf hasTopping some 'cheese topping'"));
+        ProposalValidator.Renaming renaming = ProposalValidator.rename(pizza, turn.getProposals(),
+                turn.getProposals().get(0), "crust");
+        assertNull(renaming.getWhy(), renaming.getWhy());
+        for (Proposal changed : renaming.getChanged()) {
+            turn.replaceProposal(changed);
+        }
+        turn.replaceProposal(turn.getProposals().get(0).withStatus(Proposal.Status.ACCEPTED));
+
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(turn), proposal -> null);
+
+        assertEquals(DecisionTable.COLUMNS.indexOf("together") + 1,
+                DecisionTable.COLUMNS.indexOf("edited"), DecisionTable.COLUMNS.toString());
+        Map<String, String> renamed = rows.get(0);
+        assertEquals(DecisionTable.COLUMNS, new ArrayList<String>(renamed.keySet()));
+        assertEquals("crust", renamed.get("term"));
+        assertEquals("crust SubClassOf Pizza", renamed.get("now"));
+        assertEquals("accepted", renamed.get("decision"));
+        assertEquals("renamed from 'thin base'", renamed.get("edited"));
+        assertTrue(renamed.get("adds").contains("\"crust\"@en"), renamed.get("adds"));
+        assertEquals("crust SubClassOf hasTopping some 'cheese topping'", rows.get(1).get("now"));
+        assertEquals("", rows.get(1).get("edited"), "shown with the new name; nobody edited it");
     }
 
     /** Turns are numbered from 1 as the Markdown numbers them, and a turn without cards has no row. */

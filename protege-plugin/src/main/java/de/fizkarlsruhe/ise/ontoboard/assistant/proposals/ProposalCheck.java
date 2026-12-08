@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -245,6 +246,33 @@ public final class ProposalCheck {
         public Check about(String changes) {
             return new Check(reasoner, consistentBefore, consistentAfter, unsatisfiableBefore,
                     unsatisfiableAfter, error, adds, changes);
+        }
+
+        /**
+         * The same verdict with classes called by other names (N11, 1.158.0): an answer's new
+         * term, which the reasoner named as the answer did - or by its provisional IRI, where its
+         * label was not on the copy - as its card names it now. This one when nothing changes.
+         *
+         * @param names by what the reasoner called a class, what to call it
+         */
+        public Check named(Map<String, String> names) {
+            List<String> before = renamed(unsatisfiableBefore, names);
+            List<String> after = renamed(unsatisfiableAfter, names);
+            if (before.equals(unsatisfiableBefore) && after.equals(unsatisfiableAfter)) {
+                return this;
+            }
+            return new Check(reasoner, consistentBefore, consistentAfter, before, after, error,
+                    adds, what);
+        }
+
+        private static List<String> renamed(List<String> labels, Map<String, String> names) {
+            List<String> renamed = new ArrayList<String>(labels.size());
+            for (String label : labels) {
+                String now = names.get(label);
+                renamed.add(now == null ? label : now);
+            }
+            Collections.sort(renamed);
+            return renamed;
         }
 
         private static String join(List<String> labels) {

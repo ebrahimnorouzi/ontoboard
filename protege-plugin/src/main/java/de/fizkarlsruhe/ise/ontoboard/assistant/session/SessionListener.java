@@ -6,6 +6,8 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import java.util.List;
+import java.util.Map;
+import org.semanticweb.owlapi.model.IRI;
 
 /** What the column hears from a session. Called on the UI executor. */
 public interface SessionListener {
@@ -39,6 +41,16 @@ public interface SessionListener {
 
     /** A proposal was accepted, rejected, revised, or found invalid on accepting. */
     default void onProposalChanged(Proposal proposal) {
+    }
+
+    /**
+     * Changes of this answer were applied as one, by Accept or Accept all (N11, 1.158.0): heard
+     * right after the ontology changed and before their cards say they are accepted.
+     *
+     * @param applied the cards as they were applied, a new term's under its provisional IRI
+     * @param minted by provisional IRI, the IRI each new term was made with
+     */
+    default void onApplied(Turn turn, List<Proposal> applied, Map<IRI, IRI> minted) {
     }
 
     /**

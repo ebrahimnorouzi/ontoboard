@@ -156,6 +156,30 @@ class ConversationLogTest {
     }
 
     /**
+     * N11 (1.158.0): a new class renamed on the board before it was accepted is written under the
+     * name it was made with, and says what the answer called it - the reply above still does.
+     */
+    @Test
+    void aNewClassRenamedBeforeAcceptingSaysWhatItWasCalled() throws IOException {
+        Turn turn = answered("Bases, please.", "```ontoboard-proposal\naction: add-class\n"
+                + "subject: thin base\nparent: Pizza\n```");
+        ProposalValidator.Renaming renaming = ProposalValidator.rename(pizza,
+                turn.getProposals(), turn.getProposals().get(0), "crust");
+        for (Proposal changed : renaming.getChanged()) {
+            turn.replaceProposal(changed);
+        }
+        turn.replaceProposal(turn.getProposals().get(0).withStatus(Proposal.Status.ACCEPTED));
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("- Add the class crust, under Pizza: accepted\n"
+                + "  - adds: crust SubClassOf Pizza\n  - edited: renamed from 'thin base'\n"),
+                text);
+    }
+
+    /**
      * N9 (1.158.0): changes accepted together are said so under the answer - how many, and one
      * Undo - with what the reasoner found of them together.
      */

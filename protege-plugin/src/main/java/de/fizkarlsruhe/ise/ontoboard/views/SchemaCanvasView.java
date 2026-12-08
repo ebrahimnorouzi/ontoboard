@@ -223,9 +223,22 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     /**
      * An answer's open changes, drawn dashed over the board with a bar saying what they are, until
      * they are accepted, rejected or hidden (N10, 1.158.0). Never in the board's membership, which
-     * is saved: a proposed class has no IRI until it is accepted.
+     * is saved: a proposed class has no IRI until it is accepted. Once accepted, the boxes of its
+     * changes stay where it drew them, members of the board, and the board is saved (N11).
      */
-    private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon);
+    private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon,
+            places -> {
+                // Board history, as for anything else put on the board: Ctrl+Z here takes the
+                // boxes off again, and an older Ctrl+Z does not bring back a board without them.
+                rememberBoard("keeping the accepted changes on the board");
+                ProposalOnTheBoard.keepWhereDrawn(getOWLModelManager().getActiveOntology(),
+                        graph, layout, places);
+                if (isolated != null) {
+                    // Show only this: what was accepted is shown with what it was shown beside.
+                    isolated.addAll(places.values());
+                }
+                saveLayoutTo(layoutFile);
+            });
 
     /** How the window's assistant reaches this board while the view is open (N10). */
     private de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board assistantBoard;
@@ -5457,6 +5470,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         return byNamespace;
     }
 
+    /** A separator, unless the menu is empty or already ends with one. */
+    private static void separate(JPopupMenu menu) {
+        int count = menu.getComponentCount();
+        if (count > 0 && !(menu.getComponent(count - 1) instanceof JPopupMenu.Separator)) {
+            menu.addSeparator();
+        }
+    }
+
     private void installContextMenu() {
         graphComponent.getGraphControl().addMouseListener(new MouseAdapter() {
 
@@ -5484,7 +5505,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
                 boolean onAnnotation = iri != null && SchemaGraph.isAnnotationId(iri);
                 boolean onTerm = iri != null && !onAnnotation && membership.contains(iri);
-                boolean onEdge = cell != null && graph.getModel().isEdge(cell);
+                // A line of the assistant's proposal is not in the ontology yet, or is about to
+                // leave it: its menu decides the change, and no axiom of it is deleted or
+                // explained from here (N11, 1.158.0).
+                boolean onEdge = cell != null && graph.getModel().isEdge(cell)
+                        && !graph.isPreview(cell);
 
                 // Where the user actually right-clicked, in graph coordinates, worked out
                 // once while the event is still in hand.
@@ -5507,6 +5532,12 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                         new java.awt.Point((int) graphPoint.getX(), (int) graphPoint.getY());
 
                 // ---- 1. what is under the cursor -------------------------------------------
+                // N11 (1.158.0): a box or line the assistant's proposal draws says its change
+                // first, and decides it as the change's card does.
+                for (JMenuItem proposed : proposalOnTheBoard.menuFor(iri)) {
+                    menu.add(proposed);
+                }
+                separate(menu);
                 if (onAnnotation) {
                     boolean note = iri.startsWith(SchemaGraph.NOTE_ID_PREFIX);
                     if (note) {
@@ -5670,9 +5701,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
 
                 // ---- 3. what can be made here ----------------------------------------------
-                if (menu.getComponentCount() > 0) {
-                    menu.addSeparator();
-                }
+                separate(menu);
                 JMenuItem newClass = new JMenuItem("New class here\u2026");
                 newClass.addActionListener(a -> createEntityAt(
                         EntityFactory.Kind.CLASS, where.x, where.y));

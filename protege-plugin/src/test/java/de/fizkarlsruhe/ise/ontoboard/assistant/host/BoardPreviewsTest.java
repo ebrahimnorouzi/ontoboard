@@ -51,15 +51,20 @@ class BoardPreviewsTest {
         }
     }
 
-    /** What the board's bar asked of the session. */
+    /** What the board's bar and menu asked of the session. */
     private static final class Decisions implements BoardPreviews.Decisions {
         final List<String> asked = new ArrayList<String>();
         /** The answer whose changes Accept applies, as the session does; none, nothing applied. */
         Turn applying;
+        /** What the session says while accepting - in a notice, as it does - or nothing. */
+        Runnable whileAccepting;
 
         @Override
         public void accept(Proposal proposal) {
             asked.add("accept " + proposal.getId());
+            if (whileAccepting != null) {
+                whileAccepting.run();
+            }
             if (applying != null) {
                 applying.replaceProposal(proposal.withStatus(Proposal.Status.ACCEPTED));
             }
@@ -74,6 +79,23 @@ class BoardPreviewsTest {
         @Override
         public void rejectAll(Turn turn) {
             asked.add("reject all " + turn.getMessage());
+        }
+
+        @Override
+        public void reject(Proposal proposal) {
+            asked.add("reject " + proposal.getId());
+        }
+
+        @Override
+        public String rename(Proposal proposal, String name) {
+            asked.add("rename " + proposal.getId() + " " + name);
+            return "Called so already.";
+        }
+
+        @Override
+        public boolean revise(Proposal proposal, String request) {
+            asked.add("revise " + proposal.getId() + " " + request);
+            return true;
         }
     }
 
@@ -211,6 +233,86 @@ class BoardPreviewsTest {
         assertEquals(1, decisions.asked.size());
         assertNotNull(why, "the card is still open: nothing was applied");
         assertTrue(why.startsWith("Nothing was applied"), why);
+    }
+
+    /** N11 (1.158.0): what the board's menu asks of one change goes to the session, for it. */
+    @Test
+    void theMenusDecisionsAreTheSessionsForThatChange() {
+        Board board = new Board();
+        Decisions decisions = new Decisions();
+        BoardPreviews previews = new BoardPreviews(() -> board, decisions);
+        Turn turn = answer("bases", TWO);
+        previews.onProposals(turn, turn.getProposals());
+        Proposal thin = turn.getProposals().get(0);
+        Proposal meat = turn.getProposals().get(1);
+
+        board.last().reject(meat);
+        assertEquals("Called so already.", board.last().rename(thin, "crust"));
+        assertTrue(board.last().revise(meat, "fewer"));
+        decisions.applying = turn;
+        assertNull(board.last().accept(thin));
+
+        assertEquals(java.util.Arrays.asList("reject " + meat.getId(),
+                "rename " + thin.getId() + " crust", "revise " + meat.getId() + " fewer",
+                "accept " + thin.getId()), decisions.asked);
+    }
+
+    /**
+     * N11: a change accepted from the board that applies nothing says why there - the session's
+     * notice, such as the change it waits for - rather than only in the column.
+     */
+    @Test
+    void aChangeTheBoardCouldNotApplySaysWhyOnTheBoard() {
+        Board board = new Board();
+        Decisions decisions = new Decisions();
+        BoardPreviews previews = new BoardPreviews(() -> board, decisions);
+        Turn turn = answer("bases", TWO);
+        previews.onProposals(turn, turn.getProposals());
+        String first = "Accept \"Add the class thin base, under Pizza\" first: this change needs"
+                + " it.";
+        decisions.whileAccepting = () -> previews.onNotice(first);
+
+        assertEquals(first, board.last().accept(turn.getProposals().get(1)));
+
+        decisions.whileAccepting = null;
+        previews.onNotice("Something else entirely.");
+        assertEquals("Nothing was applied: the assistant's column says why.",
+                board.last().accept(turn.getProposals().get(1)),
+                "a notice heard before is not this change's");
+    }
+
+    /**
+     * N11: changes of the answer drawn, applied - from the board or the column - are told to the
+     * board with what was minted, so it keeps their boxes where it drew them; another answer's are
+     * not, nor those of an answer hidden from the board, which draws nothing of it.
+     */
+    @Test
+    void appliedChangesOfTheAnswerDrawnAreToldToTheBoard() {
+        Board board = new Board();
+        BoardPreviews previews = new BoardPreviews(() -> board, new Decisions());
+        Turn turn = answer("bases", TWO);
+        previews.onProposals(turn, turn.getProposals());
+        List<String> told = new ArrayList<String>();
+        board.last().whenAccepted((applied, minted) -> told.add(applied.get(0).getId() + " "
+                + minted));
+        Proposal thin = turn.getProposals().get(0);
+        java.util.Map<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI> minted =
+                Collections.singletonMap(thin.getSubjectIri(), MiniPizza.iri("ThinBase"));
+
+        previews.onApplied(turn, Collections.singletonList(thin), minted);
+        assertEquals(java.util.Arrays.asList(thin.getId() + " " + minted), told);
+
+        Turn other = answer("other", TWO);
+        previews.onApplied(other, other.getProposals(),
+                Collections.<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI>
+                        emptyMap());
+        assertEquals(1, told.size(), "another answer's");
+
+        board.last().hide();
+        previews.onApplied(turn, Collections.singletonList(turn.getProposals().get(1)),
+                Collections.<org.semanticweb.owlapi.model.IRI, org.semanticweb.owlapi.model.IRI>
+                        emptyMap());
+        assertEquals(1, told.size(), "hidden from the board");
     }
 
     /** Clear forgets the conversation: the board must not go on offering its answer (review). */

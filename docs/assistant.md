@@ -139,7 +139,8 @@ Beside each conversation, a table of the same name ending in `.tsv` keeps its de
 per suggestion: the turn and when it was asked, the model, your question, the kind of change (*Set
 the definition*, *Add an axiom*, …), the term, the old and new value or axiom, the model's reason,
 the reasoner's verdict, what you did and when, how many changes **Accept all** accepted with it
-(empty for one accepted on its own), and the axioms the change adds and removes. It goes
+(empty for one accepted on its own), what you changed before deciding ("renamed from 'thin
+base'"), and the axioms the change adds and removes. It goes
 where its conversation goes, kept private or released, and opens in a spreadsheet: tab-separated,
 UTF-8, a value with a tab, a line break or a quote in double quotes. A conversation saved before
 1.158.0 has no table.
@@ -235,6 +236,22 @@ to draw it again or to draw an older answer instead. Only one answer is drawn at
 switching to another ontology, or **Clear** in the column, takes it off. The preview is never
 part of the board: what the board saves, **Arrange** and an export to DOT leave it out, while a
 PNG or SVG exported as it shows has it dashed, as on screen.
+
+Right-click a dashed class or line for the suggestion behind it. The menu names it first, then
+offers **Accept this change**, **Reject this change** and **Ask the assistant to revise…**, which do
+what its card's buttons do, and **Rename…** for a new class or relation. A rename changes the name
+before anything is written: the card, the box and the answer's other suggestions that use it take
+the new name, the reasoner's verdicts call the class by it, Accept makes the term under it, and the
+conversation's Markdown and its table say "renamed from 'thin base'". A name the ontology or
+another open suggestion of the answer already has is refused, and the bar above the board says why.
+Where two suggestions draw the same class or line, the menu has one submenu for each; a new class's
+box also offers a suggestion that only adds a row to it, such as a value's type on a UML-like board.
+A class or line that no single suggestion draws has no such menu, and is decided in the column.
+When an Accept from the board applies nothing, the bar says why, and it stays to say so even when
+the answer leaves the board with it, until you press **Hide**. Once accepted, from the board or the
+column, a new class stays on the board where the preview drew it, and so does a class the preview
+brought on for a line you accept. A fold over it opens, a class already on the board keeps its
+place and size, and Ctrl+Z on the board takes the boxes off again.
 
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.

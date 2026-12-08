@@ -35,12 +35,15 @@ public final class DecisionTable {
     /**
      * The columns, in the order they are written. {@code together} is how many changes were
      * accepted with this one as one change, by Accept all (N9, 1.158.0); empty for one accepted
-     * on its own. {@code adds} and {@code removes} hold the axioms the change adds and removes,
-     * one per line, as {@link #render} writes them.
+     * on its own. {@code edited} is what the person changed before deciding - "renamed from 'thin
+     * base'" for a new term renamed on the board (N11) - empty for nothing. {@code adds} and
+     * {@code removes} hold the axioms the change adds and removes, one per line, as
+     * {@link #render} writes them.
      */
     public static final List<String> COLUMNS = Collections.unmodifiableList(Arrays.asList(
             "turn", "asked", "model", "question", "kind", "term", "iri", "was", "now", "why",
-            "reasoner", "problem", "decision", "decided", "together", "adds", "removes"));
+            "reasoner", "problem", "decision", "decided", "together", "edited", "adds",
+            "removes"));
 
     private DecisionTable() {
     }
@@ -78,6 +81,7 @@ public final class DecisionTable {
                 row.put("decided", proposal.getDecided() > 0 ? when(proposal.getDecided()) : "");
                 row.put("together", proposal.getTogether() > 0
                         ? Integer.toString(proposal.getTogether()) : "");
+                row.put("edited", nonNull(proposal.getEdited()));
                 // One that cannot be applied changes nothing, whatever it resolved to.
                 boolean applies = proposal.getStatus() != Proposal.Status.INVALID;
                 row.put("adds", applies ? rendered(ProposalChanges.added(proposal, factory)) : "");

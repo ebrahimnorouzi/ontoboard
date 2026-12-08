@@ -21,8 +21,9 @@ import javax.swing.UIManager;
 
 /**
  * Above the board while it shows an answer's changes (N10, 1.158.0): what is proposed,
- * in the proposal's colour, then Accept all, Reject all and Hide - and why Accept all applied
- * nothing, when it did not. Its words wrap, so it is as tall as the width it is given needs.
+ * in the proposal's colour, then Accept all, Reject all and Hide - and why a decision made on the
+ * board did nothing, when it did not. Its words wrap, so it is as tall as the width it is given
+ * needs.
  */
 final class ProposalBar extends JPanel {
 
@@ -96,12 +97,24 @@ final class ProposalBar extends JPanel {
         }
     }
 
-    /** Why Accept all applied nothing; null clears it. */
+    /**
+     * Why a decision made on the board did nothing - Accept all, or a box's Accept, Rename or Ask
+     * the assistant to revise (N11); null clears it.
+     */
     void refuse(String why) {
         refused.setText(why == null ? "" : why);
         refused.setVisible(why != null);
         revalidate();
         repaint();
+    }
+
+    /**
+     * Whether Accept all and Reject all can be pressed: not once nothing of the answer is drawn,
+     * where the bar stays only to say why a decision did nothing (N11 review).
+     */
+    void deciding(boolean open) {
+        acceptAll.setEnabled(open);
+        rejectAll.setEnabled(open);
     }
 
     /** As tall as its words need at this width, with the buttons under them. */

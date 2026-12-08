@@ -112,6 +112,15 @@ public final class AssistantSession {
     private final Map<Integer, Turn> proposalTurns = new HashMap<Integer, Turn>();
     private final Map<Integer, ProposalCheck.Check> checks =
             new HashMap<Integer, ProposalCheck.Check>();
+    /**
+     * The reasoner's verdicts as it gave them, by card and by answer: its new terms named as the
+     * answer named them, or by their provisional IRIs. Shown under the names the cards have now
+     * (N11 review).
+     */
+    private final Map<Integer, ProposalCheck.Check> heardChecks =
+            new HashMap<Integer, ProposalCheck.Check>();
+    private final Map<Turn, ProposalCheck.Check> togetherHeard =
+            new java.util.IdentityHashMap<Turn, ProposalCheck.Check>();
     /** Where reasoner checks run; the model's executor until the host gives them their own. */
     private Executor checkExecutor;
     /** Checks under way, by answer; {@link #stop()} cancels them. Touched on the UI executor. */
@@ -832,6 +841,7 @@ public final class AssistantSession {
                 ProposalChanges.build(ontology, ready, by, minted));
         changes.addAll(stamps);
         applier.apply(changes);
+        applied(turn, Collections.singletonList(ready), minted);
         OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
         update(turn, ready.mintedAs(minted, factory).withStatus(Proposal.Status.ACCEPTED));
         follow(turn, minted, factory);
@@ -960,6 +970,7 @@ public final class AssistantSession {
         }
         changes.addAll(stamps);
         applier.apply(new ArrayList<OWLOntologyChange>(changes));
+        applied(turn, ready, minted);
         OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
         long decided = System.currentTimeMillis();
         boolean logic = false;
@@ -1161,6 +1172,31 @@ public final class AssistantSession {
     }
 
     /**
+     * Renames a class or relation an answer adds, before anything is written (N11, 1.158.0): its
+     * card, and every open card of the answer that uses it, under the new name, so Accept makes it
+     * under that name. The record keeps what the answer called it.
+     *
+     * @return null when renamed, or already so named; else why not
+     */
+    public String rename(Proposal newTerm, String name) {
+        Proposal now = current(newTerm);
+        if (now == null) {
+            return "This change is no longer in the conversation.";
+        }
+        Turn turn = proposalTurns.get(now.getId());
+        ProposalValidator.Renaming renaming = ProposalValidator.rename(access.ontology(),
+                turn.getProposals(), now, name);
+        if (renaming.getWhy() != null) {
+            return renaming.getWhy();
+        }
+        for (Proposal changed : renaming.getChanged()) {
+            update(turn, changed);
+        }
+        nameChecksAgain(turn);
+        return null;
+    }
+
+    /**
      * "Revise your proposal for <subject> <property>: <what the person typed>".
      *
      * @return whether it was sent; not while an answer is coming, so the card keeps the text
@@ -1223,6 +1259,24 @@ public final class AssistantSession {
         }
         for (SessionListener listener : listeners) {
             listener.onProposalChanged(next);
+        }
+    }
+
+    /**
+     * Changes applied, heard before their cards say so (N11, 1.158.0): a board drawing them keeps
+     * their boxes where it drew them, before it is drawn again without them.
+     */
+    private void applied(Turn turn, List<Proposal> cards, Map<IRI, IRI> minted) {
+        List<Proposal> applied = Collections.unmodifiableList(new ArrayList<Proposal>(cards));
+        for (SessionListener listener : listeners) {
+            try {
+                listener.onApplied(turn, applied, minted);
+            } catch (RuntimeException failed) {
+                // Applied all the same: the cards must say so, or a second Accept writes the
+                // changes again (review). What failed is said rather than lost.
+                notice("Applied. The board could not keep the boxes where it drew them: "
+                        + failed);
+            }
         }
     }
 
@@ -1353,9 +1407,11 @@ public final class AssistantSession {
      * had, and told.
      */
     private void togetherChecked(Turn turn, ProposalCheck.Check check, int changes) {
-        turn.setTogetherCheck(check, changes);
+        togetherHeard.put(turn, check);
+        ProposalCheck.Check shown = check.named(namesNow(turn));
+        turn.setTogetherCheck(shown, changes);
         for (SessionListener listener : listeners) {
-            listener.onTogetherChecked(turn, check);
+            listener.onTogetherChecked(turn, shown);
         }
         pendingChecks--;
         if (pendingChecks == 0 && !busy) {
@@ -1364,15 +1420,78 @@ public final class AssistantSession {
     }
 
     private void checked(Proposal proposal, ProposalCheck.Check check, Turn turn) {
-        checks.put(proposal.getId(), check);
+        heardChecks.put(proposal.getId(), check);
+        ProposalCheck.Check shown = check.named(namesNow(turn));
+        checks.put(proposal.getId(), shown);
         Proposal now = current(proposal);
         for (SessionListener listener : listeners) {
-            listener.onProposalChecked(now == null ? proposal : now, check);
+            listener.onProposalChecked(now == null ? proposal : now, shown);
         }
         pendingChecks--;
         if (pendingChecks == 0 && !busy) {
             status(done(turn), false);
         }
+    }
+
+    /**
+     * By what the reasoner called each new term of an answer - the name the answer gave it, or its
+     * provisional IRI where the copy had no label for it - the name its card has now (N11 review).
+     */
+    private static Map<String, String> namesNow(Turn turn) {
+        Map<String, String> names = new HashMap<String, String>();
+        if (turn == null) {
+            return names;
+        }
+        for (Proposal card : turn.getProposals()) {
+            if (card.getAction() == null || !card.getAction().isNewTerm()
+                    || card.getSubject() == null) {
+                continue;
+            }
+            String now = ProposedTerms.spaced(card.getSubject());
+            names.put(card.getAnswersName(), now);
+            names.put(ProposedTerms.iriOf(card).toString(), now);
+        }
+        return names;
+    }
+
+    /**
+     * The reasoner's verdicts on an answer said again under the names its cards have now, a new
+     * term of it renamed (N11 review): told where a name in them changed.
+     */
+    private void nameChecksAgain(Turn turn) {
+        if (turn == null) {
+            return;
+        }
+        Map<String, String> names = namesNow(turn);
+        for (Proposal card : turn.getProposals()) {
+            ProposalCheck.Check heard = heardChecks.get(card.getId());
+            if (heard == null) {
+                continue;
+            }
+            ProposalCheck.Check shown = heard.named(names);
+            if (sameNames(checks.get(card.getId()), shown)) {
+                continue;
+            }
+            checks.put(card.getId(), shown);
+            for (SessionListener listener : listeners) {
+                listener.onProposalChecked(card, shown);
+            }
+        }
+        ProposalCheck.Check together = togetherHeard.get(turn);
+        if (together != null) {
+            ProposalCheck.Check shown = together.named(names);
+            if (!sameNames(turn.getTogetherCheck(), shown)) {
+                turn.setTogetherCheck(shown, turn.getTogetherChanges());
+                for (SessionListener listener : listeners) {
+                    listener.onTogetherChecked(turn, shown);
+                }
+            }
+        }
+    }
+
+    private static boolean sameNames(ProposalCheck.Check was, ProposalCheck.Check now) {
+        return was != null && was.getUnsatisfiableBefore().equals(now.getUnsatisfiableBefore())
+                && was.getUnsatisfiableAfter().equals(now.getUnsatisfiableAfter());
     }
 
     private void countWords(String delta) {
@@ -1444,6 +1563,8 @@ public final class AssistantSession {
             turns.clear();
             proposalTurns.clear();
             checks.clear();
+            heardChecks.clear();
+            togetherHeard.clear();
             lastMessage = null;
             for (SessionListener listener : listeners) {
                 listener.onCleared();

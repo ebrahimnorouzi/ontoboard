@@ -71,8 +71,11 @@ public final class ProposedTerms {
                 Collections.unmodifiableMap(types));
     }
 
-    /** The provisional IRI of a block that adds a term. */
-    static IRI iriOf(Proposal proposal) {
+    /**
+     * The provisional IRI of a block that adds a term: what the reasoner calls the term where a
+     * check's copy has no label for it (N11, 1.158.0).
+     */
+    public static IRI iriOf(Proposal proposal) {
         return IRI.create(PREFIX + proposal.getId());
     }
 

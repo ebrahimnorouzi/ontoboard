@@ -3,6 +3,8 @@ package de.fizkarlsruhe.ise.ontoboard.views;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
+import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasEdge;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
 import de.fizkarlsruhe.ise.ontoboard.model.Curies;
@@ -19,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AddImport;
+import org.semanticweb.owlapi.model.AxiomType;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
@@ -45,6 +48,10 @@ import org.semanticweb.owlapi.model.parameters.Imports;
  *
  * <p>Only the changes to the logic and the new terms are drawn: an annotation changes no box and no
  * line. A box a change takes away - an anonymous expression's - stays as it is, its lines struck.
+ *
+ * <p>Which change draws a box or a line is told only when asked (N11, 1.158.0), by drawing that
+ * change alone over the same board: a box's menu decides the change behind it, and the boxes of a
+ * change accepted stay where the preview drew them.
  */
 public final class ProposalPreview {
 
@@ -55,7 +62,7 @@ public final class ProposalPreview {
             Collections.<CanvasNode>emptyList(), Collections.<String, CanvasNode[]>emptyMap(),
             Collections.<CanvasEdge>emptyList(), Collections.<String>emptySet(),
             Collections.<CanvasEdge>emptyList(), Collections.<String>emptySet(),
-            Collections.<String, String>emptyMap());
+            Collections.<String, String>emptyMap(), null);
 
     /** The boxes it adds - new ones, and the ones brought on - in the order they are placed. */
     private final List<CanvasNode> added;
@@ -67,10 +74,15 @@ public final class ProposalPreview {
     private final List<CanvasEdge> broughtEdges;
     private final Set<String> broughtOn;
     private final Map<String, String> anchors;
+    /** What it was drawn from, to tell which change draws what (N11); null for none. */
+    private final Sources sources;
+    /** By card id: what each change draws on its own, worked out when first asked (N11). */
+    private final Map<Integer, Own> drawnBy = new HashMap<Integer, Own>();
 
     private ProposalPreview(List<CanvasNode> added, Map<String, CanvasNode[]> changed,
             List<CanvasEdge> proposedEdges, Set<String> removedEdges,
-            List<CanvasEdge> broughtEdges, Set<String> broughtOn, Map<String, String> anchors) {
+            List<CanvasEdge> broughtEdges, Set<String> broughtOn, Map<String, String> anchors,
+            Sources sources) {
         this.added = added;
         this.changed = changed;
         this.proposedEdges = proposedEdges;
@@ -78,6 +90,7 @@ public final class ProposalPreview {
         this.broughtEdges = broughtEdges;
         this.broughtOn = broughtOn;
         this.anchors = anchors;
+        this.sources = sources;
     }
 
     /**
@@ -97,12 +110,14 @@ public final class ProposalPreview {
         Set<OWLAxiom> addedAxioms = new LinkedHashSet<OWLAxiom>();
         Set<String> newTerms = new LinkedHashSet<String>();
         Map<String, String> parents = new HashMap<String, String>();
+        List<Proposal> drawn = new ArrayList<Proposal>();
         for (Proposal proposal : open) {
             Proposal.Action action = proposal.getAction();
             if (proposal.getStatus() != Proposal.Status.OFFERED || action == null
                     || !(action.isLogic() || action.isNewTerm())) {
                 continue;
             }
+            drawn.add(proposal);
             OWLAxiom gone = ProposalCheck.removed(proposal);
             if (gone != null) {
                 removed.add(gone);
@@ -158,13 +173,11 @@ public final class ProposalPreview {
             return NONE;
         }
         Projection before = SchemaCanvasView.drawBoard(small, board, showExpressions, drawing);
-        for (OWLAxiom axiom : removed) {
-            manager.removeAxioms(small, small.getAxiomsIgnoreAnnotations(axiom, Imports.EXCLUDED));
-        }
-        manager.addAxioms(small, addedAxioms);
+        Sources sources = new Sources(manager, small, board, drawn, newTerms, showExpressions,
+                drawing, before, factory);
         Set<String> boardAfter = new LinkedHashSet<String>(board);
         boardAfter.addAll(newTerms);
-        Projection after = SchemaCanvasView.drawBoard(small, boardAfter, showExpressions, drawing);
+        Projection after = sources.with(removed, addedAxioms, boardAfter);
 
         Map<String, CanvasNode> was = new HashMap<String, CanvasNode>();
         for (CanvasNode node : before.getNodes()) {
@@ -232,7 +245,7 @@ public final class ProposalPreview {
         Map<String, String> anchors = anchorsOf(added, parents, drawnAfter, proposedEdges,
                 broughtEdges);
         return new ProposalPreview(anchoredFirst(added, anchors), changed, proposedEdges,
-                removedEdges, broughtEdges, named, anchors);
+                removedEdges, broughtEdges, named, anchors, sources);
     }
 
     /**
@@ -465,5 +478,305 @@ public final class ProposalPreview {
             text.append(i == 0 ? "" : ", ").append(parts.get(i));
         }
         return text.append(" and ").append(parts.get(parts.size() - 1)).toString();
+    }
+
+    /**
+     * The open changes behind this box or line of the preview (N11, 1.158.0), each drawn on its
+     * own: a new term's box is its change's, and that of each change drawing rows in it; a line a
+     * change draws or strikes, a box whose rows it changes, and an expression's box it adds are
+     * that change's. Empty for what is the board's own, and for a class brought on, which is the
+     * ontology's as it is.
+     */
+    public List<Proposal> cardsAt(String id) {
+        if (sources == null || id == null) {
+            return Collections.emptyList();
+        }
+        for (Proposal card : sources.drawn) {
+            if (id.equals(sources.newTerm(card))) {
+                return onNewTerm(card, id);
+            }
+        }
+        Set<String> ends = endsOf(id);
+        if (ends.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Proposal> cards = new ArrayList<Proposal>();
+        for (Proposal card : sources.drawn) {
+            if (sources.mayDraw(card, ends) && own(card).ids.contains(id)) {
+                cards.add(card);
+            }
+        }
+        return cards;
+    }
+
+    /**
+     * A new term's box: its own change first, then each change of the answer using it that draws
+     * rows in it the term's own change does not - a value's type, on a UML-like board - and so
+     * draws no line to be offered on (review).
+     */
+    private List<Proposal> onNewTerm(Proposal newTerm, String id) {
+        List<Proposal> cards = new ArrayList<Proposal>();
+        cards.add(newTerm);
+        List<String> rows = own(newTerm).rows.get(id);
+        for (Proposal card : sources.drawn) {
+            if (card != newTerm && ProposedTerms.usedBy(card).contains(newTerm.getSubjectIri())
+                    && !java.util.Objects.equals(rows, own(card).rows.get(id))) {
+                cards.add(card);
+            }
+        }
+        return cards;
+    }
+
+    /**
+     * Where the boxes of these changes stay once they are applied (N11, 1.158.0): by the id each is
+     * drawn with now, the term it stays on the board as - a new term the IRI it was made with, a
+     * class brought on at an end of one of their lines itself. Nothing for a change not drawn.
+     *
+     * @param applied the cards as applied, a new term's under its provisional IRI
+     * @param minted by provisional IRI, the IRI each new term was made with
+     */
+    public Map<String, String> keptFor(List<Proposal> applied, Map<IRI, IRI> minted) {
+        Map<String, String> places = new LinkedHashMap<String, String>();
+        if (sources == null) {
+            return places;
+        }
+        for (Proposal accepted : applied) {
+            Proposal card = sources.card(accepted.getId());
+            if (card == null) {
+                continue;
+            }
+            String term = sources.newTerm(card);
+            IRI made = term == null ? null : minted.get(IRI.create(term));
+            if (made != null) {
+                places.put(term, made.toString());
+            }
+            if (sources.mayDraw(card, broughtOn)) {
+                // The ends of the lines it adds: a struck line is gone once it is accepted, and
+                // nothing on the board joins the class brought on for it any more (review).
+                for (String end : own(card).addedEnds) {
+                    if (broughtOn.contains(end)) {
+                        places.put(end, end);
+                    }
+                }
+            }
+        }
+        return places;
+    }
+
+    /** The boxes a line of the preview's own joins, or its box itself; none for the board's own. */
+    private Set<String> endsOf(String id) {
+        if (changed.containsKey(id)) {
+            return Collections.singleton(id);
+        }
+        for (CanvasNode node : added) {
+            if (node.isProposed() && node.getId().equals(id)) {
+                return Collections.singleton(id);
+            }
+        }
+        List<CanvasEdge> lines = new ArrayList<CanvasEdge>(proposedEdges);
+        if (removedEdges.contains(id)) {
+            lines.addAll(sources.before.getEdges());
+        }
+        for (CanvasEdge edge : lines) {
+            if (edge.getId().equals(id)) {
+                return new HashSet<String>(java.util.Arrays.asList(edge.getSourceId(),
+                        edge.getTargetId()));
+            }
+        }
+        return Collections.emptySet();
+    }
+
+    private Own own(Proposal card) {
+        Own found = drawnBy.get(card.getId());
+        if (found == null) {
+            found = sources.own(card);
+            drawnBy.put(card.getId(), found);
+        }
+        return found;
+    }
+
+    /** What one change draws on its own (N11): its boxes and lines. */
+    private static final class Own {
+        final Set<String> ids = new HashSet<String>();
+        /** The boxes the lines it adds join, not those a line it strikes joined (review). */
+        final Set<String> addedEnds = new HashSet<String>();
+        /** By the box of a new term of the answer, the rows it is drawn with (review). */
+        final Map<String, List<String>> rows = new HashMap<String, List<String>>();
+    }
+
+    /**
+     * What a preview was drawn from (N11, 1.158.0): the small ontology as it is before the
+     * changes, the board drawn from it, and the changes drawn - so which of them draws a box or a
+     * line is told when a menu or an Accept asks, by drawing each on its own over the same board.
+     */
+    private static final class Sources {
+        final OWLOntologyManager manager;
+        final OWLOntology small;
+        final Set<String> board;
+        final List<Proposal> drawn;
+        final Set<String> newTerms;
+        final boolean showExpressions;
+        final SchemaCanvasView.Drawing drawing;
+        final Projection before;
+        final OWLDataFactory factory;
+
+        Sources(OWLOntologyManager manager, OWLOntology small, Set<String> board,
+                List<Proposal> drawn, Set<String> newTerms, boolean showExpressions,
+                SchemaCanvasView.Drawing drawing, Projection before, OWLDataFactory factory) {
+            this.manager = manager;
+            this.small = small;
+            this.board = board;
+            this.drawn = drawn;
+            this.newTerms = newTerms;
+            this.showExpressions = showExpressions;
+            this.drawing = drawing;
+            this.before = before;
+            this.factory = factory;
+        }
+
+        /**
+         * The board drawn from the small ontology with these axioms taken away and these added;
+         * the small ontology as it was again afterwards.
+         */
+        Projection with(Set<OWLAxiom> removed, Set<OWLAxiom> added, Set<String> on) {
+            Set<OWLAxiom> taken = new HashSet<OWLAxiom>();
+            for (OWLAxiom axiom : removed) {
+                taken.addAll(small.getAxiomsIgnoreAnnotations(axiom, Imports.EXCLUDED));
+            }
+            Set<OWLAxiom> put = new HashSet<OWLAxiom>();
+            for (OWLAxiom axiom : added) {
+                if (!small.containsAxiom(axiom)) {
+                    put.add(axiom);
+                }
+            }
+            manager.removeAxioms(small, taken);
+            manager.addAxioms(small, put);
+            try {
+                return SchemaCanvasView.drawBoard(small, on, showExpressions, drawing);
+            } finally {
+                manager.removeAxioms(small, put);
+                manager.addAxioms(small, taken);
+            }
+        }
+
+        /** The change of this id among those drawn, or null. */
+        Proposal card(int id) {
+            for (Proposal card : drawn) {
+                if (card.getId() == id) {
+                    return card;
+                }
+            }
+            return null;
+        }
+
+        /** A change's new term, when the preview draws it as a box; else null. */
+        String newTerm(Proposal card) {
+            if (!card.getAction().isNewTerm() || card.getSubjectIri() == null) {
+                return null;
+            }
+            String id = card.getSubjectIri().toString();
+            return newTerms.contains(id) ? id : null;
+        }
+
+        /**
+         * Whether the change could draw what joins these boxes: it names one of them, or it is a
+         * change to the logic and one is an expression's or a value's box.
+         */
+        boolean mayDraw(Proposal card, Set<String> ends) {
+            Set<String> named = new HashSet<String>();
+            List<OWLAxiom> axioms = new ArrayList<OWLAxiom>(ProposalChanges.added(card, factory));
+            axioms.addAll(ProposalChanges.removed(card));
+            for (OWLAxiom axiom : axioms) {
+                for (OWLEntity entity : axiom.getSignature()) {
+                    named.add(entity.getIRI().toString());
+                }
+            }
+            for (String end : ends) {
+                if (named.contains(end)
+                        || (CanvasLayout.isDerived(end) && card.getAction().isLogic())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * What the change draws by itself over the board: the board drawn with only its axioms,
+         * the new terms of the answer it uses named as their own changes name them - their boxes
+         * and lines are those changes'.
+         */
+        Own own(Proposal card) {
+            Set<OWLAxiom> removed = new LinkedHashSet<OWLAxiom>();
+            OWLAxiom gone = ProposalCheck.removed(card);
+            if (gone != null) {
+                removed.add(gone);
+            }
+            Set<OWLAxiom> added = new LinkedHashSet<OWLAxiom>(ProposalChanges.added(card, factory));
+            Set<String> on = new LinkedHashSet<String>(board);
+            String term = newTerm(card);
+            if (term != null) {
+                on.add(term);
+            }
+            Set<IRI> uses = ProposedTerms.usedBy(card);
+            for (Proposal other : drawn) {
+                if (other.getAction().isNewTerm() && uses.contains(other.getSubjectIri())) {
+                    for (OWLAxiom axiom : ProposalChanges.added(other, factory)) {
+                        // Named and declared, not under its parent: that line is its own.
+                        if (axiom.isOfType(AxiomType.DECLARATION,
+                                AxiomType.ANNOTATION_ASSERTION)) {
+                            added.add(axiom);
+                        }
+                    }
+                    String used = newTerm(other);
+                    if (used != null) {
+                        on.add(used);
+                    }
+                }
+            }
+            Projection alone = with(removed, added, on);
+            Own found = new Own();
+            Map<String, CanvasNode> was = new HashMap<String, CanvasNode>();
+            for (CanvasNode node : before.getNodes()) {
+                was.put(node.getId(), node);
+            }
+            for (CanvasNode node : alone.getNodes()) {
+                CanvasNode then = was.get(node.getId());
+                if (then == null) {
+                    if (node.getId().equals(term)
+                            || !node.getId().startsWith(ProposedTerms.PREFIX)) {
+                        found.ids.add(node.getId());
+                    }
+                    if (node.getId().startsWith(ProposedTerms.PREFIX)) {
+                        found.rows.put(node.getId(), node.getRows());
+                    }
+                } else if (!then.getRows().equals(node.getRows())
+                        || !then.getLabel().equals(node.getLabel())) {
+                    found.ids.add(node.getId());
+                }
+            }
+            Set<String> edgesBefore = new HashSet<String>();
+            for (CanvasEdge edge : before.getEdges()) {
+                edgesBefore.add(edge.getId());
+            }
+            Set<String> edgesAlone = new HashSet<String>();
+            List<CanvasEdge> lines = new ArrayList<CanvasEdge>();
+            for (CanvasEdge edge : alone.getEdges()) {
+                edgesAlone.add(edge.getId());
+                if (!edgesBefore.contains(edge.getId())) {
+                    lines.add(edge);
+                    found.addedEnds.add(edge.getSourceId());
+                    found.addedEnds.add(edge.getTargetId());
+                }
+            }
+            for (CanvasEdge edge : before.getEdges()) {
+                if (!edgesAlone.contains(edge.getId())) {
+                    lines.add(edge);
+                }
+            }
+            for (CanvasEdge line : lines) {
+                found.ids.add(line.getId());
+            }
+            return found;
+        }
     }
 }
