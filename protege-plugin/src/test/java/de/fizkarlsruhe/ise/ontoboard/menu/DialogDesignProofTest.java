@@ -99,7 +99,7 @@ class DialogDesignProofTest {
      * <p>{@code addNotify} comes first because validation needs a peer-ish hierarchy to settle
      * sizes against.
      */
-    private static BufferedImage render(JPanel panel) {
+    private static BufferedImage render(javax.swing.JComponent panel) {
         Dimension size = panel.getPreferredSize();
         panel.setSize(size);
         panel.addNotify();
@@ -535,6 +535,45 @@ class DialogDesignProofTest {
         assertEquals("Take it out", applied.get(0).fix().label());
         assertTrue(!buttons.get(1).isEnabled(), "pressed once, it is off");
         assertTrue(buttons.get(0).isEnabled(), "the other is still there to press");
+    }
+
+    /**
+     * N13 (1.158.0): "Ask the assistant" beside Save report... and Close, at the panel's two
+     * widths - 520 px with no table, 680 with one: every button in the dialog, its words whole,
+     * and the dialog no wider for the new one.
+     */
+    @Test
+    void askTheAssistantFitsBesideSaveReportAtBothWidths() throws Exception {
+        OperationResult withTable = OperationResult.of("Quality report")
+                .columns("rule", "term", "message")
+                .row("missing_definition", "margherita", "No definition.")
+                .summary("1 violation of the ROBOT report.").warn("1 violation.").build();
+        OperationResult[] results = {aFailureOf(2), withTable};
+        int[] widths = {520, 680};
+        for (int i = 0; i < results.length; i++) {
+            javax.swing.JOptionPane pane = ResultDialog.pane(null, results[i],
+                    (chips, question) -> { }, ResultDialogTest.NO_KEYS);
+            javax.swing.JOptionPane without = ResultDialog.pane(null, results[i], null,
+                    ResultDialogTest.NO_KEYS);
+            assertEquals(widths[i], ((JPanel) pane.getMessage()).getPreferredSize().width);
+            BufferedImage image = render(pane);
+            ImageIO.write(image, "PNG", new File(designDirectory(),
+                    "result-dialog-ask-" + widths[i] + ".png"));
+
+            List<String> labels = new java.util.ArrayList<String>();
+            for (javax.swing.JButton button : buttons(pane)) {
+                labels.add(button.getText());
+                java.awt.Rectangle at = javax.swing.SwingUtilities.convertRectangle(
+                        button.getParent(), button.getBounds(), pane);
+                assertTrue(new java.awt.Rectangle(pane.getSize()).contains(at), widths[i]
+                        + ": " + button.getText() + " at " + at + " in " + pane.getSize());
+                assertTrue(button.getWidth() >= button.getPreferredSize().width,
+                        widths[i] + ": its words whole: " + button.getText());
+            }
+            assertEquals(Arrays.asList("Ask the assistant", "Save report...", "Close"), labels);
+            assertEquals(without.getPreferredSize().width, pane.getPreferredSize().width,
+                    widths[i] + ": the dialog is no wider for it");
+        }
     }
 
     // ---------------------------------------------------------------- the log stays on screen

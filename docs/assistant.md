@@ -135,6 +135,32 @@ records the OntoBoard version, the ontology, the connection and role, each turn'
 time and tokens, and what you did with each suggestion. The **History** tab lists the project's
 saved conversations; **Save…** writes the one you see to a file of your choice.
 
+Beside each conversation, a table of the same name ending in `.tsv` keeps its decisions, one row
+per suggestion: the turn and when it was asked, the model, your question and the chips it was sent
+with (*Result: Build failed* for a question about a result), the kind of change (*Set the
+definition*, *Add an axiom*, …), the term, the old and new value or axiom, the model's reason,
+the reasoner's verdict, what you did and when, how many changes **Accept all** accepted with it
+(empty for one accepted on its own), what you changed before deciding ("renamed from 'thin
+base'"), and the axioms the change adds and removes. It goes
+where its conversation goes, kept private or released, and opens in a spreadsheet: tab-separated,
+UTF-8, a value with a tab, a line break or a quote in double quotes. A value starting with `=`, `+`,
+`-` or `@` has an apostrophe before it, so that no spreadsheet calculates what a model wrote. A
+conversation saved before 1.158.0 has no table.
+
+History's first entry, **All conversations: the decisions**, sums the tables up when the tab
+opens: how many conversations were counted (your own kept private, and everyone's released), how
+many suggestions were accepted, rejected, sent back for a revision, could not be applied or were
+not decided, and the same counts by kind of change and by model. It names a conversation saved
+before 1.158.0 as not counted, and a table it could read only in part, with why. **Copy as TSV**
+copies every row of every table counted, each with its file and whether it is released, for a
+spreadsheet.
+
+It also checks each accepted change against the ontology open now and its imports. A change is
+still in effect while every axiom it added is there and none it removed is, whatever annotations
+they carry now; otherwise it was undone or changed since. The copy's `in effect now` column says
+yes or no for each accepted row. Protégé does not tell OntoBoard what **Edit > Undo** took back,
+so this is the ontology's answer when the tab opens; **Refresh** asks again.
+
 ## Asking
 
 - **The term's lines.** Each label, definition and axiom of the selected term has a ✦ button:
@@ -152,6 +178,18 @@ saved conversations; **Save…** writes the one you see to a file of your choice
   is asked again before the problem goes with another question.
 - **When the assistant needs more**, it says so instead of guessing, and OntoBoard offers
   **Add … and ask again** with the terms it found by exact name.
+- **Ask the assistant** is beside *Save report...* on every result that did not finish or finished
+  with warnings: a build, a release, the quality report, *Check this ontology*, a fix's own result
+  and the rest. The result goes to the column as one chip, *Result: Build failed*. It holds what the
+  dialog shows: the summary, the table's first rows and the log's last lines, at most 6,000
+  characters, with a line saying what was left out. Every key OntoBoard knows is taken out first.
+  The question is "Explain this result: what went wrong, why, and how to fix it". The dialog then
+  stays open but no longer blocks the rest of Protégé, so its Fix buttons can still be pressed. A
+  right-click on a row of its table, **Ask the assistant about this row**, sends that row, with its
+  term as a chip. The same button is on the release's refusals before anything runs, on the offer
+  to download DOSDP-Tools, and in *Project scripts* after a script fails, with its command and the
+  last lines of its output. With no model set up, or while an answer is still coming, the question
+  waits in the box.
 
 A plain question works too; any change the model writes comes as a card.
 
@@ -166,11 +204,74 @@ gets a note that `only` alone does not say there is a value.
 - **Reject** leaves the ontology as it is.
 - **Revise…** asks for another version in your words.
 
-A suggestion can set a label, definition or comment; add a synonym, example or comment; or remove,
-add or replace one axiom, read with the OWL API's Manchester parser over your ontology's names. A
-name not in the ontology is reported, never declared. A suggestion that cannot be applied as
-written - an unknown or ambiguous term, an axiom that matches nothing, a value from an import, a
-value changed since - shows the reason and no Accept.
+A suggestion can set a label, definition or comment; add a synonym, example or comment; remove,
+add or replace one axiom, read with the OWL API's Manchester parser over your ontology's names; or
+add a class under its parent, or a relation. A new class or relation is provisional until you
+accept it: the same answer's other suggestions may use its name - "Add the class thin base, under
+pizza base" beside an axiom about thin bases - but no later answer knows it, and nothing is written
+under a provisional name. Any other name not in the ontology is reported, never declared. A
+suggestion that cannot be applied as written - an unknown or ambiguous term, a new term whose name
+the ontology already has, two new classes each under the other, an axiom that matches nothing, a
+value from an import, a value changed since - shows the reason and no Accept.
+
+Accept gives a new class or relation its identifier as **New subclass…** and **Create relation**
+on the board do: in an ODK project a number from your ID range, after you claim one if the project
+has only ODK's placeholder ranges; elsewhere one made from its name. Its name becomes its English
+label. It gets the board's provenance where the project keeps it, and the answer's other
+suggestions then use the new identifier. A suggestion that uses a new term waits for it: its Accept
+asks you to accept the new term first. Rejecting a new term, or sending it back with **Revise…**,
+leaves the suggestions that need it nothing to apply, and each says why. If the identifier made
+from a name is one a term of the ontology already has, the card says so, and **Revise…** can ask
+for another name.
+
+An answer with two or more open suggestions has a bar above its cards. **Accept all** applies
+every open one as one change, so one **Edit > Undo** takes all of it back: each is checked once
+more against the ontology as it is now, the new terms are made together, and the suggestions that
+use them get their identifiers. It is all or nothing. If one no longer fits, its card says why,
+and nothing is applied. Two suggestions that cannot go in together, such as two definitions for
+one term in one language, or two that remove the same axiom, are named on the bar, and **Accept
+all** waits until you reject one. **Reject all** declines every open suggestion. When an answer
+changes the logic or adds terms in two or more suggestions, the reasoner also checks all of them
+together on one copy, and the bar shows what it found: "HermiT, on a copy with these 2 changes:
+Margherita becomes unsatisfiable." Two axioms can each be harmless alone and not together. The
+conversation's Markdown says what was accepted together and what the reasoner found.
+
+While the OntoBoard tab's board is open, the newest answer that adds classes or relations, or adds,
+removes or replaces axioms, is drawn on it before anything changes. New classes and lines are
+dashed in a colour of their own, a class whose rows change is drawn with them, and a line the
+answer would take away is paler, with "remove" on it. A new class stands under its parent, or under
+the class it is related to; a class the answer names that is not on the board comes onto it while
+the preview shows, at the end of the line the answer draws to it. A bar above the board says what
+is proposed - "The assistant proposes 3 classes and 4 lines, dashed." - with **Accept all**,
+**Reject all** and **Hide**; the board's key explains the dash. Selecting a term fades the rest of
+the board, but not the preview. If none of it is in sight, the board moves to the nearest of its
+boxes, once, when the answer comes; while you are dragging something or typing a name on the board,
+the preview waits until you have finished.
+
+**Hide** leaves the board as it was, and the answer stays off it while you decide its suggestions in
+the column. Otherwise, decide a suggestion in the column and the board drops it; once none is open,
+the preview goes. An answer with two or more open suggestions has **Show on the board** on its bar,
+to draw it again or to draw an older answer instead, and to move the board back to it. Only one
+answer is drawn at a time; switching to another ontology, or **Clear** in the column, takes it off.
+The preview is never part of the board: what the board saves, **Arrange** and an export to DOT leave
+it out, while a PNG or SVG exported as it shows has it dashed, as on screen.
+
+Right-click a dashed class or line for the suggestion behind it. The menu names it first, then
+offers **Accept this change**, **Reject this change** and **Ask the assistant to revise…**, which do
+what its card's buttons do, and **Rename…** for a new class or relation. A rename changes the name
+before anything is written: the card, the box and the answer's other suggestions that use it take
+the new name, the reasoner's verdicts call the class by it, Accept makes the term under it, and the
+conversation's Markdown and its table say "renamed from 'thin base'". A name the ontology or
+another open suggestion of the answer already has is refused, and the bar above the board says why.
+Where two suggestions draw the same class or line, the menu has one submenu for each; a new class's
+box also offers a suggestion that only adds a row to it, such as a value's type on a UML-like board.
+A class or line that no single suggestion draws has no such menu, and is decided in the column.
+When an Accept from the board applies nothing, the bar says why, and it stays to say so even when
+the answer leaves the board with it, until you press **Hide**. Once accepted, from the board or the
+column, a new class stays on the board where the preview drew it, and so does a class the preview
+brought on for a line you accept. A fold over it opens, and a class already on the board keeps its
+place and size. Ctrl+Z on the board takes those places back: the new classes then go where the
+board puts [any new term](canvas.md#where-things-go).
 
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.
@@ -202,7 +303,8 @@ axiom written from a sentence says exactly that. See
 
 ## Limits
 
-- It changes annotations and one axiom at a time; it does not build a hierarchy or import terms.
+- It adds classes and relations (object properties), not individuals, data properties or
+  annotation properties, and it does not import terms.
 - It reads the axioms Manchester syntax writes for a single axiom; anything else is refused.
 - Its answers come from a model and can be wrong; check them against the ontology and the
   reasoner.

@@ -43,6 +43,31 @@ class BoardLookTest {
         return dump.toString();
     }
 
+    /**
+     * Styles the board gained after 1.154.0, by the release that added them. Each is a new kind of
+     * mark with a row of its own in the key, and a key row needs a style of its own
+     * ({@code CanvasLegendTest.legendColoursMatchTheStylesheet}). The golden holds 1.154.0's
+     * styles, each still the same; these have their own tests.
+     */
+    private static final java.util.Set<String> ADDED_SINCE_1154 = java.util.Collections
+            .singleton(SchemaStyles.PROPOSED); // 1.158.0, N10: proposed by the assistant
+
+    /** The dump without the styles added since 1.154.0, each of which must be there. */
+    private static String as1154(String dump) {
+        StringBuilder kept = new StringBuilder();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (String line : dump.split("\n")) {
+            String style = line.substring(0, line.indexOf('\t'));
+            if (ADDED_SINCE_1154.contains(style)) {
+                seen.add(style);
+            } else {
+                kept.append(line).append('\n');
+            }
+        }
+        assertEquals(ADDED_SINCE_1154, seen, "the styles added since 1.154.0");
+        return kept.toString();
+    }
+
     private static String golden() throws Exception {
         InputStream in = BoardLookTest.class.getResourceAsStream("/canvas/styles-1.154.0.tsv");
         if (in == null) {
@@ -71,7 +96,7 @@ class BoardLookTest {
         String actual = dump(graph.getStylesheet());
         Files.write(new File("target/styles-actual.tsv").toPath(), actual.getBytes(StandardCharsets.UTF_8));
 
-        assertEquals(golden(), actual, "the stylesheet differs from 1.154.0's - target/styles-actual.tsv");
+        assertEquals(golden(), as1154(actual), "the stylesheet differs from 1.154.0's - target/styles-actual.tsv");
     }
 
     @Test
@@ -79,7 +104,7 @@ class BoardLookTest {
         mxGraph graph = new mxGraph();
         SchemaStyles.install(graph, BoardLook.defaults());
 
-        assertEquals(golden(), dump(graph.getStylesheet()));
+        assertEquals(golden(), as1154(dump(graph.getStylesheet())));
     }
 
     @Test

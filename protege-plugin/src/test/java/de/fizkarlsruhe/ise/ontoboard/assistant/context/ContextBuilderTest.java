@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
@@ -174,6 +175,26 @@ class ContextBuilderTest {
         assertEquals(1, Tokens.estimate("abc"));
         assertEquals(0, Tokens.estimate(""));
         assertEquals(0, Tokens.estimate(null));
+    }
+
+    /**
+     * N12 (1.158.0): a result is what happened then. Its title and text are what it was made
+     * with, whatever the ontology says after a change to its logic; and it is not a problem.
+     */
+    @Test
+    void aResultIsSentAsItWasAndNeverAskedAgain() {
+        String shown = "OntoBoard: Build\nStatus: did not finish\nvegetarian pizza has no"
+                + " definition.\n";
+        ContextItem result = ContextItem.result("Result: Build failed", shown);
+        pizza.getOWLOntologyManager().removeAxioms(pizza, pizza.getLogicalAxioms());
+
+        assertEquals(ContextItem.Kind.RESULT, result.getKind());
+        assertEquals("Result: Build failed", ContextBuilder.titleOf(pizza, result));
+        assertEquals(shown, ContextBuilder.render(pizza, result));
+        assertNull(result.getIri());
+        assertNull(result.getSubject());
+        assertFalse(result.equals(ContextItem.problem("Result: Build failed", shown)),
+                "a result is not a problem");
     }
 
     @Test

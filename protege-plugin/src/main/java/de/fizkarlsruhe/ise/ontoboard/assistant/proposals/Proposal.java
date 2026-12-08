@@ -4,8 +4,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.util.OWLObjectDuplicator;
 
 /**
  * One change the model suggested, as the person sees it on a card: what it is, why, and what
@@ -29,11 +32,20 @@ public final class Proposal {
         /** Add one logical axiom, in Manchester syntax with the ontology's names (1.139.0). */
         ADD_AXIOM("add-axiom"),
         /** Replace one axiom, as shown, by another: a repair that changes (1.139.0). */
-        REPLACE_AXIOM("replace-axiom");
+        REPLACE_AXIOM("replace-axiom"),
+        /** A new class, under its parent when one is given (C1, 1.158.0). */
+        ADD_CLASS("add-class"),
+        /** A new relation: an object property (C1, 1.158.0). */
+        ADD_RELATION("add-relation");
 
         /** Whether the action is about logic rather than an annotation. */
         public boolean isLogic() {
             return this == REMOVE_AXIOM || this == ADD_AXIOM || this == REPLACE_AXIOM;
+        }
+
+        /** Whether the action adds a term the ontology does not have yet (C1, 1.158.0). */
+        public boolean isNewTerm() {
+            return this == ADD_CLASS || this == ADD_RELATION;
         }
 
         private final String word;
@@ -158,6 +170,8 @@ public final class Proposal {
     private final String language;
     private final String axiom;
     private final String with;
+    private final String parent;
+    private final IRI parentIri;
     private final OWLAxiom newAxiom;
     private final String reason;
     private final Status status;
@@ -169,6 +183,10 @@ public final class Proposal {
     private final List<String> notes;
     private final String shownAxiom;
     private final String shownWith;
+    private final long decided;
+    private final int together;
+    /** The name the answer gave a new term the person renamed (N11, 1.158.0); null for none. */
+    private final String renamedFrom;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -181,6 +199,8 @@ public final class Proposal {
         this.language = b.language;
         this.axiom = b.axiom;
         this.with = b.with;
+        this.parent = b.parent;
+        this.parentIri = b.parentIri;
         this.newAxiom = b.newAxiom;
         this.reason = b.reason;
         this.status = b.status;
@@ -194,6 +214,9 @@ public final class Proposal {
                 : Collections.unmodifiableList(b.replaced);
         this.shownAxiom = b.shownAxiom;
         this.shownWith = b.shownWith;
+        this.decided = b.decided;
+        this.together = b.together;
+        this.renamedFrom = b.renamedFrom;
     }
 
     public int getId() {
@@ -250,6 +273,42 @@ public final class Proposal {
     /** For {@code replace-axiom}: the new axiom as the model wrote it. */
     public String getWith() {
         return with;
+    }
+
+    /** For {@code add-class}: the parent as the model named it; null for none (C1, 1.158.0). */
+    public String getParent() {
+        return parent;
+    }
+
+    /**
+     * For {@code add-class}, after validation: the parent's IRI - a provisional one when the
+     * answer adds the parent too; null for none, or for Thing, which is no parent to write.
+     */
+    public IRI getParentIri() {
+        return parentIri;
+    }
+
+    /**
+     * A valid new term (C1, 1.158.0): its provisional IRI, its parent's (null for none) and what
+     * the card shows.
+     */
+    Proposal newTerm(IRI provisional, IRI parentShown, String shown) {
+        Builder b = toBuilder();
+        b.subjectIri = provisional;
+        b.parentIri = parentShown;
+        b.shownAxiom = shown;
+        b.status = Status.OFFERED;
+        b.problem = null;
+        return b.build();
+    }
+
+    /**
+     * No parent, or Thing as an axiom writes it: nothing to write under. "thing" is a name like
+     * any other, as the parser reads it.
+     */
+    static boolean isThing(String parent) {
+        String name = parent == null ? "" : parent.trim();
+        return name.isEmpty() || name.equals("Thing") || name.equals("owl:Thing");
     }
 
     /** For {@code add-axiom} and {@code replace-axiom}, after validation: the axiom added. */
@@ -317,10 +376,144 @@ public final class Proposal {
         return replaced;
     }
 
+    /** Accepted, rejected or revised: the decision's time is kept with it (C7, 1.158.0). */
     public Proposal withStatus(Status next) {
         Builder b = toBuilder();
         b.status = next;
+        if (next == Status.ACCEPTED || next == Status.REJECTED || next == Status.REVISED) {
+            b.decided = System.currentTimeMillis();
+        }
         return b.build();
+    }
+
+    /**
+     * When the person accepted, rejected or asked to revise it, in milliseconds since the epoch;
+     * 0 until then (C7, 1.158.0).
+     */
+    public long getDecided() {
+        return decided;
+    }
+
+    /**
+     * How many changes the one Accept that applied this one applied - Accept all on its answer
+     * (N9, 1.158.0); 0 for one accepted on its own, or not accepted.
+     */
+    public int getTogether() {
+        return together;
+    }
+
+    /**
+     * What the person changed before deciding (N11, 1.158.0): "renamed from 'thin base'" for a new
+     * term renamed on the board; null for nothing - and for one renamed back to the answer's name.
+     */
+    public String getEdited() {
+        return renamedFrom == null ? null : "renamed from '" + renamedFrom + "'";
+    }
+
+    /**
+     * The name the answer gave a new term (N11, 1.158.0): what the reasoner's checks of the answer
+     * called it, however often it has been renamed since.
+     */
+    public String getAnswersName() {
+        return renamedFrom != null ? renamedFrom : ProposedTerms.spaced(subject);
+    }
+
+    /**
+     * A new term under another name, before anything is written (N11, 1.158.0), and what its card
+     * shows with it. What the answer called it is kept, however often it is renamed.
+     */
+    Proposal renamedTo(String name, String shown) {
+        Builder b = toBuilder();
+        String answered = getAnswersName();
+        b.renamedFrom = answered.equals(name) ? null : answered;
+        b.subject = name;
+        b.shownAxiom = shown;
+        return b.build();
+    }
+
+    /**
+     * Shown with a new term's new name (N11, 1.158.0): the name where the card writes it - as the
+     * parent it goes under, or the term it is about - its axioms as they will be written, and what
+     * the card says beside them. Nobody edited this card: what it changes is the same.
+     */
+    Proposal reshown(String subjectNamed, String parentNamed, String axiomShown, String withShown,
+            List<String> sayAlso) {
+        Builder b = toBuilder();
+        b.subject = subjectNamed;
+        b.parent = parentNamed;
+        b.shownAxiom = axiomShown;
+        b.shownWith = withShown;
+        b.notes = sayAlso;
+        return b.build();
+    }
+
+    /** Accepted with the answer's other open changes, as one change, all at one moment (N9). */
+    public Proposal acceptedTogether(int count, long at) {
+        Builder b = toBuilder();
+        b.status = Status.ACCEPTED;
+        b.decided = at;
+        b.together = count;
+        return b.build();
+    }
+
+    /**
+     * What the card's title says without the term: "Set the definition", "Add a synonym", "Add an
+     * axiom" - how History counts the decisions by kind (C7, 1.158.0). An action OntoBoard does not
+     * know keeps the model's word for it.
+     */
+    public String kind() {
+        String words = title();
+        if (action != null || actionText == null) {
+            return words;
+        }
+        return (actionText.trim() + " " + words).trim();
+    }
+
+    /** The title's words before the term. */
+    private String title() {
+        if (action == Action.REMOVE_AXIOM) {
+            return "Remove an axiom";
+        }
+        if (action == Action.ADD_AXIOM) {
+            return "Add an axiom";
+        }
+        if (action == Action.REPLACE_AXIOM) {
+            return "Replace an axiom";
+        }
+        if (action == Action.ADD_CLASS) {
+            return "Add a class";
+        }
+        if (action == Action.ADD_RELATION) {
+            return "Add a relation";
+        }
+        String what = property == null ? propertyText : property.getWord();
+        // "Add an example": it said "Add a example" (C7, 1.158.0).
+        String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
+                ? "Add an " : "Add a ") : action == Action.SET ? "Set the " : "";
+        return verb + (what == null ? "" : what);
+    }
+
+    /**
+     * The same proposal, each provisional IRI it holds replaced by the IRI that term was minted
+     * under (C1, 1.158.0): its term, its parent, its axiom.
+     */
+    public Proposal mintedAs(Map<IRI, IRI> minted, OWLDataFactory factory) {
+        if (minted.isEmpty()) {
+            return this;
+        }
+        Builder b = toBuilder();
+        b.subjectIri = minted(minted, subjectIri);
+        b.parentIri = minted(minted, parentIri);
+        if (newAxiom != null) {
+            b.newAxiom = new OWLObjectDuplicator(factory, minted)
+                    .<OWLAxiom>duplicateObject(newAxiom);
+        }
+        return b.build();
+    }
+
+    private static IRI minted(Map<IRI, IRI> minted, IRI iri) {
+        IRI to = iri == null ? null : minted.get(iri);
+        return to != null ? to : iri;
     }
 
     /** INVALID, with a reason a person can act on. */
@@ -358,18 +551,16 @@ public final class Proposal {
 
     /** "set definition of Concept", "remove-axiom": what a card's title says. */
     public String describe() {
-        if (action == Action.REMOVE_AXIOM) {
-            return "Remove an axiom";
+        if (action != null && action.isLogic()) {
+            return title();
         }
-        if (action == Action.ADD_AXIOM) {
-            return "Add an axiom";
+        // C1 (1.158.0): "Add the class thin base, under pizza base" - the parent as written.
+        if (action != null && action.isNewTerm()) {
+            String name = subject == null ? "" : " " + subject;
+            return action == Action.ADD_RELATION ? "Add the relation" + name
+                    : "Add the class" + name + (isThing(parent) ? "" : ", under " + parent.trim());
         }
-        if (action == Action.REPLACE_AXIOM) {
-            return "Replace an axiom";
-        }
-        String verb = action == Action.ADD ? "Add a " : action == Action.SET ? "Set the " : "";
-        String what = property == null ? propertyText : property.getWord();
-        return verb + (what == null ? "" : what) + (subject == null ? "" : " of " + subject)
+        return title() + (subject == null ? "" : " of " + subject)
                 + (language == null ? "" : " (" + language + ")");
     }
 
@@ -387,6 +578,8 @@ public final class Proposal {
         b.language = language;
         b.axiom = axiom;
         b.with = with;
+        b.parent = parent;
+        b.parentIri = parentIri;
         b.newAxiom = newAxiom;
         b.reason = reason;
         b.status = status;
@@ -398,6 +591,9 @@ public final class Proposal {
         b.notes = notes;
         b.shownAxiom = shownAxiom;
         b.shownWith = shownWith;
+        b.decided = decided;
+        b.together = together;
+        b.renamedFrom = renamedFrom;
         return b;
     }
 
@@ -411,6 +607,8 @@ public final class Proposal {
         String language;
         String axiom;
         String with;
+        String parent;
+        IRI parentIri;
         OWLAxiom newAxiom;
         String reason;
         Status status = Status.OFFERED;
@@ -422,6 +620,9 @@ public final class Proposal {
         List<String> notes;
         String shownAxiom;
         String shownWith;
+        long decided;
+        int together;
+        String renamedFrom;
 
         Builder(int id) {
             this.id = id;

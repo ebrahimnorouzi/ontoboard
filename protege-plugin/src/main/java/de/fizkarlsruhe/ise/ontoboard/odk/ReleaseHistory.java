@@ -206,6 +206,14 @@ public final class ReleaseHistory {
         }
 
         /**
+         * What the tag holds the release as, from the project's root: {@code <id>.owl},
+         * {@code <id>.ttl}, or a name of its own ({@code pmd_core.ttl}).
+         */
+        String path() {
+            return path;
+        }
+
+        /**
          * The released file on disk - {@code <folder>/<id>.owl} - or null when there is none: a
          * release that is only a tag, or a folder without the file.
          */
@@ -318,18 +326,21 @@ public final class ReleaseHistory {
      * {@code <id>.owl} at the project's root - ODK's releases - and the folders
      * {@code releases/<version>/} OntoBoard keeps. A version with both is one release.
      *
-     * <p>A tag without that file is no release of this ontology - a repository holds tags of
-     * other things too - and is left out. A folder is a release by its name, as it always was
-     * here, whether the file is in it or not. Where there is no repository, or no git, the folders
-     * are all there is: no error and no message, which is an older project's normal case.
+     * <p>A tag without that file - in another syntax, or under a name of its own that declares
+     * the release's IRI ({@link ReleaseTags}) - is no release of this ontology, as a repository
+     * holds tags of other things too, and is left out; {@link #listing} names those. A folder is
+     * a release by its name, as it always was here, whether the file is in it or not. Where there
+     * is no repository, or no git, the folders are all there is: no error and no message, which is
+     * an older project's normal case.
      *
      * <p>Newest first in {@link OntologyVersion}'s order, the one the tags and the folders were
      * each sorted by before: by number, so 1.10.0 is after 1.2.0, and dated releases after
      * numbered ones.
      *
-     * <p>At most two git processes, however many releases there are: the tags, and one question
-     * for all of them whether they hold the file - and none while the repository's tag refs are
-     * as they were when git last answered, or where there is no repository ({@link ReleaseTags}).
+     * <p>At most three git processes, however many releases there are: the tags, one question for
+     * all of them whether they hold the file, and one for the files of those that do not
+     * (1.158.0) - and none while the repository's tag refs are as they were when git last
+     * answered, or where there is no repository ({@link ReleaseTags}).
      *
      * @param id the ontology's id: a release holds {@code <id>.owl}
      */
@@ -337,21 +348,78 @@ public final class ReleaseHistory {
         return releasesOf(projectRoot, id, ProcessRunner.real());
     }
 
-    /** {@link #releasesOf(File, String)}, with the tags listed by {@code git}. */
-    public static List<Entry> releasesOf(File projectRoot, String id,
-            ProcessRunner.Runner git) {
-        return releasesOf(projectRoot, id, git, GitHubReleases.cacheFolder());
+    /**
+     * A project's releases, and the version tags left out because they hold no release of its
+     * ontology at the project's root - which History names (N2, 1.158.0), where it said nothing.
+     */
+    public static final class Listing {
+        private final List<Entry> releases;
+        private final List<String> tagsLeftOut;
+        private final boolean iriUnknown;
+        private final boolean gitUnanswered;
+
+        public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown) {
+            this(releases, tagsLeftOut, iriUnknown, false);
+        }
+
+        public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown,
+                boolean gitUnanswered) {
+            this.releases = Collections.unmodifiableList(new ArrayList<Entry>(releases));
+            this.tagsLeftOut = Collections.unmodifiableList(new ArrayList<String>(tagsLeftOut));
+            this.iriUnknown = iriUnknown;
+            this.gitUnanswered = gitUnanswered;
+        }
+
+        /**
+         * Whether the project is in a git repository whose git could not be asked - none
+         * installed, say - or did not answer: releases kept only as tags are not listed then
+         * (1.158.0's Review Focus 1).
+         */
+        public boolean isGitUnanswered() {
+            return gitUnanswered;
+        }
+
+        /** The releases, newest first. */
+        public List<Entry> releases() {
+            return releases;
+        }
+
+        /** The version tags that hold no release of the ontology, newest first. */
+        public List<String> tagsLeftOut() {
+            return tagsLeftOut;
+        }
+
+        /**
+         * Whether the tags were left out with nothing to know a release by: neither the edit file
+         * nor a release under the usual name declares the ontology's IRI.
+         */
+        public boolean isIriUnknown() {
+            return iriUnknown;
+        }
+    }
+
+    /** {@link #releasesOf(File, String)}, and the tags left out. */
+    public static Listing listing(File projectRoot, String id) {
+        return listing(projectRoot, id, ProcessRunner.real());
+    }
+
+    /** {@link #listing(File, String)}, with the tags listed by {@code git}. */
+    public static Listing listing(File projectRoot, String id, ProcessRunner.Runner git) {
+        return listing(projectRoot, id, git, GitHubReleases.cacheFolder());
     }
 
     /**
-     * {@link #releasesOf(File, String, ProcessRunner.Runner)}, and the GitHub releases fetched
+     * {@link #listing(File, String, ProcessRunner.Runner)}, and the GitHub releases fetched
      * earlier into {@code cache} for a version neither git nor releases/ has (1.155.0).
+     *
+     * <p>A tag left out whose version is listed all the same - a folder of it, or another tag of
+     * it - is not named: nothing of that version is missing.
      */
-    public static List<Entry> releasesOf(File projectRoot, String id,
-            ProcessRunner.Runner git, File cache) {
+    public static Listing listing(File projectRoot, String id, ProcessRunner.Runner git,
+            File cache) {
         List<Entry> releases = new ArrayList<Entry>();
         if (projectRoot == null || id == null) {
-            return releases;
+            return new Listing(releases, Collections.<String>emptyList(), false);
         }
         Map<String, OntologyVersion> versions = new HashMap<String, OntologyVersion>();
         Map<String, File> folders = new HashMap<String, File>();
@@ -372,8 +440,8 @@ public final class ReleaseHistory {
         }
         Map<String, String> tags = new HashMap<String, String>();
         Map<String, ReleaseTags.Held> held = new HashMap<String, ReleaseTags.Held>();
-        for (Map.Entry<String, ReleaseTags.Held> one
-                : ReleaseTags.holding(projectRoot, id, git).entrySet()) {
+        ReleaseTags.Answer answer = ReleaseTags.holding(projectRoot, id, git);
+        for (Map.Entry<String, ReleaseTags.Held> one : answer.held.entrySet()) {
             OntologyVersion version = OntologyVersion.of(GitTags.versionOf(one.getKey()));
             if (!tags.containsKey(version.getText())
                     || one.getKey().equals(GitTags.tagFor(version.getText()))) {
@@ -401,7 +469,30 @@ public final class ReleaseHistory {
             entry.fetched = fetched.get(text);
             releases.add(entry);
         }
-        return releases;
+        List<String> leftOut = new ArrayList<String>();
+        for (String tag : answer.leftOut) {
+            String version = GitTags.versionOf(tag);
+            if (version != null && !versions.containsKey(version)) {
+                leftOut.add(tag);
+            }
+        }
+        return new Listing(releases, leftOut, answer.iriUnknown && !leftOut.isEmpty(),
+                answer.unanswered);
+    }
+
+    /** {@link #releasesOf(File, String)}, with the tags listed by {@code git}. */
+    public static List<Entry> releasesOf(File projectRoot, String id,
+            ProcessRunner.Runner git) {
+        return releasesOf(projectRoot, id, git, GitHubReleases.cacheFolder());
+    }
+
+    /**
+     * {@link #releasesOf(File, String, ProcessRunner.Runner)}, and the GitHub releases fetched
+     * earlier into {@code cache} for a version neither git nor releases/ has (1.155.0).
+     */
+    public static List<Entry> releasesOf(File projectRoot, String id,
+            ProcessRunner.Runner git, File cache) {
+        return new ArrayList<Entry>(listing(projectRoot, id, git, cache).releases());
     }
 
     /** By version, newest first; two that are one version written two ways (1.0, 1.0.0) by text. */
@@ -596,42 +687,117 @@ public final class ReleaseHistory {
      */
     public static List<Version> of(List<Entry> releasesNewestFirst, OWLOntology workingCopy,
             File workingCopyFile, Progress progress) throws OWLOntologyCreationException {
-        List<Entry> oldestFirst = new ArrayList<Entry>(releasesNewestFirst);
-        Collections.reverse(oldestFirst);
-        int total = oldestFirst.size() + (workingCopy == null ? 0 : 1);
-
-        List<Version> versions = new ArrayList<Version>();
-        OWLOntology previous = null;
-        for (int at = 0; at < oldestFirst.size(); at++) {
-            Entry entry = oldestFirst.get(at);
-            if (progress != null) {
-                progress.reading(entry.version(), at + 1, total);
-            }
-            // One that cannot be read is shown as such, and the next is compared with the last
-            // one that could (1.155.0: History stopped at the first it could not read).
-            OWLOntology release;
-            try {
-                release = entry.load();
-                versions.add(versionOf(entry.version(), entry.file(), entry, release, previous));
-            } catch (OWLOntologyCreationException | RuntimeException unreadable) {
-                versions.add(Version.unreadable(entry.version(), entry.file(), entry,
-                        firstLineOf(unreadable)));
-                continue;
-            }
-            previous = release;
-        }
+        final int total = releasesNewestFirst.size() + (workingCopy == null ? 0 : 1);
+        Releases read = releases(releasesNewestFirst, progress == null ? null
+                : (version, index, of) -> progress.reading(version, index, total), null,
+                Entry::load);
+        List<Version> versions = new ArrayList<Version>(read.newestFirst());
         if (workingCopy != null) {
             if (progress != null) {
                 progress.reading(WORKING_COPY, total, total);
             }
-            AsReleased working = asReleasedFor(workingCopy, workingCopyFile);
-            Version version = versionOf(WORKING_COPY, workingCopyFile, null, working.ontology(),
-                    previous);
-            version.reasoning = working.said();
-            versions.add(version);
+            versions.add(0, workingCopyVersion(workingCopy, workingCopyFile, read.newest()));
+        }
+        return versions;
+    }
+
+    /** Reads one release's ontology: {@link Entry#load}, or a test's. */
+    public interface Loader {
+        OWLOntology load(Entry entry) throws OWLOntologyCreationException;
+    }
+
+    /** The releases read, newest first, and the ontology of the newest that could be read. */
+    public static final class Releases {
+        private final List<Version> newestFirst;
+        private final OWLOntology newest;
+
+        Releases(List<Version> newestFirst, OWLOntology newest) {
+            this.newestFirst = Collections.unmodifiableList(newestFirst);
+            this.newest = newest;
+        }
+
+        public List<Version> newestFirst() {
+            return newestFirst;
+        }
+
+        /** What the working copy is compared with: the newest release read, or null. */
+        public OWLOntology newest() {
+            return newest;
+        }
+    }
+
+    /**
+     * Every release given, read oldest first, each handed to {@code each} as soon as it is read,
+     * compared with the one read before it (N2, 1.158.0: History shows each then - PMDco's ten
+     * took 33 s, and nothing showed until the last and the working copy were done).
+     *
+     * @param each   given each release as it is read; null for none
+     * @param loader what reads a release's ontology: {@code Entry::load}
+     */
+    public static Releases releases(List<Entry> releasesNewestFirst, Progress progress,
+            java.util.function.Consumer<Version> each, Loader loader) {
+        return releases(releasesNewestFirst, progress, each, loader, null);
+    }
+
+    /**
+     * The same, until {@code stop} is set: the release being read is the last (1.158.0's review;
+     * a History closed while it read went on to the end of them). Null for no stop.
+     */
+    public static Releases releases(List<Entry> releasesNewestFirst, Progress progress,
+            java.util.function.Consumer<Version> each, Loader loader, Stop stop) {
+        List<Entry> oldestFirst = new ArrayList<Entry>(releasesNewestFirst);
+        Collections.reverse(oldestFirst);
+        List<Version> versions = new ArrayList<Version>();
+        OWLOntology previous = null;
+        // What the tags hold, through one git process however many there are (N2, 1.158.0).
+        try (GitTags.Reading reading = GitTags.reading(oldestFirst.isEmpty() ? null
+                : oldestFirst.get(0).projectRoot)) {
+            for (int at = 0; at < oldestFirst.size(); at++) {
+                if (stop != null && stop.isStopped()) {
+                    break;
+                }
+                Entry entry = oldestFirst.get(at);
+                if (progress != null) {
+                    progress.reading(entry.version(), at + 1, oldestFirst.size());
+                }
+                // One that cannot be read is shown as such, and the next is compared with the
+                // last one that could (1.155.0: History stopped at the first it could not read).
+                Version version;
+                try {
+                    OWLOntology release = loader.load(entry);
+                    version = versionOf(entry.version(), entry.file(), entry, release, previous);
+                    previous = release;
+                } catch (OWLOntologyCreationException | RuntimeException unreadable) {
+                    version = Version.unreadable(entry.version(), entry.file(), entry,
+                            firstLineOf(unreadable));
+                }
+                versions.add(version);
+                if (each != null) {
+                    each.accept(version);
+                }
+            }
         }
         Collections.reverse(versions);
-        return versions;
+        return new Releases(versions, previous);
+    }
+
+    /**
+     * The working copy as a release would hold it, reasoned as Release would (A1, 1.156.0), and
+     * compared with {@code newestRelease}.
+     */
+    public static Version workingCopyVersion(OWLOntology workingCopy, File workingCopyFile,
+            OWLOntology newestRelease) throws OWLOntologyCreationException {
+        return workingCopyVersion(workingCopy, workingCopyFile, newestRelease, null);
+    }
+
+    /** The same, its reasoning ended at once when {@code stop} is set (N2, 1.158.0). */
+    public static Version workingCopyVersion(OWLOntology workingCopy, File workingCopyFile,
+            OWLOntology newestRelease, Stop stop) throws OWLOntologyCreationException {
+        AsReleased working = asReleasedFor(workingCopy, workingCopyFile, stop);
+        Version version = versionOf(WORKING_COPY, workingCopyFile, null, working.ontology(),
+                newestRelease);
+        version.reasoning = working.said();
+        return version;
     }
 
     /** What went wrong, in its first line - a parser's message runs on for a page. */
@@ -795,9 +961,33 @@ public final class ReleaseHistory {
      */
     public static AsReleased asReleasedFor(OWLOntology workingCopy, File editFile)
             throws OWLOntologyCreationException {
+        return asReleasedFor(workingCopy, editFile, null);
+    }
+
+    /** The same, ended at once when {@code stop} is set (N2, 1.158.0); null for no stop. */
+    public static AsReleased asReleasedFor(OWLOntology workingCopy, File editFile, Stop stop)
+            throws OWLOntologyCreationException {
         String name = ReleaseReasoners.preselected(editFile);
         return asReleased(workingCopy, name, ReleaseReasoners.factory(name),
-                ReleaseVerdict.DEFAULT_LIMIT_MILLIS);
+                ReleaseVerdict.DEFAULT_LIMIT_MILLIS, stop);
+    }
+
+    /**
+     * A stop that History's "Compare without reasoning" sets (N2, 1.158.0): the working copy's
+     * reasoning ends at once, its reasoners interrupted, and the copy is compared as it is. On
+     * PMDco's closure HermiT used Release's whole 3-minute limit, with nothing to stop it. Closing
+     * History sets one too, for the reading as well.
+     */
+    public static final class Stop {
+        private volatile boolean stopped;
+
+        public void stop() {
+            stopped = true;
+        }
+
+        public boolean isStopped() {
+            return stopped;
+        }
     }
 
     /**
@@ -808,15 +998,29 @@ public final class ReleaseHistory {
     static AsReleased asReleased(OWLOntology workingCopy, String name,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
             throws OWLOntologyCreationException {
-        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis);
+        return asReleased(workingCopy, name, reasoner, limitMillis, null);
+    }
+
+    /** The same, ended at once when {@code stop} is set; null for no stop. */
+    static AsReleased asReleased(OWLOntology workingCopy, String name,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
+            Stop stop) throws OWLOntologyCreationException {
+        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis, stop);
         if (done.failure == null) {
             return new AsReleased(done.ontology, "the working copy reasoned with " + name
                     + ", as Release would");
         }
-        String why = done.timedOut
+        String why = done.stopped ? "stopped"
+                : done.timedOut
                 ? name + " did not finish within " + ReleaseVerdict.seconds(limitMillis)
                 : inconsistent(done.failure) ? name + " finds it inconsistent"
                 : name + " could not reason it (" + firstLineOf(done.failure) + ")";
+        if (done.runsOn) {
+            // Its thread is left to end by itself, using the machine meanwhile: said, never
+            // hidden (1.158.0's Review Focus 3).
+            why += " - " + name + " did not stop when asked, and runs on in the background until "
+                    + "it ends";
+        }
         return new AsReleased(done.ontology, done.reasonedAtAll
                 ? "the working copy reasoned with " + name + " but not relaxed and reduced: "
                         + why
@@ -829,18 +1033,39 @@ public final class ReleaseHistory {
         Throwable failure;
         boolean reasonedAtAll;
         boolean timedOut;
+        boolean stopped;
+        /** Asked to stop - stopped, or past its limit - it went on. */
+        boolean runsOn;
+    }
+
+    /** How often a reasoning that runs looks at its stop, in milliseconds. */
+    private static final long STOP_LOOKED_AT_MILLIS = 200;
+
+    /** How long a reasoning asked to stop is given to end before it is said to run on. */
+    private static final long ENDS_WITHIN_MILLIS = 500;
+
+    /** Whether the reasoning, asked to stop, has not ended within {@link #ENDS_WITHIN_MILLIS}. */
+    private static boolean runsOn(java.util.concurrent.ExecutorService worker) {
+        try {
+            return !worker.awaitTermination(ENDS_WITHIN_MILLIS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return !worker.isTerminated();
+        }
     }
 
     /**
      * {@link #reasoned} on a worker thread, for no longer than {@code limitMillis}. On the limit
-     * the reasoner is interrupted and left; on an Error from it - a StackOverflowError, an
+     * the reasoner is interrupted and left - said to run on when it has not ended half a second
+     * later (1.158.0's Review Focus 3); on an Error from it - a StackOverflowError, an
      * OutOfMemoryError, which failed the whole history - the working copy is compared without
      * reasoning, which the views say. Never the copy the worker was given: it may still be
-     * changing it.
+     * changing it. A {@code stop} set meanwhile ends it the same way at once (N2, 1.158.0).
      */
     private static Reasoned reasonedWithin(final OWLOntology workingCopy,
-            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
-            throws OWLOntologyCreationException {
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
+            Stop stop) throws OWLOntologyCreationException {
         final Interruptible watched = new Interruptible(reasoner);
         java.util.concurrent.ExecutorService worker =
                 java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
@@ -853,13 +1078,35 @@ public final class ReleaseHistory {
                 worker.submit(() -> reasoned(workingCopy, watched));
         worker.shutdown();
         Reasoned unreasoned = new Reasoned();
+        long deadline = System.nanoTime()
+                + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(limitMillis);
         try {
-            return asked.get(limitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (java.util.concurrent.TimeoutException late) {
-            watched.interrupt();
-            asked.cancel(true);
-            unreasoned.timedOut = true;
-            unreasoned.failure = late;
+            while (true) {
+                if (stop != null && stop.isStopped()) {
+                    watched.interrupt();
+                    asked.cancel(true);
+                    unreasoned.stopped = true;
+                    unreasoned.failure = new java.util.concurrent.CancellationException("stopped");
+                    unreasoned.runsOn = runsOn(worker);
+                    break;
+                }
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    watched.interrupt();
+                    asked.cancel(true);
+                    unreasoned.timedOut = true;
+                    unreasoned.failure = new java.util.concurrent.TimeoutException();
+                    unreasoned.runsOn = runsOn(worker);
+                    break;
+                }
+                try {
+                    return asked.get(Math.min(left, java.util.concurrent.TimeUnit.MILLISECONDS
+                            .toNanos(STOP_LOOKED_AT_MILLIS)),
+                            java.util.concurrent.TimeUnit.NANOSECONDS);
+                } catch (java.util.concurrent.TimeoutException notYet) {
+                    // The stop and the limit, looked at again.
+                }
+            }
         } catch (java.util.concurrent.ExecutionException failed) {
             unreasoned.failure = failed.getCause() == null ? failed : failed.getCause();
         } catch (InterruptedException interrupted) {

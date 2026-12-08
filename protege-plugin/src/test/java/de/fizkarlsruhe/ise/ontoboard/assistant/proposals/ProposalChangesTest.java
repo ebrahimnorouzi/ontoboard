@@ -156,6 +156,132 @@ class ProposalChangesTest {
         assertTrue(pizza.containsAxiom(proposal.getNewAxiom()));
     }
 
+    /**
+     * C7 (1.158.0): what a decision's record says the change adds and removes is what Accept
+     * writes, annotations aside. A set's old values, struck through on the card, are not among
+     * what it removes: they are in the record's "was".
+     */
+    @Test
+    void theRecordedAxiomsAreWhatAcceptWrites() {
+        String disjoint = AssistantRendering.render(pizza, factory.getOWLDisjointClassesAxiom(
+                factory.getOWLClass(MiniPizza.iri("VegetarianTopping")),
+                factory.getOWLClass(MiniPizza.iri("MeatTopping"))));
+        String cheese = AssistantRendering.render(pizza, factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(MiniPizza.iri("CheeseTopping")),
+                factory.getOWLClass(MiniPizza.iri("VegetarianTopping"))));
+        String[] blocks = {
+            "action: set\nsubject: vegetarian pizza\nproperty: definition\n"
+                    + "value: A pizza whose toppings are all vegetarian.",
+            "action: set\nsubject: vegetarian pizza\nproperty: label\nlanguage: de\n"
+                    + "value: Gemüsepizza",
+            "action: add\nsubject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie",
+            "action: add-axiom\n"
+                    + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'cheese topping'",
+            "action: remove-axiom\naxiom: " + disjoint,
+            "action: replace-axiom\naxiom: " + cheese
+                    + "\nwith: 'cheese topping' SubClassOf PizzaTopping"};
+        for (String block : blocks) {
+            Proposal proposal = offered(block);
+            java.util.Set<OWLAxiom> added = new java.util.HashSet<OWLAxiom>();
+            java.util.Set<OWLAxiom> removed = new java.util.HashSet<OWLAxiom>();
+            for (OWLOntologyChange change : ProposalChanges.build(pizza, proposal,
+                    "OntoBoard assistant (ollama qwen2.5:7b)")) {
+                (change.isAddAxiom() ? added : removed).add(
+                        change.getAxiom().getAxiomWithoutAnnotations());
+            }
+
+            assertEquals(added, new java.util.HashSet<OWLAxiom>(
+                    ProposalChanges.added(proposal, factory)), block);
+            assertEquals(proposal.getAction() == Proposal.Action.SET
+                    ? java.util.Collections.<OWLAxiom>emptySet() : removed,
+                    new java.util.HashSet<OWLAxiom>(ProposalChanges.removed(proposal)), block);
+        }
+    }
+
+    /** C7 (1.158.0): a proposal that resolved to nothing records nothing added or removed. */
+    @Test
+    void aProposalThatCannotBeAppliedRecordsNoAxioms() {
+        Proposal proposal = ProposalValidator.validate(pizza, ProposalBlock.parse(
+                "```ontoboard-proposal\naction: set\nsubject: calzone of the moon\n"
+                        + "property: label\nvalue: moon\n```").get(0));
+
+        assertEquals(Proposal.Status.INVALID, proposal.getStatus());
+        assertTrue(ProposalChanges.added(proposal, factory).isEmpty());
+        assertTrue(ProposalChanges.removed(proposal).isEmpty());
+    }
+
+    /**
+     * C1 (1.158.0): a new class is declared, labelled in English and put under its parent, each
+     * axiom naming the model - under the IRI it was minted, never its provisional one.
+     */
+    @Test
+    void aNewClassIsDeclaredLabelledAndPlacedUnderItsParent() {
+        Proposal thin = offered("action: add-class\nsubject: thin base\nparent: Pizza");
+        IRI minted = IRI.create("http://example.org/mini-pizza#ThinBase");
+        java.util.Map<IRI, IRI> asMinted = java.util.Collections.singletonMap(
+                thin.getSubjectIri(), minted);
+
+        List<OWLOntologyChange> changes = ProposalChanges.build(pizza, thin,
+                "OntoBoard assistant (test)", asMinted);
+
+        java.util.Set<OWLAxiom> written = new java.util.HashSet<OWLAxiom>();
+        for (OWLOntologyChange change : changes) {
+            assertTrue(change instanceof AddAxiom, change.toString());
+            assertFalse(change.toString().contains(ProposedTerms.PREFIX), change.toString());
+            assertTrue(change.getAxiom().getAnnotations().toString()
+                    .contains("OntoBoard assistant (test)"), change.toString());
+            written.add(change.getAxiom().getAxiomWithoutAnnotations());
+        }
+        assertEquals(new java.util.HashSet<OWLAxiom>(java.util.Arrays.asList(
+                factory.getOWLDeclarationAxiom(factory.getOWLClass(minted)),
+                factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(), minted,
+                        factory.getOWLLiteral("thin base", "en")),
+                factory.getOWLSubClassOfAxiom(factory.getOWLClass(minted),
+                        factory.getOWLClass(MiniPizza.iri("Pizza"))))), written);
+        // Not minted, nothing is built: a provisional IRI is never written.
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ProposalChanges.build(pizza, thin, null));
+        // What the record keeps: the same three, under the IRI the card has.
+        assertEquals(3, ProposalChanges.added(thin, factory).size());
+    }
+
+    /** C1: an axiom using a new term is written under the term's minted IRI, or not at all. */
+    @Test
+    void anAxiomUsingANewTermIsWrittenUnderItsMintedIri() {
+        List<Proposal> checked = new ProposalValidator(pizza).validateAll(ProposalBlock.parse(
+                "```ontoboard-proposal\naction: add-class\nsubject: thin base\n```\n"
+                        + "```ontoboard-proposal\naction: add-axiom\n"
+                        + "axiom: 'thin base' SubClassOf hasTopping some 'cheese topping'\n```"));
+        IRI minted = IRI.create("http://example.org/mini-pizza#ThinBase");
+
+        List<OWLOntologyChange> changes = ProposalChanges.build(pizza, checked.get(1), null,
+                java.util.Collections.singletonMap(checked.get(0).getSubjectIri(), minted));
+
+        assertEquals(1, changes.size());
+        assertEquals(factory.getOWLSubClassOfAxiom(factory.getOWLClass(minted),
+                factory.getOWLObjectSomeValuesFrom(
+                        factory.getOWLObjectProperty(MiniPizza.iri("hasTopping")),
+                        factory.getOWLClass(MiniPizza.iri("CheeseTopping")))),
+                changes.get(0).getAxiom());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ProposalChanges.build(pizza, checked.get(1), null));
+    }
+
+    /** C7 (1.158.0): a kind is the card's title without the term; "an" before a vowel. */
+    @Test
+    void aKindIsTheTitleWithoutTheTerm() {
+        assertEquals("Set the definition", offered("action: set\nsubject: vegetarian pizza\n"
+                + "property: definition\nvalue: A pizza.").kind());
+        assertEquals("Add an example", offered("action: add\nsubject: vegetarian pizza\n"
+                + "property: example\nvalue: A pizza with spinach.").kind());
+        Proposal german = offered("action: set\nsubject: vegetarian pizza\nproperty: label\n"
+                + "language: de\nvalue: Gemüsepizza");
+        assertEquals("Set the label", german.kind());
+        assertEquals("Set the label of vegetarian pizza (de)", german.describe());
+        assertEquals("Add an example of vegetarian pizza", offered("action: add\n"
+                + "subject: vegetarian pizza\nproperty: example\nvalue: Spinach.").describe());
+    }
+
     private OWLAxiom injectClash() {
         OWLNamedIndividual x = factory.getOWLNamedIndividual(MiniPizza.iri("x"));
         pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLClassAssertionAxiom(
@@ -473,9 +599,20 @@ class ProposalChangesTest {
 
         ProposalCheck.check(pizza, Reasoners.Choice.HERMIT.newFactory(), proposal);
 
+        // A ticking task is out of the queue while it runs, so empty is empty for three ticks of
+        // 200 ms (1.158.0: one empty reading let a tick of the reasoner stopEndsAWaitingCheckAtOnce
+        // leaves behind through, and the assertion then saw it back).
         long end = System.currentTimeMillis() + 10_000;
-        while (ProposalCheck.queuedWatchdogTasks() > 0 && System.currentTimeMillis() < end) {
-            Thread.sleep(50);
+        long emptySince = 0;
+        while (System.currentTimeMillis() < end) {
+            if (ProposalCheck.queuedWatchdogTasks() > 0) {
+                emptySince = 0;
+            } else if (emptySince == 0) {
+                emptySince = System.currentTimeMillis();
+            } else if (System.currentTimeMillis() - emptySince > 600) {
+                break;
+            }
+            Thread.sleep(20);
         }
         assertEquals(0, ProposalCheck.queuedWatchdogTasks());
     }
@@ -543,5 +680,42 @@ class ProposalChangesTest {
         assertEquals(java.util.Arrays.asList("Bad"), check.getUnsatisfiableBefore());
         assertTrue(check.getUnsatisfiableAfter().isEmpty());
         assertTrue(check.isSolved(), check.describe());
+    }
+
+    /**
+     * N9 (1.158.0): changes checked together as well as alone - Margherita under vegetarian pizza
+     * is fine, Margherita with a meat topping is fine, and the two together leave Margherita
+     * without instances.
+     */
+    @Test
+    void twoAxiomsSatisfiableAloneAreCheckedTogether() {
+        org.semanticweb.owlapi.model.OWLClass margherita =
+                factory.getOWLClass(MiniPizza.iri("Margherita"));
+        OWLAxiom vegetarian = factory.getOWLSubClassOfAxiom(margherita,
+                factory.getOWLClass(MiniPizza.iri("VegetarianPizza")));
+        OWLAxiom meat = factory.getOWLSubClassOfAxiom(margherita,
+                factory.getOWLObjectSomeValuesFrom(
+                        factory.getOWLObjectProperty(MiniPizza.iri("hasTopping")),
+                        factory.getOWLClass(MiniPizza.iri("MeatTopping"))));
+        org.semanticweb.owlapi.reasoner.OWLReasonerFactory hermit =
+                Reasoners.Choice.HERMIT.newFactory();
+        java.util.Set<OWLAxiom> axioms = ProposalCheck.snapshot(pizza);
+        ProposalCheck.Verdict before = ProposalCheck.before(axioms, hermit,
+                new ProposalCheck.Run());
+        for (OWLAxiom alone : java.util.Arrays.asList(vegetarian, meat)) {
+            ProposalCheck.Check check = ProposalCheck.after(axioms, before, hermit, null, alone,
+                    "HermiT", new ProposalCheck.Run());
+            assertTrue(check.isSafe(), check.describe());
+        }
+
+        ProposalCheck.Check together = ProposalCheck.after(axioms, before, hermit,
+                java.util.Collections.<OWLAxiom>emptySet(),
+                new java.util.HashSet<OWLAxiom>(java.util.Arrays.asList(vegetarian, meat)),
+                "HermiT", new ProposalCheck.Run()).about("these 2 changes");
+
+        assertEquals(java.util.Arrays.asList("Margherita"), together.getNewlyUnsatisfiable());
+        assertFalse(together.isSafe());
+        assertEquals("HermiT, on a copy with these 2 changes: Margherita becomes unsatisfiable.",
+                together.describe());
     }
 }

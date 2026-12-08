@@ -113,7 +113,9 @@ contradiction; it records itself, which *History → Release record...* shows.
 
 *OntoBoard → Build and release → History...* lists every release with what changed since the one
 before - "+3 classes, 1 obsoleted" - term by term; **Compare with** compares any two, and
-**Open in a new window** opens one. The working copy is compared as a release would hold it.
+**Open in a new window** opens one. The releases appear as they are read, and the working copy after
+them, compared as a release would hold it. That takes the reasoner; on a large ontology, **Compare
+without reasoning** ends the wait. Version tags that hold no release are named above the list.
 Where the project is on GitHub, a release's version leads to its tag there, and **Open on GitHub**
 opens the one selected.
 

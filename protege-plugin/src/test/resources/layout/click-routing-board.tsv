@@ -1,0 +1,307 @@
+board	ClickRoutingTimeTest's board: 6 frames of 20 classes, 30 relations, 30 properties
+system	as the router was given it on Windows 11, JDK 11.0.19, in this system's fonts (1.158.0)
+box	urn:hub#f0t0	500.0	140.0	200.0	40.0
+box	urn:hub#f0t1	540.0	220.0	160.0	40.0
+box	urn:hub#f0t2	1280.0	340.0	160.0	40.0
+box	urn:hub#f0t3	580.0	300.0	160.0	40.0
+box	urn:hub#f0t4	100.0	140.0	180.0	40.0
+box	urn:hub#f0t5	540.0	440.0	160.0	40.0
+box	urn:hub#f0t6	1320.0	420.0	180.0	40.0
+box	urn:hub#f0t7	100.0	320.0	160.0	40.0
+box	urn:hub#f0t8	100.0	200.0	160.0	40.0
+box	urn:hub#f0t9	100.0	260.0	220.0	40.0
+box	urn:hub#f0t10	1280.0	200.0	160.0	40.0
+box	urn:hub#f0t11	1280.0	140.0	180.0	40.0
+box	urn:hub#f0t12	620.0	380.0	200.0	40.0
+box	urn:hub#f0t13	580.0	520.0	200.0	40.0
+box	urn:hub#f0t14	140.0	400.0	240.0	40.0
+box	urn:hub#f0t15	940.0	220.0	160.0	40.0
+box	urn:hub#f0t16	620.0	600.0	200.0	40.0
+box	urn:hub#f0t17	1280.0	480.0	160.0	40.0
+box	urn:hub#f0t18	1320.0	280.0	200.0	40.0
+box	urn:hub#f0t19	980.0	300.0	180.0	40.0
+box	urn:hub#f1t0	1660.0	140.0	160.0	40.0
+box	urn:hub#f1t1	1700.0	220.0	180.0	40.0
+box	urn:hub#f1t2	1740.0	300.0	180.0	40.0
+box	urn:hub#f1t3	2220.0	380.0	180.0	40.0
+box	urn:hub#f1t4	2580.0	140.0	160.0	40.0
+box	urn:hub#f1t5	1780.0	380.0	160.0	40.0
+box	urn:hub#f1t6	1820.0	520.0	200.0	40.0
+box	urn:hub#f1t7	2260.0	460.0	200.0	40.0
+box	urn:hub#f1t8	2580.0	420.0	160.0	40.0
+box	urn:hub#f1t9	2580.0	480.0	160.0	40.0
+box	urn:hub#f1t10	1780.0	800.0	240.0	40.0
+box	urn:hub#f1t11	1860.0	600.0	180.0	40.0
+box	urn:hub#f1t12	2580.0	280.0	200.0	40.0
+box	urn:hub#f1t13	1900.0	680.0	200.0	40.0
+box	urn:hub#f1t14	1820.0	740.0	160.0	40.0
+box	urn:hub#f1t15	2620.0	360.0	240.0	40.0
+box	urn:hub#f1t16	2620.0	220.0	220.0	40.0
+box	urn:hub#f1t17	2220.0	520.0	200.0	40.0
+box	urn:hub#f1t18	1820.0	460.0	180.0	40.0
+box	urn:hub#f1t19	2580.0	540.0	200.0	40.0
+box	urn:hub#f2t0	440.0	1020.0	180.0	40.0
+box	urn:hub#f2t1	760.0	1100.0	160.0	40.0
+box	urn:hub#f2t2	1220.0	1100.0	180.0	40.0
+box	urn:hub#f2t3	800.0	1180.0	160.0	40.0
+box	urn:hub#f2t4	100.0	1220.0	180.0	40.0
+box	urn:hub#f2t5	100.0	1020.0	180.0	40.0
+box	urn:hub#f2t6	140.0	1100.0	180.0	40.0
+box	urn:hub#f2t7	840.0	1260.0	180.0	40.0
+box	urn:hub#f2t8	800.0	1540.0	160.0	40.0
+box	urn:hub#f2t9	880.0	1480.0	220.0	40.0
+box	urn:hub#f2t10	1520.0	1140.0	180.0	40.0
+box	urn:hub#f2t11	840.0	1620.0	160.0	40.0
+box	urn:hub#f2t12	100.0	1160.0	180.0	40.0
+box	urn:hub#f2t13	480.0	1100.0	160.0	40.0
+box	urn:hub#f2t14	1520.0	1200.0	180.0	40.0
+box	urn:hub#f2t15	1520.0	1020.0	160.0	40.0
+box	urn:hub#f2t16	880.0	1340.0	160.0	40.0
+box	urn:hub#f2t17	920.0	1420.0	180.0	40.0
+box	urn:hub#f2t18	1520.0	1080.0	220.0	40.0
+box	urn:hub#f2t19	1220.0	1160.0	160.0	40.0
+box	urn:hub#f3t0	2240.0	1020.0	160.0	40.0
+box	urn:hub#f3t1	2280.0	1100.0	200.0	40.0
+box	urn:hub#f3t2	2280.0	1460.0	160.0	40.0
+box	urn:hub#f3t3	2320.0	1180.0	180.0	40.0
+box	urn:hub#f3t4	2360.0	1260.0	180.0	40.0
+box	urn:hub#f3t5	1880.0	1160.0	200.0	40.0
+box	urn:hub#f3t6	2400.0	1340.0	160.0	40.0
+box	urn:hub#f3t7	2680.0	1020.0	180.0	40.0
+box	urn:hub#f3t8	2360.0	1400.0	160.0	40.0
+box	urn:hub#f3t9	2720.0	1300.0	180.0	40.0
+box	urn:hub#f3t10	2320.0	1540.0	200.0	40.0
+box	urn:hub#f3t11	2720.0	1100.0	160.0	40.0
+box	urn:hub#f3t12	2760.0	1180.0	200.0	40.0
+box	urn:hub#f3t13	1880.0	1020.0	240.0	40.0
+box	urn:hub#f3t14	2240.0	1660.0	160.0	40.0
+box	urn:hub#f3t15	2240.0	1600.0	160.0	40.0
+box	urn:hub#f3t16	1920.0	1240.0	160.0	40.0
+box	urn:hub#f3t17	2760.0	1240.0	200.0	40.0
+box	urn:hub#f3t18	2760.0	1380.0	180.0	40.0
+box	urn:hub#f3t19	1920.0	1100.0	180.0	40.0
+box	urn:hub#f4t0	1240.0	1880.0	160.0	40.0
+box	urn:hub#f4t1	480.0	1880.0	160.0	40.0
+box	urn:hub#f4t2	520.0	1960.0	200.0	40.0
+box	urn:hub#f4t3	560.0	2040.0	180.0	40.0
+box	urn:hub#f4t4	560.0	2100.0	160.0	40.0
+box	urn:hub#f4t5	560.0	2240.0	160.0	40.0
+box	urn:hub#f4t6	940.0	2020.0	180.0	40.0
+box	urn:hub#f4t7	100.0	2220.0	160.0	40.0
+box	urn:hub#f4t8	560.0	2300.0	180.0	40.0
+box	urn:hub#f4t9	100.0	2080.0	160.0	40.0
+box	urn:hub#f4t10	600.0	2180.0	220.0	40.0
+box	urn:hub#f4t11	100.0	1940.0	220.0	40.0
+box	urn:hub#f4t12	140.0	2160.0	220.0	40.0
+box	urn:hub#f4t13	100.0	2280.0	160.0	40.0
+box	urn:hub#f4t14	560.0	2360.0	180.0	40.0
+box	urn:hub#f4t15	140.0	2020.0	180.0	40.0
+box	urn:hub#f4t16	940.0	1960.0	180.0	40.0
+box	urn:hub#f4t17	100.0	1880.0	240.0	40.0
+box	urn:hub#f4t18	520.0	2420.0	200.0	40.0
+box	urn:hub#f4t19	1280.0	1960.0	200.0	40.0
+box	urn:hub#f5t0	1960.0	1880.0	180.0	40.0
+box	urn:hub#f5t1	2320.0	1880.0	180.0	40.0
+box	urn:hub#f5t2	2000.0	2160.0	180.0	40.0
+box	urn:hub#f5t3	2360.0	2020.0	200.0	40.0
+box	urn:hub#f5t4	2400.0	2160.0	200.0	40.0
+box	urn:hub#f5t5	2400.0	2100.0	200.0	40.0
+box	urn:hub#f5t6	2440.0	2240.0	220.0	40.0
+box	urn:hub#f5t7	2000.0	2020.0	160.0	40.0
+box	urn:hub#f5t8	2040.0	2100.0	160.0	40.0
+box	urn:hub#f5t9	2360.0	1960.0	240.0	40.0
+box	urn:hub#f5t10	1620.0	2300.0	200.0	40.0
+box	urn:hub#f5t11	2400.0	2300.0	160.0	40.0
+box	urn:hub#f5t12	1620.0	2180.0	200.0	40.0
+box	urn:hub#f5t13	1620.0	2240.0	220.0	40.0
+box	urn:hub#f5t14	1620.0	2060.0	180.0	40.0
+box	urn:hub#f5t15	1620.0	1940.0	220.0	40.0
+box	urn:hub#f5t16	1620.0	2120.0	180.0	40.0
+box	urn:hub#f5t17	2000.0	1960.0	200.0	40.0
+box	urn:hub#f5t18	1620.0	1880.0	220.0	40.0
+box	urn:hub#f5t19	1620.0	2000.0	200.0	40.0
+box	urn:hub#p0	80.0	2664.0	220.0	60.0
+box	urn:hub#p1	380.0	2664.0	220.0	60.0
+box	urn:hub#p2	680.0	2664.0	220.0	60.0
+box	urn:hub#p3	980.0	2664.0	220.0	60.0
+box	urn:hub#p4	1280.0	2664.0	220.0	60.0
+box	urn:hub#p5	1580.0	2664.0	220.0	60.0
+box	urn:hub#p6	80.0	2764.0	220.0	60.0
+box	urn:hub#p7	380.0	2764.0	220.0	60.0
+box	urn:hub#p8	680.0	2764.0	220.0	60.0
+box	urn:hub#p9	980.0	2764.0	220.0	60.0
+box	urn:hub#p10	1280.0	2764.0	220.0	60.0
+box	urn:hub#p11	1580.0	2764.0	220.0	60.0
+box	urn:hub#p12	80.0	2864.0	220.0	60.0
+box	urn:hub#p13	380.0	2864.0	220.0	60.0
+box	urn:hub#p14	680.0	2864.0	220.0	60.0
+box	urn:hub#p15	980.0	2864.0	220.0	60.0
+box	urn:hub#p16	1280.0	2864.0	220.0	60.0
+box	urn:hub#p17	1580.0	2864.0	220.0	60.0
+box	urn:hub#p18	80.0	2964.0	220.0	60.0
+box	urn:hub#p19	380.0	2964.0	220.0	60.0
+box	urn:hub#p20	680.0	2964.0	220.0	60.0
+box	urn:hub#p21	980.0	2964.0	220.0	60.0
+box	urn:hub#p22	1280.0	2964.0	220.0	60.0
+box	urn:hub#p23	1580.0	2964.0	220.0	60.0
+box	urn:hub#p24	80.0	3064.0	220.0	60.0
+box	urn:hub#p25	380.0	3064.0	220.0	60.0
+box	urn:hub#p26	680.0	3064.0	220.0	60.0
+box	urn:hub#p27	980.0	3064.0	220.0	60.0
+box	urn:hub#p28	1280.0	3064.0	220.0	60.0
+box	urn:hub#p29	1580.0	3064.0	220.0	60.0
+frame	ontoboard-frame-0	60.0	60.0	1500.0	620.0
+frame	ontoboard-frame-1	1620.0	60.0	1280.0	820.0
+frame	ontoboard-frame-2	60.0	940.0	1720.0	760.0
+frame	ontoboard-frame-3	1840.0	940.0	1160.0	800.0
+frame	ontoboard-frame-4	60.0	1800.0	1460.0	700.0
+frame	ontoboard-frame-5	1580.0	1800.0	1120.0	580.0
+frame	ontoboard-frame-section-object-properties	40.0	2620.0	1840.0	580.0
+link	sub|urn:hub#f0t1	urn:hub#f0t1	urn:hub#f0t0	true	0.0	22.0
+link	sub|urn:hub#f0t3	urn:hub#f0t3	urn:hub#f0t1	true	0.0	22.0
+link	sub|urn:hub#f0t5	urn:hub#f0t5	urn:hub#f0t0	true	0.0	22.0
+link	sub|urn:hub#f0t6	urn:hub#f0t6	urn:hub#f0t2	true	0.0	22.0
+link	sub|urn:hub#f0t12	urn:hub#f0t12	urn:hub#f0t3	true	0.0	22.0
+link	sub|urn:hub#f0t13	urn:hub#f0t13	urn:hub#f0t5	true	0.0	22.0
+link	sub|urn:hub#f0t14	urn:hub#f0t14	urn:hub#f0t7	true	0.0	22.0
+link	sub|urn:hub#f0t15	urn:hub#f0t15	urn:hub#f0t0	true	0.0	22.0
+link	sub|urn:hub#f0t16	urn:hub#f0t16	urn:hub#f0t13	true	0.0	22.0
+link	sub|urn:hub#f0t18	urn:hub#f0t18	urn:hub#f0t10	true	0.0	22.0
+link	sub|urn:hub#f0t19	urn:hub#f0t19	urn:hub#f0t15	true	0.0	22.0
+link	sub|urn:hub#f1t1	urn:hub#f1t1	urn:hub#f1t0	true	0.0	22.0
+link	sub|urn:hub#f1t2	urn:hub#f1t2	urn:hub#f1t1	true	0.0	22.0
+link	sub|urn:hub#f1t3	urn:hub#f1t3	urn:hub#f1t2	true	0.0	22.0
+link	sub|urn:hub#f1t5	urn:hub#f1t5	urn:hub#f1t2	true	0.0	22.0
+link	sub|urn:hub#f1t6	urn:hub#f1t6	urn:hub#f1t5	true	0.0	22.0
+link	sub|urn:hub#f1t7	urn:hub#f1t7	urn:hub#f1t3	true	0.0	22.0
+link	sub|urn:hub#f1t10	urn:hub#f1t10	urn:hub#f1t2	true	0.0	22.0
+link	sub|urn:hub#f1t11	urn:hub#f1t11	urn:hub#f1t6	true	0.0	22.0
+link	sub|urn:hub#f1t13	urn:hub#f1t13	urn:hub#f1t11	true	0.0	22.0
+link	sub|urn:hub#f1t14	urn:hub#f1t14	urn:hub#f1t5	true	0.0	22.0
+link	sub|urn:hub#f1t15	urn:hub#f1t15	urn:hub#f1t12	true	0.0	22.0
+link	sub|urn:hub#f1t16	urn:hub#f1t16	urn:hub#f1t4	true	0.0	22.0
+link	sub|urn:hub#f1t17	urn:hub#f1t17	urn:hub#f1t2	true	0.0	22.0
+link	sub|urn:hub#f1t18	urn:hub#f1t18	urn:hub#f1t5	true	0.0	22.0
+link	sub|urn:hub#f2t1	urn:hub#f2t1	urn:hub#f2t0	true	0.0	22.0
+link	sub|urn:hub#f2t2	urn:hub#f2t2	urn:hub#f2t0	true	0.0	22.0
+link	sub|urn:hub#f2t3	urn:hub#f2t3	urn:hub#f2t1	true	0.0	22.0
+link	sub|urn:hub#f2t6	urn:hub#f2t6	urn:hub#f2t5	true	0.0	22.0
+link	sub|urn:hub#f2t7	urn:hub#f2t7	urn:hub#f2t3	true	0.0	22.0
+link	sub|urn:hub#f2t8	urn:hub#f2t8	urn:hub#f2t1	true	0.0	22.0
+link	sub|urn:hub#f2t9	urn:hub#f2t9	urn:hub#f2t7	true	0.0	22.0
+link	sub|urn:hub#f2t11	urn:hub#f2t11	urn:hub#f2t8	true	0.0	22.0
+link	sub|urn:hub#f2t13	urn:hub#f2t13	urn:hub#f2t0	true	0.0	22.0
+link	sub|urn:hub#f2t16	urn:hub#f2t16	urn:hub#f2t7	true	0.0	22.0
+link	sub|urn:hub#f2t17	urn:hub#f2t17	urn:hub#f2t16	true	0.0	22.0
+link	sub|urn:hub#f2t19	urn:hub#f2t19	urn:hub#f2t0	true	0.0	22.0
+link	sub|urn:hub#f3t1	urn:hub#f3t1	urn:hub#f3t0	true	0.0	22.0
+link	sub|urn:hub#f3t2	urn:hub#f3t2	urn:hub#f3t0	true	0.0	22.0
+link	sub|urn:hub#f3t3	urn:hub#f3t3	urn:hub#f3t1	true	0.0	22.0
+link	sub|urn:hub#f3t4	urn:hub#f3t4	urn:hub#f3t3	true	0.0	22.0
+link	sub|urn:hub#f3t6	urn:hub#f3t6	urn:hub#f3t4	true	0.0	22.0
+link	sub|urn:hub#f3t8	urn:hub#f3t8	urn:hub#f3t3	true	0.0	22.0
+link	sub|urn:hub#f3t9	urn:hub#f3t9	urn:hub#f3t7	true	0.0	22.0
+link	sub|urn:hub#f3t10	urn:hub#f3t10	urn:hub#f3t2	true	0.0	22.0
+link	sub|urn:hub#f3t11	urn:hub#f3t11	urn:hub#f3t7	true	0.0	22.0
+link	sub|urn:hub#f3t12	urn:hub#f3t12	urn:hub#f3t11	true	0.0	22.0
+link	sub|urn:hub#f3t16	urn:hub#f3t16	urn:hub#f3t5	true	0.0	22.0
+link	sub|urn:hub#f3t17	urn:hub#f3t17	urn:hub#f3t11	true	0.0	22.0
+link	sub|urn:hub#f3t18	urn:hub#f3t18	urn:hub#f3t9	true	0.0	22.0
+link	sub|urn:hub#f3t19	urn:hub#f3t19	urn:hub#f3t13	true	0.0	22.0
+link	sub|urn:hub#f4t2	urn:hub#f4t2	urn:hub#f4t1	true	0.0	22.0
+link	sub|urn:hub#f4t3	urn:hub#f4t3	urn:hub#f4t2	true	0.0	22.0
+link	sub|urn:hub#f4t4	urn:hub#f4t4	urn:hub#f4t2	true	0.0	22.0
+link	sub|urn:hub#f4t5	urn:hub#f4t5	urn:hub#f4t2	true	0.0	22.0
+link	sub|urn:hub#f4t6	urn:hub#f4t6	urn:hub#f4t1	true	0.0	22.0
+link	sub|urn:hub#f4t8	urn:hub#f4t8	urn:hub#f4t2	true	0.0	22.0
+link	sub|urn:hub#f4t10	urn:hub#f4t10	urn:hub#f4t4	true	0.0	22.0
+link	sub|urn:hub#f4t12	urn:hub#f4t12	urn:hub#f4t9	true	0.0	22.0
+link	sub|urn:hub#f4t14	urn:hub#f4t14	urn:hub#f4t2	true	0.0	22.0
+link	sub|urn:hub#f4t15	urn:hub#f4t15	urn:hub#f4t11	true	0.0	22.0
+link	sub|urn:hub#f4t16	urn:hub#f4t16	urn:hub#f4t1	true	0.0	22.0
+link	sub|urn:hub#f4t18	urn:hub#f4t18	urn:hub#f4t1	true	0.0	22.0
+link	sub|urn:hub#f4t19	urn:hub#f4t19	urn:hub#f4t0	true	0.0	22.0
+link	sub|urn:hub#f5t2	urn:hub#f5t2	urn:hub#f5t0	true	0.0	22.0
+link	sub|urn:hub#f5t3	urn:hub#f5t3	urn:hub#f5t1	true	0.0	22.0
+link	sub|urn:hub#f5t4	urn:hub#f5t4	urn:hub#f5t3	true	0.0	22.0
+link	sub|urn:hub#f5t5	urn:hub#f5t5	urn:hub#f5t3	true	0.0	22.0
+link	sub|urn:hub#f5t6	urn:hub#f5t6	urn:hub#f5t4	true	0.0	22.0
+link	sub|urn:hub#f5t7	urn:hub#f5t7	urn:hub#f5t0	true	0.0	22.0
+link	sub|urn:hub#f5t8	urn:hub#f5t8	urn:hub#f5t7	true	0.0	22.0
+link	sub|urn:hub#f5t9	urn:hub#f5t9	urn:hub#f5t1	true	0.0	22.0
+link	sub|urn:hub#f5t11	urn:hub#f5t11	urn:hub#f5t3	true	0.0	22.0
+link	sub|urn:hub#f5t17	urn:hub#f5t17	urn:hub#f5t0	true	0.0	22.0
+link	rel|0	urn:hub#f1t8	urn:hub#f1t9	false	91.0	22.0
+link	rel|1	urn:hub#f2t3	urn:hub#f2t0	false	69.0	22.0
+link	rel|2	urn:hub#f1t9	urn:hub#f1t1	false	66.0	22.0
+link	rel|3	urn:hub#f1t11	urn:hub#f1t1	false	76.0	22.0
+link	rel|5	urn:hub#f1t6	urn:hub#f1t8	false	69.0	22.0
+link	rel|6	urn:hub#f5t14	urn:hub#f4t7	false	59.0	22.0
+link	rel|7	urn:hub#f5t2	urn:hub#f5t15	false	91.0	22.0
+link	rel|8	urn:hub#f5t16	urn:hub#f5t1	false	59.0	22.0
+link	rel|9	urn:hub#f0t18	urn:hub#f0t2	false	74.0	22.0
+link	rel|10	urn:hub#f1t3	urn:hub#f1t11	false	59.0	22.0
+link	rel|11	urn:hub#f4t2	urn:hub#f1t14	false	66.0	22.0
+link	rel|12	urn:hub#f0t13	urn:hub#f0t7	false	76.0	22.0
+link	rel|13	urn:hub#f2t2	urn:hub#f2t14	false	59.0	22.0
+link	rel|14	urn:hub#f4t19	urn:hub#f4t8	false	69.0	22.0
+link	rel|15	urn:hub#f1t7	urn:hub#f1t8	false	59.0	22.0
+link	rel|16	urn:hub#f4t17	urn:hub#f4t8	false	91.0	22.0
+link	rel|17	urn:hub#f0t15	urn:hub#f4t15	false	69.0	22.0
+link	rel|18	urn:hub#f0t6	urn:hub#f0t12	false	69.0	22.0
+link	rel|19	urn:hub#f1t17	urn:hub#f1t11	false	59.0	22.0
+link	rel|20	urn:hub#f5t2	urn:hub#f5t8	false	76.0	22.0
+link	rel|21	urn:hub#f0t17	urn:hub#f0t5	false	91.0	22.0
+link	rel|22	urn:hub#f5t6	urn:hub#f5t11	false	55.0	22.0
+link	rel|23	urn:hub#f5t11	urn:hub#f1t6	false	69.0	22.0
+link	rel|24	urn:hub#f4t2	urn:hub#f4t17	false	66.0	22.0
+link	rel|25	urn:hub#f2t4	urn:hub#f2t12	false	59.0	22.0
+link	rel|26	urn:hub#f0t5	urn:hub#f3t16	false	74.0	22.0
+link	rel|27	urn:hub#f2t6	urn:hub#f1t0	false	74.0	22.0
+link	rel|28	urn:hub#f2t8	urn:hub#f2t2	false	66.0	22.0
+link	rel|29	urn:hub#f0t2	urn:hub#f0t5	false	74.0	22.0
+name	ontoboard-frame-0	68.0	68.0	66.0	27.28125
+name	ontoboard-frame-1	1628.0	68.0	66.0	27.28125
+name	ontoboard-frame-2	68.0	948.0	66.0	27.28125
+name	ontoboard-frame-3	1848.0	948.0	66.0	27.28125
+name	ontoboard-frame-4	68.0	1808.0	66.0	27.28125
+name	ontoboard-frame-5	1588.0	1808.0	66.0	27.28125
+name	ontoboard-frame-section-object-properties	48.0	2628.0	138.0	27.28125
+shown	urn:hub#f1t0	range|urn:hub#p0|urn:hub#f1t0	urn:hub#p0	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p1|urn:hub#f1t0	urn:hub#p1	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p4|urn:hub#f1t0	urn:hub#p4	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p5|urn:hub#f1t0	urn:hub#p5	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p6|urn:hub#f1t0	urn:hub#p6	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p8|urn:hub#f1t0	urn:hub#p8	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p10|urn:hub#f1t0	urn:hub#p10	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p11|urn:hub#f1t0	urn:hub#p11	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p12|urn:hub#f1t0	urn:hub#p12	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p14|urn:hub#f1t0	urn:hub#p14	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p17|urn:hub#f1t0	urn:hub#p17	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p19|urn:hub#f1t0	urn:hub#p19	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p20|urn:hub#f1t0	urn:hub#p20	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p21|urn:hub#f1t0	urn:hub#p21	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p24|urn:hub#f1t0	urn:hub#p24	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p25|urn:hub#f1t0	urn:hub#p25	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p26|urn:hub#f1t0	urn:hub#p26	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p27|urn:hub#f1t0	urn:hub#p27	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f1t0	range|urn:hub#p29|urn:hub#f1t0	urn:hub#p29	urn:hub#f1t0	false	36.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p0|urn:hub#f0t0	urn:hub#p0	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p2|urn:hub#f0t0	urn:hub#p2	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p4|urn:hub#f0t0	urn:hub#p4	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p5|urn:hub#f0t0	urn:hub#p5	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p9|urn:hub#f0t0	urn:hub#p9	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p10|urn:hub#f0t0	urn:hub#p10	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p13|urn:hub#f0t0	urn:hub#p13	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p16|urn:hub#f0t0	urn:hub#p16	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p17|urn:hub#f0t0	urn:hub#p17	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p18|urn:hub#f0t0	urn:hub#p18	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p19|urn:hub#f0t0	urn:hub#p19	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p21|urn:hub#f0t0	urn:hub#p21	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p22|urn:hub#f0t0	urn:hub#p22	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p23|urn:hub#f0t0	urn:hub#p23	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p24|urn:hub#f0t0	urn:hub#p24	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p25|urn:hub#f0t0	urn:hub#p25	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p26|urn:hub#f0t0	urn:hub#p26	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p27|urn:hub#f0t0	urn:hub#p27	urn:hub#f0t0	false	47.0	22.0
+shown	urn:hub#f0t0	domain|urn:hub#p29|urn:hub#f0t0	urn:hub#p29	urn:hub#f0t0	false	47.0	22.0

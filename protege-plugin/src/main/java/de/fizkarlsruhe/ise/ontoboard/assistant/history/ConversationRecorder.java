@@ -158,6 +158,11 @@ public final class ConversationRecorder implements SessionListener {
         save();
     }
 
+    @Override
+    public void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
+        save();
+    }
+
     /** Where a conversation is saved, and what git does with it. */
     static String savedWhere(ProjectFolder folder, ProjectFolder.ConversationSharing choice) {
         String where = folder.getDirectory().getName() + "/conversations/";

@@ -166,17 +166,19 @@ public class BuildAction extends OntoBoardAction {
                             de.fizkarlsruhe.ise.ontoboard.odk.OdkRoute.use(), noContainer,
                             howToGetOne);
             // Refused for want of DOSDP-Tools: offered, and the engine asked again once it is
-            // there. Declined where nothing runs, the offer was the refusal.
+            // there. Declined where nothing runs, the offer was the refusal; and asked about, the
+            // answer comes in the assistant's column, which the form would stand in front of.
             String cure = DosdpOffer.forBuild(without.plan() == null ? without.refusal() : null,
                     without.plan() == null ? java.util.Collections.<String, String>emptyMap()
                             : without.plan().refused());
             if (cure != null) {
-                if (DosdpOffer.ask(getOWLWorkspace(), cure, "Cannot build",
-                        without.plan() != null)) {
+                DosdpOffer.Answer answer = DosdpOffer.ask(getOWLWorkspace(), cure,
+                        "Cannot build", without.plan() != null);
+                if (answer == DosdpOffer.Answer.INSTALLED) {
                     without = de.fizkarlsruhe.ise.ontoboard.odk.BuildPlan.withoutContainer(
                             editFile, de.fizkarlsruhe.ise.ontoboard.odk.OdkRoute.use(),
                             noContainer, howToGetOne);
-                } else if (without.plan() == null) {
+                } else if (answer == DosdpOffer.Answer.ASKED || without.plan() == null) {
                     return false;
                 }
             }

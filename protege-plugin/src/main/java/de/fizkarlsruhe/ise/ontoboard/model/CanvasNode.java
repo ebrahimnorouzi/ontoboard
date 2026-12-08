@@ -41,6 +41,12 @@ public final class CanvasNode {
      */
     private List<String> rows = Collections.emptyList();
 
+    /**
+     * Drawn as the assistant's proposal, not as the ontology says (N10, 1.158.0): a new class, or a
+     * class whose rows the proposal changes. Attached afterwards, like the rows.
+     */
+    private boolean proposed;
+
     public CanvasNode(String id, NodeKind kind, String label) {
         this(id, kind, label, null, false);
     }
@@ -156,7 +162,21 @@ public final class CanvasNode {
     private CanvasNode carrying(CanvasNode copy) {
         copy.summary = summary;
         copy.rows = rows;
+        copy.proposed = proposed;
         return copy;
+    }
+
+    /** The same node, drawn as the assistant's proposal (N10). */
+    public CanvasNode asProposed() {
+        CanvasNode copy = carrying(new CanvasNode(id, kind, label, notes, unsatisfiable, imported,
+                curie));
+        copy.proposed = true;
+        return copy;
+    }
+
+    /** Whether it is drawn as the assistant's proposal: not part of {@link #equals}. */
+    public boolean isProposed() {
+        return proposed;
     }
 
     /**

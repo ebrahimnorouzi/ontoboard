@@ -9,12 +9,15 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.robot.Reasoners;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
@@ -126,6 +129,92 @@ class ConversationLogTest {
         assertTrue(text.contains("adds: 'cheese topping' SubClassOf PizzaTopping"), text);
     }
 
+    /**
+     * C1 (1.158.0): a new class and a new relation are written as their cards said them - never
+     * as the "now:" of an annotation, which an action OntoBoard did not know fell into.
+     */
+    @Test
+    void aNewClassIsWrittenAsTheCardSaidIt() throws IOException {
+        Turn turn = answered("Bases, please.", "```ontoboard-proposal\naction: add-class\n"
+                + "subject: thin base\nparent: Pizza\nreason: Bases differ.\n```\n"
+                + "```ontoboard-proposal\naction: add-relation\nsubject: has base\n```\n"
+                + "```ontoboard-proposal\naction: add-class\nsubject: Cheese Topping\n```");
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("- Add the class thin base, under Pizza: not decided\n"
+                + "  - adds: 'thin base' SubClassOf Pizza\n  - why: Bases differ."), text);
+        assertTrue(text.contains("- Add the relation has base: not decided\n"
+                + "  - adds: ObjectProperty: 'has base'"), text);
+        assertTrue(!text.contains("now: "), text);
+        // One that cannot be applied adds nothing, and no empty line says it does.
+        assertTrue(text.contains("- Add the class Cheese Topping: cannot be applied ('Cheese"
+                + " Topping' already names cheese topping"), text);
+        assertTrue(!text.contains("adds: \n"), text);
+    }
+
+    /**
+     * N11 (1.158.0): a new class renamed on the board before it was accepted is written under the
+     * name it was made with, and says what the answer called it - the reply above still does.
+     */
+    @Test
+    void aNewClassRenamedBeforeAcceptingSaysWhatItWasCalled() throws IOException {
+        Turn turn = answered("Bases, please.", "```ontoboard-proposal\naction: add-class\n"
+                + "subject: thin base\nparent: Pizza\n```");
+        ProposalValidator.Renaming renaming = ProposalValidator.rename(pizza,
+                turn.getProposals(), turn.getProposals().get(0), "crust");
+        for (Proposal changed : renaming.getChanged()) {
+            turn.replaceProposal(changed);
+        }
+        turn.replaceProposal(turn.getProposals().get(0).withStatus(Proposal.Status.ACCEPTED));
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("- Add the class crust, under Pizza: accepted\n"
+                + "  - adds: crust SubClassOf Pizza\n  - edited: renamed from 'thin base'\n"),
+                text);
+    }
+
+    /**
+     * N9 (1.158.0): changes accepted together are said so under the answer - how many, and one
+     * Undo - with what the reasoner found of them together.
+     */
+    @Test
+    void changesAcceptedTogetherAreSaidSo() throws IOException {
+        Turn turn = answered("Cheese.", "```ontoboard-proposal\naction: add\n"
+                + "subject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'cheese topping'\n```");
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> added =
+                new java.util.HashSet<org.semanticweb.owlapi.model.OWLAxiom>();
+        long decided = System.currentTimeMillis();
+        for (Proposal offered : new ArrayList<Proposal>(turn.getProposals())) {
+            added.addAll(de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges.added(
+                    offered, pizza.getOWLOntologyManager().getOWLDataFactory()));
+            turn.replaceProposal(offered.acceptedTogether(2, decided));
+        }
+        org.semanticweb.owlapi.reasoner.OWLReasonerFactory hermit =
+                Reasoners.Choice.HERMIT.newFactory();
+        java.util.Set<org.semanticweb.owlapi.model.OWLAxiom> axioms =
+                ProposalCheck.snapshot(pizza);
+        turn.setTogetherCheck(ProposalCheck.after(axioms, ProposalCheck.before(axioms, hermit,
+                new ProposalCheck.Run()), hermit,
+                Collections.<org.semanticweb.owlapi.model.OWLAxiom>emptySet(), added, "HermiT",
+                new ProposalCheck.Run()).about("these 2 changes"), 2);
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("\nAccepted together: 2 changes, one Undo.\n"), text);
+        assertTrue(text.contains("\nChecked together: HermiT, on a copy with these 2 changes: the"
+                + " ontology stays consistent, and no class becomes unsatisfiable.\n"), text);
+    }
+
     /** Review 1.139.0 I1: the log says what was written, under the ontology's names. */
     @Test
     void theLogRecordsTheAxiomAsWritten() throws IOException {
@@ -166,6 +255,40 @@ class ConversationLogTest {
         String text = read(log);
         assertEquals(1, text.split("\\| OntoBoard \\|", -1).length - 1, text);
         assertTrue(text.indexOf("First?") < text.indexOf("Second?"), text);
+    }
+
+    /** C7 (1.158.0): the decisions as a table beside the Markdown, whole at each write. */
+    @Test
+    void theDecisionsAreATableBesideTheConversation() throws IOException {
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+        Turn first = answered("my key is sk-test-1234567890abcdef, write a definition.", REPLY);
+        first.replaceProposal(first.getProposals().get(0).withStatus(Proposal.Status.ACCEPTED));
+        java.util.List<String> keys = Arrays.asList("sk-test-1234567890abcdef");
+
+        log.write(Arrays.asList(first), keys, proposal -> null);
+        log.write(Arrays.asList(first, answered("Again?", REPLY)), keys, proposal -> null);
+
+        assertEquals(new File(dir, "t.tsv"), log.getTable());
+        String table = new String(Files.readAllBytes(log.getTable().toPath()),
+                StandardCharsets.UTF_8);
+        assertFalse(table.contains("sk-test-1234567890abcdef"), table);
+        java.util.List<java.util.Map<String, String>> rows = DecisionTable.read(table);
+        assertEquals(2, rows.size(), table);
+        assertEquals("accepted", rows.get(0).get("decision"));
+        assertTrue(rows.get(0).get("question").contains("(your key)"), table);
+        assertEquals("2", rows.get(1).get("turn"));
+        assertEquals("not decided", rows.get(1).get("decision"));
+    }
+
+    /** C7 (1.158.0): a table left without its Markdown is not overwritten by a later conversation. */
+    @Test
+    void aTableLeftAloneKeepsItsName() throws IOException {
+        Files.write(new File(dir, "t.tsv").toPath(), "turn\n".getBytes(StandardCharsets.UTF_8));
+
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+
+        assertEquals(new File(dir, "t-2.md"), log.getFile());
+        assertEquals(new File(dir, "t-2.tsv"), log.getTable());
     }
 
     @Test

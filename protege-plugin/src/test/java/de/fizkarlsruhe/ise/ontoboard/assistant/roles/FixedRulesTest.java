@@ -17,13 +17,28 @@ class FixedRulesTest {
     void theProposalExamplesAreBlocksOntoBoardReads() {
         List<Proposal> examples = ProposalBlock.parse(FixedRules.text());
 
-        assertEquals(4, examples.size());
+        assertEquals(5, examples.size());
         assertEquals(Proposal.Action.SET, examples.get(0).getAction());
         assertEquals(Proposal.Property.DEFINITION, examples.get(0).getProperty());
         assertEquals(Proposal.Action.ADD_AXIOM, examples.get(1).getAction());
         assertEquals(Proposal.Action.REMOVE_AXIOM, examples.get(2).getAction());
         assertEquals(Proposal.Action.REPLACE_AXIOM, examples.get(3).getAction());
         assertTrue(examples.get(3).getWith() != null && !examples.get(3).getWith().isEmpty());
+        // C1 (1.158.0): a new class, under its parent.
+        assertEquals(Proposal.Action.ADD_CLASS, examples.get(4).getAction());
+        assertTrue(examples.get(4).getParent() != null && !examples.get(4).getParent().isEmpty());
+    }
+
+    /** C1 (1.158.0): the rules name both new actions and say how a small hierarchy is written. */
+    @Test
+    void theRulesSayHowNewTermsAreProposed() {
+        String rules = FixedRules.text();
+
+        assertTrue(rules.contains("add-class"), rules);
+        assertTrue(rules.contains("add-relation"), rules);
+        assertTrue(rules.contains("together on the board"), rules);
+        // The 1.158.0 review: a label block beside an add-class block gave the class two labels.
+        assertTrue(rules.contains("The name is also the new term's English label"), rules);
     }
 
     /** 1.139.0: the repair question allows a change, not only a removal. */

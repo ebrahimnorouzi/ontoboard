@@ -13,13 +13,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.formats.RDFXMLDocumentFormat;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 
 /**
  * The releases of a project are listed without asking git again while its tags have not changed.
@@ -298,6 +306,168 @@ class ReleaseTagsTest {
 
         assertEquals("[1.1.0, 1.0.0]", versionsOf(list(project, counting)));
         assertEquals(2, counting.calls);
+    }
+
+    /**
+     * PMDco's edit file is anonymous - ODK's build gives the release its IRI - and its v2 tags hold
+     * pmd_core.ttl and pmd_tto.ttl, the first declaring https://w3id.org/pmd/co, where v3's
+     * pmdco.owl declares https://w3id.org/pmd/co/ (N2, 1.158.0). With no IRI in the edit file, a
+     * file of a name of its own is known by the newest release's under the usual name, and a
+     * trailing slash is no difference.
+     */
+    @Test
+    void anAnonymousEditFilesOlderReleasesUnderOtherNamesAreFound(@TempDir File root)
+            throws Exception {
+        assumeGit();
+        git(root, "init", "-q");
+        anonymousEditFile(root);
+        taggedWith(root, "v1.0.0", "demo_core.ttl", turtle("https://example.org/demo", "Egg"),
+                "demo_tto.ttl", turtle("https://example.org/demo/tto", "Timer"));
+        taggedWith(root, "v1.1.0", "demo_core.ttl", turtle("https://example.org/demo", "Egg",
+                "Pan"), "demo_tto.ttl", turtle("https://example.org/demo/tto", "Timer"));
+        taggedWith(root, "v2.0.0", "demo.owl", rdfXml("https://example.org/demo/", "Egg", "Pan",
+                "Lid"));
+
+        ReleaseHistory.Listing listing = ReleaseHistory.listing(root, "demo",
+                ProcessRunner.real());
+
+        assertEquals("[2.0.0 v2.0.0 demo.owl, 1.1.0 v1.1.0 demo_core.ttl, "
+                + "1.0.0 v1.0.0 demo_core.ttl]", heldOf(listing.releases()));
+        assertEquals("[]", listing.tagsLeftOut().toString());
+        assertEquals(2, listing.releases().get(1).load().getClassesInSignature().size(),
+                "1.1.0 read from demo_core.ttl");
+    }
+
+    /**
+     * An anonymous edit file and no release under the usual name: nothing tells which file would
+     * be the release, so nothing is guessed - no tag is listed, each is named, and why is said.
+     */
+    @Test
+    void anAnonymousEditFileWithNoReleaseUnderTheUsualNameGuessesNothing(@TempDir File root)
+            throws Exception {
+        assumeGit();
+        git(root, "init", "-q");
+        anonymousEditFile(root);
+        taggedWith(root, "v1.0.0", "demo_core.ttl", turtle("https://example.org/demo", "Egg"));
+        taggedWith(root, "v1.1.0", "demo_core.ttl", turtle("https://example.org/demo", "Egg",
+                "Pan"));
+
+        ReleaseHistory.Listing listing = ReleaseHistory.listing(root, "demo",
+                ProcessRunner.real());
+
+        assertEquals("[]", heldOf(listing.releases()));
+        assertEquals("[v1.1.0, v1.0.0]", listing.tagsLeftOut().toString());
+        assertTrue(listing.isIriUnknown(), "no IRI to know the release by");
+    }
+
+    /**
+     * A version tag that holds no release of the ontology at the project's root is named, where
+     * History said nothing (N2, 1.158.0: 14 of PMDco's 24 tags). A tag that names no version is
+     * another thing's, and is not named. V1.3.0 is a version's tag (Task 3's ruling).
+     */
+    @Test
+    void tagsHoldingNoReleaseAreNamed(@TempDir File root) throws Exception {
+        assumeGit();
+        git(root, "init", "-q");
+        tagged(root, "1.0.0", demo("Egg"));
+        taggedWith(root, "v1.1.0", "README.md",
+                "nothing released\n".getBytes(StandardCharsets.UTF_8));
+        taggedWith(root, "v1.2.0", "other.ttl", turtle("https://example.org/other", "Cup"));
+        git(root, "tag", "nightly");
+        taggedWith(root, "V1.3.0", "demo.owl", demo("Egg", "Pan"));
+
+        ReleaseHistory.Listing listing = ReleaseHistory.listing(root, "demo",
+                ProcessRunner.real());
+
+        assertEquals("[1.3.0 V1.3.0 demo.owl, 1.0.0 v1.0.0 demo.owl]",
+                heldOf(listing.releases()));
+        assertEquals("[v1.2.0, v1.1.0]", listing.tagsLeftOut().toString());
+        assertFalse(listing.isIriUnknown(), "the release's IRI was known");
+    }
+
+    /**
+     * A repository whose git could not be asked - none installed, say - or did not answer: the
+     * folders under releases/ are listed, and the listing says why the tags are not (1.158.0's
+     * Review Focus 1). A folder without a repository says nothing: it has no tags.
+     */
+    @Test
+    void whereGitDoesNotAnswerTheFoldersAreListedAndWhySaid(@TempDir File root)
+            throws Exception {
+        assumeGit();
+        git(root, "init", "-q");
+        tagged(root, "1.1.0", demo("Egg", "Pan"));
+        kept(root, "1.0.0", demo("Egg"));
+        ProcessRunner.Runner noGit = (folder, command, minutes, sink) -> {
+            throw new IOException("Cannot run program \"git\"");
+        };
+
+        ReleaseHistory.Listing listing = ReleaseHistory.listing(root, "demo", noGit);
+
+        assertEquals("[1.0.0 null demo.owl]", heldOf(listing.releases()));
+        assertTrue(listing.isGitUnanswered(), "why the tags are not listed");
+        assertEquals("[]", listing.tagsLeftOut().toString());
+    }
+
+    /** What a listing holds: each release's version, tag and file. */
+    private static String heldOf(List<ReleaseHistory.Entry> releases) {
+        List<String> held = new ArrayList<String>();
+        for (ReleaseHistory.Entry release : releases) {
+            held.add(release.version() + " " + release.tag() + " " + release.path());
+        }
+        return held.toString();
+    }
+
+    /** PMDco's edit file in short: an ontology with no IRI of its own, importing another. */
+    private static void anonymousEditFile(File root) throws IOException {
+        File edit = new File(root, "src/ontology/demo-edit.owl");
+        assertTrue(edit.getParentFile().mkdirs());
+        Files.write(edit.toPath(), ("Prefix(:=<https://example.org/demo#>)\n"
+                + "Ontology(\nImport(<https://example.org/demo/imports/bfo_import.owl>)\n)\n")
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A release in Turtle declaring this ontology IRI, with these classes. */
+    private static byte[] turtle(String iri, String... classes) {
+        StringBuilder text = new StringBuilder("@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+                + "\n<" + iri + "> a owl:Ontology .\n");
+        for (String name : classes) {
+            text.append("<https://example.org/demo#").append(name).append("> a owl:Class .\n");
+        }
+        return text.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** A release in RDF/XML declaring this ontology IRI, with these classes. */
+    private static byte[] rdfXml(String iri, String... classes) throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        OWLOntology ontology = manager.createOntology(IRI.create(iri));
+        for (String name : classes) {
+            manager.addAxiom(ontology, df.getOWLDeclarationAxiom(
+                    df.getOWLClass(IRI.create("https://example.org/demo#" + name))));
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        manager.saveOntology(ontology, new RDFXMLDocumentFormat(), out);
+        return out.toByteArray();
+    }
+
+    /**
+     * A commit whose root holds just these files - names and contents, in turn - tagged so, as
+     * PMDco's tags each hold their own.
+     */
+    private static void taggedWith(File root, String tag, Object... namesAndContents)
+            throws Exception {
+        git(root, "rm", "-r", "-q", "--ignore-unmatch", ".");
+        List<String> names = new ArrayList<String>();
+        for (int at = 0; at < namesAndContents.length; at += 2) {
+            String name = (String) namesAndContents[at];
+            Files.write(new File(root, name).toPath(), (byte[]) namesAndContents[at + 1]);
+            names.add(name);
+        }
+        List<String> add = new ArrayList<String>(java.util.Arrays.asList("add", "-f"));
+        add.addAll(names);
+        git(root, add.toArray(new String[0]));
+        git(root, "commit", "-q", "-m", "release " + tag);
+        git(root, "tag", "-a", tag, "-m", "demo " + tag);
     }
 
     /** Refs kept in a reftable are not files under refs/tags: git is asked each time. */

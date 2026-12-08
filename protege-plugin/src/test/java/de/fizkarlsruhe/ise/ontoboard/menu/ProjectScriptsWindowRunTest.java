@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
 import de.fizkarlsruhe.ise.ontoboard.odk.OdkContainer;
 import de.fizkarlsruhe.ise.ontoboard.odk.ProjectScripts;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptArguments;
@@ -319,6 +321,61 @@ class ProjectScriptsWindowRunTest {
                 + "hello.sh."), actions.told.toString());
         assertTrue(actions.consents.isEmpty());
         assertEquals(0, actions.runs.get());
+    }
+
+    /**
+     * N13 (1.158.0): a run that fails offers "Ask the assistant" in the window - its command and
+     * the output's last lines, as a result's chip - once; a run that succeeds offers nothing, nor
+     * does a failed one with no assistant to ask.
+     */
+    @Test
+    void aFailedRunOffersAskTheAssistant() throws Exception {
+        actions.running = (plan, output, stop) -> {
+            for (int line = 1; line <= 300; line++) {
+                output.line("step " + line + " of the script, saying what it did then");
+            }
+            output.line("error: the term list is empty");
+            return new ProcessRunner.Outcome(2, Collections.<String>emptyList(), false);
+        };
+        ProjectScriptsWindow window = opened();
+        assertFalse(onTheEventThread(() -> window.askButton().isVisible()),
+                "nothing to ask about yet");
+        click(window.runButton());
+        waitFor(() -> window.said().contains("exit code 2"), "the run");
+        assertTrue(onTheEventThread(() -> window.askButton().isVisible()
+                && window.askButton().isEnabled()), "the failed run is offered");
+        assertEquals("Ask the assistant", onTheEventThread(() -> window.askButton().getText()));
+        click(window.askButton());
+
+        assertEquals(1, actions.askedChips.size(), actions.questions.toString());
+        List<ContextItem> chips = actions.askedChips.get(0);
+        assertEquals(1, chips.size(), chips.toString());
+        assertEquals("Result: Project script hello.sh failed", chips.get(0).getTitle());
+        String text = chips.get(0).getText();
+        assertTrue(text.length() <= ResultContext.CAP, text.length() + " characters");
+        assertTrue(text.contains("hello.sh ended with exit code 2"), text);
+        assertTrue(text.contains(new File(scripts, "hello.sh").getCanonicalPath()),
+                "its command: " + text);
+        assertTrue(text.contains("\nerror: the term list is empty\n"),
+                "the output's last lines: " + text);
+        assertFalse(text.contains("step 1 of the script"), "not its first: " + text);
+        assertEquals(Questions.explainResult(), actions.questions.get(0));
+        assertFalse(onTheEventThread(() -> window.askButton().isEnabled()), "asked once");
+
+        actions.running = (plan, output, stop) -> new ProcessRunner.Outcome(0,
+                Collections.<String>emptyList(), false);
+        click(window.runButton());
+        waitFor(() -> window.said().contains("exit code 0"), "the second run");
+        assertFalse(onTheEventThread(() -> window.askButton().isVisible()),
+                "a run that succeeds offers nothing");
+
+        actions.withAssistant = false;
+        actions.running = (plan, output, stop) -> new ProcessRunner.Outcome(1,
+                Collections.<String>emptyList(), false);
+        click(window.runButton());
+        waitFor(() -> window.said().contains("exit code 1"), "the third run");
+        assertFalse(onTheEventThread(() -> window.askButton().isVisible()),
+                "with no assistant to ask, nothing is offered");
     }
 
     // ------------------------------------------------------------------------------------- helpers

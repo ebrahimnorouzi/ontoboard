@@ -139,6 +139,41 @@ public final class SchemaStyles {
     public static final String IMPORTED_INK = "#5A6472";
 
     /**
+     * What the assistant proposes, drawn over the board before anything changes (N10, 1.158.0).
+     *
+     * <p>Registered so the key's swatch draws what the board draws. The board appends the colour
+     * and the dash as overrides, to whatever kind of box or line is proposed, so a proposed
+     * subclass line keeps its arrowhead.
+     */
+    public static final String PROPOSED = "obProposed";
+
+    /**
+     * The proposal's colour: one nothing else on the board uses - no kind, no marker, no
+     * namespace. Dashed, because a proposal is not yet stated, which is what the dash says; the
+     * colour, the board's bar and its key keep it apart from the dotted grey of inferences.
+     * 4.7:1 on the canvas.
+     */
+    public static final String PROPOSED_INK = "#D81B60";
+
+    /** The proposal's dash: longer than any kind's, which run from 1 to 8 px. */
+    public static final String PROPOSED_DASH = "10 4";
+
+    /**
+     * A line the proposal takes away: the proposal's colour at 45% on the canvas. A tint rather
+     * than an opacity, which the exported key reads as an imported term; its words stay in the
+     * proposal's full colour.
+     */
+    public static final String REMOVED_INK = "#E995B5";
+
+    /**
+     * How wide a line the proposal adds or takes away is drawn: heavier than any kind of line,
+     * which run from 1 to 1.6 px. The board's own lines are dashed in reds too - "only" in plum,
+     * disjointness in red, a domain or range in tan - and beside a board's "only" line a proposed
+     * line read as one more of them; the colour alone did not keep it apart (N10, 1.158.0).
+     */
+    public static final float PROPOSED_LINE_WIDTH = 2.6f;
+
+    /**
      * The border weight of a term carrying an editorial note.
      *
      * <p>Heavy enough to notice while scanning a board, light enough not to read as selection.
@@ -280,6 +315,15 @@ public final class SchemaStyles {
                 look, CLASS);
         unsatisfiable.put(mxConstants.STYLE_STROKEWIDTH, (float) NOTED_STROKE_WIDTH);
         sheet.putCellStyle(UNSATISFIABLE, unsatisfiable);
+
+        // The key's swatch for what the assistant proposes (N10, 1.158.0): a class box in the
+        // proposal's colour and dash, as the board draws a proposed one.
+        Map<String, Object> proposed = shaped(vertex(mxConstants.SHAPE_RECTANGLE,
+                fill(look, CLASS), PROPOSED_INK, true, true, 13, mxConstants.FONT_BOLD), look,
+                CLASS);
+        proposed.put(mxConstants.STYLE_DASHED, Boolean.TRUE);
+        proposed.put(mxConstants.STYLE_DASH_PATTERN, PROPOSED_DASH);
+        sheet.putCellStyle(PROPOSED, proposed);
 
         // Registered for the same reason as NOTED: so the legend's swatch draws what the canvas
         // draws rather than an approximation. The canvas appends the opacity as an override, because

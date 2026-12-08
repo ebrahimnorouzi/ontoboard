@@ -135,10 +135,12 @@ public final class CanvasLegend {
                 return this;
             }
             boolean red = SchemaStyles.UNSATISFIABLE.equals(styleName);
+            // The proposal's colour is the board's own, whatever the look (N10, 1.158.0).
+            boolean proposed = SchemaStyles.PROPOSED.equals(styleName);
             int fade = SchemaStyles.IMPORTED.equals(styleName)
                     ? Integer.parseInt(look.get(BoardLook.IMPORTED_OPACITY)) : opacity;
             return new Entry(form, styleName, label, meaning, red ? fill : look.get(box + ".fill"),
-                    red ? stroke : look.get(box + ".stroke"), dashPattern, fade,
+                    red || proposed ? stroke : look.get(box + ".stroke"), dashPattern, fade,
                     look.get(box + ".shape"), marks);
         }
 
@@ -545,6 +547,15 @@ public final class CanvasLegend {
                         + "imports can discard the change or leave a second definition behind.",
                 "#FFFFFF", "#2D6FBF", null, SchemaStyles.IMPORTED_OPACITY)
                 .markedBy(";opacity="));
+        entries.add(new Entry(Form.MODIFIER, SchemaStyles.PROPOSED, "Proposed by the assistant",
+                "Dashed, in this colour, a line heavier than the board's own: a class, a line or a "
+                        + "class's rows that an answer of the assistant proposes, drawn over the "
+                        + "board until it is accepted or rejected. Nothing is in the ontology "
+                        + "until then. A faded line with \"remove\" on it is one the answer would "
+                        + "take away. The bar above the board says what is proposed; Hide takes "
+                        + "the preview off.",
+                "#FFFFFF", SchemaStyles.PROPOSED_INK, SchemaStyles.PROPOSED_DASH)
+                .markedBy("dashPattern=" + SchemaStyles.PROPOSED_DASH));
 
         return entries;
     }

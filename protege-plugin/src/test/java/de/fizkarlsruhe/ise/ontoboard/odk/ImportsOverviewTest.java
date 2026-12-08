@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.odk;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.robot.OntologySource;
@@ -8,7 +9,9 @@ import de.fizkarlsruhe.ise.ontoboard.robot.TermExtract;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +20,7 @@ import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.AddOntologyAnnotation;
 import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
@@ -148,7 +152,91 @@ class ImportsOverviewTest {
                 lines[1]);
     }
 
+    /**
+     * N1.3 (1.158.0): the project's own component - a file under src/ontology/components/ - that
+     * uses what the modules bring is no overlap between imports. PMDco's 206 pairs were mostly its
+     * components using its modules' terms. The component's row says what it is and shares
+     * nothing; the overlaps and the modules' Shared with are between the imports from elsewhere;
+     * and the module's term list still names the component.
+     */
+    @Test
+    void overlapsAreBetweenImportsFromElsewhere() throws Exception {
+        OWLDataFactory df = edit.getOWLOntologyManager().getOWLDataFactory();
+        component("qualities",
+                df.getOWLSubClassOfAxiom(df.getOWLClass(IRI.create(PIZZERIA + "Crust")),
+                        df.getOWLClass(IRI.create(UPPER + "object"))),
+                df.getOWLSubClassOfAxiom(df.getOWLClass(IRI.create(PIZZERIA + "Baking")),
+                        df.getOWLClass(IRI.create(UPPER + "process"))),
+                df.getOWLDeclarationAxiom(df.getOWLClass(IRI.create(UPPER + "entity"))));
+
+        ImportsOverview overview = overview();
+
+        assertEquals("[bfo - bfo_sdi: 3, bfo - ro: 1, bfo_sdi - ro: 1]",
+                overview.overlaps().toString());
+        ImportsOverview.Row qualities = row(overview, "qualities.owl");
+        assertTrue(qualities.isOwnComponent());
+        assertEquals("component", qualities.method());
+        assertTrue(qualities.sharedWith().isEmpty(), qualities.sharedWith().toString());
+        assertEquals(0, qualities.wordedDifferently());
+        assertFalse(row(overview, "bfo").isOwnComponent());
+        assertEquals("{bfo_sdi=3, ro=1}", row(overview, "bfo").sharedWith().toString());
+        assertEquals("{bfo=1, bfo_sdi=1}", row(overview, "ro").sharedWith().toString());
+        assertTrue(line(row(overview, "bfo"), "object").alsoIn().contains("qualities.owl"),
+                "what a component uses is still named in the module's terms");
+    }
+
+    /**
+     * Two imports word a shared term differently where their own two copies disagree - not where
+     * some third copy does. The component calls entity "thing": that colours no pair of imports,
+     * whose copies all say "entity". Only bfo and bfo_sdi disagree, on material entity.
+     */
+    @Test
+    void anOverlapIsWordedDifferentlyOnlyWhereItsTwoImportsDisagree() throws Exception {
+        OWLDataFactory df = edit.getOWLOntologyManager().getOWLDataFactory();
+        component("qualities",
+                df.getOWLDeclarationAxiom(df.getOWLClass(IRI.create(UPPER + "entity"))),
+                df.getOWLAnnotationAssertionAxiom(df.getRDFSLabel(), IRI.create(UPPER + "entity"),
+                        df.getOWLLiteral("thing")));
+
+        ImportsOverview overview = overview();
+
+        assertEquals(1, overview.overlaps().get(0).wordedDifferently(),
+                "bfo - bfo_sdi: material entity / material thing, and no more");
+        assertEquals(0, overview.overlaps().get(1).wordedDifferently(), "bfo - ro");
+        assertEquals(0, overview.overlaps().get(2).wordedDifferently(), "bfo_sdi - ro");
+        assertEquals(1, row(overview, "bfo").wordedDifferently());
+        assertEquals(0, row(overview, "ro").wordedDifferently());
+    }
+
     // ------------------------------------------------------------------------------------- helpers
+
+    private static final String PIZZERIA = "http://example.org/pizzeria#";
+
+    /** The project's own component: a file under src/ontology/components/, imported whole. */
+    private void component(String name, OWLAxiom... axioms) throws Exception {
+        File components = new File(root, "src/ontology/components");
+        assertTrue(components.isDirectory() || components.mkdirs());
+        IRI iri = IRI.create("http://example.org/pizzeria/components/" + name + ".owl");
+        File file = new File(components, name + ".owl");
+        OWLOntologyManager own = OWLManager.createOWLOntologyManager();
+        OWLOntology component = own.createOntology(iri);
+        own.addAxioms(component, new HashSet<OWLAxiom>(Arrays.asList(axioms)));
+        own.saveOntology(component, IRI.create(file.toURI()));
+        OWLOntologyManager protege = edit.getOWLOntologyManager();
+        protege.getIRIMappers().add(new SimpleIRIMapper(iri, IRI.create(file)));
+        protege.applyChange(new AddImport(edit, protege.getOWLDataFactory()
+                .getOWLImportsDeclaration(iri)));
+        OntologySource.load(protege, iri);
+    }
+
+    private static ImportsOverview.TermLine line(ImportsOverview.Row row, String label) {
+        for (ImportsOverview.TermLine line : row.terms()) {
+            if (line.label().equals(label)) {
+                return line;
+            }
+        }
+        throw new AssertionError("no " + label + " in " + row.name());
+    }
 
     private ImportsOverview overview() {
         return ImportsOverview.of(ImportedTerms.of(edit, root, new File(root, "src/ontology")),

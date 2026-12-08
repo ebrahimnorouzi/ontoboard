@@ -32,8 +32,10 @@ to it; an ontology opened and closed leaves no file.
 The board is an outline (*Arrange → Outline*). It arranges itself again when a term or a pattern
 arrives or goes, until you move a box by hand or it holds more than 400 terms; then a new term goes
 below its parent, inside its parent's frame, and *Arrange → Outline* gives you the whole
-arrangement back. Each automatic arrangement is one step of the board's *Undo*. A frame is moved by
-its title; dragging its empty inside moves the board.
+arrangement back. Each automatic arrangement is one step of the board's *Undo*. What you accept
+while [the assistant's preview](assistant.md#suggestions-accept-reject-revise) shows it arranges
+nothing: it stays where it was drawn until the board is next arranged. A frame is moved by its
+title; dragging its empty inside moves the board.
 
 | | Where |
 |---|---|

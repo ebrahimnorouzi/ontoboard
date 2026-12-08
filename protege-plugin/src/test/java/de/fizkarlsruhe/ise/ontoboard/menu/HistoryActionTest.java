@@ -1,0 +1,530 @@
+package de.fizkarlsruhe.ise.ontoboard.menu;
+
+import static de.fizkarlsruhe.ise.ontoboard.menu.FindTermsWindowTest.onTheEventThread;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+
+import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory;
+import de.fizkarlsruhe.ise.ontoboard.tools.Download;
+import java.awt.GraphicsEnvironment;
+import java.awt.Window;
+import java.awt.event.WindowEvent;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.swing.JDialog;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.formats.RDFXMLDocumentFormat;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
+
+/**
+ * N2 (1.158.0), History of a large project, as the user found it on PMDco: "not showing and stuck".
+ * Its releases were looked for on the Swing thread before the window opened - two git processes,
+ * seconds each on a busy machine - and its table stayed empty until every release and the working
+ * copy were read. Now the window opens at once, and each release shows as it is read.
+ */
+class HistoryActionTest {
+
+    private static final String DEMO = "https://example.org/demo#";
+    private static final OWLDataFactory DF = OWLManager.getOWLDataFactory();
+
+    @BeforeEach
+    void display() {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the window needs a display");
+    }
+
+    @Test
+    void theWindowOpensBeforeTheReleasesAreFound(@TempDir File project) throws Exception {
+        CountDownLatch found = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> {
+            waitOn(found);
+            return new ReleaseHistory.Listing(Collections.<ReleaseHistory.Entry>emptyList(),
+                    Collections.<String>emptyList(), false);
+        };
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, workingCopy("A")));
+        try {
+            onTheEventThread(() -> {
+                assertTrue(dialog.isVisible(), "the window is open while its releases are found");
+                assertTrue(history.statusText().startsWith("Looking for releases"),
+                        history.statusText());
+                return null;
+            });
+        } finally {
+            found.countDown();
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void theFirstReleasesShowBeforeTheLastIsRead(@TempDir File project) throws Exception {
+        release(project, "1.0.0", "A");
+        release(project, "1.1.0", "A", "B");
+        release(project, "1.2.0", "A", "B", "C");
+        CountDownLatch last = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.loader = entry -> {
+            if ("1.2.0".equals(entry.version())) {
+                waitOn(last);
+            }
+            return entry.load();
+        };
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, workingCopy("A", "B", "C")));
+        try {
+            until(() -> history.rows() == 2, "the first two releases shown");
+            Thread.sleep(300);
+            assertEquals(2, (int) onTheEventThread(history::rows), "the last is not read yet");
+            last.countDown();
+            until(() -> history.rows() == 4, "the three releases and the working copy shown");
+        } finally {
+            last.countDown();
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The working copy reasoned apart (N2, 1.158.0): its releases are shown and can be chosen
+     * meanwhile, and "Compare without reasoning" ends it, the working copy then shown compared as
+     * it is.
+     */
+    @Test
+    void theReleasesCanBeChosenWhileTheWorkingCopyIsReasoned(@TempDir File project)
+            throws Exception {
+        release(project, "1.0.0", "A");
+        release(project, "1.1.0", "A", "B");
+        CountDownLatch reasoning = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.workingCopyReader = (copy, file, newest, stop) -> {
+            reasoning.countDown();
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!stop.isStopped() && System.nanoTime() < end) {
+                Thread.sleep(20);
+            }
+            return ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
+        };
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, workingCopy("A", "B", "C")));
+        try {
+            assertTrue(reasoning.await(20, TimeUnit.SECONDS), "the working copy is reasoned");
+            until(() -> history.rows() == 2, "the two releases shown");
+            onTheEventThread(() -> {
+                assertTrue(history.statusText().contains("reasoning"), history.statusText());
+                assertTrue(history.stopReasoning().isShowing(),
+                        "Compare without reasoning is offered");
+                history.table().setRowSelectionInterval(0, 0);
+                assertTrue(history.detailsText().contains("1.1.0"),
+                        "a release chosen meanwhile shows what changed in it");
+                history.stopReasoning().doClick();
+                return null;
+            });
+            until(() -> history.rows() == 3, "the working copy shown once stopped");
+            onTheEventThread(() -> {
+                assertTrue(history.statusText().contains("compared without reasoning: stopped"),
+                        history.statusText());
+                assertFalse(history.stopReasoning().isShowing(), "nothing is left to stop");
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The version tags that hold no release are named (N2, 1.158.0), where History said nothing:
+     * on PMDco 14 of its 24 tags. The line names the first five, its tooltip every one.
+     */
+    @Test
+    void theTagsLeftOutAreNamed(@TempDir File project) throws Exception {
+        List<String> tags = Arrays.asList("v2.0.8", "v2.0.7", "v2.0.6", "v2.0.5", "v2.0.4",
+                "v2.0.3", "v2.0.0");
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), tags, false);
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, null));
+        try {
+            until(() -> !history.leftOutText().isEmpty(), "the tags left out named");
+            onTheEventThread(() -> {
+                assertEquals("7 tags hold no release of demo at the project's root - no "
+                        + "demo.owl, and no file declaring its ontology IRI - and are not "
+                        + "listed: v2.0.8, v2.0.7, v2.0.6, v2.0.5, v2.0.4 and 2 more.",
+                        history.leftOutText());
+                assertTrue(history.leftOutToolTip().contains("v2.0.3, v2.0.0"),
+                        history.leftOutToolTip());
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+        assertEquals("1 tag holds no demo.owl at the project's root and is not listed: v1.0.0. "
+                + "Neither the edit file nor a release named demo.owl declares the ontology's "
+                + "IRI, so which of its files would be the release cannot be told.",
+                HistoryAction.tagsLeftOutLine("demo", Arrays.asList("v1.0.0"), true));
+    }
+
+    /**
+     * A repository whose git could not be asked, or did not answer: the window says so, where it
+     * listed the folders as if they were every release (1.158.0's Review Focus 1).
+     */
+    @Test
+    void theWindowSaysWhenGitDidNotAnswer(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false, true);
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, null));
+        try {
+            until(() -> !history.leftOutText().isEmpty(), "why the tags are not listed");
+            onTheEventThread(() -> {
+                assertEquals("git could not be asked, or did not answer, which tags hold "
+                        + "releases of demo: releases kept only as git tags are not listed.",
+                        history.leftOutText());
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The 1.158.0 review: the X only hid the window, so nothing it did ended: on PMDco the
+     * reasoner went on for its three minutes behind a window nobody saw.
+     */
+    @Test
+    void theXEndsTheReasoning(@TempDir File project) throws Exception {
+        release(project, "1.0.0", "A");
+        CountDownLatch reasoning = new CountDownLatch(1);
+        CountDownLatch ended = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.workingCopyReader = untilStopped(reasoning, ended);
+        JDialog dialog = opened(history, project, workingCopy("A", "B"));
+        try {
+            assertTrue(reasoning.await(20, TimeUnit.SECONDS), "the working copy is reasoned");
+            pressX(dialog);
+            assertTrue(ended.await(5, TimeUnit.SECONDS), "closed, its reasoning is stopped");
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /** Closed while its releases are read: no further one is read, and nothing is reasoned. */
+    @Test
+    void closedWhileItReadsHistoryReadsNothingMore(@TempDir File project) throws Exception {
+        release(project, "1.0.0", "A");
+        release(project, "1.1.0", "A", "B");
+        release(project, "1.2.0", "A", "B", "C");
+        CountDownLatch second = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        List<String> after = Collections.synchronizedList(new ArrayList<String>());
+        HistoryAction history = new HistoryAction();
+        history.loader = entry -> {
+            if ("1.1.0".equals(entry.version())) {
+                second.countDown();
+                waitOn(goOn);
+            } else if ("1.2.0".equals(entry.version())) {
+                after.add("1.2.0 read");
+            }
+            return entry.load();
+        };
+        history.workingCopyReader = (copy, file, newest, stop) -> {
+            after.add("the working copy reasoned");
+            return ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
+        };
+        JDialog dialog = opened(history, project, workingCopy("A", "B", "C"));
+        try {
+            assertTrue(second.await(20, TimeUnit.SECONDS), "the second release is being read");
+            pressX(dialog);
+            goOn.countDown();
+            Thread.sleep(1500);
+            assertEquals(Collections.<String>emptyList(), new ArrayList<String>(after));
+        } finally {
+            goOn.countDown();
+            disposed(dialog);
+        }
+    }
+
+    /**
+     * The menu keeps one History for the whole session, and every window it opened shared its rows:
+     * opened again while the first still read, the second listed releases twice (the 1.158.0
+     * review). Each window has its own.
+     */
+    @Test
+    void eachWindowListsItsOwnReleases(@TempDir File project) throws Exception {
+        release(project, "1.0.0", "A");
+        release(project, "1.1.0", "A", "B");
+        release(project, "1.2.0", "A", "B", "C");
+        CountDownLatch goOn = new CountDownLatch(1);
+        AtomicBoolean held = new AtomicBoolean();
+        HistoryAction menu = new HistoryAction();
+        menu.loader = entry -> {
+            if ("1.1.0".equals(entry.version()) && held.compareAndSet(false, true)) {
+                waitOn(goOn);
+            }
+            return entry.load();
+        };
+        List<String> every = Arrays.asList(ReleaseHistory.WORKING_COPY, "1.2.0", "1.1.0", "1.0.0");
+        HistoryAction first = menu.another();
+        JDialog one = opened(first, project, workingCopy("A", "B", "C"));
+        JDialog two = null;
+        try {
+            until(() -> first.rows() == 1, "the first window's first release");
+            HistoryAction second = menu.another();
+            two = opened(second, project, workingCopy("A", "B", "C"));
+            until(() -> second.statusText().contains("newest first"), "the second window's, all");
+            goOn.countDown();
+            until(() -> first.rows() >= 4 && first.statusText().contains("newest first"),
+                    "the first window's, all");
+            Thread.sleep(1000);
+            assertEquals(every, onTheEventThread(() -> names(second)), "the second window");
+            assertEquals(every, onTheEventThread(() -> names(first)), "the first window");
+        } finally {
+            goOn.countDown();
+            disposed(one);
+            disposed(two);
+        }
+    }
+
+    /**
+     * Read again, as a fetch from GitHub does at its end: the reasoning before it ends, and what it
+     * would have shown does not come into the new list.
+     */
+    @Test
+    void readingAgainEndsTheReasoningBefore(@TempDir File project) throws Exception {
+        release(project, "1.0.0", "A");
+        CountDownLatch reasoning = new CountDownLatch(1);
+        CountDownLatch ended = new CountDownLatch(1);
+        HistoryAction.WorkingCopyReader slow = untilStopped(reasoning, ended);
+        AtomicBoolean again = new AtomicBoolean();
+        HistoryAction history = new HistoryAction();
+        history.workingCopyReader = (copy, file, newest, stop) -> again.compareAndSet(false, true)
+                ? slow.read(copy, file, newest, stop)
+                : ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
+        JDialog dialog = opened(history, project, workingCopy("A", "B"));
+        try {
+            assertTrue(reasoning.await(20, TimeUnit.SECONDS), "the working copy is reasoned");
+            onTheEventThread(() -> {
+                history.find("demo", editFile(project), project);
+                return null;
+            });
+            assertTrue(ended.await(5, TimeUnit.SECONDS), "the reasoning before is stopped");
+            until(() -> history.statusText().contains("newest first"), "the history read again");
+            Thread.sleep(1000);
+            assertEquals(Arrays.asList(ReleaseHistory.WORKING_COPY, "1.0.0"),
+                    onTheEventThread(() -> names(history)));
+            assertFalse(onTheEventThread(() -> history.stopReasoning().isShowing()),
+                    "nothing is left to stop");
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /** What it offers to fetch is what the list lacks, so it waits for the list. */
+    @Test
+    void fetchingFromGitHubWaitsForTheReleasesHere(@TempDir File project) throws Exception {
+        onGitHub(project);
+        release(project, "1.0.0", "A");
+        CountDownLatch goOn = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.loader = entry -> {
+            waitOn(goOn);
+            return entry.load();
+        };
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> history.statusText().startsWith("Read 0 of 1"), "its release being read");
+            assertFalse(onTheEventThread(() -> history.fetch().isEnabled()),
+                    "off while the releases are read");
+            goOn.countDown();
+            until(() -> history.fetch().isEnabled(), "on once they are");
+        } finally {
+            goOn.countDown();
+            disposed(dialog);
+        }
+    }
+
+    /** Closed while github.com is asked: no question comes up for a window that is gone. */
+    @Test
+    void closedWhileGitHubIsAskedItAsksThePersonNothing(@TempDir File project) throws Exception {
+        onGitHub(project);
+        release(project, "1.0.0", "A");
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch answer = new CountDownLatch(1);
+        HistoryAction history = new HistoryAction();
+        history.gitHub = () -> url -> {
+            asked.countDown();
+            waitOn(answer);
+            byte[] releases = ("[{\"tag_name\": \"v1.1.0\", \"draft\": false, \"assets\": [{"
+                    + "\"name\": \"demo.owl\", \"size\": 30, \"browser_download_url\": "
+                    + "\"https://github.com/o/demo/releases/download/v1.1.0/demo.owl\"}]}]")
+                    .getBytes(StandardCharsets.UTF_8);
+            return new Download.Opened(new ByteArrayInputStream(releases), releases.length);
+        };
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> history.statusText().contains("newest first"), "its release read");
+            onTheEventThread(() -> {
+                history.fetch().doClick();
+                return null;
+            });
+            assertTrue(asked.await(20, TimeUnit.SECONDS), "github.com is asked");
+            pressX(dialog);
+            answer.countDown();
+            Window question = null;
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (question == null && System.nanoTime() < end) {
+                Thread.sleep(25);
+                question = onTheEventThread(() -> showing("Fetch the history from GitHub"));
+            }
+            disposed(question);
+            assertNull(question, "a question about a window that is closed");
+        } finally {
+            answer.countDown();
+            disposed(dialog);
+        }
+    }
+
+    /** A working copy's reasoning that goes on until it is stopped, or for ten seconds. */
+    private static HistoryAction.WorkingCopyReader untilStopped(CountDownLatch started,
+            CountDownLatch stopped) {
+        return (copy, file, newest, stop) -> {
+            started.countDown();
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!stop.isStopped() && System.nanoTime() < end) {
+                Thread.sleep(20);
+            }
+            if (stop.isStopped()) {
+                stopped.countDown();
+            }
+            return ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
+        };
+    }
+
+    private static JDialog opened(HistoryAction history, File project, OWLOntology copy)
+            throws Exception {
+        return onTheEventThread(() -> history.showFor(null, null, "demo", editFile(project),
+                project, copy));
+    }
+
+    /** The window's X, as the window system presses it; the closing has been heard on return. */
+    private static void pressX(JDialog dialog) throws Exception {
+        onTheEventThread(() -> {
+            dialog.dispatchEvent(new WindowEvent(dialog, WindowEvent.WINDOW_CLOSING));
+            return null;
+        });
+        onTheEventThread(() -> null);
+    }
+
+    private static void disposed(Window window) throws Exception {
+        onTheEventThread(() -> {
+            if (window != null) {
+                window.dispose();
+            }
+            return null;
+        });
+    }
+
+    private static Window showing(String title) {
+        for (Window window : Window.getWindows()) {
+            if (window.isShowing() && window instanceof JDialog
+                    && title.equals(((JDialog) window).getTitle())) {
+                return window;
+            }
+        }
+        return null;
+    }
+
+    /** The versions listed, from the top. */
+    private static List<String> names(HistoryAction history) {
+        List<String> names = new ArrayList<String>();
+        for (int row = 0; row < history.table().getRowCount(); row++) {
+            names.add(String.valueOf(history.table().getValueAt(row, 0)));
+        }
+        return names;
+    }
+
+    /** The project's origin is on github.com, as its repository's configuration says. */
+    private static void onGitHub(File project) throws Exception {
+        File git = new File(project, ".git");
+        assertTrue(git.mkdirs());
+        Files.write(new File(git, "config").toPath(), ("[remote \"origin\"]\n"
+                + "\turl = https://github.com/o/demo.git\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void waitOn(CountDownLatch latch) {
+        try {
+            latch.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void until(Callable<Boolean> condition, String what) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!onTheEventThread(condition)) {
+            assertTrue(System.nanoTime() < end, "never: " + what);
+            Thread.sleep(25);
+        }
+    }
+
+    private static File editFile(File project) {
+        return new File(new File(new File(project, "src"), "ontology"), "demo-edit.owl");
+    }
+
+    private static OWLOntology workingCopy(String... classes) throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology ontology = manager.createOntology(IRI.create("https://example.org/demo.owl"));
+        for (String name : classes) {
+            manager.addAxiom(ontology,
+                    DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + name))));
+        }
+        return ontology;
+    }
+
+    /** A release as OntoBoard keeps it: releases/<version>/demo.owl. */
+    private static void release(File project, String version, String... classes)
+            throws Exception {
+        OWLOntology ontology = workingCopy(classes);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ontology.getOWLOntologyManager().saveOntology(ontology, new RDFXMLDocumentFormat(), out);
+        File file = new File(new File(new File(project, "releases"), version), "demo.owl");
+        assertTrue(file.getParentFile().mkdirs());
+        Files.write(file.toPath(), out.toByteArray());
+    }
+}

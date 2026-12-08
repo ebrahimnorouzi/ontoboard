@@ -44,6 +44,9 @@ import org.semanticweb.owlapi.model.OWLOntology;
  * <p>The versions are the project's releases ({@link ReleaseHistory#releasesOf}): the git tags
  * {@code v<version>} ODK's release makes, and the copies OntoBoard keeps in
  * {@code releases/<version>/}. Without git, the folders alone; no network either way.
+ *
+ * <p>The menu keeps one of these for the whole session; each window it opens is filled by one of
+ * its own ({@link #another}).
  */
 public class HistoryAction extends ProtegeOWLAction {
 
@@ -76,6 +79,46 @@ public class HistoryAction extends ProtegeOWLAction {
     /** The working copy's file, whose project says which reasoner Release would use (A1). */
     private File workingCopyFile;
 
+    /**
+     * How History finds a project's releases, and the tags left out: {@link
+     * ReleaseHistory#listing}, or a test's.
+     */
+    interface Lister {
+        ReleaseHistory.Listing list(File projectRoot, String id);
+    }
+
+    /** Asked off the Swing thread (N2, 1.158.0): it runs git, seconds a process on a busy PC. */
+    Lister lister = ReleaseHistory::listing;
+    /** How it reads one release: {@link ReleaseHistory.Entry#load}, or a test's. */
+    ReleaseHistory.Loader loader = ReleaseHistory.Entry::load;
+
+    /** How History reads the working copy, compared with the newest release, until stopped. */
+    interface WorkingCopyReader {
+        ReleaseHistory.Version read(OWLOntology workingCopy, File editFile,
+                OWLOntology newestRelease, ReleaseHistory.Stop stop) throws Exception;
+    }
+
+    /** Read apart, after the releases are shown (N2, 1.158.0): on PMDco HermiT took minutes. */
+    WorkingCopyReader workingCopyReader = ReleaseHistory::workingCopyVersion;
+    /** "Compare without reasoning": shown while the working copy is reasoned. */
+    private JButton stopReasoning;
+    /** The tags left out, named beneath the status line (N2, 1.158.0); hidden when none were. */
+    private JLabel leftOut;
+    /** The working copy's reasoning that runs, or null. */
+    private ReleaseHistory.Stop reasoning;
+    /**
+     * What fills the window now: its releases read, then the working copy reasoned. Ended when the
+     * window is closed and when it is filled again, it shows nothing more (1.158.0's review).
+     */
+    private ReleaseHistory.Stop filling;
+    /** The window is closed: nothing more is read, asked or downloaded for it. */
+    private volatile boolean closed;
+    /** "Fetch the whole history from GitHub..."; null where the project's origin is elsewhere. */
+    private JButton fetch;
+    /** How github.com is reached: over HTTPS, or a test's answer. */
+    java.util.function.Supplier<de.fizkarlsruhe.ise.ontoboard.tools.Download.Opener> gitHub =
+            de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener::real;
+
     @Override
     public void initialise() {
     }
@@ -86,7 +129,7 @@ public class HistoryAction extends ProtegeOWLAction {
 
     @Override
     public void actionPerformed(ActionEvent event) {
-        workingCopy = getOWLModelManager().getActiveOntology();
+        OWLOntology workingCopy = getOWLModelManager().getActiveOntology();
         java.net.URI physical = getOWLModelManager().getOntologyPhysicalURI(workingCopy);
         File editFile = physical != null && "file".equals(physical.getScheme())
                 ? new File(physical) : null;
@@ -98,15 +141,43 @@ public class HistoryAction extends ProtegeOWLAction {
         }
         File projectRoot = ReleaseAction.projectRootOf(editFile);
         String id = Release.ontologyIdFrom(editFile);
-        List<ReleaseHistory.Entry> kept = ReleaseHistory.releasesOf(projectRoot, id);
-        show(id, kept, editFile, projectRoot);
+        // The window first, its releases after (N2, 1.158.0): they were looked for here, on the
+        // Swing thread, and on PMDco under load Protege stood still before History showed at all.
+        another().showFor(javax.swing.SwingUtilities.getWindowAncestor(getOWLWorkspace()),
+                getOWLWorkspace(), id, editFile, projectRoot, workingCopy);
     }
 
-    private void show(final String id, final List<ReleaseHistory.Entry> kept,
-            final File editFile, final File projectRoot) {
-        final JDialog dialog = new JDialog(
-                javax.swing.SwingUtilities.getWindowAncestor(getOWLWorkspace()),
-                "History of " + id, java.awt.Dialog.ModalityType.MODELESS);
+    /**
+     * A History of its own for the next window. All windows were filled by the menu's one: opened
+     * again while the first still read, both readings went into the second's list, and it named
+     * releases twice (1.158.0's review).
+     */
+    HistoryAction another() {
+        HistoryAction another = new HistoryAction();
+        another.setEditorKit(getEditorKit());
+        another.lister = lister;
+        another.loader = loader;
+        another.workingCopyReader = workingCopyReader;
+        another.gitHub = gitHub;
+        return another;
+    }
+
+    /**
+     * Opens the window at once, then finds the releases and reads them off the Swing thread, each
+     * shown as it is read (N2, 1.158.0).
+     *
+     * @param parent     the window it belongs to; null for a test
+     * @param relativeTo where it opens; null for the screen's middle
+     * @return the window, open
+     */
+    JDialog showFor(java.awt.Window parent, java.awt.Component relativeTo, final String id,
+            final File editFile, final File projectRoot, OWLOntology workingCopy) {
+        this.workingCopy = workingCopy;
+        final JDialog dialog = new JDialog(parent, "History of " + id,
+                java.awt.Dialog.ModalityType.MODELESS);
+        // The X ends what the window does, as Close and Esc do: hiding it, Swing's default, ended
+        // nothing, and the reasoner went on for a window nobody saw (1.158.0's review).
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
 
         model = new VersionsModel();
         table = new JTable(model);
@@ -193,10 +264,7 @@ public class HistoryAction extends ProtegeOWLAction {
         this.repository = repository;
         onGitHub.setVisible(repository != null);
         if (repository != null) {
-            final JButton fetch = new JButton("Fetch the whole history from GitHub...");
-            fetch.setToolTipText("Asks github.com which releases of " + repository
-                    + " there are, and - once you say so - downloads the ones History does not "
-                    + "have");
+            fetch = new JButton("Fetch the whole history from GitHub...");
             fetch.addActionListener(e -> fetchFromGitHub(dialog, fetch, repository, id,
                     editFile, projectRoot));
             buttons.add(new JLabel("   "));
@@ -208,74 +276,326 @@ public class HistoryAction extends ProtegeOWLAction {
         right.add(close);
         bottom.add(right, BorderLayout.EAST);
 
-        status = new JLabel("Reading " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
-                + "...");
+        status = new JLabel("Looking for releases of " + id + "...");
         status.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        stopReasoning = new JButton("Compare without reasoning");
+        stopReasoning.setToolTipText("Stops reasoning over the working copy, and compares it with "
+                + "the releases as it is");
+        stopReasoning.setVisible(false);
+        stopReasoning.addActionListener(e -> {
+            if (reasoning != null) {
+                reasoning.stop();
+                stopReasoning.setEnabled(false);
+                status.setText("Stopping the reasoning over the working copy...");
+            }
+        });
+        leftOut = new JLabel();
+        leftOut.setBorder(BorderFactory.createEmptyBorder(0, 8, 4, 8));
+        leftOut.setVisible(false);
+        JPanel top = new JPanel(new BorderLayout(8, 0));
+        top.add(status, BorderLayout.CENTER);
+        top.add(stopReasoning, BorderLayout.EAST);
+        top.add(leftOut, BorderLayout.SOUTH);
+        // Closed while it reads or reasons: both end with the window.
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent event) {
+                closed = true;
+                end();
+            }
+        });
 
         JPanel content = new JPanel(new BorderLayout(0, 4));
         content.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        content.add(status, BorderLayout.NORTH);
+        content.add(top, BorderLayout.NORTH);
         content.add(split, BorderLayout.CENTER);
         content.add(bottom, BorderLayout.SOUTH);
         dialog.setContentPane(content);
         dialog.setSize(1100, 720);
-        dialog.setLocationRelativeTo(getOWLWorkspace());
+        dialog.setLocationRelativeTo(relativeTo);
         dialog.setVisible(true);
-        read(id, kept, editFile);
+        find(id, editFile, projectRoot);
+        return dialog;
     }
 
-    /** Reads the releases and the working copy, and shows them. */
-    private void read(final String id, final List<ReleaseHistory.Entry> kept,
-            final File editFile) {
+    /** Ends what fills the window: no further release is read, and the reasoner stops. */
+    private void end() {
+        if (filling != null) {
+            filling.stop();
+        }
+        if (reasoning != null) {
+            reasoning.stop();
+        }
+    }
+
+    /**
+     * "Fetch the whole history from GitHub..." is for the releases the list lacks, so it waits for
+     * the list (1.158.0's review: pressed while the releases were read, it offered to download the
+     * ones still to come).
+     */
+    private void fetchable(boolean listed) {
+        if (fetch == null) {
+            return;
+        }
+        fetch.setEnabled(listed);
+        fetch.setToolTipText(listed ? "Asks github.com which releases of " + repository
+                + " there are, and - once you say so - downloads the ones History does not have"
+                : "Once the releases here are read: it is for the ones History does not have");
+    }
+
+    /** For a test: "Fetch the whole history from GitHub...". */
+    JButton fetch() {
+        return fetch;
+    }
+
+    /** For a test: what the line above the table says. */
+    String statusText() {
+        return status == null ? "" : status.getText();
+    }
+
+    /** For a test: how many rows the table shows. */
+    int rows() {
+        return model == null ? 0 : model.getRowCount();
+    }
+
+    /** For a test: the table of versions. */
+    JTable table() {
+        return table;
+    }
+
+    /** For a test: what is said of the chosen version, as HTML. */
+    String detailsText() {
+        return details == null ? "" : details.getText();
+    }
+
+    /** For a test: "Compare without reasoning". */
+    JButton stopReasoning() {
+        return stopReasoning;
+    }
+
+    /** For a test: the line naming the tags left out; empty when none were. */
+    String leftOutText() {
+        return leftOut == null ? "" : leftOut.getText();
+    }
+
+    /** For a test: that line's tooltip, every tag left out. */
+    String leftOutToolTip() {
+        return leftOut == null || leftOut.getToolTipText() == null ? ""
+                : leftOut.getToolTipText();
+    }
+
+    /** How many tags the line names; its tooltip names them all. */
+    private static final int TAGS_NAMED = 5;
+
+    /**
+     * The line naming the version tags that hold no release (N2, 1.158.0): "7 tags hold no
+     * release of pmdco at the project's root - no pmdco.owl, and no file declaring its ontology
+     * IRI - and are not listed: v2.0.8, ... and 2 more." With nothing to know a release by, it
+     * says so: which file of theirs would be the release is not guessed.
+     */
+    static String tagsLeftOutLine(String id, List<String> tags, boolean iriUnknown) {
+        int count = tags.size();
+        StringBuilder named = new StringBuilder();
+        for (int at = 0; at < Math.min(count, TAGS_NAMED); at++) {
+            named.append(at == 0 ? "" : ", ").append(tags.get(at));
+        }
+        if (count > TAGS_NAMED) {
+            named.append(" and ").append(count - TAGS_NAMED).append(" more");
+        }
+        String tagsHold = count + (count == 1 ? " tag holds" : " tags hold");
+        String are = count == 1 ? "is" : "are";
+        if (iriUnknown) {
+            return tagsHold + " no " + id + ".owl at the project's root and " + are
+                    + " not listed: " + named + ". Neither the edit file nor a release named "
+                    + id + ".owl declares the ontology's IRI, so which of "
+                    + (count == 1 ? "its" : "their")
+                    + " files would be the release cannot be told.";
+        }
+        return tagsHold + " no release of " + id + " at the project's root - no " + id
+                + ".owl, and no file declaring its ontology IRI - and " + are + " not listed: "
+                + named + ".";
+    }
+
+    /**
+     * The tags left out, named beneath the status line, every one in its tooltip - or, where git
+     * could not be asked, that the tags are not listed (1.158.0's Review Focus 1).
+     */
+    private void saidLeftOut(String id, ReleaseHistory.Listing listing) {
+        if (listing.isGitUnanswered()) {
+            leftOut.setVisible(true);
+            leftOut.setText("git could not be asked, or did not answer, which tags hold releases "
+                    + "of " + id + ": releases kept only as git tags are not listed.");
+            leftOut.setToolTipText(null);
+            return;
+        }
+        List<String> tags = listing.tagsLeftOut();
+        leftOut.setVisible(!tags.isEmpty());
+        leftOut.setText(tags.isEmpty() ? "" : tagsLeftOutLine(id, tags, listing.isIriUnknown()));
+        leftOut.setToolTipText(tags.isEmpty() ? null
+                : "<html><body style='width:420px'>Not listed: "
+                        + escape(String.join(", ", tags)) + "</body></html>");
+    }
+
+    /**
+     * Finds the project's releases and reads them, each shown as soon as it is read, newest on
+     * top, off the Swing thread; then the working copy, apart (N2, 1.158.0). What filled the window
+     * before ends; a closed window is not filled again.
+     */
+    void find(final String id, final File editFile, final File projectRoot) {
+        if (closed) {
+            return;
+        }
+        end();
+        final ReleaseHistory.Stop run = new ReleaseHistory.Stop();
+        filling = run;
+        reasoning = null;
+        stopReasoning.setVisible(false);
+        fetchable(false);
         workingCopyFile = editFile;
-        status.setText("Reading " + kept.size() + " release" + (kept.size() == 1 ? "" : "s")
-                + "...");
-        new SwingWorker<List<ReleaseHistory.Version>, String>() {
+        versions.clear();
+        model.fireTableDataChanged();
+        against.removeAllItems();
+        against.addItem(THE_ONE_BEFORE);
+        status.setText("Looking for releases of " + id + "...");
+        leftOut.setVisible(false);
+        leftOut.setText("");
+        leftOut.setToolTipText(null);
+        new SwingWorker<ReleaseHistory.Releases, Object>() {
             @Override
-            protected List<ReleaseHistory.Version> doInBackground() throws Exception {
-                return ReleaseHistory.of(kept, workingCopy, editFile,
-                        (version, index, of) -> publish("Reading " + version + " (" + index
-                                + " of " + of + ")..."));
+            protected ReleaseHistory.Releases doInBackground() throws Exception {
+                // Finding the releases and reading them: what the tags hold through one git
+                // process (N2, 1.158.0).
+                try (de.fizkarlsruhe.ise.ontoboard.odk.GitTags.Reading reading =
+                        de.fizkarlsruhe.ise.ontoboard.odk.GitTags.reading(projectRoot)) {
+                    ReleaseHistory.Listing listing = lister.list(projectRoot, id);
+                    publish(listing);
+                    return ReleaseHistory.releases(listing.releases(),
+                            (version, index, of) -> publish("Read " + (index - 1) + " of " + of
+                                    + " release" + (of == 1 ? "" : "s") + "; reading " + version
+                                    + "..."),
+                            this::publish, loader, run);
+                }
             }
 
             @Override
-            protected void process(List<String> said) {
-                status.setText(said.get(said.size() - 1));
+            protected void process(List<Object> chunks) {
+                if (run.isStopped()) {
+                    return;
+                }
+                for (Object chunk : chunks) {
+                    if (chunk instanceof ReleaseHistory.Version) {
+                        shown((ReleaseHistory.Version) chunk);
+                    } else if (chunk instanceof ReleaseHistory.Listing) {
+                        saidLeftOut(id, (ReleaseHistory.Listing) chunk);
+                    } else {
+                        status.setText(String.valueOf(chunk));
+                    }
+                }
             }
 
             @Override
             protected void done() {
+                if (run.isStopped()) {
+                    return;
+                }
+                fetchable(true);
+                ReleaseHistory.Releases read;
                 try {
-                    versions.clear();
-                    versions.addAll(get());
+                    read = get();
                 } catch (Exception failed) {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
                     status.setText("Could not read the history: " + cause.getMessage());
                     return;
                 }
-                model.fireTableDataChanged();
-                against.removeAllItems();
-                against.addItem(THE_ONE_BEFORE);
-                for (ReleaseHistory.Version version : versions) {
-                    against.addItem(version.getName());
-                }
-                int releases = versions.size() - 1;
-                // A1 (1.156.0): how the working copy was reasoned - as Release would - said.
-                String reasoning = versions.isEmpty() ? null : versions.get(0).getReasoning();
-                status.setText(releases <= 0
-                        ? "No releases yet. A release is a git tag such as v1.0.0 that holds "
-                                + id + ".owl, or a copy under releases/. "
-                                + "Build and release > Release... makes one, and it will be "
-                                + "listed here."
-                        : releases + " release" + (releases == 1 ? "" : "s") + ", newest first, "
-                                + "and the working copy above them"
-                                + (reasoning == null ? "" : " - " + reasoning)
-                                + ". Choose one to see what changed in it.");
-                if (!versions.isEmpty()) {
-                    table.setRowSelectionInterval(0, 0);
+                if (workingCopy == null) {
+                    finish(id);
+                } else {
+                    reason(id, editFile, read, run);
                 }
             }
         }.execute();
+    }
+
+    /**
+     * The working copy, reasoned as Release would and compared with the newest release, while the
+     * releases can be chosen; "Compare without reasoning" ends it (N2, 1.158.0).
+     */
+    private void reason(final String id, final File editFile,
+            final ReleaseHistory.Releases read, final ReleaseHistory.Stop run) {
+        final ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        reasoning = stop;
+        int releases = read.newestFirst().size();
+        String reasoner = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseReasoners.preselected(editFile);
+        long minutes = de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict.DEFAULT_LIMIT_MILLIS
+                / 60_000;
+        status.setText(releases + " release" + (releases == 1 ? "" : "s") + " shown; reasoning "
+                + "over the working copy with " + reasoner + ", as Release would - up to "
+                + minutes + " minute" + (minutes == 1 ? "" : "s") + ". Choose a release meanwhile.");
+        stopReasoning.setEnabled(true);
+        stopReasoning.setVisible(true);
+        new SwingWorker<ReleaseHistory.Version, Void>() {
+            @Override
+            protected ReleaseHistory.Version doInBackground() throws Exception {
+                return workingCopyReader.read(workingCopy, editFile, read.newest(), stop);
+            }
+
+            @Override
+            protected void done() {
+                if (run.isStopped()) {
+                    // Closed, or filled again: the window's list is no longer this one's.
+                    return;
+                }
+                reasoning = null;
+                stopReasoning.setVisible(false);
+                try {
+                    shown(get());
+                } catch (Exception failed) {
+                    Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
+                    status.setText("Could not read the working copy: " + cause.getMessage());
+                    return;
+                }
+                finish(id);
+            }
+        }.execute();
+    }
+
+    /** Once every version is read: the list to compare with, and what was read, said. */
+    private void finish(final String id) {
+        against.removeAllItems();
+        against.addItem(THE_ONE_BEFORE);
+        int releases = 0;
+        String how = null;
+        for (ReleaseHistory.Version version : versions) {
+            against.addItem(version.getName());
+            if (version.isWorkingCopy()) {
+                // A1 (1.156.0): how the working copy was reasoned - as Release would - said.
+                how = version.getReasoning();
+            } else {
+                releases++;
+            }
+        }
+        status.setText(releases == 0
+                ? "No releases yet. A release is a git tag such as v1.0.0 that holds "
+                        + id + ".owl, or a copy under releases/. "
+                        + "Build and release > Release... makes one, and it will be "
+                        + "listed here."
+                : releases + " release" + (releases == 1 ? "" : "s") + ", newest first, "
+                        + "and the working copy above them"
+                        + (how == null ? "" : " - " + how)
+                        + ". Choose one to see what changed in it.");
+        // The newest, unless one was chosen while the others were read.
+        if (!versions.isEmpty() && table.getSelectedRow() < 0) {
+            table.setRowSelectionInterval(0, 0);
+        }
+    }
+
+    /**
+     * One version read, shown on top of those read before it: read oldest first, each is the
+     * newest so far, and the working copy comes last. A row chosen meanwhile stays chosen.
+     */
+    private void shown(ReleaseHistory.Version version) {
+        versions.add(0, version);
+        model.fireTableRowsInserted(0, 0);
     }
 
     private static final String THE_ONE_BEFORE = "the version before";
@@ -338,11 +658,14 @@ public class HistoryAction extends ProtegeOWLAction {
             protected List<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset>
                     doInBackground() throws Exception {
                 return de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.list(repository, id,
-                        de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener.real());
+                        gitHub.get());
             }
 
             @Override
             protected void done() {
+                if (closed) {
+                    return;
+                }
                 List<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset> listed;
                 try {
                     listed = get();
@@ -421,7 +744,7 @@ public class HistoryAction extends ProtegeOWLAction {
             @Override
             protected Integer doInBackground() throws Exception {
                 int done = 0;
-                for (int at = 0; at < missing.size() && !stopped.get(); at++) {
+                for (int at = 0; at < missing.size() && !stopped.get() && !closed; at++) {
                     final de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset asset =
                             missing.get(at);
                     final String which = asset.tag() + " (" + (at + 1) + " of "
@@ -431,7 +754,7 @@ public class HistoryAction extends ProtegeOWLAction {
                             de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.cached(
                                     de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases
                                             .cacheFolder(), repository, asset),
-                            de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener.real(),
+                            gitHub.get(),
                             new de.fizkarlsruhe.ise.ontoboard.tools.Download.Progress() {
                                 @Override
                                 public void bytes(long so, long total) {
@@ -443,7 +766,7 @@ public class HistoryAction extends ProtegeOWLAction {
 
                                 @Override
                                 public boolean isCancelled() {
-                                    return stopped.get();
+                                    return stopped.get() || closed;
                                 }
                             });
                     done++;
@@ -477,7 +800,7 @@ public class HistoryAction extends ProtegeOWLAction {
                     status.setText("Stopped after " + fetched + " of " + missing.size()
                             + ". What was downloaded is read.");
                 }
-                read(id, ReleaseHistory.releasesOf(projectRoot, id), editFile);
+                find(id, editFile, projectRoot);
             }
         }.execute();
     }
@@ -841,7 +1164,7 @@ public class HistoryAction extends ProtegeOWLAction {
             @Override
             protected java.util.Set<String> doInBackground() throws Exception {
                 return tagsOf(de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.list(asked, id,
-                        de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener.real()));
+                        gitHub.get()));
             }
 
             @Override

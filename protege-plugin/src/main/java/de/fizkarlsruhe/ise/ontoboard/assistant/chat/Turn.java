@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.chat;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -36,6 +37,8 @@ public final class Turn {
     private final String model;
     private final long started;
     private List<Proposal> proposals = Collections.emptyList();
+    private ProposalCheck.Check togetherCheck;
+    private int togetherChanges;
 
     /** "ollama qwen2.5:7b"; empty when not known. */
     public String getModel() {
@@ -64,6 +67,27 @@ public final class Turn {
             }
         }
         return null;
+    }
+
+    /**
+     * What the reasoner found of the answer's open changes all together, on a copy (N9,
+     * 1.158.0); null until checked, and for an answer with fewer than two changes to the logic.
+     */
+    public synchronized ProposalCheck.Check getTogetherCheck() {
+        return togetherCheck;
+    }
+
+    /**
+     * How many open changes the reasoner had together. A card only ever leaves the open ones, so
+     * while as many are open the check is of what Accept all would apply.
+     */
+    public synchronized int getTogetherChanges() {
+        return togetherChanges;
+    }
+
+    public synchronized void setTogetherCheck(ProposalCheck.Check check, int changes) {
+        togetherCheck = check;
+        togetherChanges = changes;
     }
 
     /** Puts a proposal's new status in place of the old one. */

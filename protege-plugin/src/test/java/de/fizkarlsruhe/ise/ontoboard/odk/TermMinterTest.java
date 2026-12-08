@@ -55,12 +55,17 @@ class TermMinterTest {
 
     /** An ODK-shaped directory: an ontology file with an idranges file beside it. */
     private File odkProject(Path dir, String editor) throws Exception {
+        return odkProject(dir, editor, 1000, 1002);
+    }
+
+    /** The same, the editor's range from {@code lower} to {@code upper}. */
+    private File odkProject(Path dir, String editor, int lower, int upper) throws Exception {
         File ontologyFile = new File(dir.toFile(), "mwo-edit.owl");
         Files.write(ontologyFile.toPath(), "<rdf:RDF/>".getBytes(StandardCharsets.UTF_8));
         String ranges = IdRanges
                 .create("http://purl.obolibrary.org/obo/mwo/mwo-idranges.owl", "MWO",
                         "http://purl.obolibrary.org/obo/MWO_", 7)
-                .withRange(editor, 1000, 1002)
+                .withRange(editor, lower, upper)
                 .toManchester();
         Files.write(new File(dir.toFile(), "mwo-idranges.owl").toPath(),
                 ranges.getBytes(StandardCharsets.UTF_8));
@@ -195,6 +200,107 @@ class TermMinterTest {
         assertEquals("http://purl.obolibrary.org/obo/MWO_0001000", first.toString());
         assertEquals("http://purl.obolibrary.org/obo/MWO_0001001", second.toString(),
                 "the second term must not reuse the first identifier");
+    }
+
+    /**
+     * C1 (1.158.0): the assistant's Accept may mint several terms before any is declared. Each
+     * identifier minted counts as taken for the next, as the ontology's own and the released ones
+     * do, so three terms get three identifiers.
+     */
+    @Test
+    void severalNumberedIdentifiersAtOnceAreEachNew(@TempDir Path dir) throws Exception {
+        File edit = odkProject(dir, "alice", 1000, 1009);
+        File release = new File(dir.toFile(), "releases/1.0.0/mwo.owl");
+        assertTrue(release.getParentFile().mkdirs());
+        Files.write(release.toPath(), ("Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n"
+                + "Ontology(Declaration(Class(obo:MWO_0001001)))\n")
+                .getBytes(StandardCharsets.UTF_8));
+        manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(factory.getOWLClass(
+                IRI.create("http://purl.obolibrary.org/obo/MWO_0001000"))));
+        TermMinter minter = TermMinter.forOntologyFile(edit, "alice");
+
+        java.util.Set<String> taken = new java.util.HashSet<String>();
+        List<String> minted = new java.util.ArrayList<String>();
+        for (String name : new String[] {"thin base", "deep pan base", "has base"}) {
+            IRI iri = minter.mintFor(ontology, name, name.startsWith("has")
+                    ? EntityFactory.Kind.OBJECT_PROPERTY : EntityFactory.Kind.CLASS, taken);
+            taken.add(iri.toString());
+            minted.add(iri.toString());
+        }
+
+        assertEquals(Arrays.asList("http://purl.obolibrary.org/obo/MWO_0001002",
+                "http://purl.obolibrary.org/obo/MWO_0001003",
+                "http://purl.obolibrary.org/obo/MWO_0001004"), minted,
+                "1000 is in the ontology, 1001 was released, and each minted one is taken");
+    }
+
+    /**
+     * C1: two names that make one identifier - "thin base" and "thin/base" are both ThinBase -
+     * would declare one term with two labels. The second is refused.
+     */
+    @Test
+    void aNameWhoseIdentifierAnotherNewTermGetsIsRefused() {
+        TermMinter minter = TermMinter.forOntologyFile(null, "alice");
+        IRI first = minter.mintFor(ontology, "thin base", EntityFactory.Kind.CLASS,
+                java.util.Collections.<String>emptySet());
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> minter.mintFor(ontology, "thin/base", EntityFactory.Kind.CLASS,
+                        java.util.Collections.singleton(first.toString())));
+
+        assertEquals("http://purl.obolibrary.org/obo/mwo.owl#ThinBase", first.toString());
+        assertTrue(refused.getMessage().contains("ThinBase"), refused.getMessage());
+    }
+
+    /**
+     * The 1.158.0 review: the sheets declare their terms in a component the edit file imports, and
+     * number them from the same ranges. Only the edit file's own terms were counted as taken, so a
+     * class made on the board was given the number of a sheet's term.
+     */
+    @Test
+    void aNumberATermInAComponentHasIsNotGivenAgain(@TempDir Path dir) throws Exception {
+        IRI sheet = IRI.create("http://purl.obolibrary.org/obo/mwo/components/steels.owl");
+        OWLOntology component = manager.createOntology(sheet);
+        manager.addAxiom(component, factory.getOWLDeclarationAxiom(factory.getOWLClass(
+                IRI.create("http://purl.obolibrary.org/obo/MWO_0001000"))));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(ontology,
+                factory.getOWLImportsDeclaration(sheet)));
+        TermMinter minter = TermMinter.forOntologyFile(odkProject(dir, "alice"), "alice");
+
+        assertEquals("http://purl.obolibrary.org/obo/MWO_0001001",
+                minter.mintFor(ontology, "steel plate", EntityFactory.Kind.CLASS).toString(),
+                "MWO_0001000 is a term of the component");
+    }
+
+    /**
+     * The 1.158.0 review: where the name makes the identifier, a second "thin base" made on the
+     * board - or a "thin/base" - was given the first one's. Nothing new was made: the old term got
+     * the new one's label and parent. Refused, as a readable name is, and an import's terms count.
+     */
+    @Test
+    void aNameWhoseIdentifierATermHasAlreadyIsRefused() throws Exception {
+        String ns = "http://purl.obolibrary.org/obo/mwo.owl#";
+        IRI elsewhere = IRI.create("http://example.org/imported.owl");
+        OWLOntology imported = manager.createOntology(elsewhere);
+        manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(
+                factory.getOWLClass(IRI.create(ns + "ThinBase"))));
+        manager.addAxiom(imported, factory.getOWLDeclarationAxiom(
+                factory.getOWLObjectProperty(IRI.create(ns + "HasBase"))));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(ontology,
+                factory.getOWLImportsDeclaration(elsewhere)));
+        TermMinter minter = TermMinter.forOntologyFile(null, "alice");
+
+        IllegalArgumentException aClass = assertThrows(IllegalArgumentException.class,
+                () -> minter.mintFor(ontology, "thin/base", EntityFactory.Kind.CLASS));
+        IllegalArgumentException aProperty = assertThrows(IllegalArgumentException.class,
+                () -> minter.mintFor(ontology, "has base", EntityFactory.Kind.OBJECT_PROPERTY));
+
+        assertEquals(ns + "ThinBase is the name of a term this ontology has already. Give the new "
+                + "class another name.", aClass.getMessage());
+        assertEquals(ns + "HasBase is the name of a term this ontology has already. Give the new "
+                + "property another name.", aProperty.getMessage());
+        assertEquals(ns + "DeepPanBase",
+                minter.mintFor(ontology, "deep pan base", EntityFactory.Kind.CLASS).toString());
     }
 
     /**

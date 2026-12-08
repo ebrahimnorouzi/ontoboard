@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -128,10 +129,19 @@ public final class ProposalCheck {
         private final List<String> unsatisfiableAfter;
         private final String error;
         private final boolean adds;
+        /** What the copy had: "this change", or "these 4 changes" for an answer's (N9). */
+        private final String what;
 
         Check(String reasoner, boolean consistentBefore, boolean consistentAfter,
                 List<String> unsatisfiableBefore, List<String> unsatisfiableAfter, String error,
                 boolean adds) {
+            this(reasoner, consistentBefore, consistentAfter, unsatisfiableBefore,
+                    unsatisfiableAfter, error, adds, "this change");
+        }
+
+        private Check(String reasoner, boolean consistentBefore, boolean consistentAfter,
+                List<String> unsatisfiableBefore, List<String> unsatisfiableAfter, String error,
+                boolean adds, String what) {
             this.reasoner = reasoner;
             this.consistentBefore = consistentBefore;
             this.consistentAfter = consistentAfter;
@@ -139,6 +149,7 @@ public final class ProposalCheck {
             this.unsatisfiableAfter = Collections.unmodifiableList(unsatisfiableAfter);
             this.error = error;
             this.adds = adds;
+            this.what = what;
         }
 
         public boolean isConsistentBefore() {
@@ -191,7 +202,7 @@ public final class ProposalCheck {
             if (error != null) {
                 return reasoner + " could not check it: " + error;
             }
-            String start = reasoner + ", on a copy with this change: ";
+            String start = reasoner + ", on a copy with " + what + ": ";
             if (consistentBefore && !consistentAfter) {
                 return start + "the ontology becomes inconsistent.";
             }
@@ -226,6 +237,42 @@ public final class ProposalCheck {
                             : "; " + join(unsatisfiableAfter) + " "
                                     + (unsatisfiableAfter.size() == 1 ? "stays" : "stay")
                                     + " unsatisfiable.");
+        }
+
+        /**
+         * The same verdict, said of what the copy had: "these 4 changes" for an answer's open
+         * changes checked together (N9, 1.158.0).
+         */
+        public Check about(String changes) {
+            return new Check(reasoner, consistentBefore, consistentAfter, unsatisfiableBefore,
+                    unsatisfiableAfter, error, adds, changes);
+        }
+
+        /**
+         * The same verdict with classes called by other names (N11, 1.158.0): an answer's new
+         * term, which the reasoner named as the answer did - or by its provisional IRI, where its
+         * label was not on the copy - as its card names it now. This one when nothing changes.
+         *
+         * @param names by what the reasoner called a class, what to call it
+         */
+        public Check named(Map<String, String> names) {
+            List<String> before = renamed(unsatisfiableBefore, names);
+            List<String> after = renamed(unsatisfiableAfter, names);
+            if (before.equals(unsatisfiableBefore) && after.equals(unsatisfiableAfter)) {
+                return this;
+            }
+            return new Check(reasoner, consistentBefore, consistentAfter, before, after, error,
+                    adds, what);
+        }
+
+        private static List<String> renamed(List<String> labels, Map<String, String> names) {
+            List<String> renamed = new ArrayList<String>(labels.size());
+            for (String label : labels) {
+                String now = names.get(label);
+                renamed.add(now == null ? label : now);
+            }
+            Collections.sort(renamed);
+            return renamed;
         }
 
         private static String join(List<String> labels) {
@@ -273,24 +320,33 @@ public final class ProposalCheck {
     /** The ontology with one change - an axiom removed, added, or both - against the verdict before. */
     public static Check after(Set<OWLAxiom> axioms, Verdict before, OWLReasonerFactory factory,
             OWLAxiom removed, OWLAxiom added, String reasonerName, Run run) {
+        return after(axioms, before, factory,
+                removed == null ? Collections.<OWLAxiom>emptySet() : Collections.singleton(removed),
+                added == null ? Collections.<OWLAxiom>emptySet() : Collections.singleton(added),
+                reasonerName, run);
+    }
+
+    /**
+     * The ontology with several changes at once - an answer's open changes, to be accepted
+     * together (N9, 1.158.0) - against the verdict before: what they remove taken away and what
+     * they add put in, on a copy.
+     */
+    public static Check after(Set<OWLAxiom> axioms, Verdict before, OWLReasonerFactory factory,
+            Set<OWLAxiom> removed, Set<OWLAxiom> added, String reasonerName, Run run) {
         String name = reasonerName == null || reasonerName.isEmpty() ? "The reasoner"
                 : reasonerName;
         if (before.error != null) {
             return failed(name, before.error);
         }
         Set<OWLAxiom> changed = new HashSet<OWLAxiom>(axioms);
-        if (removed != null) {
-            changed.remove(removed);
-        }
-        if (added != null) {
-            changed.add(added);
-        }
+        changed.removeAll(removed);
+        changed.addAll(added);
         Verdict after = reasonSafely(changed, factory, run);
         if (after.error != null) {
             return failed(name, after.error);
         }
         return new Check(name, before.consistent, after.consistent, before.unsatisfiable,
-                after.unsatisfiable, null, added != null);
+                after.unsatisfiable, null, !added.isEmpty());
     }
 
     /** A check that did not run to the end, and why: shown on the card instead of a verdict. */

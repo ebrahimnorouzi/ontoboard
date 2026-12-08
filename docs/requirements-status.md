@@ -22,7 +22,7 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | Edit `<ontology>-odk.yaml` in Protégé | Yes | **Project → Project configuration…**, with ODK's own description of each key |
 | Find the terms to import | Yes | **Reuse → Find terms in another ontology…** - by kind and in its hierarchy, whole branches, from several ontologies at once; the terms keep their annotations |
 | Declare imports and their module types | Yes | **Reuse → Import terms from a list…**, **Reuse → Refresh imports…** |
-| See what each import brings | Yes | **Reuse → Imports graph…** - each import's terms, axioms, method, source, repository and version, and where imports overlap |
+| See what each import brings | Yes | **Reuse → Imports graph…** - each import's terms, axioms, method, source, repository and version, and which other imports bring the same terms |
 | ODK's `make` targets | Yes | **Build and release → Build…** - by OntoBoard itself, in ODK's container or with ODK's tools |
 | Run your own scripts | Yes | **Project → Project scripts…** - read, edit, make and run them |
 | ID ranges | Yes | **Project → ID ranges…** |
@@ -86,11 +86,20 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | Explain an inference | Yes | **Check and test → Explain…**, and per edge on the board |
 | Ontology documentation | Yes | **Build and release → Documentation…** (Widoco); not multi-version |
 
+## 9. The assistant
+
+| Asked for | Status | Where, or what is missing |
+|---|---|---|
+| Suggestions you decide on | Yes | The [assistant](assistant.md)'s cards: definitions, axioms, classes and relations, checked by the reasoner; **Accept**, **Reject**, **Revise…**, or **Accept all** as one change |
+| See an answer before it is written | Yes | **Show on the board** draws its classes and lines dashed, to accept, reject or rename there |
+| Ask about a failed build or check | Partly | **Ask the assistant** on results, the release's refusals and failed project scripts; not on the Sheets tab's findings, *Find terms* or competency questions |
+| A record of what was decided | Yes | A table beside each saved conversation, and a summary of them all in the column's *History* |
+
 ## Not supported
 
 Writing `.xlsx`; SSSOM mappings; editing DOSDP patterns; editing OBO Foundry metadata; reviewing
-pull requests in Protégé. The [assistant](assistant.md) suggests definitions and axioms as cards
-you accept; it does not build hierarchies.
+pull requests in Protégé; individuals, data properties, annotation properties or imported terms
+from the assistant.
 
 ## Reported, not yet re-checked
 

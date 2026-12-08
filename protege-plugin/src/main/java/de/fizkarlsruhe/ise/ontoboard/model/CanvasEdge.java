@@ -46,18 +46,34 @@ public final class CanvasEdge {
         RULE_PART
     }
 
+    /** How the assistant's proposal draws a line over the board (N10, 1.158.0). */
+    private enum Proposed { NOT, ADDED, REMOVED }
+
     private final String id;
     private final String sourceId;
     private final String targetId;
     private final String label;
     private final Kind kind;
 
+    /**
+     * Drawn as a line the assistant proposes, or as one its proposal takes away - not as the
+     * ontology says (N10). A flag beside the kind rather than kinds of their own, so the line keeps
+     * its kind's arrowheads and reading: a proposed subclass line is still a subclass line.
+     */
+    private final Proposed proposed;
+
     public CanvasEdge(String id, String sourceId, String targetId, String label, Kind kind) {
+        this(id, sourceId, targetId, label, kind, Proposed.NOT);
+    }
+
+    private CanvasEdge(String id, String sourceId, String targetId, String label, Kind kind,
+            Proposed proposed) {
         this.id = Objects.requireNonNull(id, "id");
         this.sourceId = Objects.requireNonNull(sourceId, "sourceId");
         this.targetId = Objects.requireNonNull(targetId, "targetId");
         this.label = Objects.requireNonNull(label, "label");
         this.kind = Objects.requireNonNull(kind, "kind");
+        this.proposed = proposed;
     }
 
     public String getId() {
@@ -78,6 +94,26 @@ public final class CanvasEdge {
 
     public Kind getKind() {
         return kind;
+    }
+
+    /** The same line, drawn as one the assistant proposes (N10, 1.158.0). */
+    public CanvasEdge asProposed() {
+        return new CanvasEdge(id, sourceId, targetId, label, kind, Proposed.ADDED);
+    }
+
+    /** The same line, drawn as one the assistant's proposal takes away (N10, 1.158.0). */
+    public CanvasEdge asRemoved() {
+        return new CanvasEdge(id, sourceId, targetId, label, kind, Proposed.REMOVED);
+    }
+
+    /** Whether it is drawn as a line the assistant proposes: not part of {@link #equals}. */
+    public boolean isProposed() {
+        return proposed == Proposed.ADDED;
+    }
+
+    /** Whether it is drawn as a line the proposal takes away: not part of {@link #equals}. */
+    public boolean isRemoved() {
+        return proposed == Proposed.REMOVED;
     }
 
     @Override

@@ -1,11 +1,14 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
+import de.fizkarlsruhe.ise.ontoboard.model.OntologyProjection;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.parameters.Imports;
 
@@ -88,6 +91,43 @@ public class CanvasMembership {
 
     public int size() {
         return layout.onCanvas.size();
+    }
+
+    /**
+     * A term the ontology gained since the board was last drawn joins a board that shows the whole
+     * ontology, next to its parent when its parent is placed - a class created in the class
+     * hierarchy appears beside its superclass rather than wherever there happens to be room.
+     *
+     * @param broughtAlong what the imports hold only because a term chosen from them needs it, left
+     *     off until the ontology itself uses it; asked for such a board only
+     * @param atMost how many of the ontology's terms such a board shows
+     * @return whether any joined; never on a board of chosen terms, or on one not filled yet
+     */
+    public boolean includeNewTerms(OWLOntology ontology,
+            Supplier<? extends Collection<String>> broughtAlong, int atMost) {
+        if (ontology == null || !Boolean.TRUE.equals(layout.showsEverything)
+                || layout.onCanvas.isEmpty()) {
+            return false;
+        }
+        boolean added = false;
+        List<String> terms = OntologyProjection.termsToShow(ontology, layout.hidden,
+                broughtAlong.get());
+        Set<String> on = asSet();
+        for (String iri : terms.subList(0, Math.min(terms.size(), atMost))) {
+            if (on.contains(iri)) {
+                continue;
+            }
+            add(iri);
+            added = true;
+            double[] near = OntologyProjection.besideItsParent(ontology, iri, layout);
+            if (near != null) {
+                CanvasLayout.NodeLayout placed = new CanvasLayout.NodeLayout(near[0], near[1]);
+                placed.w = 0;
+                placed.h = 0;
+                layout.nodes.put(iri, placed);
+            }
+        }
+        return added;
     }
 
     /**

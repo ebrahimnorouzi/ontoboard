@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class GitTags {
 
-    /** The letter a release's tag starts with. */
+    /** The letter a release's tag starts with, as OntoBoard writes it. */
     private static final String PREFIX = "v";
 
     private static final java.util.concurrent.atomic.AtomicInteger HOLDING_ASKED =
@@ -38,6 +38,58 @@ public final class GitTags {
         return HOLDING_ASKED.get();
     }
 
+    private static final java.util.concurrent.atomic.AtomicInteger STARTED =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** How many git processes GitTags has started itself. For tests (N2, 1.158.0). */
+    static int started() {
+        return STARTED.get();
+    }
+
+    /** The reader open on this thread, while {@link #reading} is. */
+    private static final ThreadLocal<Reader> OPEN = new ThreadLocal<Reader>();
+
+    /** What {@link #reading} returns: closing it ends the git process. */
+    public interface Reading extends java.io.Closeable {
+        @Override
+        void close();
+    }
+
+    /**
+     * Until it is closed, {@link #fileAt} and {@link #rootFiles} for this project, on this thread,
+     * are asked of one git process - {@code git cat-file --batch}, started at the first question -
+     * where each started a process of its own (N2, 1.158.0). On a busy machine a git process took
+     * 4 to 17 s to start, and History started one for each release, and one for each file of a
+     * release kept under a name of its own. Opened again on the same thread before it is closed,
+     * it is the one already open; for no project, it is nothing.
+     */
+    public static Reading reading(File projectRoot) {
+        if (projectRoot == null || OPEN.get() != null) {
+            return () -> {
+            };
+        }
+        final Reader reader = new Reader(projectRoot);
+        OPEN.set(reader);
+        return new Reading() {
+            private boolean closed;
+
+            @Override
+            public void close() {
+                if (!closed) {
+                    closed = true;
+                    OPEN.remove();
+                    reader.close();
+                }
+            }
+        };
+    }
+
+    /** The reader open on this thread for this project, or null. */
+    private static Reader openFor(File projectRoot) {
+        Reader reader = OPEN.get();
+        return reader != null && reader.serves(projectRoot) ? reader : null;
+    }
+
     private GitTags() {
     }
 
@@ -46,12 +98,20 @@ public final class GitTags {
         return PREFIX + version;
     }
 
-    /** The version a tag names, or null when the tag is not a release's. */
+    /**
+     * The version a tag names, or null when the tag is not a release's: {@code v1.2.0} - and, as
+     * some projects wrote theirs, {@code V1.2.0} and {@code v.1.2.0} (1.158.0: PMDco's V2.0.1 and
+     * v.2.0.2 hold its releases 2.0.1 and 2.0.2). What OntoBoard writes is {@link #tagFor}'s.
+     */
     public static String versionOf(String tag) {
-        if (tag == null || !tag.startsWith(PREFIX)) {
+        if (tag == null || tag.length() < 2 || (tag.charAt(0) != 'v' && tag.charAt(0) != 'V')) {
             return null;
         }
-        OntologyVersion version = OntologyVersion.parseOrNull(tag.substring(PREFIX.length()));
+        String rest = tag.substring(tag.charAt(1) == '.' ? 2 : 1);
+        if (rest.isEmpty() || rest.charAt(0) < '0' || rest.charAt(0) > '9') {
+            return null;
+        }
+        OntologyVersion version = OntologyVersion.parseOrNull(rest);
         return version == null ? null : version.getText();
     }
 
@@ -73,8 +133,9 @@ public final class GitTags {
     static List<String> releasesOrNull(File projectRoot, ProcessRunner.Runner runner) {
         List<String> tags = new ArrayList<String>();
         try {
+            // V too: git matches these patterns case for case (versionOf, 1.158.0).
             ProcessRunner.Outcome listed = runner.run(projectRoot,
-                    Arrays.asList("git", "tag", "--list", PREFIX + "*"), 1, null);
+                    Arrays.asList("git", "tag", "--list", PREFIX + "*", "V*"), 1, null);
             if (!listed.isSuccess()) {
                 return null;
             }
@@ -114,6 +175,7 @@ public final class GitTags {
         File out = null;
         try {
             out = File.createTempFile("ontoboard-tag", ".txt");
+            STARTED.incrementAndGet();
             Process git = new ProcessBuilder("git", "cat-file", "tag", "refs/tags/" + tag)
                     .directory(projectRoot)
                     .redirectOutput(out)
@@ -155,11 +217,22 @@ public final class GitTags {
         if (versionOf(tag) == null) {
             return files;
         }
+        Reader reader = openFor(projectRoot);
+        if (reader != null) {
+            try {
+                // The tree of the folder git runs in, in the tag, as ls-tree lists it.
+                Reader.Answer tree = reader.ask("refs/tags/" + tag + ":./");
+                return tree != null && "tree".equals(tree.type) ? Reader.filesIn(tree) : files;
+            } catch (IOException unanswered) {
+                // Asked as before, in a process of its own.
+            }
+        }
         File out = null;
         try {
             out = File.createTempFile("ontoboard-tree", ".txt");
             // Run in the project's folder, the tree listed is that folder's in the tag: a project
             // may be a folder of a larger repository.
+            STARTED.incrementAndGet();
             Process git = new ProcessBuilder("git", "ls-tree", "refs/tags/" + tag)
                     .directory(projectRoot)
                     .redirectOutput(out)
@@ -199,12 +272,22 @@ public final class GitTags {
         if (versionOf(tag) == null || path.startsWith("-") || path.contains(":")) {
             return null;
         }
+        Reader reader = openFor(projectRoot);
+        if (reader != null) {
+            try {
+                Reader.Answer held = reader.ask("refs/tags/" + tag + ":./" + path);
+                return held != null && "blob".equals(held.type) ? held.content : null;
+            } catch (IOException unanswered) {
+                // Asked as before, in a process of its own.
+            }
+        }
         File out = null;
         try {
             // To a file, not through a pipe read as text: the bytes are the release's. "./"
             // makes git read the path from the folder it is run in: a project may be a folder
             // of a larger repository, and a bare path would be taken from that one's top.
             out = File.createTempFile("ontoboard-tag", ".bin");
+            STARTED.incrementAndGet();
             Process git = new ProcessBuilder("git", "show", tag + ":./" + path)
                     .directory(projectRoot)
                     .redirectOutput(out)
@@ -302,6 +385,7 @@ public final class GitTags {
         try {
             out = File.createTempFile("ontoboard-tags", ".txt");
             HOLDING_ASKED.incrementAndGet();
+            STARTED.incrementAndGet();
             Process git = new ProcessBuilder("git", "cat-file", "--batch-check")
                     .directory(projectRoot)
                     .redirectOutput(out)
@@ -342,6 +426,219 @@ public final class GitTags {
                 out.delete();
                 new File(out.getParentFile(), out.getName() + ".err").delete();
             }
+        }
+    }
+
+    /**
+     * One {@code git cat-file --batch} in a project's folder, asked one object at a time (N2,
+     * 1.158.0). Given a line naming an object, it answers {@code <id> <type> <size>}, the object's
+     * bytes and a newline - or a line saying it has no such object, and nothing more - and it
+     * flushes each answer, so a question can wait for its answer before the next is asked.
+     *
+     * <p>An answer must come within a minute, as one {@code git show} had to: past that the
+     * process is ended, and each question after it is asked as before, in a process of its own.
+     */
+    private static final class Reader {
+
+        /** As long as one answer may take. */
+        private static final long ANSWER_MILLIS = 60_000;
+
+        /** {@code <id> <type> <size>}: the object is there, and its bytes follow. */
+        private static final java.util.regex.Pattern FOUND =
+                java.util.regex.Pattern.compile("([0-9a-f]{40,64}) ([a-z]+) (\\d{1,10})");
+
+        /** What git holds under a name. */
+        static final class Answer {
+            final String id;
+            final String type;
+            final byte[] content;
+
+            Answer(String id, String type, byte[] content) {
+                this.id = id;
+                this.type = type;
+                this.content = content;
+            }
+        }
+
+        private final File projectRoot;
+        private Process git;
+        private OutputStream questions;
+        private java.io.InputStream answers;
+        private File errors;
+        /** git could not be started, or did not answer: it is not asked again. */
+        private boolean broken;
+        /** When the answer asked for must have come; 0 while nothing is asked. */
+        private volatile long due;
+
+        Reader(File projectRoot) {
+            this.projectRoot = projectRoot.getAbsoluteFile();
+        }
+
+        boolean serves(File root) {
+            return root != null && projectRoot.equals(root.getAbsoluteFile());
+        }
+
+        /**
+         * What git holds under {@code name} - {@code refs/tags/v1.0.0:./demo.owl} - or null where
+         * it holds nothing so named.
+         *
+         * @throws IOException when git could not be asked, or did not answer in time
+         */
+        Answer ask(String name) throws IOException {
+            if (broken) {
+                throw new IOException("git did not answer an earlier question");
+            }
+            if (name.indexOf('\n') >= 0 || name.indexOf('\r') >= 0) {
+                throw new IOException("git reads a name from one line: " + name);
+            }
+            try {
+                if (git == null) {
+                    start();
+                }
+                due = System.currentTimeMillis() + ANSWER_MILLIS;
+                questions.write((name + "\n").getBytes(StandardCharsets.UTF_8));
+                questions.flush();
+                java.util.regex.Matcher found = FOUND.matcher(line());
+                if (!found.matches()) {
+                    // "<name> missing", or ambiguous: nothing follows.
+                    return null;
+                }
+                long size = Long.parseLong(found.group(3));
+                if (size > Integer.MAX_VALUE - 16) {
+                    throw new IOException(name + " is too large to read: " + size + " bytes");
+                }
+                byte[] content = new byte[(int) size];
+                for (int read = 0; read < content.length;) {
+                    int more = answers.read(content, read, content.length - read);
+                    if (more < 0) {
+                        throw new IOException("git stopped in the middle of " + name);
+                    }
+                    read += more;
+                }
+                if (answers.read() != '\n') {
+                    throw new IOException("git's answer for " + name + " did not end as it should");
+                }
+                return new Answer(found.group(1), found.group(2), content);
+            } catch (IOException | RuntimeException failed) {
+                broken = true;
+                close();
+                throw failed instanceof IOException ? (IOException) failed
+                        : new IOException(failed);
+            } finally {
+                due = 0;
+            }
+        }
+
+        /** One line of git's answer, without its newline. */
+        private String line() throws IOException {
+            java.io.ByteArrayOutputStream line = new java.io.ByteArrayOutputStream();
+            for (int next = answers.read(); next != '\n'; next = answers.read()) {
+                if (next < 0) {
+                    throw new IOException("git stopped answering");
+                }
+                if (line.size() > 65_536) {
+                    throw new IOException("git's answer has no end of line");
+                }
+                line.write(next);
+            }
+            return new String(line.toByteArray(), StandardCharsets.UTF_8);
+        }
+
+        private void start() throws IOException {
+            errors = File.createTempFile("ontoboard-batch", ".err");
+            STARTED.incrementAndGet();
+            // Asked refs/tags/<tag>:./<path>: "./" makes git read the path from the folder it is
+            // run in, as fileAt's git show does - a project may be a folder of a larger repository.
+            git = new ProcessBuilder("git", "cat-file", "--batch").directory(projectRoot)
+                    .redirectError(errors).start();
+            questions = git.getOutputStream();
+            answers = new java.io.BufferedInputStream(git.getInputStream(), 1 << 16);
+            final Process watched = git;
+            Thread watch = new Thread(() -> {
+                try {
+                    while (watched.isAlive()) {
+                        long by = due;
+                        if (by != 0 && System.currentTimeMillis() > by) {
+                            // A read waiting on it then ends: the pipe closes with it.
+                            watched.destroyForcibly();
+                            return;
+                        }
+                        Thread.sleep(200);
+                    }
+                } catch (InterruptedException ended) {
+                    Thread.currentThread().interrupt();
+                }
+            }, "OntoBoard git tags reader");
+            watch.setDaemon(true);
+            watch.start();
+        }
+
+        /** Ends git: given no more questions, it ends by itself, else within 5 s it is ended. */
+        void close() {
+            Process running = git;
+            if (running == null) {
+                return;
+            }
+            git = null;
+            try {
+                questions.close();
+            } catch (IOException gone) {
+                // It has ended already.
+            }
+            try {
+                if (!running.waitFor(5, TimeUnit.SECONDS)) {
+                    running.destroyForcibly();
+                }
+            } catch (InterruptedException interrupted) {
+                running.destroyForcibly();
+                Thread.currentThread().interrupt();
+            }
+            try {
+                answers.close();
+            } catch (IOException gone) {
+                // Nothing is left to read.
+            }
+            errors.delete();
+        }
+
+        /**
+         * A tree's files - {blob id, name} each, as {@code git ls-tree} lists its blobs - read
+         * from its bytes: for each entry {@code <mode> <name>}, a zero byte and the id's bytes.
+         * Its folders and submodules are left out.
+         */
+        static List<String[]> filesIn(Answer tree) {
+            List<String[]> files = new ArrayList<String[]>();
+            byte[] bytes = tree.content;
+            int idLength = tree.id.length() / 2;
+            int at = 0;
+            while (at < bytes.length) {
+                int space = indexOf(bytes, (byte) ' ', at);
+                int end = space < 0 ? -1 : indexOf(bytes, (byte) 0, space + 1);
+                if (end < 0 || end + 1 + idLength > bytes.length) {
+                    break;
+                }
+                String mode = new String(bytes, at, space - at, StandardCharsets.US_ASCII);
+                if (!"40000".equals(mode) && !"160000".equals(mode)) {
+                    StringBuilder id = new StringBuilder(2 * idLength);
+                    for (int b = end + 1; b < end + 1 + idLength; b++) {
+                        id.append(Character.forDigit((bytes[b] >> 4) & 0xF, 16))
+                                .append(Character.forDigit(bytes[b] & 0xF, 16));
+                    }
+                    files.add(new String[] {id.toString(),
+                        new String(bytes, space + 1, end - space - 1, StandardCharsets.UTF_8)});
+                }
+                at = end + 1 + idLength;
+            }
+            return files;
+        }
+
+        private static int indexOf(byte[] bytes, byte wanted, int from) {
+            for (int at = from; at < bytes.length; at++) {
+                if (bytes[at] == wanted) {
+                    return at;
+                }
+            }
+            return -1;
         }
     }
 }

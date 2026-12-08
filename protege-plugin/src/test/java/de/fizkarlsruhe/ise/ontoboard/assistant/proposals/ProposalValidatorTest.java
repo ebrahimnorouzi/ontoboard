@@ -180,6 +180,146 @@ class ProposalValidatorTest {
                 "not in this ontology");
     }
 
+    private List<Proposal> answer(String... blocks) {
+        StringBuilder reply = new StringBuilder();
+        for (String block : blocks) {
+            reply.append("```ontoboard-proposal\n").append(block).append("\n```\n");
+        }
+        return new ProposalValidator(pizza).validateAll(ProposalBlock.parse(reply.toString()));
+    }
+
+    /**
+     * C1 (1.158.0): a new term that cannot be added as written is refused with why - a name a
+     * term already has, a parent that is no class here or in the answer, a name given twice.
+     */
+    @Test
+    void aNewTermIsRefusedWhenItsNameIsTakenItsParentUnknownOrItsNameTwice() {
+        List<Proposal> checked = answer(
+                "action: add-class\nsubject: Cheese Topping",
+                "action: add-class\nsubject: thin base\nparent: pizza bottom",
+                "action: add-relation\nsubject: has base",
+                "action: add-relation\nsubject: Has  Base",
+                "action: add-class\nsubject: \nparent: Pizza");
+
+        invalid(checked.get(0), "'Cheese Topping' already names cheese topping");
+        invalid(checked.get(1), "'pizza bottom' is not a class of this ontology or one this"
+                + " answer adds");
+        assertEquals(Proposal.Status.OFFERED, checked.get(2).getStatus(),
+                checked.get(2).getProblem());
+        invalid(checked.get(3), "Another block of this answer adds 'has base'");
+        invalid(checked.get(4), "It names no class");
+    }
+
+    /** C1: what an answer adds may be defined in the same answer, before anything exists. */
+    @Test
+    void aNewClassMayBeDefinedInTheSameAnswer() {
+        List<Proposal> checked = answer("action: add-class\nsubject: thin base\nparent: Pizza",
+                "action: set\nsubject: thin base\nproperty: definition\n"
+                        + "value: A pizza base rolled thin.");
+
+        assertEquals(Proposal.Status.OFFERED, checked.get(1).getStatus(),
+                checked.get(1).getProblem());
+        assertEquals(checked.get(0).getSubjectIri(), checked.get(1).getSubjectIri());
+        assertTrue(checked.get(1).getReplaced().isEmpty());
+        assertEquals("Set the definition of thin base", checked.get(1).describe());
+    }
+
+    /**
+     * C1: a block naming a new term that cannot be added is refused too, never left waiting - and
+     * says so, rather than asking for the add-class block the answer has.
+     */
+    @Test
+    void aBlockUsingARefusedNewTermIsRefused() {
+        List<Proposal> checked = answer(
+                "action: add-class\nsubject: thin base\nparent: pizza bottom",
+                "action: add-axiom\naxiom: 'thin base' SubClassOf hasTopping some 'cheese topping'",
+                "action: set\nsubject: Thin Base\nproperty: definition\nvalue: A base rolled thin.");
+
+        invalid(checked.get(1), "It needs 'thin base', which this answer adds in a block that"
+                + " cannot be applied.");
+        invalid(checked.get(2), "It is about 'thin base', which this answer adds in a block that"
+                + " cannot be applied.");
+    }
+
+    /**
+     * C1: Thing as written - "Thing" or "owl:Thing" - puts a new class at the top, as an axiom reads
+     * it; "thing" is a name like any other, and the title says what was written. A class is never
+     * its own parent.
+     */
+    @Test
+    void aNewClassHasAnotherClassAsItsParent() {
+        List<Proposal> checked = answer("action: add-class\nsubject: crust\nparent: owl:Thing",
+                "action: add-class\nsubject: rim\nparent: thing",
+                "action: add-class\nsubject: edge\nparent: edge");
+
+        assertEquals(Proposal.Status.OFFERED, checked.get(0).getStatus(),
+                checked.get(0).getProblem());
+        assertEquals(null, checked.get(0).getParentIri());
+        assertEquals("Add the class crust", checked.get(0).describe());
+        invalid(checked.get(1), "'thing' is not a class of this ontology");
+        assertEquals("Add the class rim, under thing", checked.get(1).describe());
+        invalid(checked.get(2), "A class cannot be its own parent");
+    }
+
+    /**
+     * The 1.158.0 review: two new classes that each name the other as their parent were both
+     * offered, and accepted they are one class to every reasoner, which no check says. Every class
+     * of such a circle is refused, as another parent for any one of them mends it; what needs one
+     * of them says so, rather than asking for the add-class block the answer has.
+     */
+    @Test
+    void newClassesUnderEachOtherAreRefused() {
+        List<Proposal> checked = answer(
+                "action: add-class\nsubject: thin base\nparent: crispy base",
+                "action: add-class\nsubject: crispy base\nparent: 'thin base'",
+                "action: add-class\nsubject: roman base\nparent: Thin Base",
+                "action: add-class\nsubject: deep pan base\nparent: Pizza",
+                "action: add-axiom\naxiom: 'crispy base' SubClassOf Pizza");
+
+        assertEquals(Proposal.Status.OFFERED, checked.get(3).getStatus(),
+                checked.get(3).getProblem());
+        invalid(checked.get(0), "This answer also puts its parent, 'crispy base', under it, so the"
+                + " two would be one class: one of them needs another parent.");
+        invalid(checked.get(1), "This answer also puts its parent, 'thin base', under it, so the"
+                + " two would be one class: one of them needs another parent.");
+        invalid(checked.get(2), "It needs 'thin base', which this answer adds in a block that"
+                + " cannot be applied.");
+        invalid(checked.get(4), "It needs 'crispy base', which this answer adds in a block that"
+                + " cannot be applied.");
+
+        List<Proposal> three = answer("action: add-class\nsubject: thin base\nparent: crispy base",
+                "action: add-class\nsubject: crispy base\nparent: roman base",
+                "action: add-class\nsubject: roman base\nparent: thin base");
+        invalid(three.get(0), "its parent, 'crispy base', under it");
+        invalid(three.get(1), "its parent, 'roman base', under it");
+        invalid(three.get(2), "its parent, 'thin base', under it");
+    }
+
+    /**
+     * The 1.158.0 review: Accept labels a new class with its name, in English, so a label the same
+     * answer set gave it two, and ODK's report fails a term with two. The same answer may
+     * translate it.
+     */
+    @Test
+    void aNewTermsNameIsItsEnglishLabel() {
+        List<Proposal> checked = answer("action: add-class\nsubject: thin base\nparent: Pizza",
+                "action: set\nsubject: thin base\nproperty: label\nvalue: thin base",
+                "action: set\nsubject: Thin Base\nproperty: label\nlanguage: EN\n"
+                        + "value: thin crust base",
+                "action: add\nsubject: thin base\nproperty: label\nlanguage: de\n"
+                        + "value: d\u00fcnner Boden",
+                "action: add\nsubject: thin base\nproperty: synonym\nvalue: thin crust base");
+
+        invalid(checked.get(1), "'thin base' is labelled with its name when it is added, so this"
+                + " adds nothing.");
+        invalid(checked.get(2), "'thin base' is labelled with its name when it is added. For"
+                + " another label, give it another name.");
+        for (int i : new int[] {0, 3, 4}) {
+            assertEquals(Proposal.Status.OFFERED, checked.get(i).getStatus(),
+                    checked.get(i).getProblem());
+        }
+    }
+
     @Test
     void anAxiomTheOntologyAlreadySaysIsInvalid() {
         invalid(validate("action: add-axiom\naxiom: Margherita SubClassOf NamedPizza"),

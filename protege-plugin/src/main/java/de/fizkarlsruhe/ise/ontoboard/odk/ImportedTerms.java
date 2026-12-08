@@ -248,9 +248,16 @@ public final class ImportedTerms {
         private final TermExtract.Method method;
         private final String pattern;
         private final List<Term> terms;
+        private final boolean ownComponent;
 
         Source(String name, String from, ImportModules.Module module, OWLOntology ontology,
                 TermExtract.Method method, String pattern, List<Term> terms) {
+            this(name, from, module, ontology, method, pattern, terms, false);
+        }
+
+        Source(String name, String from, ImportModules.Module module, OWLOntology ontology,
+                TermExtract.Method method, String pattern, List<Term> terms,
+                boolean ownComponent) {
             this.name = name;
             this.from = from;
             this.module = module;
@@ -258,6 +265,7 @@ public final class ImportedTerms {
             this.method = method;
             this.pattern = pattern;
             this.terms = terms;
+            this.ownComponent = ownComponent;
         }
 
         /** The import's short name - {@code bfo} for {@code bfo_import.owl} - or the ontology's. */
@@ -319,6 +327,16 @@ public final class ImportedTerms {
             }
             return count;
         }
+
+        /**
+         * Whether it is one of the project's own components - read from a file under its
+         * {@code src/ontology/components/}, where ODK keeps every component - and not an import
+         * from elsewhere (N1.3, 1.158.0). Imports graph's overlaps leave it out; the modules'
+         * terms still name it in their Also in.
+         */
+        public boolean isOwnComponent() {
+            return ownComponent;
+        }
     }
 
     /**
@@ -349,6 +367,8 @@ public final class ImportedTerms {
             }
         }
         Set<ImportModules.Module> shown = new HashSet<ImportModules.Module>();
+        File components = projectRoot == null ? null
+                : new File(projectRoot, "src/ontology/components");
         for (OWLOntology part : ontology.getImportsClosure()) {
             // equals, not ==: the closure can hand back a different wrapper of the same ontology.
             if (part.equals(ontology)) {
@@ -356,7 +376,7 @@ public final class ImportedTerms {
             }
             ImportModules.Module module = moduleOf(part, onDisk);
             if (module == null) {
-                whole.add(wholeSource(ontology, part));
+                whole.add(wholeSource(ontology, part, readFrom(part, components)));
             } else {
                 shown.add(module);
                 modules.add(moduleSource(ontology, module, part, rows.get(module.getName())));
@@ -467,6 +487,18 @@ public final class ImportedTerms {
         }
         return new HashSet<Map<String, Set<String>>>(copies).size() <= 1 ? Agreement.SAME
                 : Agreement.ONE_SAYS_MORE;
+    }
+
+    /**
+     * Whether these two imports' own copies of a term disagree - two labels, or two wordings of
+     * one definition - whatever any third copy says. Imports graph's overlaps are between two
+     * imports, and a component's copy, or a third import's, says nothing of theirs (1.158.0).
+     */
+    static boolean wordedDifferently(Source one, Source other, IRI iri) {
+        List<Map<String, Set<String>>> copies = new ArrayList<Map<String, Set<String>>>();
+        copies.add(statementsIn(one.getOntology(), iri));
+        copies.add(statementsIn(other.getOntology(), iri));
+        return agreementOf(copies) == Agreement.DIFFERENT;
     }
 
     /** A term's labels and definitions as one ontology states them: each property's values. */
@@ -731,6 +763,28 @@ public final class ImportedTerms {
         return null;
     }
 
+    /**
+     * Whether this open ontology was read from a file under {@code folder}. Both are compared
+     * as canonical paths: a temporary folder can be named in its short (8.3) form on one side
+     * and its long form on the other.
+     */
+    static boolean readFrom(OWLOntology part, File folder) {
+        if (folder == null) {
+            return false;
+        }
+        IRI document = part.getOWLOntologyManager().getOntologyDocumentIRI(part);
+        if (document == null || !"file".equalsIgnoreCase(document.getScheme())) {
+            return false;
+        }
+        try {
+            java.nio.file.Path file = new File(document.toURI()).getCanonicalFile().toPath();
+            java.nio.file.Path under = folder.getCanonicalFile().toPath();
+            return !file.equals(under) && file.startsWith(under);
+        } catch (IllegalArgumentException | IOException notAFile) {
+            return false;
+        }
+    }
+
     private static Source moduleSource(OWLOntology ontology, ImportModules.Module module,
             OWLOntology part, ImportProducts.Row row) {
         String listText = readOrEmpty(module.getTermsFile());
@@ -840,7 +894,8 @@ public final class ImportedTerms {
         return Collections.<String, String>emptyMap();
     }
 
-    private static Source wholeSource(OWLOntology ontology, OWLOntology part) {
+    private static Source wholeSource(OWLOntology ontology, OWLOntology part,
+            boolean ownComponent) {
         List<Term> terms = new ArrayList<Term>();
         for (OWLEntity entity : termsOf(part)) {
             terms.add(new Term(entity.getIRI(), labelOf(ontology, entity), kindOf(entity),
@@ -851,7 +906,7 @@ public final class ImportedTerms {
         IRI iri = part.getOntologyID().getOntologyIRI().isPresent()
                 ? part.getOntologyID().getOntologyIRI().get() : null;
         return new Source(name, iri == null ? null : iri.toString(), null, part, null, null,
-                terms);
+                terms, ownComponent);
     }
 
     /**

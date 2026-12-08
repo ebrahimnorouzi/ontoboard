@@ -145,6 +145,16 @@ public class ProjectScriptsAction extends OntoBoardAction {
                     public void close() {
                         opened.dispose();
                     }
+
+                    @Override
+                    public ResultDialog.Asking assistant() {
+                        return ResultDialog.asker(getOWLWorkspace());
+                    }
+
+                    @Override
+                    public java.util.Collection<String> keys() {
+                        return ResultContext.knownKeys();
+                    }
                 });
         // Closing the window as Close does: a run and unsaved edits are asked about first.
         opened.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);

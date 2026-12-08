@@ -88,6 +88,19 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         void saveConversation();
 
         void showWhatIsSent(String draft);
+
+        /** Whether the window has a board to draw an answer's changes on (N10, 1.158.0). */
+        default boolean hasBoard() {
+            return false;
+        }
+
+        /**
+         * Draws this answer's open changes on the window's board, instead of any other's (N10):
+         * null when drawn, else why not.
+         */
+        default String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+            return "No board is open in this window.";
+        }
     }
 
     /** A term offered when adding to the context by name: the person picks, nothing is guessed. */
@@ -196,6 +209,33 @@ public final class AssistantPanel extends JPanel implements SessionListener {
             @Override
             public boolean revise(Proposal proposal, String request) {
                 return session != null && session.revise(proposal, request);
+            }
+
+            @Override
+            public String acceptAll(Turn turn) {
+                return session == null ? "No conversation is shown." : session.acceptAll(turn);
+            }
+
+            @Override
+            public void rejectAll(Turn turn) {
+                if (session != null) {
+                    session.rejectAll(turn);
+                }
+            }
+
+            @Override
+            public String conflicts(Turn turn) {
+                return session == null ? null : session.conflicts(turn);
+            }
+
+            @Override
+            public boolean canShowOnBoard(Turn turn) {
+                return host.hasBoard();
+            }
+
+            @Override
+            public String showOnBoard(Turn turn) {
+                return host.showOnBoard(turn);
             }
         });
         needs = new NeedsBar(found -> {
@@ -550,6 +590,35 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         return true;
     }
 
+    /**
+     * Asks this question as Send asks what is typed (N12, 1.158.0), leaving what is typed in the
+     * box as it is. Where it cannot be sent - no model set up, an answer still coming, a cloud
+     * host not allowed - it waits in the box after what is there, and the column says why.
+     */
+    public void ask(String question) {
+        if (session == null || question == null || question.trim().isEmpty()) {
+            return;
+        }
+        boolean wasBusy = session.isBusy();
+        int before = session.turns().size();
+        if (!wasBusy) {
+            showNotice(null);
+            session.send(question);
+        }
+        // Taken: sent, or waiting while the reasoner looks at a problem chip again first.
+        if (session.turns().size() > before || !wasBusy && session.isBusy()) {
+            return;
+        }
+        String typed = input.getText().replaceAll("\\s+$", "");
+        input.setText(typed.isEmpty() ? question : typed + "\n" + question);
+        if (wasBusy) {
+            showNotice("An answer is still coming: the question waits in the box. Send it when"
+                    + " the answer has finished.");
+        }
+        input.setCaretPosition(input.getDocument().getLength());
+        input.requestFocusInWindow();
+    }
+
     private void showNotice(String message) {
         boolean shown = message != null && !message.trim().isEmpty();
         notice.setText(shown ? message : "");
@@ -622,6 +691,11 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     @Override
     public void onProposalChecked(Proposal proposal, ProposalCheck.Check check) {
         conversation.proposalChecked(proposal, check);
+    }
+
+    @Override
+    public void onTogetherChecked(Turn turn, ProposalCheck.Check check) {
+        conversation.togetherChecked(turn);
     }
 
     @Override

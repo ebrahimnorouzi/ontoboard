@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -262,6 +263,65 @@ class CanvasGestureInteractionTest {
         send(MouseEvent.MOUSE_PRESSED, x, y, 0);
         send(MouseEvent.MOUSE_RELEASED, x, y, 0);
         send(MouseEvent.MOUSE_CLICKED, x, y, 0);
+    }
+
+    /**
+     * Task 19: an answer of the assistant puts a bar above the board and may scroll it. Either
+     * moves the board under a drag, which then ends somewhere else: they wait for the release, and
+     * run in the order they came.
+     */
+    @Test
+    void whatWouldMoveTheBoardWaitsForTheRelease() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        SwingUtilities.invokeAndWait(() -> {
+            component.whenFree(() -> ran.add("in nobody's hand"));
+            assertEquals(Collections.singletonList("in nobody's hand"), ran, "at once");
+            ran.clear();
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            component.whenFree(() -> ran.add("the bar"));
+            component.whenFree(() -> ran.add("into view"));
+        });
+        Thread.sleep(700);
+        assertEquals(Collections.<String>emptyList(), ran, "a button is down");
+
+        SwingUtilities.invokeAndWait(() -> send(MouseEvent.MOUSE_RELEASED, on.x, on.y, 0));
+        long end = System.currentTimeMillis() + 10_000;
+        while (ran.size() < 2 && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+        }
+        assertEquals(Arrays.asList("the bar", "into view"), ran);
+    }
+
+    /** A release nobody told the board of - a dialog took it - is known from the next movement. */
+    @Test
+    void aReleaseTheBoardNeverSawIsKnownFromTheNextMovement() throws Exception {
+        Point on = centreOf(A);
+        SwingUtilities.invokeAndWait(() -> {
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            assertTrue(component.isInUse(), "a button is down");
+            java.awt.Component control = component.getGraphControl();
+            MouseEvent moved = new MouseEvent(control, MouseEvent.MOUSE_MOVED,
+                    System.currentTimeMillis(), 0, on.x + 5, on.y, 0, false, MouseEvent.NOBUTTON);
+            for (java.awt.event.MouseMotionListener listener : control.getMouseMotionListeners()) {
+                if (!(listener instanceof java.awt.dnd.DragGestureRecognizer)) {
+                    listener.mouseMoved(moved);
+                }
+            }
+            assertFalse(component.isInUse(), "moved without a button: none is down");
+        });
+    }
+
+    /** A name being typed into a box on the board is in somebody's hand too. */
+    @Test
+    void aNameBeingTypedOnTheBoardIsNotMovedEither() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            component.startEditingAtCell(graph.getCellForId(A));
+            assertTrue(component.isInUse(), "typing");
+            component.stopEditing(true);
+            assertFalse(component.isInUse(), "typed");
+        });
     }
 
     private void drag(int fromX, int fromY, int toX, int toY, int modifiers) {

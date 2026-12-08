@@ -36,6 +36,18 @@ public final class Questions {
                 + " and say which axiom is most likely the mistake." + REPAIR;
     }
 
+    /** A result handed to the assistant, its chip the result as its dialog showed it (N12). */
+    public static String explainResult() {
+        return "Explain this result: what went wrong, why, and how to fix it. Where the fix is a"
+                + " change to the ontology, propose it.";
+    }
+
+    /** One row of a result handed to the assistant, with the row's term where it has one (N12). */
+    public static String explainRow() {
+        return "Explain this row of the result, and how to fix it. Where the fix is a change to the"
+                + " ontology, propose it.";
+    }
+
     /**
      * "Suggest a definition": genus-differentia, the genus being the asserted parent, as a
      * proposal the person accepts.

@@ -108,6 +108,132 @@ class ReleaseHistoryTest {
     }
 
     /**
+     * N2 (1.158.0): each release is handed over as soon as it is read - History shows it then -
+     * compared with the one read before it, and the newest's ontology is kept for the working copy
+     * to be compared with. PMDco's ten releases took 33 s, and nothing showed until the last of
+     * them and the working copy were done.
+     */
+    @Test
+    void eachReleaseIsHandedOverAsItIsRead(@TempDir File root) throws Exception {
+        kept(root, "1.0.0", demo("A"));
+        kept(root, "1.1.0", demo("A", "B"));
+        kept(root, "1.2.0", demo("A", "B", "C"));
+        List<ReleaseHistory.Entry> found = ReleaseHistory.releasesOf(root, "demo", NO_GIT);
+        List<String> happened = new ArrayList<String>();
+
+        ReleaseHistory.Releases read = ReleaseHistory.releases(found, null,
+                version -> happened.add("handed " + version.getName() + ": "
+                        + version.describeChange()),
+                entry -> {
+                    happened.add("read " + entry.version());
+                    return entry.load();
+                });
+
+        assertEquals(Arrays.asList("read 1.0.0", "handed 1.0.0: First release",
+                "read 1.1.0", "handed 1.1.0: +1 class", "read 1.2.0", "handed 1.2.0: +1 class"),
+                happened, "each handed over before the next is read");
+        assertEquals("[1.2.0, 1.1.0, 1.0.0]", names(read.newestFirst()));
+        assertEquals(set("A", "B", "C"), classesOf(read.newest()));
+    }
+
+    /**
+     * N2 (1.158.0): History's "Compare without reasoning" ends the working copy's reasoning at
+     * once - not at Release's 3-minute limit, which on PMDco's closure HermiT used whole - and
+     * leaves no thread reasoning behind it.
+     */
+    @Test
+    void stopEndsTheWorkingCopysReasoningWithinASecond() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology copy = manager.createOntology(IRI.create("https://example.org/demo.owl"));
+        manager.addAxiom(copy, DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + "A"))));
+        Set<Thread> before = reasoningThreads();
+        ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
+                new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
+        Thread asking = new Thread(() -> {
+            try {
+                answered.set(ReleaseHistory.asReleased(copy, "HermiT", SlowReasoner.factory(),
+                        60_000, stop));
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+        asking.start();
+        Thread.sleep(500);
+
+        long stopped = System.nanoTime();
+        stop.stop();
+        asking.join(5_000);
+
+        assertTrue(System.nanoTime() - stopped < 1_000_000_000L, "it ended within a second");
+        assertEquals("the working copy compared without reasoning: stopped",
+                answered.get().said());
+        long end = System.nanoTime() + 2_000_000_000L;
+        Set<Thread> left = reasoningThreads();
+        left.removeAll(before);
+        while (!left.isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(50);
+            left = reasoningThreads();
+            left.removeAll(before);
+        }
+        assertEquals(new java.util.HashSet<Thread>(), left, "no thread is left reasoning");
+    }
+
+    /**
+     * A reasoner that does not stop when asked (1.158.0's Review Focus 3): Stop still frees History
+     * at once, and what goes on is said - its thread is left to end by itself, using the machine
+     * meanwhile - never hidden.
+     */
+    @Test
+    void aReasonerThatDoesNotStopWhenAskedIsSaidToRunOn() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology copy = manager.createOntology(IRI.create("https://example.org/demo.owl"));
+        manager.addAxiom(copy, DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + "A"))));
+        Set<Thread> before = reasoningThreads();
+        ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
+                new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
+        Thread asking = new Thread(() -> {
+            try {
+                answered.set(ReleaseHistory.asReleased(copy, "HermiT", SlowReasoner.deaf(3_000),
+                        60_000, stop));
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+        asking.start();
+        Thread.sleep(500);
+
+        long stopped = System.nanoTime();
+        stop.stop();
+        asking.join(5_000);
+
+        assertTrue(System.nanoTime() - stopped < 1_500_000_000L, "History is free at once");
+        assertEquals("the working copy compared without reasoning: stopped - HermiT did not stop "
+                + "when asked, and runs on in the background until it ends",
+                answered.get().said());
+        long end = System.nanoTime() + 10_000_000_000L;
+        Set<Thread> left = reasoningThreads();
+        left.removeAll(before);
+        while (!left.isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(50);
+            left = reasoningThreads();
+            left.removeAll(before);
+        }
+        assertEquals(new java.util.HashSet<Thread>(), left, "it ended by itself");
+    }
+
+    private static Set<Thread> reasoningThreads() {
+        Set<Thread> alive = new java.util.HashSet<Thread>();
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.isAlive() && thread.getName().startsWith("OntoBoard history reasoning")) {
+                alive.add(thread);
+            }
+        }
+        return alive;
+    }
+
+    /**
      * The working copy is compared as a release would be, its imports folded in.
      *
      * <p>A release is merged; the edit file is not. Compared as they are, every term an import

@@ -51,7 +51,7 @@ class AssistantPanelTest {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Swing needs a display");
     }
 
-    private final class TestHost implements AssistantPanel.Host {
+    private class TestHost implements AssistantPanel.Host {
         @Override
         public List<TermLine> lines() {
             return TermLines.of(pizza, selected);
@@ -437,6 +437,286 @@ class AssistantPanelTest {
         assertFalse(card.contains("veggie"), card);
     }
 
+    /**
+     * C1 (1.158.0): a new class is a card saying what Accept will add, and an axiom of the same
+     * answer that uses it is a card too, with the name the answer gave it.
+     */
+    @Test
+    void aNewClassIsACardWithWhatItAdds() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: thin base\n"
+                + "parent: Pizza\n```\n```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: 'thin base' SubClassOf hasTopping some 'cheese topping'\n```";
+
+        List<String> cards = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Bases.");
+            List<String> texts = new ArrayList<String>();
+            for (ProposalCard card : panel.cards()) {
+                texts.add(card.text());
+            }
+            return texts;
+        });
+
+        assertEquals(2, cards.size(), cards.toString());
+        assertTrue(cards.get(0).contains("Add the class thin base, under Pizza"), cards.get(0));
+        assertTrue(cards.get(0).contains("'thin base' SubClassOf Pizza"), cards.get(0));
+        assertTrue(cards.get(1).contains("'thin base' SubClassOf hasTopping some"
+                + " 'cheese topping'"), cards.get(1));
+        assertFalse(cards.get(1).contains("Cannot be applied"), cards.get(1));
+    }
+
+    /** Two synonyms for vegetarian pizza: an answer with two open changes. */
+    private static final String TWO_SYNONYMS = "```ontoboard-proposal\naction: add\n"
+            + "subject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie\n```\n"
+            + "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+            + "property: synonym\nvalue: green pizza\n```";
+
+    /** Shown, it and every parent up to the top. */
+    private static boolean shown(Component component, Container top) {
+        for (Component at = component; at != null && at != top; at = at.getParent()) {
+            if (!at.isVisible()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * N9 (1.158.0): an answer with two or more open changes has a bar above its cards - Accept
+     * all and Reject all, within reach in a narrow column. Accept all applies them as one list,
+     * and then the bar is gone.
+     */
+    @Test
+    void anAnswerWithTwoOpenProposalsHasTheBar() throws Exception {
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                AssistantSession session = session(Arrays.asList(TWO_SYNONYMS));
+                panel.showSession(session);
+                session.send("Synonyms.");
+                sized(frame, 260);
+                settled(frame);
+                ConversationPanel conversation = find(panel, ConversationPanel.class);
+                List<String> found = new ArrayList<String>();
+                AbstractButton acceptAll = null;
+                for (AbstractButton button : buttons(conversation)) {
+                    String text = button.getText();
+                    if (text.endsWith(" all") && shown(button, conversation)) {
+                        found.add(text + (insideEveryAncestor(button, conversation) ? ""
+                                : " (cut off)"));
+                        if ("Accept all".equals(text)) {
+                            acceptAll = button;
+                        }
+                    }
+                }
+                found.add(conversation.text().contains("2 changes") ? "says 2 changes"
+                        : conversation.text());
+                if (acceptAll != null) {
+                    acceptAll.doClick();
+                    settled(frame);
+                }
+                found.add("applied " + applied.size());
+                for (AbstractButton button : buttons(conversation)) {
+                    if ("Accept all".equals(button.getText()) && shown(button, conversation)) {
+                        found.add("the bar is still there");
+                    }
+                }
+                return found;
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        assertEquals(Arrays.asList("Accept all", "Reject all", "says 2 changes", "applied 1"),
+                seen);
+    }
+
+    /** N9: one open change - the other cannot be applied - and no bar: its card's Accept is it. */
+    @Test
+    void anAnswerWithOneOpenProposalHasNoBar() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie\n```\n```ontoboard-proposal\n"
+                + "action: set\nsubject: calzone of the moon\nproperty: label\nvalue: moon\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("A synonym.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            List<String> found = new ArrayList<String>();
+            for (AbstractButton button : buttons(conversation)) {
+                if (button.getText().endsWith(" all") && shown(button, conversation)) {
+                    found.add(button.getText());
+                }
+            }
+            found.add(panel.cards().size() + " cards");
+            return found;
+        });
+
+        assertEquals(Arrays.asList("2 cards"), seen);
+    }
+
+    /** N9: the bar says what the reasoner finds of the answer as a whole. */
+    @Test
+    void theBarSaysWhatTheReasonerFindsOfTheWhole() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf hasTopping some MeatTopping\n```";
+
+        String text = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                    .newFactory(), "HermiT");
+            panel.showSession(session);
+            session.send("Margherita.");
+            return find(panel, ConversationPanel.class).text();
+        });
+
+        assertTrue(text.contains("HermiT, on a copy with these 2 changes: Margherita becomes"
+                + " unsatisfiable."), text);
+    }
+
+    /**
+     * N9: the bar's verdict is of the changes the reasoner had together. Once one of them is
+     * decided on its own, Accept all would apply the others, and the bar no longer shows it.
+     */
+    @Test
+    void theBarDropsTheVerdictOnceACardIsDecidedAlone() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf hasTopping some MeatTopping\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                    .newFactory(), "HermiT");
+            panel.showSession(session);
+            session.send("Margherita.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            List<String> found = new ArrayList<String>();
+            String before = conversation.text();
+            found.add(before.contains("on a copy with these 3 changes") ? "verdict" : before);
+            session.reject(session.turns().get(0).getProposals().get(0));
+            String after = conversation.text();
+            found.add(after.contains("2 changes in this answer") ? "bar" : after);
+            found.add(after.contains("on a copy with these 3 changes") ? "the verdict of 3"
+                    : "no verdict");
+            return found;
+        });
+
+        assertEquals(Arrays.asList("verdict", "bar", "no verdict"), seen);
+    }
+
+    /**
+     * N9: two settings of one definition cannot go in together. The bar names them and Accept
+     * all is off; Reject all is not.
+     */
+    @Test
+    void aConflictTurnsAcceptAllOffAndTheBarSaysWhy() throws Exception {
+        // Neither is the definition the ontology has, "A pizza with no meat."
+        String reply = "```ontoboard-proposal\naction: set\nsubject: vegetarian pizza\n"
+                + "property: definition\nvalue: A pizza with vegetable toppings only.\n```\n"
+                + "```ontoboard-proposal\naction: set\nsubject: vegetarian pizza\n"
+                + "property: definition\nvalue: A pizza without meat or fish.\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Definitions.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            List<String> found = new ArrayList<String>();
+            for (AbstractButton button : buttons(conversation)) {
+                if (button.getText().endsWith(" all") && shown(button, conversation)) {
+                    found.add(button.getText() + (button.isEnabled() ? "" : " (off)"));
+                }
+            }
+            String text = conversation.text();
+            found.add(text.contains("Two of these set the definition of vegetarian pizza: reject"
+                    + " one first.") ? "says why" : text);
+            return found;
+        });
+
+        assertEquals(Arrays.asList("Accept all (off)", "Reject all", "says why"), seen);
+    }
+
+    /** A host whose window has a board, or not, and that records what is shown on it. */
+    private final class BoardHost extends TestHost {
+        final boolean board;
+        final List<String> shownOnBoard = new ArrayList<String>();
+        String refusal;
+
+        BoardHost(boolean board) {
+            this.board = board;
+        }
+
+        @Override
+        public boolean hasBoard() {
+            return board;
+        }
+
+        @Override
+        public String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+            shownOnBoard.add(turn.getMessage());
+            return refusal;
+        }
+    }
+
+    /**
+     * N10 (1.158.0): an answer's bar brings its changes back onto the board - "Show on the board",
+     * there while a board is open in the window - and says why when it cannot.
+     */
+    @Test
+    void showOnTheBoardHandsTheAnswersChangesToTheBoard() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: thin base\n"
+                + "parent: Pizza\n```\n```ontoboard-proposal\naction: add-axiom\naxiom: Margherita"
+                + " SubClassOf hasTopping some MeatTopping\n```";
+
+        List<String> seen = onEdt(() -> {
+            List<String> found = new ArrayList<String>();
+            for (boolean board : new boolean[] {false, true}) {
+                BoardHost host = new BoardHost(board);
+                AssistantPanel panel = new AssistantPanel(host);
+                AssistantSession session = session(Arrays.asList(reply));
+                panel.showSession(session);
+                session.send("Bases.");
+                ConversationPanel conversation = find(panel, ConversationPanel.class);
+                AbstractButton show = null;
+                for (AbstractButton button : buttons(conversation)) {
+                    if ("Show on the board".equals(button.getText())
+                            && shown(button, conversation)) {
+                        show = button;
+                    }
+                }
+                if (show == null) {
+                    found.add("no button");
+                    continue;
+                }
+                show.doClick();
+                found.add(String.valueOf(host.shownOnBoard));
+                host.refusal = "The board is closed.";
+                show.doClick();
+                found.add(conversation.text().contains("The board is closed.") ? "says why"
+                        : conversation.text());
+            }
+            return found;
+        });
+
+        assertEquals(Arrays.asList("no button", "[Bases.]", "says why"), seen);
+    }
+
     /** 1.139.0 review M6: "Write as OWL…" while an answer was coming dropped the sentence. */
     @Test
     void writeAsOwlIsDisabledWhileBusy() throws Exception {
@@ -657,6 +937,108 @@ class AssistantPanelTest {
         javax.swing.JTextArea notice = (javax.swing.JTextArea) kept.get(panel);
         String said = onEdt(notice::getText);
         assertTrue(said.contains("Select a term"), said);
+    }
+
+    private static javax.swing.JTextArea area(AssistantPanel panel, String name) throws Exception {
+        java.lang.reflect.Field kept = AssistantPanel.class.getDeclaredField(name);
+        kept.setAccessible(true);
+        return (javax.swing.JTextArea) kept.get(panel);
+    }
+
+    private AssistantPanel panelFor(AssistantSession session) throws Exception {
+        return onEdt(() -> {
+            AssistantPanel built = new AssistantPanel(new TestHost());
+            built.showSession(session);
+            return built;
+        });
+    }
+
+    /**
+     * N12 (1.158.0): a result's question is sent as Send sends what is typed, and what the person
+     * had typed stays in the box.
+     */
+    @Test
+    void aQuestionAskedIsSentAndWhatWasTypedStays() throws Exception {
+        AssistantSession session = session(Arrays.asList("Because."));
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            input.setText("my own draft");
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertEquals(1, session.turns().size());
+        assertEquals("Explain this result.", session.turns().get(0).getMessage());
+        assertEquals("my own draft", onEdt(input::getText));
+    }
+
+    /** With no model set up, the question waits in the box, and the column says what is missing. */
+    @Test
+    void aQuestionAskedWithNoModelWaitsInTheBox() throws Exception {
+        AssistantSession session = session(Collections.<String>emptyList());
+        session.setConnection(null, "");
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            input.setText("my own draft");
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertTrue(session.turns().isEmpty());
+        assertEquals("my own draft\nExplain this result.", onEdt(input::getText),
+                "after what was typed, which is kept");
+        String said = onEdt(area(panel, "notice")::getText);
+        assertTrue(said.contains("Set up a model in the Settings tab first."), said);
+    }
+
+    /** While an answer is coming, the question waits in the box, and the column says so. */
+    @Test
+    void aQuestionAskedWhileAnAnswerIsComingWaitsInTheBox() throws Exception {
+        List<Runnable> queued = new ArrayList<Runnable>();
+        AssistantSession session = session(Arrays.asList("Because."), queued::add);
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            session.send("first");
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertEquals(1, session.turns().size(), "only the first");
+        assertEquals("Explain this result.", onEdt(input::getText));
+        String said = onEdt(area(panel, "notice")::getText);
+        assertTrue(said.contains("An answer is still coming"), said);
+    }
+
+    /**
+     * Taken by the session, which asks the reasoner about a problem chip again first: sent once
+     * the reasoner has answered, so not left in the box to be sent twice.
+     */
+    @Test
+    void aQuestionWaitingForTheReasonerIsNotLeftInTheBox() throws Exception {
+        AssistantSession session = session(Arrays.asList("Because."));
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                .newFactory(), "HermiT");
+        session.addContext(ContextItem.problem("Why the ontology is inconsistent", "OLD WHY"));
+        session.ontologyChanged();
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertTrue(session.isBusy(), "it waits for the reasoner");
+        assertEquals(1, queued.size());
+        assertEquals("", onEdt(input::getText));
     }
 
     private List<ContextItem> chips(int count) {

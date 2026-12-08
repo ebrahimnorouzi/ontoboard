@@ -220,6 +220,34 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     /** What the board last drew, for an export that works from the model. */
     private Projection lastProjection;
 
+    /**
+     * An answer's open changes, drawn dashed over the board with a bar saying what they are, until
+     * they are accepted, rejected or hidden (N10, 1.158.0). Never in the board's membership, which
+     * is saved: a proposed class has no IRI until it is accepted. Once accepted, the boxes of its
+     * changes stay where it drew them, members of the board, and the board is saved (N11).
+     */
+    private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon,
+            places -> {
+                OWLOntology active = getOWLModelManager().getActiveOntology();
+                CanvasLayout before = layout.copy();
+                boolean changed = ProposalOnTheBoard.keepWhereDrawn(active, graph, layout, places,
+                        () -> broughtAlongBy(active));
+                if (isolated != null) {
+                    // Show only this: what was accepted is shown with what it was shown beside.
+                    isolated.addAll(places.values());
+                }
+                if (changed) {
+                    // Board history, as for anything else put on the board: Ctrl+Z here takes the
+                    // boxes off again, and an older Ctrl+Z does not bring back a board without
+                    // them. None for a definition accepted, which leaves the board as it was.
+                    rememberBoard("keeping the accepted changes on the board", before);
+                    saveLayoutTo(layoutFile);
+                }
+            });
+
+    /** How the window's assistant reaches this board while the view is open (N10). */
+    private de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board assistantBoard;
+
     /** The two halves of the gesture mode, in a button group so exactly one is on. */
     private javax.swing.JToggleButton panButton;
     private javax.swing.JToggleButton selectButton;
@@ -429,6 +457,24 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         cards = new CardLayout();
         centre = new JPanel(cards);
         centre.add(buildBoardLayers(), "canvas");
+        // The window's assistant draws an answer's changes on this board (N10, 1.158.0); its
+        // session's listeners may call from elsewhere, so the board changes on its own thread. The
+        // bar above the board comes and goes with them, so not under a drag (Task 19).
+        assistantBoard = new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board() {
+            @Override
+            public void preview(de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardProposal proposal) {
+                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
+                        () -> proposalOnTheBoard.show(proposal)));
+            }
+
+            @Override
+            public void endPreview() {
+                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
+                        proposalOnTheBoard::hide));
+            }
+        };
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(getOWLEditorKit(),
+                assistantBoard);
         centre.add(new StartPanel(this::openTheGuide,
                 () -> createEntityAt(EntityFactory.Kind.CLASS, 80, 80), this::runNewProjectWizard,
                 this::openExistingProject, null, this::showEverything), "start");
@@ -547,7 +593,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             // release. What that guard actually did was swallow the step for any second drag started
             // within 800ms of the first - move one node, immediately move another, press Ctrl+Z, and
             // both went back with no way to take back only the second.
-            if (!movingProgrammatically) {
+            // Only the assistant's new boxes moved: nothing of the board's is kept, so it is not
+            // the board arranged by hand, nor a step to undo (N10, 1.158.0 review).
+            Object[] moved = (Object[]) event.getProperty("cells");
+            boolean onlyThePreview = moved != null && moved.length > 0;
+            for (Object cell : moved == null ? new Object[0] : moved) {
+                onlyThePreview &= onlyThePreviews(cell);
+            }
+            if (!movingProgrammatically && !onlyThePreview) {
                 rememberBoard(mxEvent.CELLS_RESIZED.equals(event.getName())
                         ? "resizing things on the board" : "moving things on the board");
                 sayOnceThatMovesStayHere();
@@ -661,6 +714,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     @Override
     protected void disposeOWLView() {
+        if (assistantBoard != null) {
+            // Only this board: another opened in the window since is the one drawn on now.
+            de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.unregister(
+                    getOWLEditorKit(), assistantBoard);
+        }
         if (descriptionWatcher != null) {
             descriptionWatcher.stop();
         }
@@ -1876,13 +1934,16 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
             @Override
             public void doLayout() {
-                graphComponent.setBounds(0, 0, getWidth(), getHeight());
+                int margin = 12;
+                // What an answer proposes, in a strip along the top while it is drawn (N10,
+                // 1.158.0), and the board below it: drawn over the board, the bar hid its top row.
+                int top = proposalOnTheBoard.place(getWidth(), margin);
+                graphComponent.setBounds(0, top, getWidth(), Math.max(0, getHeight() - top));
                 // The window just changed size, so the slack a drag needs has too. Here rather
                 // than on a ComponentListener for the reason this class already documents: this
                 // runs before the first paint, so the board is draggable immediately instead of
                 // becoming draggable after the first resize.
                 giveTheBoardRoomToPan();
-                int margin = 12;
                 Dimension zoom = zoomCluster.getPreferredSize();
                 Dimension map = minimapPanel.getPreferredSize();
                 int right = getWidth() - margin;
@@ -1894,9 +1955,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // while they are open (1.155.0) - beside it they were 200px tall at 1024x768.
                 int panelBottom = bottom - zoom.height - 8
                         - (minimapPanel.isVisible() ? map.height + 8 : 0);
-                propertiesPanel.setBounds(right - propertiesPanel.getPreferredSize().width, margin,
-                        propertiesPanel.getPreferredSize().width,
-                        Math.max(120, panelBottom - margin));
+                propertiesPanel.setBounds(right - propertiesPanel.getPreferredSize().width,
+                        top + margin, propertiesPanel.getPreferredSize().width,
+                        Math.max(120, panelBottom - margin - top));
             }
 
             @Override
@@ -1908,6 +1969,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         layers.add(minimapPanel, javax.swing.JLayeredPane.PALETTE_LAYER);
         layers.add(zoomCluster, javax.swing.JLayeredPane.PALETTE_LAYER);
         layers.add(propertiesPanel, javax.swing.JLayeredPane.PALETTE_LAYER);
+        layers.add(proposalOnTheBoard.bar(), javax.swing.JLayeredPane.PALETTE_LAYER);
         return layers;
     }
 
@@ -2228,7 +2290,12 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * @param action phrased to complete "Undid: ..." - for instance "adding 7 terms"
      */
     private void rememberBoard(String action) {
-        history.record(action, layout);
+        rememberBoard(action, layout);
+    }
+
+    /** The same, after an action that may change nothing: the board as it was before it. */
+    private void rememberBoard(String action, CanvasLayout before) {
+        history.record(action, before);
     }
 
     /**
@@ -3619,35 +3686,6 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             }
         }
         return drawn;
-    }
-
-    /**
-     * Why no term can be made, and the way out: an ID range. The refusal said what was wrong and
-     * not what to do, so a new contributor stopped at it.
-     */
-    private void explainNoRange(String why) {
-        Object[] options = {"Open ID ranges...", "Close"};
-        // Wrapped at a readable width: as two long lines it opened 1507px wide in a 1024px
-        // Protégé, its sentence running off the screen (Phase 7, probe host, 2026-11-20).
-        int choice = JOptionPane.showOptionDialog(this,
-                de.fizkarlsruhe.ise.ontoboard.ImportLinksOnOpen.wrapped(why + "\n\nAn ID range is"
-                        + " a block of term numbers kept for one editor, so two people never give"
-                        + " two terms the same identifier. Add one for yourself under"
-                        + " OntoBoard > Project > ID ranges...; in a shared project a maintainer"
-                        + " usually approves it in the pull request."),
-                "No identifiers for you yet", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
-        if (choice == 0) {
-            de.fizkarlsruhe.ise.ontoboard.menu.IdRangesAction ranges =
-                    new de.fizkarlsruhe.ise.ontoboard.menu.IdRangesAction();
-            ranges.setEditorKit(getOWLEditorKit());
-            try {
-                ranges.initialise();
-                ranges.actionPerformed(null);
-            } catch (Exception cannot) {
-                LOGGER.warn("OntoBoard: ID ranges could not open", cannot);
-            }
-        }
     }
 
     /** The frames on the board, to jump to one - the way a board of many regions is read. */
@@ -5222,6 +5260,16 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             // pattern could be recognised by its terms gets its frame here.
             arrangeEverything(ontology, true, false);
         } else {
+            // Laid out without the assistant's preview, which is drawn again after (N10 review).
+            boolean previewing = proposalOnTheBoard.shown() != null;
+            if (previewing) {
+                arranging = true;
+                try {
+                    refresh();
+                } finally {
+                    arranging = false;
+                }
+            }
             movingProgrammatically = true;
             java.util.List<de.fizkarlsruhe.ise.ontoboard.layout.BoardSections.Section> sections =
                     null;
@@ -5249,6 +5297,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
             }
             saveLayoutTo(layoutFile);
+            if (previewing) {
+                refresh();
+            }
         }
         // Fit afterwards, because even a well-shaped tree is bigger than the viewport: a corrected
         // 31-term hierarchy is 3694px wide, so on a 1200px panel the user saw six terms of thirty-one
@@ -5432,6 +5483,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         return byNamespace;
     }
 
+    /** A separator, unless the menu is empty or already ends with one. */
+    private static void separate(JPopupMenu menu) {
+        int count = menu.getComponentCount();
+        if (count > 0 && !(menu.getComponent(count - 1) instanceof JPopupMenu.Separator)) {
+            menu.addSeparator();
+        }
+    }
+
     private void installContextMenu() {
         graphComponent.getGraphControl().addMouseListener(new MouseAdapter() {
 
@@ -5459,7 +5518,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
                 boolean onAnnotation = iri != null && SchemaGraph.isAnnotationId(iri);
                 boolean onTerm = iri != null && !onAnnotation && membership.contains(iri);
-                boolean onEdge = cell != null && graph.getModel().isEdge(cell);
+                // A line of the assistant's proposal is not in the ontology yet, or is about to
+                // leave it: its menu decides the change, and no axiom of it is deleted or
+                // explained from here (N11, 1.158.0).
+                boolean onEdge = cell != null && graph.getModel().isEdge(cell)
+                        && !graph.isPreview(cell);
 
                 // Where the user actually right-clicked, in graph coordinates, worked out
                 // once while the event is still in hand.
@@ -5482,6 +5545,12 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                         new java.awt.Point((int) graphPoint.getX(), (int) graphPoint.getY());
 
                 // ---- 1. what is under the cursor -------------------------------------------
+                // N11 (1.158.0): a box or line the assistant's proposal draws says its change
+                // first, and decides it as the change's card does.
+                for (JMenuItem proposed : proposalOnTheBoard.menuFor(iri)) {
+                    menu.add(proposed);
+                }
+                separate(menu);
                 if (onAnnotation) {
                     boolean note = iri.startsWith(SchemaGraph.NOTE_ID_PREFIX);
                     if (note) {
@@ -5645,9 +5714,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
 
                 // ---- 3. what can be made here ----------------------------------------------
-                if (menu.getComponentCount() > 0) {
-                    menu.addSeparator();
-                }
+                separate(menu);
                 JMenuItem newClass = new JMenuItem("New class here\u2026");
                 newClass.addActionListener(a -> createEntityAt(
                         EntityFactory.Kind.CLASS, where.x, where.y));
@@ -5755,6 +5822,8 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         // "undo" would empty the board rather than restore it.
         history.clear();
         expansions.clear();
+        // An answer drawn on the board was about the ontology that was active (N10, 1.158.0).
+        proposalOnTheBoard.hide();
         if (!fillTheBoardIfNew()) {
             refresh();
         }
@@ -5861,8 +5930,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
 
         Drawing drawing = Drawing.from(effectiveLook());
-        Projection projection = drawBoard(getOWLModelManager().getActiveOntology(),
-                drawnMembers(getOWLModelManager().getActiveOntology()), showExpressions, drawing);
+        OWLOntology active = getOWLModelManager().getActiveOntology();
+        java.util.Set<String> members = drawnMembers(active);
+        Projection projection = drawBoard(active, members, showExpressions, drawing);
         if (!drawing.asBoxes) {
             dropEmptyPropertyFrames(layout.frames, projection);
         }
@@ -5882,8 +5952,18 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             projection = new Projection(relabelled, projection.getEdges());
         }
         // Kept because the DOT export needs the model rather than the rendered picture, and
-        // recomputing it at export time could disagree with what is on screen.
+        // recomputing it at export time could disagree with what is on screen. Without the
+        // assistant's preview: its provisional terms are not the ontology's (N10 review).
         lastProjection = projection;
+        // An answer's open changes over what the board draws, dashed (N10): a new class under its
+        // parent, a class they name brought on beside what they relate it to. Not while the board
+        // is arranged: its boxes are not the board's to lay out, and went on being laid out
+        // around after it went (review).
+        if (!arranging) {
+            projection = proposalOnTheBoard.over(active, members, showExpressions, drawing,
+                    projection);
+            graph.placeUnder(proposalOnTheBoard.anchors());
+        }
         boolean restyled = applyLook();
         graph.render(projection, layout);
         if (restyled) {
@@ -5921,6 +6001,28 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         // in left it saying "no match" (1.135.1).
         if (!arranging) {
             searchAgainQuietly();
+            bringTheAnswerIntoView();
+        }
+    }
+
+    /**
+     * Scrolls to an answer of the assistant the board has just been given to draw, unless some of it
+     * is in sight (Task 19): once for each time it is shown, as {@link ProposalOnTheBoard} says.
+     */
+    private void bringTheAnswerIntoView() {
+        final java.util.List<Object> cells = new java.util.ArrayList<Object>();
+        for (String id : proposalOnTheBoard.toBringIntoView()) {
+            Object cell = graph.getCellForId(id);
+            if (cell != null) {
+                cells.add(cell);
+            }
+        }
+        if (!cells.isEmpty()) {
+            // After the layout that gives the bar its strip above the board, and not under a drag
+            // begun since the answer was shown.
+            javax.swing.SwingUtilities.invokeLater(() -> onceSized(graphComponent.getViewport(),
+                    () -> ((CollaborativeGraphComponent) graphComponent).whenFree(
+                            () -> bringIntoViewIfOffScreen(cells))));
         }
     }
 
@@ -5966,6 +6068,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                             + " drawn straight and faded until you select a term."
                     : "Some lines could not be routed around the boxes and are drawn straight."
                             + " Select a term to bring its own lines forward.");
+        }
+    }
+
+    /** Runs this on Swing's thread: now when already on it, else as soon as it is free. */
+    private static void onTheEventThread(Runnable work) {
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            work.run();
+        } else {
+            javax.swing.SwingUtilities.invokeLater(work);
         }
     }
 
@@ -6171,36 +6282,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
     }
 
-    /**
-     * A term the ontology gained since the board was last drawn joins it, next to its parent
-     * when its parent is placed - a class created in the class hierarchy appears beside its
-     * superclass rather than wherever there happens to be room.
-     */
+    /** What the ontology gained since the board was last drawn joins it: whether any did. */
     private boolean includeNewTerms() {
         OWLOntology ontology = getOWLModelManager().getActiveOntology();
-        if (ontology == null || !Boolean.TRUE.equals(layout.showsEverything)
-                || layout.onCanvas.isEmpty()) {
-            return false;
-        }
-        boolean added = false;
-        java.util.List<String> terms = OntologyProjection.termsToShow(ontology, layout.hidden,
-                broughtAlongBy(ontology));
-        java.util.Set<String> on = membership.asSet();
-        for (String iri : terms.subList(0, Math.min(terms.size(), EVERYTHING_LIMIT))) {
-            if (on.contains(iri)) {
-                continue;
-            }
-            membership.add(iri);
-            added = true;
-            double[] near = OntologyProjection.besideItsParent(ontology, iri, layout);
-            if (near != null) {
-                CanvasLayout.NodeLayout placed = new CanvasLayout.NodeLayout(near[0], near[1]);
-                placed.w = 0;
-                placed.h = 0;
-                layout.nodes.put(iri, placed);
-            }
-        }
-        return added;
+        return membership.includeNewTerms(ontology, () -> broughtAlongBy(ontology),
+                EVERYTHING_LIMIT);
     }
 
     /** What {@link #broughtAlongBy} last worked out, and for which state of the imports. */
@@ -7116,9 +7202,18 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** Copies live cell geometry back into the layout so it survives the next save. */
     private void capturePositions() {
+        captureFrom(graph, layout, membership.asSet());
+    }
+
+    /**
+     * Copies where the board's boxes stand, and how big they are, into its layout: its members and
+     * the boxes the projection makes for them. Kept apart from the view so a test can capture a
+     * board it drew.
+     */
+    static void captureFrom(SchemaGraph graph, CanvasLayout layout, java.util.Set<String> members) {
         // The nodes the projection makes - restrictions, datatypes - as well as the terms: an
         // arrangement that placed them was otherwise undone by the next drawing.
-        java.util.Set<String> placed = membership.asSet();
+        java.util.Set<String> placed = new java.util.HashSet<String>(members);
         for (Object vertex : graph.getChildVertices(graph.getDefaultParent())) {
             String id = graph.getIdForCell(vertex);
             if (CanvasLayout.isDerived(id)) {
@@ -7139,13 +7234,41 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
                 com.mxgraph.model.mxGeometry geometry =
                         ((com.mxgraph.model.mxCell) cell).getGeometry();
-                return geometry == null ? null : new double[] {
+                if (geometry == null) {
+                    return null;
+                }
+                if (graph.isPreview(cell)) {
+                    // The assistant's preview is not the board's (N10, 1.158.0 review): a box it
+                    // adds is not kept, and one it changes - drawn bigger for the rows it would
+                    // have - keeps its own size, standing where it was put.
+                    CanvasLayout.NodeLayout stored = layout.nodes.get(id);
+                    return stored == null ? null : new double[] {
+                            geometry.getX(), geometry.getY(), stored.w, stored.h };
+                }
+                return new double[] {
                         geometry.getX(), geometry.getY(),
                         geometry.getWidth(), geometry.getHeight() };
             }
         });
-        // A label put somewhere holds while its line's ends stay; one moved, it goes (1.157.0).
-        de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.dropMoved(layout, graph.lineEnds());
+        // A label put somewhere holds while its line's ends stay; one moved, it goes (1.157.0). The
+        // ends of a line of a box the preview changes are where they were: the box is only drawn
+        // bigger for now (N10).
+        java.util.Map<String, double[]> ends = graph.lineEnds();
+        for (String line : graph.linesAtPreviewBoxes()) {
+            CanvasLayout.LabelLayout kept = layout.labels.get(line);
+            if (kept != null) {
+                ends.put(line, kept.ends);
+            }
+        }
+        de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.dropMoved(layout, ends);
+    }
+
+    /**
+     * Whether a box on the board is the assistant's preview and nothing of the board's (N10,
+     * 1.158.0): a box it adds. A box it changes is the board's, drawn bigger for now.
+     */
+    private boolean onlyThePreviews(Object cell) {
+        return graph.isPreview(cell) && layout.nodes.get(graph.getIdForCell(cell)) == null;
     }
 
     /**
@@ -7153,7 +7276,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * Undo takes it back.
      */
     private void keepLabel(String line, double x, double y) {
-        double[] ends = graph.endsOf(graph.getCellForId(line));
+        Object cell = graph.getCellForId(line);
+        // A line of the assistant's preview, or one it strikes, keeps no place: its label is the
+        // preview's (N10, 1.158.0 review).
+        double[] ends = graph.isPreview(cell) ? null : graph.endsOf(cell);
         if (ends == null) {
             return;
         }
@@ -7472,24 +7598,12 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         if (name == null) {
             return;
         }
-        // Found by a tester: OK on an empty field made a class with no label, which the board
-        // then showed by its bare identifier. A second term with a name already taken is allowed
-        // - it can be meant - but asked about: until the build reported duplicate_label, nothing
-        // said two boxes now read alike. Checked as Create relation checks a property's (F7).
-        EntityFactory.NameCheck check = EntityFactory.checkName(ontology, name, what);
-        if (check.verdict() == EntityFactory.NameCheck.Verdict.REFUSED) {
-            JOptionPane.showMessageDialog(this, check.sentence(), "No name",
-                    JOptionPane.WARNING_MESSAGE);
+        // The board's steps, shared with the assistant's Accept (C1, 1.158.0).
+        name = NewTermSteps.checkName(this, ontology, name, what);
+        if (name == null) {
             return;
         }
-        name = check.name();
-        if (check.verdict() == EntityFactory.NameCheck.Verdict.ASK
-                && JOptionPane.showConfirmDialog(this, check.sentence(), "Name already used",
-                        JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
-                        != JOptionPane.YES_OPTION) {
-            return;
-        }
-        minter = afterClaimingARange(minter, what);
+        minter = NewTermSteps.afterClaimingARange(this, editorName(), minter, what);
         if (minter == null) {
             return;
         }
@@ -7504,7 +7618,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             // Deliberately not falling back to a name-derived IRI. That would put the term
             // outside the project's own identifier scheme without saying so, and the whole point
             // of the ranges is that nobody mints outside their block.
-            explainNoRange(cannotMint.getMessage());
+            NewTermSteps.explainNoRange(this, getOWLEditorKit(), cannotMint.getMessage());
             return;
         }
         List<OWLOntologyChange> changes = minter.declare(ontology, iri, kind, name);
@@ -7528,7 +7642,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 }
             }
         }
-        changes.addAll(provenanceFor(ontology, iri, minter.isOdkProject()));
+        changes.addAll(NewTermSteps.provenanceFor(ontology, iri, minter.isOdkProject()));
         if (!changes.isEmpty()) {
             getOWLModelManager().applyChanges(changes);
         }
@@ -7642,30 +7756,6 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     }
 
     /**
-     * Provenance for a term just created, or nothing.
-     *
-     * <p>Whether to stamp is the ontology's decision more than the user's - see
-     * {@link ProvenanceSettings}. An ontology that has never recorded provenance does not start
-     * because somebody opened it here, since that would write a convention its maintainers never
-     * chose into every term and show up as unexplained churn in their next diff.
-     *
-     * <p>The annotation properties are declared alongside, because {@code ROBOT report} flags an
-     * undeclared annotation property - so stamping without declaring would make a project fail its
-     * own quality check.
-     */
-    private List<OWLOntologyChange> provenanceFor(OWLOntology ontology, IRI iri,
-            boolean isOdkProject) {
-        ProvenanceSettings settings = ProvenanceSettings.load();
-        if (!settings.shouldStamp(ontology, isOdkProject)) {
-            return new ArrayList<OWLOntologyChange>();
-        }
-        List<OWLOntologyChange> changes = new ArrayList<OWLOntologyChange>(
-                Provenance.declareProperties(ontology));
-        changes.addAll(Provenance.stampNew(ontology, iri, settings.canonicalAgent(), today()));
-        return changes;
-    }
-
-    /**
      * Today, as {@code YYYY-MM-DD}.
      *
      * <p>Java 8 has {@code LocalDate}, but this bundle targets the Java 8 <em>API surface</em> on a
@@ -7675,41 +7765,6 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private static String today() {
         return Provenance.today();
-    }
-
-    /**
-     * The minter to make the new {@code term} with, once this editor has claimed one of ODK's
-     * placeholder ID ranges if the project still has only those; or null when they cancelled,
-     * or the claim could not be written - and then nothing was written and nothing is made.
-     *
-     * <p>Asked here, after the name and before the identifier, so that cancelling the name never
-     * touches the ranges file. What to ask and what to write are {@link TermMinter}'s; this only
-     * shows the question.
-     */
-    private TermMinter afterClaimingARange(TermMinter minter, String term) {
-        if (!minter.needsClaim()) {
-            return minter;
-        }
-        List<String> placeholders = TermMinter.claimable(minter.getRanges());
-        String[] choices = new String[placeholders.size()];
-        for (int i = 0; i < choices.length; i++) {
-            choices[i] = TermMinter.claimChoice(minter.getRanges(), placeholders.get(i));
-        }
-        Object chosen = RangeChoice.ask(this,
-                TermMinter.onLines(TermMinter.claimQuestion(editorName(),
-                        minter.getRangesFile().getName(), term), 90), choices);
-        if (chosen == null) {
-            return null;
-        }
-        try {
-            return minter.claim(placeholders.get(java.util.Arrays.asList(choices).indexOf(chosen)));
-        } catch (java.io.IOException | RuntimeException cannotClaim) {
-            JOptionPane.showMessageDialog(this, "Could not write your name into "
-                    + minter.getRangesFile().getName() + ": " + cannotClaim.getMessage()
-                    + "\n\nNothing was written, and no " + term + " was made.",
-                    "Range not claimed", JOptionPane.WARNING_MESSAGE);
-            return null;
-        }
     }
 
     /**
@@ -7958,7 +8013,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             // the ranges is that nobody mints outside their block". A project can therefore have
             // its classes inside its scheme and its properties outside it, which is worse than
             // either policy applied consistently.
-            TermMinter minter = afterClaimingARange(
+            TermMinter minter = NewTermSteps.afterClaimingARange(this, editorName(),
                     TermMinter.forOntologyFile(currentOntologyFile, editorName()), "property");
             if (minter == null) {
                 return false;
@@ -7972,14 +8027,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                         "Cannot use that name", JOptionPane.WARNING_MESSAGE);
                 return false;
             } catch (IdRanges.NoRangeException cannotMint) {
-                explainNoRange(cannotMint.getMessage());
+                NewTermSteps.explainNoRange(this, getOWLEditorKit(), cannotMint.getMessage());
                 return false;
             }
             // declare, not EntityFactory.declare: in numeric mode the typed text becomes the
             // rdfs:label, which is the only thing that makes MWO_0001000 readable afterwards.
             changes.addAll(minter.declare(ontology, propertyIri,
                     EntityFactory.Kind.OBJECT_PROPERTY, choice.getNewPropertyName()));
-            changes.addAll(provenanceFor(ontology, propertyIri, minter.isOdkProject()));
+            changes.addAll(NewTermSteps.provenanceFor(ontology, propertyIri,
+                    minter.isOdkProject()));
             property = factory.getOWLObjectProperty(propertyIri);
         }
 

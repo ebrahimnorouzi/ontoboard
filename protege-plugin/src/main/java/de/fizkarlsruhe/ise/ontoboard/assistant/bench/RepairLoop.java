@@ -13,6 +13,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.context.Problems;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
 import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
@@ -159,6 +160,14 @@ final class RepairLoop {
                     // Named as the answer wrote it, or by what it would do: without its axiom:
                     // line, a block was quoted as "null" (1.151.0, review 1.150.0 bench-02).
                     refused.add(named(proposal) + proposal.getProblem());
+                    continue;
+                }
+                if (proposal.getNewAxiom() != null
+                        && ProposedTerms.usedIn(proposal.getNewAxiom())) {
+                    // A new term's block is refused above, so its provisional IRI would have
+                    // been written into the working copy (C1, 1.158.0).
+                    refused.add(named(proposal) + "it uses a term this answer adds, and a repair"
+                            + " here adds no terms");
                     continue;
                 }
                 if (proposal.getAction() == Proposal.Action.ADD_AXIOM) {

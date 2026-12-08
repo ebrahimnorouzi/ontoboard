@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.ui;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
@@ -33,10 +34,10 @@ import javax.swing.text.StyledDocument;
 final class ProposalCard extends JPanel implements StackLayout.Measured {
 
     private static final long serialVersionUID = 1L;
-    private static final Color GOOD = new Color(0x2e, 0x7d, 0x32);
-    private static final Color WARN = new Color(0x9a, 0x4f, 0x00);
+    static final Color GOOD = new Color(0x2e, 0x7d, 0x32);
+    static final Color WARN = new Color(0x9a, 0x4f, 0x00);
 
-    /** What the buttons do; the panel passes them to the session. */
+    /** What the buttons do - a card's, and its answer's bar's; the panel passes them on. */
     interface Actions {
         void accept(Proposal proposal);
 
@@ -44,6 +45,24 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
 
         /** @return whether the request was sent */
         boolean revise(Proposal proposal, String request);
+
+        /** The answer's open changes as one change (N9): null when applied, else why not. */
+        String acceptAll(Turn turn);
+
+        void rejectAll(Turn turn);
+
+        /** Why the answer's open changes cannot be accepted together, or null. */
+        String conflicts(Turn turn);
+
+        /** Whether a board is open to draw an answer's changes on (N10, 1.158.0). */
+        default boolean canShowOnBoard(Turn turn) {
+            return false;
+        }
+
+        /** Draws the answer's open changes on the board (N10): null when drawn, else why not. */
+        default String showOnBoard(Turn turn) {
+            return null;
+        }
     }
 
     private final Actions actions;
@@ -128,7 +147,7 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         show(proposal);
     }
 
-    private static JTextArea area() {
+    static JTextArea area() {
         JTextArea area = new JTextArea();
         area.setEditable(false);
         area.setLineWrap(true);
@@ -197,13 +216,18 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
             verdict.setForeground(Bubble.muted());
         } else {
             verdict.setText(check.describe());
-            // Green when it solves the problem, or when it changes a sound ontology and breaks
-            // nothing; amber otherwise.
-            boolean soundBefore = check.isConsistentBefore()
-                    && check.getUnsatisfiableBefore().isEmpty();
-            verdict.setForeground(check.isSolved() || (soundBefore && check.isSafe()) ? GOOD
-                    : WARN);
+            verdict.setForeground(colorOf(check));
         }
+    }
+
+    /**
+     * Green when the change solves the problem, or changes a sound ontology and breaks nothing;
+     * amber otherwise.
+     */
+    static Color colorOf(ProposalCheck.Check check) {
+        boolean soundBefore = check.isConsistentBefore()
+                && check.getUnsatisfiableBefore().isEmpty();
+        return check.isSolved() || (soundBefore && check.isSafe()) ? GOOD : WARN;
     }
 
     private static String nonNull(String text) {
@@ -222,7 +246,9 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
             // As Accept writes them, under the ontology's names (review 1.139.0 I1).
             if (next.getAction() == Proposal.Action.REMOVE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()), old);
-            } else if (next.getAction() == Proposal.Action.ADD_AXIOM) {
+            } else if (next.getAction() == Proposal.Action.ADD_AXIOM
+                    || (next.getAction() != null && next.getAction().isNewTerm())) {
+                // C1 (1.158.0): a new term as what it adds, under the name the answer gave.
                 document.insertString(0, nonNull(next.getShownAxiom()), added);
             } else if (next.getAction() == Proposal.Action.REPLACE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()) + "\n", old);
