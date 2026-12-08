@@ -35,8 +35,9 @@ import org.semanticweb.owlapi.model.parameters.Imports;
  *       {@link AssistantRendering} writes it with whitespace normalised - the text the model was
  *       shown.</li>
  *   <li>An {@code add-class} or {@code add-relation} names a term by a name no term has, once in
- *       the answer; a new class's parent is a class of the ontology or one the answer adds. The
- *       answer's other blocks may use the new names (C1, 1.158.0).</li>
+ *       the answer; a new class's parent is a class of the ontology or one the answer adds, and
+ *       does not go under it in turn. The answer's other blocks may use the new names; none sets
+ *       a new term's English label, which is its name (C1, 1.158.0).</li>
  * </ul>
  *
  * <p>An instance keeps its name index and rendered axioms, so validating every proposal of an
@@ -69,44 +70,94 @@ public final class ProposalValidator {
      */
     public List<Proposal> validateAll(List<Proposal> proposals) {
         Proposal[] checked = new Proposal[proposals.size()];
+        boolean[] inACircle = new boolean[proposals.size()];
         ProposedTerms known = ProposedTerms.of(proposals);
+        refused = Collections.<String, String>emptyMap();
         // A round can only lose terms: as many rounds as blocks is the most it takes.
         for (int round = 0; round <= proposals.size(); round++) {
             use(known);
             Map<String, String> seen = new HashMap<String, String>();
-            List<Proposal> added = new ArrayList<Proposal>();
             for (int i = 0; i < proposals.size(); i++) {
                 Proposal proposal = proposals.get(i);
-                if (proposal.getAction() != null && proposal.getAction().isNewTerm()) {
+                if (proposal.getAction() == null || !proposal.getAction().isNewTerm()) {
+                    continue;
+                }
+                if (inACircle[i]) {
+                    // Refused already, for what it is: read again, its parent would be unknown.
+                    String name = ProposedTerms.spaced(proposal.getSubject());
+                    seen.put(ProposedTerms.normal(name), name);
+                } else {
                     checked[i] = newTerm(proposal, seen);
-                    added.add(checked[i]);
+                }
+            }
+            refuseCircles(proposals, checked, inACircle);
+            List<Proposal> added = new ArrayList<Proposal>();
+            for (Proposal one : checked) {
+                if (one != null) {
+                    added.add(one);
                 }
             }
             ProposedTerms next = ProposedTerms.of(added);
             boolean settled = next.names().keySet().equals(known.names().keySet());
             known = next;
+            refused = notAdded(added, known);
             if (settled) {
                 break;
             }
         }
         use(known);
-        // What uses a new term whose block was refused says so, rather than asking for a block
-        // the answer has.
-        Map<String, String> notAdded = new HashMap<String, String>();
-        for (Proposal one : checked) {
-            if (one != null && one.getStatus() == Proposal.Status.INVALID) {
-                String name = ProposedTerms.spaced(one.getSubject());
-                if (!name.isEmpty() && added(name) == null) {
-                    notAdded.put(ProposedTerms.normal(name), name);
-                }
-            }
-        }
-        refused = notAdded;
         List<Proposal> result = new ArrayList<Proposal>(proposals.size());
         for (int i = 0; i < proposals.size(); i++) {
             result.add(checked[i] != null ? checked[i] : validate(proposals.get(i)));
         }
         return result;
+    }
+
+    /**
+     * The names of new terms whose blocks were refused: what uses one says so, rather than asking
+     * for a block the answer has.
+     */
+    private static Map<String, String> notAdded(List<Proposal> newTerms, ProposedTerms known) {
+        Map<String, String> notAdded = new HashMap<String, String>();
+        for (Proposal one : newTerms) {
+            String name = ProposedTerms.spaced(one.getSubject());
+            if (one.getStatus() == Proposal.Status.INVALID && !name.isEmpty()
+                    && !known.adds(name)) {
+                notAdded.put(ProposedTerms.normal(name), name);
+            }
+        }
+        return notAdded;
+    }
+
+    /**
+     * Refuses the new classes whose parents lead back to them: two that each name the other, or
+     * more in a circle. Accepted, they were one class to every reasoner, and no check says so
+     * (1.158.0's review). Each is refused, as another parent for any one of them mends it.
+     */
+    private void refuseCircles(List<Proposal> proposals, Proposal[] checked,
+            boolean[] inACircle) {
+        Map<IRI, IRI> parents = new HashMap<IRI, IRI>();
+        for (Proposal one : checked) {
+            if (one != null && one.getStatus() == Proposal.Status.OFFERED
+                    && ProposedTerms.isProposed(one.getParentIri())) {
+                parents.put(one.getSubjectIri(), one.getParentIri());
+            }
+        }
+        for (int i = 0; i < checked.length; i++) {
+            IRI term = checked[i] == null || checked[i].getStatus() != Proposal.Status.OFFERED
+                    ? null : checked[i].getSubjectIri();
+            IRI parent = term == null ? null : parents.get(term);
+            IRI up = parent;
+            for (int step = 1; step < parents.size() && up != null && !up.equals(term); step++) {
+                up = parents.get(up);
+            }
+            if (term != null && term.equals(up)) {
+                inACircle[i] = true;
+                checked[i] = proposals.get(i).invalid("This answer also puts its parent, '"
+                        + terms.name(parent) + "', under it, so the two would be one class: one of"
+                        + " them needs another parent.");
+            }
+        }
     }
 
     /** The terms an answer adds: names for the parser, and for the cards. */
@@ -183,10 +234,12 @@ public final class ProposalValidator {
             final String[] why = new String[1];
             OWLClass found = parser().namedClass(parent, problem -> why[0] = problem);
             if (found == null) {
-                return proposal.invalid(why[0] != null ? why[0] : "'" + parent.trim()
-                        + "' is not a class of this ontology or one this answer adds: give an"
-                        + " existing class as the parent, or add it with an add-class block of"
-                        + " its own.");
+                String needed = refused.get(ProposedTerms.normal(AxiomParser.unquote(parent)));
+                return proposal.invalid(why[0] != null ? why[0]
+                        : needed != null ? needs(needed)
+                        : "'" + parent.trim() + "' is not a class of this ontology or one this"
+                                + " answer adds: give an existing class as the parent, or add it"
+                                + " with an add-class block of its own.");
             }
             parentIri = found.isOWLThing() ? null : found.getIRI();
         }
@@ -254,11 +307,15 @@ public final class ProposalValidator {
         for (String token : read.getUnknown()) {
             String name = refused.get(ProposedTerms.normal(AxiomParser.unquote(token)));
             if (name != null) {
-                return "It needs '" + name + "', which this answer adds in a block that cannot"
-                        + " be applied.";
+                return needs(name);
             }
         }
         return read.getProblem();
+    }
+
+    private static String needs(String refusedName) {
+        return "It needs '" + refusedName + "', which this answer adds in a block that cannot be"
+                + " applied.";
     }
 
     /** A term the answer being read adds under this name (C1); else null. */
@@ -558,6 +615,16 @@ public final class ProposalValidator {
         }
         if (property.isOneLine() && proposal.getValue().indexOf('\n') >= 0) {
             return proposal.invalid("A " + property.getWord() + " must fit on one line.");
+        }
+        // Accept labels a new term with its name, in English: another label beside it made two,
+        // which ODK's report fails (1.158.0's review). A translation is a label of its own.
+        String newName = terms.name(subject);
+        if (newName != null && property == Proposal.Property.LABEL
+                && (proposal.getLanguage() == null
+                        || "en".equalsIgnoreCase(proposal.getLanguage()))) {
+            return proposal.invalid("'" + newName + "' is labelled with its name when it is added"
+                    + (newName.equals(ProposedTerms.spaced(value)) ? ", so this adds nothing."
+                            : ". For another label, give it another name."));
         }
         IRI propertyIri = propertyFor(property, subject);
         List<OWLAnnotationAssertionAxiom> existing = assertions(ontology, subject, propertyIri);

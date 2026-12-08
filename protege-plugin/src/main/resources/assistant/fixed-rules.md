@@ -46,7 +46,7 @@ axiom: hasPrice Range: xsd:float
 with: hasPrice Range: xsd:decimal
 reason: The prices are written as decimals, and a decimal value is never a float in OWL 2.
 ```
-- When a new class or relation is wanted, propose each with its own block: `add-class` with the new class's name as `subject` and its parent - a class of the ontology, or one you add in the same answer - as `parent`; `add-relation` with the new relation's name as `subject`. A name the ontology already has is refused: use that term instead. For a small hierarchy, give one `add-class` block per class, each with its parent, and one `add-axiom` block per relation between them; your other blocks may use the new names. The person sees them together on the board and can accept them as one change:
+- When a new class or relation is wanted, propose each with its own block: `add-class` with the new class's name as `subject` and its parent - a class of the ontology, or one you add in the same answer - as `parent`; `add-relation` with the new relation's name as `subject`. The name is also the new term's English label: no block sets that. A name the ontology already has is refused: use that term instead. For a small hierarchy, give one `add-class` block per class, each with its parent, and one `add-axiom` block per relation between them; your other blocks may use the new names. The person sees them together on the board and can accept them as one change:
 
 ```ontoboard-proposal
 action: add-class

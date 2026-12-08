@@ -1138,6 +1138,34 @@ class AssistantSessionProposalsTest {
     }
 
     /**
+     * The 1.158.0 review: a definition in no language and one in English were taken for two
+     * values, and Accept all gave a term both. A value in no language says what one in any language
+     * does, as a set reads it; values in two languages are translations, and go in together.
+     */
+    @Test
+    void aValueInNoLanguageAndOneInEnglishCannotBeAcceptedTogether() {
+        String cheese = "action: set\nsubject: cheese topping\nproperty: definition\n";
+        answerWith(block(cheese + "value: A topping of cheese.")
+                + block(cheese + "language: en\nvalue: A topping made of cheese."));
+        Turn turn = session.turns().get(0);
+
+        assertEquals("Two of these set the definition of cheese topping: reject one first.",
+                session.conflicts(turn));
+        assertEquals(session.conflicts(turn), session.acceptAll(turn));
+        assertTrue(applied.isEmpty());
+
+        answerWith(block(cheese + "language: en\nvalue: A topping made of cheese.")
+                + block(cheese + "language: de\nvalue: Ein Belag aus K\u00e4se."));
+        Turn translated = session.turns().get(1);
+        assertEquals(null, session.conflicts(translated));
+        assertEquals(null, session.acceptAll(translated));
+        assertEquals(1, applied.size());
+        assertEquals(2, pizza.getAnnotationAssertionAxioms(MiniPizza.iri("CheeseTopping")).stream()
+                .filter(said -> said.getProperty().getIRI().toString().endsWith("IAO_0000115"))
+                .count());
+    }
+
+    /**
      * N9: the reasoner checks the answer as a whole as well as each card - two axioms, each
      * harmless alone, leave Margherita without instances together.
      */

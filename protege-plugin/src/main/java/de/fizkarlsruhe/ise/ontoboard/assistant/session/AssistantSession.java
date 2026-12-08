@@ -1011,22 +1011,19 @@ public final class AssistantSession {
      * take away the same axiom. Each could be accepted alone.
      */
     public String conflicts(Turn turn) {
-        Map<List<Object>, Proposal> writes = new HashMap<List<Object>, Proposal>();
+        List<Proposal> writes = new ArrayList<Proposal>();
         Set<OWLAxiom> removing = new HashSet<OWLAxiom>();
         for (Proposal card : open(turn)) {
             Proposal.Action action = card.getAction();
             if ((action == Proposal.Action.SET || action == Proposal.Action.ADD)
                     && card.getProperty() != null) {
-                List<Object> key = Arrays.<Object>asList(card.getSubjectIri(),
-                        card.getPropertyIri(), card.getLanguage());
-                Proposal other = writes.get(key);
-                if (other != null && (replaces(card) || replaces(other))) {
-                    return "Two of these set the " + card.getProperty().getWord() + " of "
-                            + ProposedTerms.spaced(card.getSubject()) + ": reject one first.";
+                for (Proposal other : writes) {
+                    if (sameValue(card, other) && (replaces(card) || replaces(other))) {
+                        return "Two of these set the " + card.getProperty().getWord() + " of "
+                                + ProposedTerms.spaced(card.getSubject()) + ": reject one first.";
+                    }
                 }
-                if (other == null || replaces(card)) {
-                    writes.put(key, card);
-                }
+                writes.add(card);
             }
             OWLAxiom removed = ProposalCheck.removed(card);
             if (removed != null && !removing.add(removed)) {
@@ -1036,6 +1033,18 @@ public final class AssistantSession {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether two cards give the same property of one term in one language. No language is any: a
+     * set in a language replaces a value that has none, and accepted together the two left a term
+     * with both (1.158.0's review).
+     */
+    private static boolean sameValue(Proposal one, Proposal other) {
+        return java.util.Objects.equals(one.getSubjectIri(), other.getSubjectIri())
+                && java.util.Objects.equals(one.getPropertyIri(), other.getPropertyIri())
+                && (one.getLanguage() == null || other.getLanguage() == null
+                        || one.getLanguage().equalsIgnoreCase(other.getLanguage()));
     }
 
     /**

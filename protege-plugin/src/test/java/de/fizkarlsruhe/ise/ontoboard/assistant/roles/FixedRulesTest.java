@@ -37,6 +37,8 @@ class FixedRulesTest {
         assertTrue(rules.contains("add-class"), rules);
         assertTrue(rules.contains("add-relation"), rules);
         assertTrue(rules.contains("together on the board"), rules);
+        // The 1.158.0 review: a label block beside an add-class block gave the class two labels.
+        assertTrue(rules.contains("The name is also the new term's English label"), rules);
     }
 
     /** 1.139.0: the repair question allows a change, not only a removal. */
