@@ -3,6 +3,20 @@
 The defects fixed in each release, newest first. Each release's notes on
 [the releases page](https://github.com/ebrahimnorouzi/ontoboard/releases) say more.
 
+## 1.158.0
+
+- *History* kept Protégé from answering while it looked for a project's releases, and its table stayed empty until the last of them was read.
+- *History* reasoned over the working copy, for up to three minutes, before it showed a single release, and could not be stopped: closing its window did not end it.
+- In a project whose edit file has no ontology IRI, as ODK allows, *History* left out every release published under another file name: 13 of PMDco's 23.
+- *History* left out releases tagged with a capital or a point, such as `V2.0.1` and `v.2.0.2`.
+- *History* said nothing of the version tags it found no release in, or of a git that did not answer.
+- With *History* open twice, the first window showed the second one's releases, and its buttons acted on the second one's choice.
+- *Imports graph* drew a dashed line between every two imports that share a term, 206 of them in PMDco, and nothing said what the numbers on them meant.
+- *Imports graph* counted a project's own components as imports that share terms with the modules they use.
+- *Imports graph* said that two imports word a shared term differently when only a third one's copy did.
+- In an ODK project, a class made on the board could get the number a sheet had given to a term in a component, and the two became one.
+- Outside an ODK project, a class made on the board whose name gives an existing class's identifier, such as "thin/base" beside "thin base", was written into that class.
+
 ## 1.157.0
 
 - After *Arrange* with *Hierarchical* or *Circle*, no line was routed: lines ran through boxes, and labels lay away from their lines.

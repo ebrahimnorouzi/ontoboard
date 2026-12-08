@@ -232,7 +232,7 @@ OntoBoard does not help you edit the custom Makefile. An edited ODK `Makefile` i
 
 ### `catalog-v001.xml` 🔶
 
-*Reuse → Check imports* shows what each import maps to and why an unresolved one failed. ODK's update writes the catalog's entries; *Import terms from a list...* writes one itself only where that update cannot run now. *Reuse → Imports graph…* draws the whole imports closure, unresolved imports dashed and red, with *Copy as DOT*. Resolution is Protégé's own, as OntoBoard installs no catalog-backed IRI mapper, so if an import resolves differently from how `robot` resolves it, that is why.
+*Reuse → Check imports* shows what each import maps to and why an unresolved one failed. ODK's update writes the catalog's entries; *Import terms from a list...* writes one itself only where that update cannot run now. *Reuse → Imports graph…* draws the whole imports closure, unresolved imports dashed and red, with *Copy as DOT*; choose an import there to see which others bring the same terms, and how many. Resolution is Protégé's own, as OntoBoard installs no catalog-backed IRI mapper, so if an import resolves differently from how `robot` resolves it, that is why.
 
 ---
 

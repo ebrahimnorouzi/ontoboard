@@ -133,7 +133,8 @@ What OntoBoard does not do today, and the constraints of what it does.
   reduced. A project whose primary release is the base or the simple one may read moves its
   release does not hold.
 - **A reasoner that does not finish within three minutes is left**, as *Release...* leaves it, and
-  the working copy is compared without reasoning; the status line says so.
+  the working copy is compared without reasoning; the status line says so. *Compare without
+  reasoning* does the same sooner.
 - **History names a property or an individual by its identifier**; *Compare releases* names both.
 
 **Spreadsheets and the knowledge graph**
