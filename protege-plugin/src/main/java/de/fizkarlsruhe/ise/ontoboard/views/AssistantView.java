@@ -186,7 +186,9 @@ public class AssistantView extends AbstractOWLViewComponent {
         tabs = new JTabbedPane();
         tabs.addTab("Assistant", cards);
         tabs.addTab("Settings", settings);
-        history = new HistoryPanel(this::projectFolder);
+        // The accepted changes are checked against the ontology open now (C7, 1.158.0).
+        history = new HistoryPanel(this::projectFolder,
+                () -> getOWLModelManager().getActiveOntology());
         tabs.addTab("History", history);
         tabs.addChangeListener(event -> {
             if (tabs.getSelectedComponent() == history) {

@@ -25,6 +25,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
+import org.semanticweb.owlapi.model.OWLOntology;
 
 /**
  * The History tab: this project's saved conversations, newest first, and the one picked, as it
@@ -43,6 +44,7 @@ public final class HistoryPanel extends JPanel {
             + " person chooses for their own in Settings.";
 
     private final Supplier<ProjectFolder> project;
+    private final Supplier<OWLOntology> ontology;
     private final DefaultListModel<String> names = new DefaultListModel<String>();
     private final JList<String> list = new JList<String>(names);
     private final JTextArea shown = new JTextArea();
@@ -56,8 +58,17 @@ public final class HistoryPanel extends JPanel {
     private boolean summaryListed;
 
     public HistoryPanel(Supplier<ProjectFolder> project) {
+        this(project, () -> null);
+    }
+
+    /**
+     * @param ontology the ontology open now, which the accepted changes are checked against
+     *     (C7, N7); null from the supplier when none is
+     */
+    public HistoryPanel(Supplier<ProjectFolder> project, Supplier<OWLOntology> ontology) {
         super(new BorderLayout(0, 4));
         this.project = project;
+        this.ontology = ontology;
         setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.addListSelectionListener(event -> {
@@ -97,6 +108,10 @@ public final class HistoryPanel extends JPanel {
         if (folder != null) {
             files.addAll(folder.conversations());
             summary = DecisionSummary.of(folder);
+            OWLOntology open = ontology.get();
+            if (open != null) {
+                summary.checkedAgainst(open, DecisionSummary.nameOf(open));
+            }
         }
         // Listed whenever something was saved: it also names what it could not count.
         summaryListed = summary != null && (!files.isEmpty() || !summary.counted().isEmpty()

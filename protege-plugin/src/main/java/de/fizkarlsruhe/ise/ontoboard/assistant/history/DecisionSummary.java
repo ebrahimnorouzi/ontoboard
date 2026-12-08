@@ -12,11 +12,20 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLEntity;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.parameters.Imports;
 
 /**
  * The decisions of a project's saved conversations summed up (C7, 1.158.0): History's first entry.
@@ -41,6 +50,15 @@ public final class DecisionSummary {
             + " each suggestion - accepted, rejected or revised - which model made it, and when."
             + " This entry sums them up, and Copy as TSV gives every row to a spreadsheet.";
 
+    /**
+     * The column Copy as TSV adds after the tables' own (N7): "yes" or "no" for an accepted change,
+     * checked against the ontology open now; empty for the others, or when nothing was checked.
+     */
+    public static final String IN_EFFECT = "in effect now";
+
+    /** An IRI as {@link DecisionTable#render} writes one outside the standard vocabulary. */
+    private static final Pattern IRI_IN_RENDERING = Pattern.compile("<([^<>\\s\"]+)>");
+
     private static final String NOT_RECORDED = "not recorded";
     private static final int WIDEST_NAME = 60;
 
@@ -52,6 +70,11 @@ public final class DecisionSummary {
     private File releasedDirectory;
     private int keptPrivate;
     private int releasedCount;
+    /** Null until {@link #checkedAgainst}. */
+    private String checkedName;
+    private int stillInEffect;
+    private int undoneSince;
+    private int nothingToCheck;
 
     private DecisionSummary() {
     }
@@ -145,6 +168,136 @@ public final class DecisionSummary {
         }
     }
 
+    /**
+     * Each accepted change checked against this ontology and its imports (C7, N7): still in effect
+     * while every axiom it added is there and none it removed is, annotations aside. Undo is
+     * Protégé's, and the assistant is not told what it took back: the ontology at the time of
+     * asking says what stayed. A change written again in other words reads as undone.
+     *
+     * @param name what the summary calls the ontology, as {@link #nameOf} does; null for that
+     */
+    public DecisionSummary checkedAgainst(OWLOntology ontology, String name) {
+        checkedName = name == null ? nameOf(ontology) : name;
+        stillInEffect = 0;
+        undoneSince = 0;
+        nothingToCheck = 0;
+        Map<String, Set<String>> around = new HashMap<String, Set<String>>();
+        for (Map<String, String> row : rows) {
+            if (!DECISIONS.get(0).equals(decisionOf(row))) {
+                row.put(IN_EFFECT, "");
+                continue;
+            }
+            List<String> adds = axioms(row.get("adds"));
+            List<String> removes = axioms(row.get("removes"));
+            if (adds.isEmpty() && removes.isEmpty()) {
+                // A table edited by hand: nothing to tell by.
+                row.put(IN_EFFECT, "");
+                nothingToCheck++;
+                continue;
+            }
+            boolean inEffect = true;
+            for (int i = 0; inEffect && i < adds.size(); i++) {
+                inEffect = holds(ontology, adds.get(i), row.get("iri"), around);
+            }
+            for (int i = 0; inEffect && i < removes.size(); i++) {
+                inEffect = !holds(ontology, removes.get(i), row.get("iri"), around);
+            }
+            row.put(IN_EFFECT, inEffect ? "yes" : "no");
+            if (inEffect) {
+                stillInEffect++;
+            } else {
+                undoneSince++;
+            }
+        }
+        return this;
+    }
+
+    /**
+     * What the summary calls an ontology: its file's name, else its IRI, else "no IRI, not saved"
+     * - an ontology need not have an IRI.
+     */
+    public static String nameOf(OWLOntology ontology) {
+        try {
+            IRI document = ontology.getOWLOntologyManager().getOntologyDocumentIRI(ontology);
+            if (document != null && "file".equalsIgnoreCase(document.getScheme())) {
+                return new File(document.toURI()).getName();
+            }
+        } catch (RuntimeException notAFile) {
+            // A file IRI Java cannot read as a path: named by the ontology's IRI below.
+        }
+        return ontology.getOntologyID().getOntologyIRI().isPresent()
+                ? ontology.getOntologyID().getOntologyIRI().get().toString() : "no IRI, not saved";
+    }
+
+    /** The axioms of an {@code adds} or {@code removes} value, one per line. */
+    private static List<String> axioms(String value) {
+        List<String> axioms = new ArrayList<String>();
+        if (value != null) {
+            for (String line : value.split("\r?\n")) {
+                if (!line.trim().isEmpty()) {
+                    axioms.add(line.trim());
+                }
+            }
+        }
+        return axioms;
+    }
+
+    /**
+     * Whether the ontology or an import holds this axiom, as {@link DecisionTable#render} wrote
+     * it. Only the axioms that name its IRIs are rendered - the row's term first - each IRI once.
+     */
+    private static boolean holds(OWLOntology ontology, String axiom, String term,
+            Map<String, Set<String>> around) {
+        List<String> iris = new ArrayList<String>();
+        if (term != null && !term.trim().isEmpty()) {
+            iris.add(term.trim());
+        }
+        Matcher named = IRI_IN_RENDERING.matcher(axiom);
+        while (named.find()) {
+            if (!iris.contains(named.group(1))) {
+                iris.add(named.group(1));
+            }
+        }
+        if (iris.isEmpty()) {
+            // Only the standard vocabulary: every axiom, once.
+            return around.computeIfAbsent("", all -> renderedAll(ontology)).contains(axiom);
+        }
+        for (String iri : iris) {
+            if (around.computeIfAbsent(iri, key -> renderedAround(ontology, IRI.create(key)))
+                    .contains(axiom)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Every axiom of the ontology and its imports that names this IRI, rendered. */
+    private static Set<String> renderedAround(OWLOntology ontology, IRI iri) {
+        Set<String> rendered = new HashSet<String>();
+        Set<OWLEntity> entities = ontology.getEntitiesInSignature(iri, Imports.INCLUDED);
+        for (OWLOntology part : ontology.getImportsClosure()) {
+            for (OWLEntity entity : entities) {
+                for (OWLAxiom axiom : part.getReferencingAxioms(entity)) {
+                    rendered.add(DecisionTable.render(axiom));
+                }
+            }
+            for (OWLAxiom axiom : part.getAnnotationAssertionAxioms(iri)) {
+                rendered.add(DecisionTable.render(axiom));
+            }
+        }
+        return rendered;
+    }
+
+    private static Set<String> renderedAll(OWLOntology ontology) {
+        Set<String> rendered = new HashSet<String>();
+        for (OWLOntology part : ontology.getImportsClosure()) {
+            for (OWLAxiom axiom : part.getAxioms()) {
+                rendered.add(DecisionTable.render(axiom));
+            }
+        }
+        return rendered;
+    }
+
     /** The tables whose rows are counted, newest first; one read in part among them. */
     public List<File> counted() {
         return Collections.unmodifiableList(counted);
@@ -232,7 +385,12 @@ public final class DecisionSummary {
                 out.append("No proposals in them yet.\n");
             } else {
                 out.append(count(rows.size(), "proposal")).append(": ")
-                        .append(words(decisions)).append(".\n\n");
+                        .append(words(decisions)).append(".\n");
+                String checked = checked();
+                if (checked != null) {
+                    out.append(checked);
+                }
+                out.append('\n');
                 table(out, "By kind", byKind(), decisions);
                 out.append('\n');
                 table(out, "By model", byModel(), decisions);
@@ -258,16 +416,41 @@ public final class DecisionSummary {
 
     /**
      * Every row counted, newest table first, as a table for a spreadsheet: its {@code file} and
-     * whether it is {@code released} first, then {@link DecisionTable#COLUMNS}, then any other
-     * column a table has.
+     * whether it is {@code released} first, then {@link DecisionTable#COLUMNS}, then
+     * {@link #IN_EFFECT}, then any other column a table has.
      */
     public String tsv() {
         Set<String> columns = new LinkedHashSet<String>(Arrays.asList("file", "released"));
         columns.addAll(DecisionTable.COLUMNS);
+        // There when nothing was checked too, empty: a script reads the same columns either way.
+        columns.add(IN_EFFECT);
         for (Map<String, String> row : rows) {
             columns.addAll(row.keySet());
         }
         return DecisionTable.text(new ArrayList<String>(columns), rows);
+    }
+
+    /**
+     * "Checked against the ontology open now (pizza-edit.owl):" and how many accepted changes are
+     * still in effect, on a line of its own; null when nothing was checked or accepted.
+     */
+    private String checked() {
+        int accepted = stillInEffect + undoneSince + nothingToCheck;
+        if (checkedName == null || accepted == 0) {
+            return null;
+        }
+        StringBuilder line = new StringBuilder("Checked against the ontology open now (")
+                .append(checkedName).append("):\nof ").append(accepted).append(" accepted, ")
+                .append(stillInEffect).append(" still in effect");
+        if (undoneSince > 0) {
+            line.append(" and ").append(undoneSince).append(" undone or changed since");
+        }
+        if (nothingToCheck > 0) {
+            line.append("; ").append(nothingToCheck)
+                    .append(nothingToCheck == 1 ? " records" : " record")
+                    .append(" no axioms to check");
+        }
+        return line.append(".\n").toString();
     }
 
     private String conversations() {

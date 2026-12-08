@@ -1,21 +1,40 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.AddAxiom;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyChange;
+import org.semanticweb.owlapi.model.OWLOntologyCreationException;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.model.RemoveAxiom;
 
 /**
  * C7 (1.158.0): History sums up the decisions of a project's saved conversations - how many
@@ -189,5 +208,161 @@ class DecisionSummaryTest {
         assertEquals(1500, summary.proposals());
         assertTrue(text.contains("500 conversations counted"), text);
         assertTrue(millis < 2000, "read and summed in " + millis + " ms");
+    }
+
+    // ------------------------------------------------- N7: still in effect in the ontology
+
+    private static final String DEFINITION = "action: set\nsubject: vegetarian pizza\n"
+            + "property: definition\nvalue: A pizza whose toppings are all vegetarian.";
+
+    private final OWLOntology pizza = MiniPizza.load();
+    private final OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+
+    /**
+     * As Accept does it: validated, written with the model's name on it, and saved as accepted in
+     * a conversation's table.
+     */
+    private List<OWLOntologyChange> accepted(String stem, String block) throws IOException {
+        Proposal offered = ProposalValidator.validate(pizza, ProposalBlock.parse(
+                "```ontoboard-proposal\n" + block + "\n```").get(0));
+        assertEquals(Proposal.Status.OFFERED, offered.getStatus(), offered.getProblem());
+        List<OWLOntologyChange> changes = ProposalChanges.build(pizza, offered,
+                "OntoBoard assistant (ollama qwen2.5:7b)");
+        pizza.getOWLOntologyManager().applyChanges(changes);
+        Turn turn = new Turn("Help.", Collections.<String>emptyList(), "Ollama", QWEN);
+        turn.setProposals(Arrays.asList(offered.withStatus(Proposal.Status.ACCEPTED)));
+        saved(ProjectFolder.ConversationSharing.PRIVATE, stem,
+                DecisionTable.rows(Arrays.asList(turn), proposal -> null));
+        return changes;
+    }
+
+    /** As Edit > Undo does it: each change reversed, the last first. */
+    private void undo(OWLOntology ontology, List<OWLOntologyChange> changes) {
+        List<OWLOntologyChange> reversed = new ArrayList<OWLOntologyChange>();
+        for (int i = changes.size() - 1; i >= 0; i--) {
+            OWLOntologyChange change = changes.get(i);
+            reversed.add(change.isAddAxiom() ? new RemoveAxiom(ontology, change.getAxiom())
+                    : new AddAxiom(ontology, change.getAxiom()));
+        }
+        ontology.getOWLOntologyManager().applyChanges(reversed);
+    }
+
+    /** The one row Copy as TSV gives. */
+    private static Map<String, String> only(DecisionSummary summary) throws IOException {
+        List<Map<String, String>> rows = DecisionTable.read(summary.tsv());
+        assertEquals(1, rows.size(), summary.tsv());
+        return rows.get(0);
+    }
+
+    @Test
+    void anAcceptedChangeTakenBackIsSaid() throws IOException {
+        List<OWLOntologyChange> changes = accepted("2026-12-05-100000-ollama", DEFINITION);
+
+        DecisionSummary kept = DecisionSummary.of(project).checkedAgainst(pizza, "pizza-edit.owl");
+        undo(pizza, changes);
+        DecisionSummary undone = DecisionSummary.of(project).checkedAgainst(pizza,
+                "pizza-edit.owl");
+
+        assertTrue(kept.text().contains("Checked against the ontology open now (pizza-edit.owl)"),
+                kept.text());
+        assertTrue(kept.text().contains("of 1 accepted, 1 still in effect."), kept.text());
+        assertEquals("yes", only(kept).get(DecisionSummary.IN_EFFECT));
+        assertTrue(undone.text().contains("of 1 accepted, 0 still in effect and 1 undone or"
+                + " changed since."), undone.text());
+        assertEquals("no", only(undone).get(DecisionSummary.IN_EFFECT));
+    }
+
+    /** What the person writes on the axiom later, or the model's name on it, changes nothing. */
+    @Test
+    void annotationsOnTheAxiomDoNotMatter() throws IOException {
+        List<OWLOntologyChange> changes = accepted("2026-12-05-100000-ollama", DEFINITION);
+        OWLAxiom written = changes.get(changes.size() - 1).getAxiom();
+        assertEquals(1, written.getAnnotations().size(), "dcterms:contributor names the model");
+        OWLAxiom annotatedLater = written.getAnnotatedAxiom(Collections.singleton(
+                factory.getOWLAnnotation(factory.getRDFSComment(),
+                        factory.getOWLLiteral("Checked by the curator."))));
+        pizza.getOWLOntologyManager().removeAxiom(pizza, written);
+        pizza.getOWLOntologyManager().addAxiom(pizza, annotatedLater);
+
+        DecisionSummary summary = DecisionSummary.of(project).checkedAgainst(pizza,
+                "pizza-edit.owl");
+
+        assertEquals(2, annotatedLater.getAnnotations().size());
+        assertEquals("yes", only(summary).get(DecisionSummary.IN_EFFECT));
+        assertTrue(summary.text().contains("of 1 accepted, 1 still in effect."), summary.text());
+    }
+
+    /** A removal is in effect while the axiom stays gone. */
+    @Test
+    void aRemovalPutBackIsNoLongerInEffect() throws IOException {
+        OWLAxiom disjoint = factory.getOWLDisjointClassesAxiom(
+                factory.getOWLClass(MiniPizza.iri("VegetarianTopping")),
+                factory.getOWLClass(MiniPizza.iri("MeatTopping")));
+        accepted("2026-12-05-100000-ollama", "action: remove-axiom\naxiom: "
+                + AssistantRendering.render(pizza, disjoint));
+        assertFalse(pizza.containsAxiom(disjoint));
+
+        DecisionSummary removed = DecisionSummary.of(project).checkedAgainst(pizza,
+                "pizza-edit.owl");
+        pizza.getOWLOntologyManager().addAxiom(pizza, disjoint);
+        DecisionSummary putBack = DecisionSummary.of(project).checkedAgainst(pizza,
+                "pizza-edit.owl");
+
+        assertEquals("yes", only(removed).get(DecisionSummary.IN_EFFECT));
+        assertEquals("no", only(putBack).get(DecisionSummary.IN_EFFECT));
+        assertTrue(putBack.text().contains("0 still in effect and 1 undone or changed since."),
+                putBack.text());
+    }
+
+    /** An ontology without an IRI: named by its file, or said to have neither. */
+    @Test
+    void anAnonymousOntologyIsCheckedAndNamed() throws IOException, OWLOntologyCreationException {
+        accepted("2026-12-05-100000-ollama", DEFINITION);
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology anonymous = manager.createOntology();
+        manager.addAxioms(anonymous, pizza.getAxioms());
+        assertFalse(anonymous.getOntologyID().getOntologyIRI().isPresent());
+        String unsaved = DecisionSummary.nameOf(anonymous);
+        manager.setOntologyDocumentIRI(anonymous, IRI.create(new File(dir, "pizza-edit.owl")));
+
+        DecisionSummary summary = DecisionSummary.of(project).checkedAgainst(anonymous,
+                DecisionSummary.nameOf(anonymous));
+
+        assertEquals("no IRI, not saved", unsaved);
+        assertEquals("pizza-edit.owl", DecisionSummary.nameOf(anonymous));
+        assertEquals("http://example.org/mini-pizza", DecisionSummary.nameOf(pizza),
+                "read from a stream, not a file: its IRI");
+        assertEquals("yes", only(summary).get(DecisionSummary.IN_EFFECT));
+        assertTrue(summary.text().contains("the ontology open now (pizza-edit.owl)"),
+                summary.text());
+    }
+
+    /** Only what was accepted is checked; a hand-edited row that records no axioms is said. */
+    @Test
+    void onlyAcceptedRowsWithAxiomsAreChecked() throws IOException {
+        Map<String, String> noAxioms = row(QWEN, "Set the definition", "accepted");
+        Map<String, String> rejected = row(QWEN, "Add a synonym", "rejected");
+        rejected.put("adds", "AnnotationAssertion(<" + MiniPizza.iri("VegetarianPizza") + ">)");
+        saved(ProjectFolder.ConversationSharing.PRIVATE, "a", Arrays.asList(noAxioms, rejected));
+
+        DecisionSummary summary = DecisionSummary.of(project).checkedAgainst(pizza, "x.owl");
+        List<Map<String, String>> copied = DecisionTable.read(summary.tsv());
+
+        assertEquals("", copied.get(0).get(DecisionSummary.IN_EFFECT));
+        assertEquals("", copied.get(1).get(DecisionSummary.IN_EFFECT));
+        assertTrue(summary.text().contains("of 1 accepted, 0 still in effect; 1 records no"
+                + " axioms to check."), summary.text());
+    }
+
+    /** Not checked - no ontology open - the column is there and empty, for a script's sake. */
+    @Test
+    void uncheckedTheColumnIsThereAndEmpty() throws IOException {
+        accepted("2026-12-05-100000-ollama", DEFINITION);
+
+        DecisionSummary summary = DecisionSummary.of(project);
+
+        assertEquals("", only(summary).get(DecisionSummary.IN_EFFECT));
+        assertTrue(DecisionTable.read(summary.tsv()).get(0).containsKey(DecisionSummary.IN_EFFECT));
+        assertFalse(summary.text().contains("still in effect"), summary.text());
     }
 }

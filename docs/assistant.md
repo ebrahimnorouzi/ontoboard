@@ -151,6 +151,12 @@ before 1.158.0 as not counted, and a table it could read only in part, with why.
 copies every row of every table counted, each with its file and whether it is released, for a
 spreadsheet.
 
+It also checks each accepted change against the ontology open now and its imports. A change is
+still in effect while every axiom it added is there and none it removed is, whatever annotations
+they carry now; otherwise it was undone or changed since. The copy's `in effect now` column says
+yes or no for each accepted row. Protégé does not tell OntoBoard what **Edit > Undo** took back,
+so this is the ontology's answer when the tab opens; **Refresh** asks again.
+
 ## Asking
 
 - **The term's lines.** Each label, definition and axiom of the selected term has a ✦ button:

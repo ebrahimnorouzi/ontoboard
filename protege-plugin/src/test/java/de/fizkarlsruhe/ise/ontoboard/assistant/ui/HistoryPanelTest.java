@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
 import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionSummary;
 import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionTable;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
@@ -19,6 +20,9 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLOntology;
 
 /** The History tab: this project's saved conversations, newest first, read-only. */
 class HistoryPanelTest {
@@ -108,6 +112,40 @@ class HistoryPanelTest {
         assertEquals("2026-12-05-110000-ollama.tsv", rows.get(0).get("file"));
         assertEquals("rejected", rows.get(0).get("decision"));
         assertEquals("2026-12-05-100000-ollama.tsv", rows.get(1).get("file"));
+    }
+
+    /** C7, N7 (1.158.0): the accepted changes checked against the ontology the view has open. */
+    @Test
+    void theSummaryIsCheckedAgainstTheOntologyOpenNow() throws Exception {
+        ProjectFolder project = ProjectFolder.of(new File(dir, "pizza-edit.owl"));
+        OWLOntology pizza = MiniPizza.load();
+        OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+        OWLAxiom cheese = factory.getOWLSubClassOfAxiom(
+                factory.getOWLClass(MiniPizza.iri("CheeseTopping")),
+                factory.getOWLClass(MiniPizza.iri("VegetarianTopping")));
+        assertTrue(pizza.containsAxiom(cheese));
+        File conversations = new File(project.getDirectory(), "conversations");
+        conversations.mkdirs();
+        Files.write(new File(conversations, "2026-12-05-100000-ollama.md").toPath(),
+                "# conversation".getBytes(StandardCharsets.UTF_8));
+        java.util.Map<String, String> row = new java.util.LinkedHashMap<String, String>();
+        row.put("turn", "1");
+        row.put("model", "ollama qwen2.5:7b");
+        row.put("kind", "Add an axiom");
+        row.put("decision", "accepted");
+        row.put("adds", DecisionTable.render(cheese));
+        Files.write(new File(conversations, "2026-12-05-100000-ollama.tsv").toPath(),
+                DecisionTable.text(Arrays.asList(row)).getBytes(StandardCharsets.UTF_8));
+
+        String shown = onEdt(() -> {
+            HistoryPanel panel = new HistoryPanel(() -> project, () -> pizza);
+            panel.reload();
+            return panel.shownText();
+        });
+
+        assertTrue(shown.contains("Checked against the ontology open now"
+                + " (http://example.org/mini-pizza)"), shown);
+        assertTrue(shown.contains("of 1 accepted, 1 still in effect."), shown);
     }
 
     /** A conversation kept private and its table with one decision. */
