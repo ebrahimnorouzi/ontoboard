@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.odk;
 import de.fizkarlsruhe.ise.ontoboard.robot.ImportProvenance;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,11 +81,22 @@ public final class ImportsOverview {
         private final int wordedDifferently;
         private final List<TermLine> terms;
         private final IRI ontologyIri;
+        private final boolean ownComponent;
 
         /** One import's numbers; the window's tests make them as the window shows them. */
         public Row(String name, String method, int chosen, int broughtAlong, int axioms,
                 String source, String repository, String version, Map<String, Integer> sharedWith,
                 int wordedDifferently, List<TermLine> terms, IRI ontologyIri) {
+            this(name, method, chosen, broughtAlong, axioms, source, repository, version,
+                    sharedWith, wordedDifferently, terms, ontologyIri, false);
+        }
+
+        /** The same, for one of the project's own components when {@code ownComponent}. */
+        public Row(String name, String method, int chosen, int broughtAlong, int axioms,
+                String source, String repository, String version, Map<String, Integer> sharedWith,
+                int wordedDifferently, List<TermLine> terms, IRI ontologyIri,
+                boolean ownComponent) {
+            this.ownComponent = ownComponent;
             this.name = name;
             this.method = method;
             this.chosen = chosen;
@@ -108,7 +120,10 @@ public final class ImportsOverview {
             return name;
         }
 
-        /** "BOT", "filter", "minimal", "mirror", "custom", "pattern library", "imported whole". */
+        /**
+         * "BOT", "filter", "minimal", "mirror", "custom", "pattern library", "imported whole", or
+         * "component" for one of the project's own.
+         */
         public String method() {
             return method;
         }
@@ -156,6 +171,14 @@ public final class ImportsOverview {
         /** Its terms, for a click on it to list. */
         public List<TermLine> terms() {
             return terms;
+        }
+
+        /**
+         * Whether it is one of the project's own components (N1.3, 1.158.0): it shares nothing,
+         * for the overlaps are between the imports from elsewhere.
+         */
+        public boolean isOwnComponent() {
+            return ownComponent;
         }
 
         @Override
@@ -219,18 +242,37 @@ public final class ImportsOverview {
      */
     public static ImportsOverview of(List<ImportedTerms.Source> sources,
             List<ImportProducts.Product> declared, String configYaml) {
+        // N1.3 (1.158.0): the overlaps are between the imports from elsewhere. PMDco's 206 pairs
+        // were mostly its own components using what its modules bring; a module's terms still
+        // name them, in Also in.
+        List<ImportedTerms.Source> elsewhere = new ArrayList<ImportedTerms.Source>();
+        Map<String, ImportedTerms.Source> named = new HashMap<String, ImportedTerms.Source>();
+        for (ImportedTerms.Source source : sources) {
+            if (!source.isOwnComponent()) {
+                elsewhere.add(source);
+                if (!named.containsKey(source.getName())) {
+                    named.put(source.getName(), source);
+                }
+            }
+        }
         List<Row> rows = new ArrayList<Row>();
         for (ImportedTerms.Source source : sources) {
             Map<String, Integer> sharedWith = new LinkedHashMap<String, Integer>();
             int wordedDifferently = 0;
-            for (ImportedTerms.Term term : source.getTerms()) {
+            for (ImportedTerms.Term term : source.isOwnComponent()
+                    ? Collections.<ImportedTerms.Term>emptyList() : source.getTerms()) {
+                boolean worded = false;
                 for (String other : term.getAlsoIn()) {
+                    ImportedTerms.Source them = named.get(other);
+                    if (them == null) {
+                        continue;
+                    }
                     Integer before = sharedWith.get(other);
                     sharedWith.put(other, before == null ? 1 : before + 1);
+                    worded = worded
+                            || ImportedTerms.wordedDifferently(source, them, term.getIri());
                 }
-                if (!term.getAlsoIn().isEmpty() && term.isSaidDifferently()) {
-                    wordedDifferently++;
-                }
+                wordedDifferently += worded ? 1 : 0;
             }
             OWLOntology module = source.getOntology();
             int chosen = source.getModule() == null ? 0 : source.countChosen();
@@ -246,9 +288,10 @@ public final class ImportsOverview {
                     source.getRepository() == null ? "" : source.getRepository(),
                     versionOf(module), sharedWith, wordedDifferently, lines,
                     module == null || !module.getOntologyID().getOntologyIRI().isPresent() ? null
-                            : module.getOntologyID().getOntologyIRI().get()));
+                            : module.getOntologyID().getOntologyIRI().get(),
+                    source.isOwnComponent()));
         }
-        return new ImportsOverview(rows, overlapsOf(sources));
+        return new ImportsOverview(rows, overlapsOf(elsewhere));
     }
 
     /** An overview of rows and overlaps already counted: for the window's tests. */
@@ -262,7 +305,7 @@ public final class ImportsOverview {
             return "pattern library";
         }
         if (source.getModule() == null) {
-            return "imported whole";
+            return source.isOwnComponent() ? "component" : "imported whole";
         }
         ImportProducts.Product product = ImportProducts.named(declared, source.getName());
         if (product == null) {
@@ -301,7 +344,8 @@ public final class ImportsOverview {
                 for (ImportedTerms.Term term : one.getTerms()) {
                     if (term.getAlsoIn().contains(other.getName())) {
                         shared++;
-                        worded += term.isSaidDifferently() ? 1 : 0;
+                        worded += ImportedTerms.wordedDifferently(one, other, term.getIri())
+                                ? 1 : 0;
                     }
                 }
                 if (shared > 0) {
@@ -317,7 +361,10 @@ public final class ImportsOverview {
         return rows;
     }
 
-    /** Each pair of imports that bring the same terms. */
+    /**
+     * Each pair of imports from elsewhere that bring the same terms. The project's own components
+     * are in no pair (N1.3, 1.158.0).
+     */
     public List<Overlap> overlaps() {
         return overlaps;
     }

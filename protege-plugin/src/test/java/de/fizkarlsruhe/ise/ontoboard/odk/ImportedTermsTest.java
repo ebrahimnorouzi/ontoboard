@@ -369,9 +369,42 @@ class ImportedTermsTest {
     private static final String SKOS_DEFINITION = "http://www.w3.org/2004/02/skos/core#definition";
     private static final String BFO = "http://purl.obolibrary.org/obo/BFO_";
 
+    /**
+     * N1.3 (1.158.0): a file under the project's src/ontology/components/ - where ODK keeps every
+     * component - is the project's own component, not an import from elsewhere. PMDco's
+     * pmdco-qualities.owl uses 30 of the terms its BFO module brings, and Imports graph drew the
+     * two as imports that overlap. A file elsewhere stays an import, as before; and what a
+     * component uses is still named in the module's Also in.
+     */
+    @Test
+    void aFileUnderComponentsIsTheProjectsOwnComponent() throws Exception {
+        importWhole(new File(root, "src/ontology/components"), "qualities",
+                "<http://example.org/pizza#Crust> a owl:Class ; rdfs:label \"crust\" ;\n"
+                        + "    rdfs:subClassOf <" + UPPER + "object> .\n");
+
+        List<ImportedTerms.Source> sources = ImportedTerms.of(edit, root,
+                new File(root, "src/ontology"));
+
+        assertTrue(named(sources, "qualities").isOwnComponent());
+        assertFalse(named(sources, "upper").isOwnComponent(), "a module");
+        assertFalse(named(sources, "units").isOwnComponent(),
+                "a file outside components/ stays an import");
+        assertEquals(Arrays.asList("qualities"),
+                term(named(sources, "upper"), "object").getAlsoIn(),
+                "what a component uses is still named in the module's Also in");
+        assertFalse(named(ImportedTerms.of(edit, null, null), "qualities").isOwnComponent(),
+                "without a project there are no components");
+    }
+
     /** Imports a Turtle file whole, under the name its ontology IRI ends with. */
     private void importWhole(String name, String turtle) throws Exception {
-        File file = new File(root, name + ".ttl");
+        importWhole(root, name, turtle);
+    }
+
+    /** The same, from a file in {@code folder}. */
+    private void importWhole(File folder, String name, String turtle) throws Exception {
+        assertTrue(folder.isDirectory() || folder.mkdirs(), folder.toString());
+        File file = new File(folder, name + ".ttl");
         Files.write(file.toPath(), ("@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
                 + "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
                 + "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n"
