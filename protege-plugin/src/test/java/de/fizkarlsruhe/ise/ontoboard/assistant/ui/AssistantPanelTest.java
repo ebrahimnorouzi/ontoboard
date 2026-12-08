@@ -939,6 +939,108 @@ class AssistantPanelTest {
         assertTrue(said.contains("Select a term"), said);
     }
 
+    private static javax.swing.JTextArea area(AssistantPanel panel, String name) throws Exception {
+        java.lang.reflect.Field kept = AssistantPanel.class.getDeclaredField(name);
+        kept.setAccessible(true);
+        return (javax.swing.JTextArea) kept.get(panel);
+    }
+
+    private AssistantPanel panelFor(AssistantSession session) throws Exception {
+        return onEdt(() -> {
+            AssistantPanel built = new AssistantPanel(new TestHost());
+            built.showSession(session);
+            return built;
+        });
+    }
+
+    /**
+     * N12 (1.158.0): a result's question is sent as Send sends what is typed, and what the person
+     * had typed stays in the box.
+     */
+    @Test
+    void aQuestionAskedIsSentAndWhatWasTypedStays() throws Exception {
+        AssistantSession session = session(Arrays.asList("Because."));
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            input.setText("my own draft");
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertEquals(1, session.turns().size());
+        assertEquals("Explain this result.", session.turns().get(0).getMessage());
+        assertEquals("my own draft", onEdt(input::getText));
+    }
+
+    /** With no model set up, the question waits in the box, and the column says what is missing. */
+    @Test
+    void aQuestionAskedWithNoModelWaitsInTheBox() throws Exception {
+        AssistantSession session = session(Collections.<String>emptyList());
+        session.setConnection(null, "");
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            input.setText("my own draft");
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertTrue(session.turns().isEmpty());
+        assertEquals("my own draft\nExplain this result.", onEdt(input::getText),
+                "after what was typed, which is kept");
+        String said = onEdt(area(panel, "notice")::getText);
+        assertTrue(said.contains("Set up a model in the Settings tab first."), said);
+    }
+
+    /** While an answer is coming, the question waits in the box, and the column says so. */
+    @Test
+    void aQuestionAskedWhileAnAnswerIsComingWaitsInTheBox() throws Exception {
+        List<Runnable> queued = new ArrayList<Runnable>();
+        AssistantSession session = session(Arrays.asList("Because."), queued::add);
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            session.send("first");
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertEquals(1, session.turns().size(), "only the first");
+        assertEquals("Explain this result.", onEdt(input::getText));
+        String said = onEdt(area(panel, "notice")::getText);
+        assertTrue(said.contains("An answer is still coming"), said);
+    }
+
+    /**
+     * Taken by the session, which asks the reasoner about a problem chip again first: sent once
+     * the reasoner has answered, so not left in the box to be sent twice.
+     */
+    @Test
+    void aQuestionWaitingForTheReasonerIsNotLeftInTheBox() throws Exception {
+        AssistantSession session = session(Arrays.asList("Because."));
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                .newFactory(), "HermiT");
+        session.addContext(ContextItem.problem("Why the ontology is inconsistent", "OLD WHY"));
+        session.ontologyChanged();
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+
+        onEdt(() -> {
+            panel.ask("Explain this result.");
+            return null;
+        });
+
+        assertTrue(session.isBusy(), "it waits for the reasoner");
+        assertEquals(1, queued.size());
+        assertEquals("", onEdt(input::getText));
+    }
+
     private List<ContextItem> chips(int count) {
         String[] names = {"CheeseTopping", "VegetarianTopping", "Pizza", "NamedPizza",
             "MeatTopping", "hasTopping", "Margherita", "Topping", "hasBase", "PizzaBase",

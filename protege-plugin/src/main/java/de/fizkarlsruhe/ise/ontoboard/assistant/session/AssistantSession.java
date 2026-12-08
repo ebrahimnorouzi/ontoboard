@@ -266,7 +266,9 @@ public final class AssistantSession {
 
     /**
      * Adds a chip. A reasoner problem with the same title replaces the one there (review #1):
-     * explaining again after a fix must send the new justification, not keep the old one.
+     * explaining again after a fix must send the new justification, not keep the old one. So
+     * does a result: "Result: Build failed" asked about after the next build is that build's
+     * (N12, 1.158.0).
      */
     public void addContext(ContextItem item) {
         if (item != null && item.getKind() == ContextItem.Kind.PROBLEM) {
@@ -274,6 +276,9 @@ public final class AssistantSession {
             added.add(item);
             explainedAt.remove(item);
             explainedAt.put(item, version);
+        } else if (item != null && item.getKind() == ContextItem.Kind.RESULT) {
+            added.remove(item);
+            added.add(item);
         } else if (item != null && !added.contains(item)) {
             added.add(item);
         }
@@ -328,6 +333,11 @@ public final class AssistantSession {
                             + " asked again first, and this is left out if the problem is gone.\n"
                             + item.getText()
                     : item.getText();
+        }
+        if (item.getKind() == ContextItem.Kind.RESULT) {
+            // What happened then, as it was made: never rendered again, nor kept in the cache,
+            // which a later result of the same name would find there (N12, 1.158.0).
+            return item.getText();
         }
         String text = rendered.get(item);
         if (text == null) {

@@ -590,6 +590,35 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         return true;
     }
 
+    /**
+     * Asks this question as Send asks what is typed (N12, 1.158.0), leaving what is typed in the
+     * box as it is. Where it cannot be sent - no model set up, an answer still coming, a cloud
+     * host not allowed - it waits in the box after what is there, and the column says why.
+     */
+    public void ask(String question) {
+        if (session == null || question == null || question.trim().isEmpty()) {
+            return;
+        }
+        boolean wasBusy = session.isBusy();
+        int before = session.turns().size();
+        if (!wasBusy) {
+            showNotice(null);
+            session.send(question);
+        }
+        // Taken: sent, or waiting while the reasoner looks at a problem chip again first.
+        if (session.turns().size() > before || !wasBusy && session.isBusy()) {
+            return;
+        }
+        String typed = input.getText().replaceAll("\\s+$", "");
+        input.setText(typed.isEmpty() ? question : typed + "\n" + question);
+        if (wasBusy) {
+            showNotice("An answer is still coming: the question waits in the box. Send it when"
+                    + " the answer has finished.");
+        }
+        input.setCaretPosition(input.getDocument().getLength());
+        input.requestFocusInWindow();
+    }
+
     private void showNotice(String message) {
         boolean shown = message != null && !message.trim().isEmpty();
         notice.setText(shown ? message : "");

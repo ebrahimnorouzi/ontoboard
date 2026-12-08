@@ -239,6 +239,30 @@ class DecisionTableTest {
         assertEquals("", rows.get(1).get("edited"), "shown with the new name; nobody edited it");
     }
 
+    /**
+     * N12 (1.158.0): the chips the question was sent with, one per line, after the question - so
+     * a change proposed from a result names it.
+     */
+    @Test
+    void theContextTheQuestionWasSentWithIsRecorded() {
+        String reply = block("action: set\nsubject: vegetarian pizza\nproperty: definition\n"
+                + "value: A pizza whose toppings are all vegetarian.");
+        Turn turn = new Turn("Explain this result.", Arrays.asList("Result: Build failed",
+                "vegetarian pizza"), "Ollama", "ollama qwen2.5:7b");
+        turn.append(reply);
+        turn.finish(new Reply(reply, 1840, 96, "stop", 4200));
+        turn.setProposals(new ProposalValidator(pizza).validateAll(ProposalBlock.parse(reply)));
+
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(turn), proposal -> null);
+
+        assertEquals(DecisionTable.COLUMNS.indexOf("question") + 1,
+                DecisionTable.COLUMNS.indexOf("context"), DecisionTable.COLUMNS.toString());
+        assertEquals(DecisionTable.COLUMNS, new ArrayList<String>(rows.get(0).keySet()));
+        assertEquals("Result: Build failed\nvegetarian pizza", rows.get(0).get("context"));
+        assertEquals("vegetarian pizza", DecisionTable.rows(Arrays.asList(answered(QUESTION,
+                REPLY)), p -> null).get(0).get("context"));
+    }
+
     /** Turns are numbered from 1 as the Markdown numbers them, and a turn without cards has no row. */
     @Test
     void rowsAreNumberedByTheirTurn() {

@@ -6,9 +6,9 @@ import org.semanticweb.owlapi.model.IRI;
 /**
  * One chip above the chat (spec D3): something the next call will tell the model about.
  *
- * <p>A recipe, not a snapshot - except for a reasoner problem, whose text was computed when the
- * person asked for it. A term is rendered again at every send, so an edit made between two
- * questions is what the second question is about.
+ * <p>A recipe, not a snapshot - except for a reasoner problem and a result, whose text was
+ * computed when the person asked for it. A term is rendered again at every send, so an edit made
+ * between two questions is what the second question is about.
  */
 public final class ContextItem {
 
@@ -21,7 +21,12 @@ public final class ContextItem {
         /** Every axiom of the ontology, one per line. */
         WHOLE_ONTOLOGY,
         /** A reasoner problem and its justifications, computed when asked for. */
-        PROBLEM
+        PROBLEM,
+        /**
+         * An OntoBoard result as its dialog showed it, made when the person asked about it
+         * (N12, 1.158.0): what happened then, so never asked about again.
+         */
+        RESULT
     }
 
     private final Kind kind;
@@ -71,6 +76,14 @@ public final class ContextItem {
         return new ContextItem(Kind.PROBLEM, null, false, title, text, subject);
     }
 
+    /**
+     * A result handed to the assistant (N12, 1.158.0): "Result: Build failed" and what its dialog
+     * showed, already capped and with keys taken out - see {@code menu.ResultContext}.
+     */
+    public static ContextItem result(String title, String text) {
+        return new ContextItem(Kind.RESULT, null, false, title, text);
+    }
+
     public Kind getKind() {
         return kind;
     }
@@ -84,12 +97,15 @@ public final class ContextItem {
         return followsSelection;
     }
 
-    /** A problem's title; empty for the other kinds, whose title depends on the ontology. */
+    /**
+     * A problem's or a result's title; empty for the other kinds, whose title depends on the
+     * ontology.
+     */
     public String getTitle() {
         return title;
     }
 
-    /** A problem's text; empty for the other kinds. */
+    /** A problem's or a result's text; empty for the other kinds. */
     public String getText() {
         return text;
     }

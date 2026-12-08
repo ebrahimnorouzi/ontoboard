@@ -229,6 +229,13 @@ public class AssistantView extends AbstractOWLViewComponent {
             public boolean askAboutSelected() {
                 return AssistantView.this.askAboutSelected();
             }
+
+            @Override
+            public void explain(List<ContextItem> items, String question) {
+                // Later on the event thread: a column placed for the question registers before
+                // it shows its session (N12, 1.158.0).
+                SwingUtilities.invokeLater(() -> AssistantView.this.explain(items, question));
+            }
         });
         showCurrent();
     }
@@ -468,6 +475,29 @@ public class AssistantView extends AbstractOWLViewComponent {
             return true;
         }
         return panel.askAboutSelected();
+    }
+
+    /**
+     * A result handed to the assistant (N12, 1.158.0): the chat in front, the result's chips
+     * added and its question asked as Send asks what is typed. Before a model is set up, the
+     * column's first card says how, and the question waits in the box.
+     */
+    void explain(List<ContextItem> items, String question) {
+        if (tabs == null || panel == null) {
+            return;
+        }
+        tabs.setSelectedIndex(0);
+        if (shown == null || shown != current()) {
+            showCurrent();
+        }
+        if (shown == null) {
+            panel.onNotice("Open an ontology first.");
+            return;
+        }
+        for (ContextItem item : items) {
+            shown.addContext(item);
+        }
+        panel.ask(question);
     }
 
     private void showCurrent() {

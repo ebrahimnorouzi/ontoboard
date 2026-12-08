@@ -136,8 +136,9 @@ time and tokens, and what you did with each suggestion. The **History** tab list
 saved conversations; **Save…** writes the one you see to a file of your choice.
 
 Beside each conversation, a table of the same name ending in `.tsv` keeps its decisions, one row
-per suggestion: the turn and when it was asked, the model, your question, the kind of change (*Set
-the definition*, *Add an axiom*, …), the term, the old and new value or axiom, the model's reason,
+per suggestion: the turn and when it was asked, the model, your question and the chips it was sent
+with (*Result: Build failed* for a question about a result), the kind of change (*Set the
+definition*, *Add an axiom*, …), the term, the old and new value or axiom, the model's reason,
 the reasoner's verdict, what you did and when, how many changes **Accept all** accepted with it
 (empty for one accepted on its own), what you changed before deciding ("renamed from 'thin
 base'"), and the axioms the change adds and removes. It goes

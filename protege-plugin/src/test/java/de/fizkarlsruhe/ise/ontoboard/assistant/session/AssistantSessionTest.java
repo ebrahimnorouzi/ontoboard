@@ -611,6 +611,42 @@ class AssistantSessionTest {
         assertFalse(client.asked.getSystem().contains("OLD WHY"), client.asked.getSystem());
     }
 
+    /**
+     * N12 (1.158.0): a result says what happened then. A change to the logic leaves it as it was,
+     * and the reasoner is never asked about it; asked about again, a later result of the same
+     * name is what is sent, not the first.
+     */
+    @Test
+    void aResultIsSentAsItWasAndALaterOneOfTheSameNameReplacesIt() {
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(hermit, "HermiT");
+        session.addContext(ContextItem.result("Result: Build failed", "FIRST RUN: 3 terms"
+                + " have no definition."));
+        String before = session.preview("What next?").getRequest().getSystem();
+        clash("clashOld");
+        session.ontologyChanged();
+        String after = session.preview("What next?").getRequest().getSystem();
+
+        session.addContext(ContextItem.result("Result: Build failed", "SECOND RUN: 1 term has"
+                + " no definition."));
+        session.send("What next?");
+
+        assertTrue(before.contains("FIRST RUN"), before);
+        assertTrue(after.contains("FIRST RUN"), after);
+        assertFalse(after.contains("asked again first"), after);
+        assertTrue(queued.isEmpty(), "the reasoner was asked about a result");
+        assertEquals(1, client.calls);
+        String system = client.asked.getSystem();
+        assertTrue(system.contains("SECOND RUN"), system);
+        assertFalse(system.contains("FIRST RUN"), system);
+        int results = 0;
+        for (ContextItem item : session.context()) {
+            results += item.getKind() == ContextItem.Kind.RESULT ? 1 : 0;
+        }
+        assertEquals(1, results, session.context().toString());
+    }
+
     /** Review #4: consent was given to one host; another host is asked about again. */
     @Test
     void aSecondCloudHostIsAskedAgain() {

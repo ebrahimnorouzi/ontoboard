@@ -33,16 +33,17 @@ import org.semanticweb.owlapi.util.SimpleRenderer;
 public final class DecisionTable {
 
     /**
-     * The columns, in the order they are written. {@code together} is how many changes were
-     * accepted with this one as one change, by Accept all (N9, 1.158.0); empty for one accepted
-     * on its own. {@code edited} is what the person changed before deciding - "renamed from 'thin
-     * base'" for a new term renamed on the board (N11) - empty for nothing. {@code adds} and
-     * {@code removes} hold the axioms the change adds and removes, one per line, as
-     * {@link #render} writes them.
+     * The columns, in the order they are written. {@code context} names the chips the question
+     * was sent with, one per line - "Result: Build failed" for a question about a result (N12,
+     * 1.158.0). {@code together} is how many changes were accepted with this one as one change,
+     * by Accept all (N9, 1.158.0); empty for one accepted on its own. {@code edited} is what the
+     * person changed before deciding - "renamed from 'thin base'" for a new term renamed on the
+     * board (N11) - empty for nothing. {@code adds} and {@code removes} hold the axioms the change
+     * adds and removes, one per line, as {@link #render} writes them.
      */
     public static final List<String> COLUMNS = Collections.unmodifiableList(Arrays.asList(
-            "turn", "asked", "model", "question", "kind", "term", "iri", "was", "now", "why",
-            "reasoner", "problem", "decision", "decided", "together", "edited", "adds",
+            "turn", "asked", "model", "question", "context", "kind", "term", "iri", "was", "now",
+            "why", "reasoner", "problem", "decision", "decided", "together", "edited", "adds",
             "removes"));
 
     private DecisionTable() {
@@ -67,6 +68,7 @@ public final class DecisionTable {
                 row.put("model", turn.getModel() == null || turn.getModel().isEmpty()
                         ? nonNull(turn.getConnectionName()) : turn.getModel());
                 row.put("question", turn.getMessage().trim());
+                row.put("context", context(turn));
                 row.put("kind", proposal.kind());
                 row.put("term", nonNull(proposal.getSubject()));
                 row.put("iri", proposal.getSubjectIri() == null ? ""
@@ -300,5 +302,14 @@ public final class DecisionTable {
 
     private static String nonNull(String text) {
         return text == null ? "" : text;
+    }
+
+    /** The titles of the chips the question was sent with, one per line (N12). */
+    private static String context(Turn turn) {
+        List<String> titles = new ArrayList<String>();
+        for (String title : turn.getContextTitles()) {
+            titles.add(nonNull(title).replaceAll("[\\r\\n]+", " ").trim());
+        }
+        return String.join("\n", titles);
     }
 }
