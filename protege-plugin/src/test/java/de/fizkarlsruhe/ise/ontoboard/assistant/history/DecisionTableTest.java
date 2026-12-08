@@ -149,6 +149,47 @@ class DecisionTableTest {
     }
 
     /**
+     * The 1.158.0 review: a spreadsheet calculates what starts with =, +, - or @, whoever wrote it.
+     * A model's "=HYPERLINK(...)" would have become a link in the opened table, and a question
+     * written as a list, "- thin base", an error. Such a value is kept as text by an apostrophe
+     * before it, and read back as it was.
+     */
+    @Test
+    void aValueASpreadsheetWouldCalculateIsWrittenAsText() throws IOException {
+        List<String> values = Arrays.asList("=HYPERLINK(\"https://example.org\",\"see\")",
+                "- thin base\n- deep pan base", "+1", "@SUM(A1)", " =1+1", "\t=1+1", "'=1+1", "''-1",
+                "'thin base' SubClassOf Pizza", "a = b", "'", "");
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        for (String value : values) {
+            Map<String, String> row = new LinkedHashMap<String, String>();
+            row.put("turn", "1");
+            row.put("question", value);
+            rows.add(row);
+        }
+
+        String text = DecisionTable.text(Arrays.asList("turn", "question"), rows);
+
+        assertEquals("turn\tquestion\n"
+                + "1\t\"'=HYPERLINK(\"\"https://example.org\"\",\"\"see\"\")\"\n"
+                + "1\t\"'- thin base\n- deep pan base\"\n"
+                + "1\t'+1\n"
+                + "1\t'@SUM(A1)\n"
+                + "1\t' =1+1\n"
+                + "1\t\"'\t=1+1\"\n"
+                + "1\t''=1+1\n"
+                + "1\t'''-1\n"
+                + "1\t'thin base' SubClassOf Pizza\n"
+                + "1\ta = b\n"
+                + "1\t'\n"
+                + "1\t\n", text);
+        List<String> back = new ArrayList<String>();
+        for (Map<String, String> row : DecisionTable.read(text)) {
+            back.add(row.get("question"));
+        }
+        assertEquals(values, back);
+    }
+
+    /**
      * C1 (1.158.0): a new class's row says what it adds - its declaration, its label and its
      * parent - under the IRI the card has: provisional until it is accepted.
      */

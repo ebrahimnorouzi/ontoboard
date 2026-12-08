@@ -27,8 +27,9 @@ import org.semanticweb.owlapi.util.SimpleRenderer;
  *
  * <p>Tab-separated in UTF-8, its first row naming the columns. A value holding a tab, a line break
  * or a double quote is put in double quotes, a quote inside doubled, as spreadsheets and pandas
- * read it. A table is read back by its columns' names, so one with columns this version does not
- * know, or in another order, reads the same.
+ * read it. One a spreadsheet would calculate has an apostrophe before it ({@link #startsAFormula}),
+ * taken off again here. A table is read back by its columns' names, so one with columns this version
+ * does not know, or in another order, reads the same.
  */
 public final class DecisionTable {
 
@@ -155,7 +156,9 @@ public final class DecisionTable {
                 row.put(column, "");
             }
             for (int c = 0; c < header.size() && c < values.size(); c++) {
-                row.put(header.get(c), values.get(c));
+                String value = values.get(c);
+                row.put(header.get(c), value.startsWith("'") && startsAFormula(value)
+                        ? value.substring(1) : value);
             }
             rows.add(row);
         }
@@ -227,12 +230,29 @@ public final class DecisionTable {
         return records;
     }
 
+    /**
+     * Whether a spreadsheet would calculate the value rather than show it: apostrophes and white
+     * space aside, it starts with =, +, - or @. The values are a model's words and the person's, and
+     * "=HYPERLINK(...)" became a link in the opened table (1.158.0's review). One that starts so
+     * after apostrophes of its own gets one more, so that each reads back as it was.
+     */
+    private static boolean startsAFormula(String value) {
+        int at = 0;
+        while (at < value.length() && value.charAt(at) == '\'') {
+            at++;
+        }
+        while (at < value.length() && Character.isWhitespace(value.charAt(at))) {
+            at++;
+        }
+        return at < value.length() && "=+-@".indexOf(value.charAt(at)) >= 0;
+    }
+
     private static void line(StringBuilder out, List<String> values) {
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
                 out.append('\t');
             }
-            String value = values.get(i);
+            String value = startsAFormula(values.get(i)) ? "'" + values.get(i) : values.get(i);
             if (value.indexOf('\t') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0
                     || value.indexOf('"') >= 0) {
                 out.append('"').append(value.replace("\"", "\"\"")).append('"');

@@ -143,8 +143,9 @@ the reasoner's verdict, what you did and when, how many changes **Accept all** a
 (empty for one accepted on its own), what you changed before deciding ("renamed from 'thin
 base'"), and the axioms the change adds and removes. It goes
 where its conversation goes, kept private or released, and opens in a spreadsheet: tab-separated,
-UTF-8, a value with a tab, a line break or a quote in double quotes. A conversation saved before
-1.158.0 has no table.
+UTF-8, a value with a tab, a line break or a quote in double quotes. A value starting with `=`, `+`,
+`-` or `@` has an apostrophe before it, so that no spreadsheet calculates what a model wrote. A
+conversation saved before 1.158.0 has no table.
 
 History's first entry, **All conversations: the decisions**, sums the tables up when the tab
 opens: how many conversations were counted (your own kept private, and everyone's released), how
@@ -210,17 +211,18 @@ accept it: the same answer's other suggestions may use its name - "Add the class
 pizza base" beside an axiom about thin bases - but no later answer knows it, and nothing is written
 under a provisional name. Any other name not in the ontology is reported, never declared. A
 suggestion that cannot be applied as written - an unknown or ambiguous term, a new term whose name
-the ontology already has, an axiom that matches nothing, a value from an import, a value changed
-since - shows the reason and no Accept.
+the ontology already has, two new classes each under the other, an axiom that matches nothing, a
+value from an import, a value changed since - shows the reason and no Accept.
 
 Accept gives a new class or relation its identifier as **New subclass…** and **Create relation**
 on the board do: in an ODK project a number from your ID range, after you claim one if the project
-has only ODK's placeholder ranges; elsewhere one made from its name. It gets the board's
-provenance where the project keeps it, and the answer's other suggestions then use the new
-identifier. A suggestion that uses a new term waits for it: its Accept asks you to accept the new
-term first. Rejecting a new term, or sending it back with **Revise…**, leaves the suggestions that
-need it nothing to apply, and each says why. If the identifier made from a name is one a term of
-the ontology already has, the card says so, and **Revise…** can ask for another name.
+has only ODK's placeholder ranges; elsewhere one made from its name. Its name becomes its English
+label. It gets the board's provenance where the project keeps it, and the answer's other
+suggestions then use the new identifier. A suggestion that uses a new term waits for it: its Accept
+asks you to accept the new term first. Rejecting a new term, or sending it back with **Revise…**,
+leaves the suggestions that need it nothing to apply, and each says why. If the identifier made
+from a name is one a term of the ontology already has, the card says so, and **Revise…** can ask
+for another name.
 
 An answer with two or more open suggestions has a bar above its cards. **Accept all** applies
 every open one as one change, so one **Edit > Undo** takes all of it back: each is checked once
