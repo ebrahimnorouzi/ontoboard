@@ -3,6 +3,10 @@
 The defects fixed in each release, newest first. Each release's notes on
 [the releases page](https://github.com/ebrahimnorouzi/ontoboard/releases) say more.
 
+## 1.159.0
+
+- After *Arrange*, the board's status line was cut, and "The 61 terms inside frames stay where they are" showed only in its tooltip: *Hierarchical* and *Circle* looked as if they did nothing.
+
 ## 1.158.0
 
 - *History* kept Protégé from answering while it looked for a project's releases, and its table stayed empty until the last of them was read.
