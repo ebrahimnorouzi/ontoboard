@@ -246,6 +246,118 @@ public class CauseOfAnEmptyClassTest {
                 + " only the last change.", whyReasoningFails());
     }
 
+    // ---------- what emptied the class (1.159.0, N4) ----------
+
+    private static final String PIZZA = "http://example.org/pizza#";
+
+    /**
+     * The axioms of a justification are named, so the one that emptied the class is among them
+     * (1.159.0, N4). Only the class's own parents were tried: each of chili pepper topping's two
+     * parents mends it alone, so the build named those two and never the change accepted a moment
+     * before - spicy topping under meat topping, where meat and vegetable toppings are disjoint.
+     */
+    @Test
+    void theAxiomThatEmptiedTheClassIsNamed() {
+        OWLClass chili = named(own, PIZZA + "chili", "chili pepper topping");
+        OWLClass vegetable = named(own, PIZZA + "vegetable", "vegetable topping");
+        OWLClass spicy = named(own, PIZZA + "spicy", "spicy topping");
+        OWLClass meat = named(own, PIZZA + "meat", "meat topping");
+        manager.addAxiom(own, df.getOWLSubClassOfAxiom(chili, vegetable));
+        manager.addAxiom(own, df.getOWLSubClassOfAxiom(chili, spicy));
+        manager.addAxiom(own, df.getOWLDisjointClassesAxiom(meat, vegetable));
+        // The change accepted a moment before the build.
+        manager.addAxiom(own, df.getOWLSubClassOfAxiom(spicy, meat));
+
+        assertEquals("chili pepper topping can have no members. What makes it so, together:"
+                + " chili pepper topping is a kind of spicy topping; chili pepper topping is a kind"
+                + " of vegetable topping; spicy topping is a kind of meat topping; meat topping and"
+                + " vegetable topping are disjoint. Take out the one that is wrong: right-click it"
+                + " on the board and choose Delete axiom from ontology…; Edit > Undo takes back"
+                + " only the last change.", whyReasoningFails());
+    }
+
+    /** A disjointness is said as the board draws it, between two classes or more (N4). */
+    @Test
+    void aDisjointnessIsSaidInBoardWords() {
+        OWLClass vegetable = named(own, PIZZA + "vegetable", "vegetable topping");
+        OWLClass meat = named(own, PIZZA + "meat", "meat topping");
+        OWLClass fish = named(own, PIZZA + "fish", "fish topping");
+
+        assertEquals("meat topping and vegetable topping are disjoint", RobotTransform.inBoardWords(
+                own, df.getOWLDisjointClassesAxiom(vegetable, meat)));
+        assertEquals("fish topping, meat topping and vegetable topping are disjoint",
+                RobotTransform.inBoardWords(own,
+                        df.getOWLDisjointClassesAxiom(vegetable, meat, fish)));
+    }
+
+    /** A domain, a range and an equivalence of named terms are said in board words too (N4). */
+    @Test
+    void aDomainARangeAndAnEquivalenceAreSaidInBoardWords() {
+        OWLClass boiled = named(own, EGG + "boiled", "boiled egg");
+        OWLClass cooked = named(own, EGG + "cooked", "cooked egg");
+
+        assertEquals("the domain of has specified output is planned process",
+                RobotTransform.inBoardWords(own, df.getOWLObjectPropertyDomainAxiom(output,
+                        process)));
+        assertEquals("the range of has specified input is object", RobotTransform.inBoardWords(
+                own, df.getOWLObjectPropertyRangeAxiom(input, object)));
+        assertEquals("boiled egg and cooked egg are the same class", RobotTransform.inBoardWords(
+                own, df.getOWLEquivalentClassesAxiom(cooked, boiled)));
+    }
+
+    /**
+     * A kind the board does not draw is said as the assistant writes it, rather than the whole
+     * cause being dropped (N4's ruling): the explanation gave up at the first axiom it could not
+     * say, so a justification with one such axiom named nothing at all.
+     */
+    @Test
+    void aKindTheBoardDoesNotDrawIsSaidAsTheAssistantWritesIt() {
+        OWLAxiom functional = df.getOWLFunctionalObjectPropertyAxiom(output);
+
+        assertEquals(de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering.render(
+                own, functional), RobotTransform.inBoardWords(own, functional));
+    }
+
+    /**
+     * A justification the deadline cut short names no cause (N4), as a search of the class's own
+     * parents cut short names none: an axiom kept only because the search stopped is not part of
+     * the reason.
+     */
+    @Test
+    void aJustificationTheDeadlineCutShortNamesNoCause() {
+        OWLClass boiled = wrongWayRound();
+        Map<String, OWLClass> empty = new TreeMap<String, OWLClass>(String.CASE_INSENSITIVE_ORDER);
+        empty.put("boiled egg", boiled);
+        assertTrue(String.valueOf(RobotTransform.causeOf(own, own, empty,
+                Reasoners.Choice.ELK.newFactory())).startsWith(" What makes it so, together: "),
+                "given the time, both causes are named");
+
+        long deadline = System.nanoTime() + 1_000_000_000L;
+        AtomicInteger made = new AtomicInteger();
+        // Its two own parents are tried with reasoners 1 and 2; the justification's begin at 3.
+        String said = RobotTransform.causeOf(own, own, empty,
+                slowFrom(Reasoners.Choice.ELK.newFactory(), 3, deadline, made), deadline);
+
+        assertNull(said, "an answer cut short");
+        assertTrue(made.get() >= 3, "cut short in the justification, not before: " + made);
+    }
+
+    /** A failure while the justification is sought costs the cause, not the diagnosis (N4). */
+    @Test
+    void aReasonerFailingWhileTheJustificationIsSoughtCostsOnlyTheCause() {
+        OWLClass boiled = wrongWayRound();
+        Set<OWLAxiom> before = new HashSet<OWLAxiom>(own.getAxioms());
+
+        // Reasoner 1 names the empty classes, 2 and 3 try its own parents, 4 is the
+        // justification's first.
+        String said = RobotTransform.whyItFailed(own, own,
+                new IncoherentTBoxException(Collections.singleton(boiled)),
+                failing(Reasoners.Choice.ELK.newFactory(), "isSatisfiable", 4, 4));
+
+        assertEquals("boiled egg can have no members." + USUAL_FOR_ONE, said);
+        assertEquals(before, new HashSet<OWLAxiom>(own.getAxioms()), "every axiom is as it was");
+    }
+
     // ---------- reasoners that misbehave on purpose ----------
 
     /**
@@ -285,6 +397,24 @@ public class CauseOfAnEmptyClassTest {
                 (factory, asked, args) -> {
                     while (asked.getName().startsWith("create") && System.nanoTime() <= deadline) {
                         Thread.sleep(10);
+                    }
+                    return call(real, asked, args);
+                });
+    }
+
+    /**
+     * A reasoner factory whose reasoners, counted in {@code made} from 1 as they are asked for, are
+     * made only after {@code deadline} from the {@code from}-th on.
+     */
+    private static OWLReasonerFactory slowFrom(final OWLReasonerFactory real, final int from,
+            final long deadline, final AtomicInteger made) {
+        return (OWLReasonerFactory) Proxy.newProxyInstance(
+                OWLReasonerFactory.class.getClassLoader(), new Class<?>[] {OWLReasonerFactory.class},
+                (factory, asked, args) -> {
+                    if (asked.getName().startsWith("create") && made.incrementAndGet() >= from) {
+                        while (System.nanoTime() <= deadline) {
+                            Thread.sleep(10);
+                        }
                     }
                     return call(real, asked, args);
                 });
