@@ -6,9 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.model.IRI;
@@ -96,6 +102,104 @@ class AssistantSessionsTest {
 
         AssistantSessions.unregister(kit, board);
         assertNull(AssistantSessions.boardOf(kit));
+    }
+
+    /** A board that writes down what it is asked to draw, and how often to take it off. */
+    private static final class Drawing implements AssistantSessions.Board {
+        final List<BoardProposal> previews = new ArrayList<BoardProposal>();
+        int ended;
+
+        @Override
+        public void preview(BoardProposal proposal) {
+            previews.add(proposal);
+        }
+
+        @Override
+        public void endPreview() {
+            ended++;
+        }
+    }
+
+    /** The session's decisions, none of which this test makes. */
+    private static final BoardPreviews.Decisions NO_DECISIONS = new BoardPreviews.Decisions() {
+        @Override
+        public void accept(Proposal proposal) {
+        }
+
+        @Override
+        public String acceptAll(Turn turn) {
+            return null;
+        }
+
+        @Override
+        public void rejectAll(Turn turn) {
+        }
+
+        @Override
+        public void reject(Proposal proposal) {
+        }
+
+        @Override
+        public String rename(Proposal proposal, String name) {
+            return null;
+        }
+
+        @Override
+        public boolean revise(Proposal proposal, String request) {
+            return false;
+        }
+    };
+
+    /**
+     * Task 15 minor 8 (N6, 1.159.0): a second board opened in the window takes the answer drawn on
+     * the first, which is told to take it off; closed again, the first is the window's board and
+     * draws it again. The first kept its dashed boxes and bar, no longer updated, and closing the
+     * second left the window without a board while the first was open.
+     */
+    @Test
+    void aBoardOpenedOverAnotherTakesTheAnswerFromIt() {
+        Object kit = new Object();
+        BoardPreviews previews =
+                new BoardPreviews(() -> AssistantSessions.boardOf(kit), NO_DECISIONS);
+        AssistantSessions.Column column = new AssistantSessions.Column() {
+            @Override
+            public void showSettings() {
+            }
+
+            @Override
+            public boolean askAboutSelected() {
+                return false;
+            }
+
+            @Override
+            public void explain(List<ContextItem> items, String question) {
+            }
+
+            @Override
+            public void boardsChanged() {
+                previews.boardsChanged();
+            }
+        };
+        AssistantSessions.register(kit, column);
+        Drawing first = new Drawing();
+        Drawing second = new Drawing();
+        AssistantSessions.register(kit, first);
+        Turn turn = new Turn("bases", Collections.<String>emptyList(), "test");
+        turn.setProposals(new ProposalValidator(MiniPizza.load()).validateAll(ProposalBlock.parse(
+                "```ontoboard-proposal\naction: add-class\nsubject: thin base\nparent: Pizza\n```\n")));
+        assertNull(previews.show(turn));
+        assertEquals(1, first.previews.size());
+
+        AssistantSessions.register(kit, second);
+        assertEquals(1, first.ended, "the first board takes it off");
+        assertEquals(1, second.previews.size(), "the second draws it");
+        assertSame(first.previews.get(0), second.previews.get(0), "the same answer");
+
+        AssistantSessions.unregister(kit, second);
+        assertSame(first, AssistantSessions.boardOf(kit), "the first is the window's board again");
+        assertEquals(2, first.previews.size(), "and draws the answer again");
+        AssistantSessions.unregister(kit, first);
+        AssistantSessions.unregister(kit);
     }
 
     /** A column that writes down what it is asked, as "[chips]|question". */

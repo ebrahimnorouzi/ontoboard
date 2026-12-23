@@ -246,6 +246,25 @@ public class AssistantView extends AbstractOWLViewComponent {
                 return container instanceof java.awt.Component && SwingUtilities.isDescendingFrom(
                         AssistantView.this, (java.awt.Component) container);
             }
+
+            @Override
+            public void boardsChanged() {
+                // A board of the window opened or closed (N6, 1.159.0): an answer drawn moves to
+                // the window's board, one that came before any board opened is drawn on it, and
+                // the bars offer Show on the board while there is a board. Later on the event
+                // thread: a board registers while it is being built.
+                SwingUtilities.invokeLater(() -> {
+                    for (de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board
+                            : new java.util.ArrayList<
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews>(
+                                            previews.values())) {
+                        board.boardsChanged();
+                    }
+                    if (panel != null) {
+                        panel.boardsChanged();
+                    }
+                });
+            }
         };
         AssistantSessions.register(getOWLEditorKit(), column);
         showCurrent();

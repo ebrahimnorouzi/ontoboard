@@ -420,6 +420,17 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         refresh();
     }
 
+    /**
+     * A board of the window opened or closed (N6, 1.159.0): whether an answer's bar offers "Show
+     * on the board" follows. It was decided at the bar's last refresh: no button once a board
+     * opened, and one answering "No board is open in this window." once it closed.
+     */
+    public void boardsChanged() {
+        for (AnswerBar bar : conversation.bars()) {
+            bar.refresh();
+        }
+    }
+
     /** The selected term, its lines, the context and the size: everything that follows it. */
     public void refresh() {
         title.setText(host.termTitle());

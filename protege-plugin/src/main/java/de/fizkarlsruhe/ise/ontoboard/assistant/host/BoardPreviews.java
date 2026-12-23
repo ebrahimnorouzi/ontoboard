@@ -44,6 +44,13 @@ public final class BoardPreviews implements SessionListener {
     private final Decisions decisions;
     private Turn shown;
     private BoardProposal proposal;
+    /** The board the answer shown was last drawn on; null with none (N6, 1.159.0). */
+    private AssistantSessions.Board drawnOn;
+    /**
+     * The newest answer with changes a board draws that came while no board was open (N6,
+     * 1.159.0): drawn once one opens. It was drawn only on its bar's Show on the board.
+     */
+    private Turn waiting;
     /** Whether a change accepted from the board is being applied: what the session says is why. */
     private boolean accepting;
     /** The first notice heard while {@link #accepting}. */
@@ -106,6 +113,8 @@ public final class BoardPreviews implements SessionListener {
                 return decisions.revise(card, request);
             }
         });
+        waiting = null;
+        drawnOn = on;
         on.preview(proposal);
         return null;
     }
@@ -166,6 +175,8 @@ public final class BoardPreviews implements SessionListener {
         BoardProposal drawn = proposal;
         shown = null;
         proposal = null;
+        waiting = null;
+        drawnOn = null;
         AssistantSessions.Board on = board.get();
         if (on != null && drawn != null && !drawn.isHidden()) {
             on.endPreview();
@@ -184,11 +195,49 @@ public final class BoardPreviews implements SessionListener {
         }
     }
 
-    /** The newest answer, drawn when it has changes the board can draw and a board is open. */
+    /**
+     * The newest answer, drawn when it has changes the board can draw and a board is open; with
+     * none open, once one opens (N6, 1.159.0).
+     */
     @Override
     public void onProposals(Turn turn, List<Proposal> proposals) {
-        if (board.get() != null && !open(turn, true).isEmpty()) {
+        if (open(turn, true).isEmpty()) {
+            return;
+        }
+        if (board.get() != null) {
             show(turn);
+        } else {
+            waiting = turn;
+        }
+    }
+
+    /**
+     * A board of the window opened or closed (N6, 1.159.0): the answer drawn moves to the window's
+     * board now - the one opened last, or the one before it once that closes - unless the person
+     * hid it; an answer that came while no board was open is drawn on the board that opened.
+     */
+    public void boardsChanged() {
+        AssistantSessions.Board on = board.get();
+        if (on == null) {
+            drawnOn = null;
+            return;
+        }
+        if (on == drawnOn) {
+            return;
+        }
+        Turn turn = shown;
+        BoardProposal drawn = proposal;
+        if (turn != null && drawn != null) {
+            if (!drawn.isHidden() && !open(turn, true).isEmpty()) {
+                drawnOn = on;
+                on.preview(drawn);
+            }
+            return;
+        }
+        Turn came = waiting;
+        waiting = null;
+        if (came != null && !open(came, true).isEmpty()) {
+            show(came);
         }
     }
 
@@ -213,8 +262,10 @@ public final class BoardPreviews implements SessionListener {
             return;
         }
         if (noneOpen) {
+            drawnOn = null;
             on.endPreview();
         } else {
+            drawnOn = on;
             on.preview(drawn);
         }
     }

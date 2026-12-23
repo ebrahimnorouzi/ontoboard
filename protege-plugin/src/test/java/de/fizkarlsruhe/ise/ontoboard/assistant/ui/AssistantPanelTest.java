@@ -673,7 +673,8 @@ class AssistantPanelTest {
 
     /** A host whose window has a board, or not, and that records what is shown on it. */
     private final class BoardHost extends TestHost {
-        final boolean board;
+        /** Whether the window has a board: a board opened or closed changes it. */
+        boolean board;
         final List<String> shownOnBoard = new ArrayList<String>();
         String refusal;
 
@@ -734,6 +735,48 @@ class AssistantPanelTest {
         });
 
         assertEquals(Arrays.asList("no button", "[Bases.]", "says why"), seen);
+    }
+
+    /**
+     * N6 (1.159.0): "Show on the board" follows a board opened after the answer came, and goes
+     * with the board closed; the column is told. It was decided at the bar's last refresh: no
+     * button once the board opened, and a button answering "No board is open" once it closed.
+     */
+    @Test
+    void showOnTheBoardFollowsABoardOpenedAfterTheAnswer() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: thin base\n"
+                + "parent: Pizza\n```\n```ontoboard-proposal\naction: add-axiom\naxiom: Margherita"
+                + " SubClassOf hasTopping some MeatTopping\n```";
+
+        List<String> seen = onEdt(() -> {
+            BoardHost host = new BoardHost(false);
+            AssistantPanel panel = new AssistantPanel(host);
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Bases.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            List<String> found = new ArrayList<String>();
+            found.add(showOnTheBoard(conversation));
+            host.board = true;
+            panel.boardsChanged();
+            found.add(showOnTheBoard(conversation));
+            host.board = false;
+            panel.boardsChanged();
+            found.add(showOnTheBoard(conversation));
+            return found;
+        });
+
+        assertEquals(Arrays.asList("no button", "Show on the board", "no button"), seen);
+    }
+
+    /** The bar's "Show on the board", if it is shown. */
+    private static String showOnTheBoard(ConversationPanel conversation) {
+        for (AbstractButton button : buttons(conversation)) {
+            if ("Show on the board".equals(button.getText()) && shown(button, conversation)) {
+                return button.getText();
+            }
+        }
+        return "no button";
     }
 
     /** 1.139.0 review M6: "Write as OWL…" while an answer was coming dropped the sentence. */

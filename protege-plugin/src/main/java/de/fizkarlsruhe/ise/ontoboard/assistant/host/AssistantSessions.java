@@ -21,7 +21,8 @@ import org.semanticweb.owlapi.model.IRI;
  * <p>A window can have an Assistant column in two tabs (F7, N6, 1.159.0): each registers, the last
  * placed is the window's, a question goes to the one brought forward to show it, and closing one
  * leaves the other. Closing either took both away, and a result's question went to the one placed
- * last, wherever it was.
+ * last, wherever it was. Boards are kept the same way, the last opened the window's; a board
+ * opening or closing is told to the columns, which draw the answer on the window's board (N6).
  */
 public final class AssistantSessions {
 
@@ -111,6 +112,13 @@ public final class AssistantSessions {
         /** Whether the column is placed inside {@code container}, a tab of the window. */
         default boolean isIn(Object container) {
             return false;
+        }
+
+        /**
+         * A board of the window opened or closed (N6, 1.159.0): the window's board may be another
+         * one now, or none.
+         */
+        default void boardsChanged() {
         }
     }
 
@@ -250,35 +258,63 @@ public final class AssistantSessions {
         void endPreview();
     }
 
-    private static final Map<Object, Board> BOARDS =
-            Collections.synchronizedMap(new WeakHashMap<Object, Board>());
+    /** By window, its boards in the order they were opened: the last is the window's (N6). */
+    private static final Map<Object, List<Board>> BOARDS =
+            Collections.synchronizedMap(new WeakHashMap<Object, List<Board>>());
 
     /**
-     * Registers the window's board, for the column to draw an answer's changes on (N10, 1.158.0).
-     * The last one opened is the window's board.
+     * Registers a board of the window, for the column to draw an answer's changes on (N10,
+     * 1.158.0). The last one opened is the window's board (N6, 1.159.0): the board it replaces is
+     * told to take off what it draws, and the window's columns are told, so that this one draws it.
+     * The board replaced kept the answer's dashed boxes and bar, no longer updated.
      */
     public static void register(Object editorKit, Board board) {
-        if (editorKit != null && board != null) {
-            BOARDS.put(editorKit, board);
+        if (editorKit == null || board == null) {
+            return;
+        }
+        Board replaced = last(BOARDS, editorKit);
+        placed(BOARDS, editorKit, board);
+        if (replaced != null && replaced != board) {
+            replaced.endPreview();
+        }
+        boardsChanged(editorKit);
+    }
+
+    /** The window's board - the one opened last - or null where none is open (N10). */
+    public static Board boardOf(Object editorKit) {
+        return last(BOARDS, editorKit);
+    }
+
+    /**
+     * Forgets a board of the window (N10): the one opened before it is the window's board again,
+     * and the window's columns are told (N6, 1.159.0). Closing the board opened last left the
+     * window with none while another was open. The column's going, {@link #unregister(Object)},
+     * leaves the boards.
+     */
+    public static void unregister(Object editorKit, Board board) {
+        if (editorKit == null || board == null) {
+            return;
+        }
+        boolean registered;
+        synchronized (BOARDS) {
+            List<Board> placed = BOARDS.get(editorKit);
+            registered = placed != null && placed.contains(board);
+        }
+        if (registered) {
+            gone(BOARDS, editorKit, board);
+            boardsChanged(editorKit);
         }
     }
 
-    /** The window's board, or null where none is open (N10). */
-    public static Board boardOf(Object editorKit) {
-        return editorKit == null ? null : BOARDS.get(editorKit);
-    }
-
-    /**
-     * Forgets the window's board, if it is still this one: a board closed after another opened
-     * leaves that one (N10). The column's going, {@link #unregister(Object)}, leaves the board.
-     */
-    public static void unregister(Object editorKit, Board board) {
-        if (editorKit != null && board != null) {
-            synchronized (BOARDS) {
-                if (BOARDS.get(editorKit) == board) {
-                    BOARDS.remove(editorKit);
-                }
-            }
+    /** Tells the window's columns that a board opened or closed (N6, 1.159.0). */
+    private static void boardsChanged(Object editorKit) {
+        List<Column> told;
+        synchronized (COLUMNS) {
+            List<Column> placed = COLUMNS.get(editorKit);
+            told = placed == null ? Collections.<Column>emptyList() : new ArrayList<Column>(placed);
+        }
+        for (Column column : told) {
+            column.boardsChanged();
         }
     }
 
