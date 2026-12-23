@@ -4,6 +4,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.semanticweb.owlapi.model.IRI;
 
@@ -43,6 +44,8 @@ public final class ContextItem {
     private final List<ReuseCandidates.Candidate> candidates;
     /** A "Project state" chip's steps (1.159.0, C6); none for every other chip. */
     private final List<ProposedStep> steps;
+    /** A "Rows of a sheet" chip's rows, each by what identified it when read (E1); else none. */
+    private final Map<String, Object> rowsRead;
 
     private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
             IRI subject) {
@@ -58,6 +61,14 @@ public final class ContextItem {
 
     private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
             IRI subject, List<ReuseCandidates.Candidate> candidates, List<ProposedStep> steps) {
+        this(kind, iri, followsSelection, title, text, subject, candidates, steps,
+                Collections.<String, Object>emptyMap());
+    }
+
+    private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
+            IRI subject, List<ReuseCandidates.Candidate> candidates, List<ProposedStep> steps,
+            Map<String, Object> rowsRead) {
+        this.rowsRead = rowsRead;
         this.steps = steps;
         this.candidates = candidates;
         this.kind = kind;
@@ -112,6 +123,26 @@ public final class ContextItem {
      */
     public static ContextItem result(String title, String text) {
         return new ContextItem(Kind.RESULT, null, false, title, text);
+    }
+
+    /**
+     * A result that read rows of a sheet (E1, 1.159.0): "Rows of a sheet", carrying what
+     * identified each row it read, so that a card changes that row wherever it is by then.
+     *
+     * @param rowsRead by {@code SheetChange.rowKey}
+     */
+    public static ContextItem result(String title, String text, Map<String, Object> rowsRead) {
+        return new ContextItem(Kind.RESULT, null, false, title, text, null,
+                Collections.<ReuseCandidates.Candidate>emptyList(),
+                Collections.<ProposedStep>emptyList(),
+                rowsRead == null ? Collections.<String, Object>emptyMap()
+                        : Collections.unmodifiableMap(
+                                new java.util.LinkedHashMap<String, Object>(rowsRead)));
+    }
+
+    /** The rows a "Rows of a sheet" chip read, by sheet and row; none for any other chip. */
+    public Map<String, Object> getRowsRead() {
+        return rowsRead;
     }
 
     /**

@@ -19,9 +19,12 @@ public final class SheetChange {
     private final String was;
     private final String value;
     private final Map<String, String> cells;
+    /** What identified the row when the assistant read it (E1, 1.159.0); null when nothing did. */
+    private final Object rowRead;
 
     private SheetChange(String sheet, int row, String heading, String was, String value,
-            Map<String, String> cells) {
+            Map<String, String> cells, Object rowRead) {
+        this.rowRead = rowRead;
         this.sheet = sheet;
         this.row = row;
         this.heading = heading;
@@ -34,14 +37,14 @@ public final class SheetChange {
     public static SheetChange set(String sheet, int row, String heading, String was,
             String value) {
         return new SheetChange(sheet, row, heading, was == null ? "" : was,
-                value == null ? "" : value, null);
+                value == null ? "" : value, null, null);
     }
 
     /** A new row at the end of a sheet, with these cells by heading. */
     public static SheetChange addRow(String sheet, Map<String, String> cells) {
         return new SheetChange(sheet, 0, null, null, null, Collections.unmodifiableMap(
                 new LinkedHashMap<String, String>(cells == null
-                        ? Collections.<String, String>emptyMap() : cells)));
+                        ? Collections.<String, String>emptyMap() : cells)), null);
     }
 
     /**
@@ -61,6 +64,36 @@ public final class SheetChange {
                 card.getValueText());
     }
 
+    /** How a chip's rows read are keyed: by sheet and row as the chip numbered it (E1). */
+    public static String rowKey(String sheet, int row) {
+        return sheet + "\n" + row;
+    }
+
+    /**
+     * A sheet card's change, its row as the chip the assistant read identified it (E1, 1.159.0):
+     * a row put in or taken out above it since moves it, and the card follows it.
+     *
+     * @param rowsRead the turn's rows read, by {@link #rowKey}; a row not among them is taken
+     *     by its number, as before
+     */
+    public static SheetChange of(Proposal card, Map<String, Object> rowsRead) {
+        SheetChange change = of(card);
+        if (change.addsARow() || rowsRead == null) {
+            return change;
+        }
+        return change.readAs(rowsRead.get(rowKey(change.getSheet(), change.getRow())));
+    }
+
+    /** The same change, made to the row the assistant read wherever it is now (E1). */
+    public SheetChange readAs(Object rowRead) {
+        return new SheetChange(sheet, row, heading, was, value, cells, rowRead);
+    }
+
+    /** What identified the row when the assistant read it; null when nothing did. */
+    public Object getRowRead() {
+        return rowRead;
+    }
+
     public boolean addsARow() {
         return cells != null;
     }
@@ -69,7 +102,7 @@ public final class SheetChange {
         return sheet;
     }
 
-    /** The row a set changes; 0 for a new row. */
+    /** The row a set changes, as the assistant read it; 0 for a new row. */
     public int getRow() {
         return row;
     }
@@ -101,7 +134,10 @@ public final class SheetChange {
         if (editor == null) {
             return SheetEditing.NONE_OPEN;
         }
-        return addsARow() ? editor.addRow(sheet, cells)
-                : editor.set(sheet, row, heading, was, value);
+        if (addsARow()) {
+            return editor.addRow(sheet, cells);
+        }
+        return rowRead == null ? editor.set(sheet, row, heading, was, value)
+                : editor.applyAll(Collections.singletonList(this));
     }
 }

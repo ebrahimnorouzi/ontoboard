@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.SheetRowsChip;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns;
@@ -135,6 +136,16 @@ final class SheetBookEditing implements SheetEditing {
     }
 
     @Override
+    public Object rowToken(String sheet, int row) {
+        return editor.book().rowIdentity(sheet, row);
+    }
+
+    @Override
+    public int rowNow(String sheet, Object token) {
+        return editor.book().rowNumberOf(sheet, token);
+    }
+
+    @Override
     public String set(String sheet, int row, String heading, String was, String value) {
         return applyAll(Collections.singletonList(SheetChange.set(sheet, row, heading, was,
                 value)));
@@ -196,13 +207,28 @@ final class SheetBookEditing implements SheetEditing {
     }
 
     /** What Undo calls the change. */
-    private static String what(List<SheetChange> changes) {
+    private String what(List<SheetChange> changes) {
         if (changes.size() > 1) {
             return "the assistant's " + changes.size() + " changes";
         }
         SheetChange change = changes.get(0);
         return change.addsARow() ? "the assistant's new row in " + change.getSheet()
-                : "the assistant's change to row " + change.getRow() + " of " + change.getSheet();
+                : "the assistant's change to row " + rowOf(change) + " of " + change.getSheet();
+    }
+
+    /**
+     * The row a set changes now (E1, 1.159.0): where the row the assistant read is, when its chip
+     * identified it; else the row it names. 0 when the row read is no longer there.
+     */
+    private int rowOf(SheetChange change) {
+        return change.getRowRead() == null ? change.getRow()
+                : editor.book().rowNumberOf(change.getSheet(), change.getRowRead());
+    }
+
+    /** " (row 4 when the assistant read it)" for a row moved since; else nothing. */
+    private static String moved(SheetChange change, int row) {
+        return row == change.getRow() ? ""
+                : " (row " + change.getRow() + " when the assistant read it)";
     }
 
     /** One checked change, inside the editor's one change: what it did, or null. */
@@ -210,9 +236,10 @@ final class SheetBookEditing implements SheetEditing {
         String sheet = change.getSheet();
         if (!change.addsARow()) {
             int column = columnOf(sheet, change.getHeading());
-            return book.setCell(sheet, change.getRow(), column, change.getValue())
-                    ? "Changed " + change.getHeading() + " in row " + change.getRow() + " of "
-                            + sheet + " to \"" + change.getValue() + "\"." : null;
+            int row = rowOf(change);
+            return book.setCell(sheet, row, column, change.getValue())
+                    ? "Changed " + change.getHeading() + " in row " + row + " of " + sheet
+                            + moved(change, row) + " to \"" + change.getValue() + "\"." : null;
         }
         int row = book.addRow(sheet);
         if (row == 0) {
@@ -258,6 +285,17 @@ final class SheetBookEditing implements SheetEditing {
         if (sheet == null || book.get(sheet) == null) {
             return noSheet(sheet);
         }
+        if (change.getRowRead() != null) {
+            // E1 (I1): the row the assistant read, wherever a row put in or taken out above it
+            // has moved it; never the row that took its number.
+            int now = rowOf(change);
+            if (now == 0) {
+                return "Row " + row + " of " + sheet + ", as the assistant read it, is no longer "
+                        + "in the sheet: it was deleted, or the sheet was read again from its "
+                        + "file.";
+            }
+            row = now;
+        }
         if (row < SheetBook.FIRST_DATA_ROW) {
             return "Row " + row + " of " + sheet + " is one of its two heading rows, and the "
                     + "assistant changes data rows only.";
@@ -270,12 +308,22 @@ final class SheetBookEditing implements SheetEditing {
         if (column < 1) {
             return sheet + " has no column headed \"" + heading + "\".";
         }
+        if (shared(sheet, heading)) {
+            return sharedRefusal(sheet, heading);
+        }
         if (column == identifierColumn(sheet)) {
             return identifierRefusal(heading);
         }
         String now = book.cell(sheet, row, column);
         String expected = change.getWas();
-        if (!now.equals(expected)) {
+        // E1 (I2): the assistant read the cell as its chip showed it - on one line, trimmed, a
+        // quoted value as a card writes it - and a cell cut there it never read whole.
+        if (!SheetRowsChip.shownWhole(now)) {
+            return heading + " in row " + row + " of " + sheet + " is longer than the "
+                    + SheetRowsChip.CELL + " characters of a cell the assistant is shown, so it "
+                    + "never read it whole: change it in the sheet editor.";
+        }
+        if (!now.equals(expected) && !SheetRowsChip.shownAs(now, expected)) {
             return heading + " in row " + row + " of " + sheet + " now holds \"" + now
                     + "\", not \"" + expected + "\": it changed after the assistant read it.";
         }
@@ -300,6 +348,8 @@ final class SheetBookEditing implements SheetEditing {
             int column = columnOf(sheet, cell.getKey());
             if (column < 1) {
                 unknown.add("\"" + cell.getKey() + "\"");
+            } else if (shared(sheet, cell.getKey())) {
+                return sharedRefusal(sheet, cell.getKey());
             } else if (column == identifierColumn(sheet) && cell.getValue() != null
                     && !cell.getValue().trim().isEmpty()) {
                 return identifierRefusal(cell.getKey());
@@ -309,6 +359,22 @@ final class SheetBookEditing implements SheetEditing {
             return sheet + " has no column headed " + String.join(" or ", unknown) + ".";
         }
         return null;
+    }
+
+    /** Whether two or more columns of the sheet have this heading (E1, M6). */
+    private boolean shared(String sheet, String heading) {
+        int count = 0;
+        for (String each : headings(sheet)) {
+            if (each.trim().equals(heading.trim()) && ++count > 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String sharedRefusal(String sheet, String heading) {
+        return "Two columns of " + sheet + " are headed \"" + heading.trim() + "\", and a card "
+                + "cannot say which it means: change it in the sheet editor.";
     }
 
     private static String identifierRefusal(String heading) {
@@ -340,7 +406,7 @@ final class SheetBookEditing implements SheetEditing {
                 columns.add(column);
             }
         } else {
-            row = change.getRow();
+            row = rowOf(change);
             int column = columnOf(sheet, change.getHeading());
             put(copy.get(row - 1), column, change.getValue());
             columns.add(column);

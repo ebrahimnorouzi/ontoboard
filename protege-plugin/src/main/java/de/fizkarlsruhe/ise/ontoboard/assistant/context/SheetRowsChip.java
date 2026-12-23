@@ -1,6 +1,8 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.context;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.history.KeyRedactor;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns;
 import java.util.ArrayList;
@@ -29,7 +31,7 @@ public final class SheetRowsChip {
     public static final int CAP = 6000;
 
     /** The most of one cell, of one column's line, of one finding. */
-    static final int CELL = 500;
+    public static final int CELL = 500;
 
     /** Room kept for the line that says what was left out. */
     private static final int NOTE = 80;
@@ -37,10 +39,38 @@ public final class SheetRowsChip {
     private SheetRowsChip() {
     }
 
-    /** The chip for these rows of a sheet, with these keys taken out. */
+    /**
+     * The chip for these rows of a sheet, with these keys taken out. It carries what identifies
+     * each row it reads (E1, 1.159.0), so that a card changes that row wherever it is by then.
+     */
     public static ContextItem of(SheetEditing sheets, String sheet, List<Integer> rows,
             Collection<String> keys) {
-        return ContextItem.result("Rows of " + sheet, text(sheets, sheet, rows, keys));
+        Map<String, Object> read = new LinkedHashMap<String, Object>();
+        if (rows != null) {
+            for (Integer row : rows) {
+                Object token = row == null ? null : sheets.rowToken(sheet, row);
+                if (token != null) {
+                    read.put(SheetChange.rowKey(sheet, row), token);
+                }
+            }
+        }
+        return ContextItem.result("Rows of " + sheet, text(sheets, sheet, rows, keys), read);
+    }
+
+    /**
+     * Whether a cell is what the chip showed as {@code was} (E1, I2): on one line, without the
+     * spaces around it, and a value in quotes as a card writes it, without them.
+     */
+    public static boolean shownAs(String cell, String was) {
+        String shown = oneLine(cell);
+        String read = was == null ? "" : was.trim();
+        return shown.equals(read)
+                || ProposalBlock.unquote(shown).equals(ProposalBlock.unquote(read));
+    }
+
+    /** Whether the chip shows a cell whole: a longer one is cut at {@link #CELL} (E1, I2). */
+    public static boolean shownWhole(String cell) {
+        return oneLine(cell).length() <= CELL;
     }
 
     static String text(SheetEditing sheets, String sheet, List<Integer> rows,

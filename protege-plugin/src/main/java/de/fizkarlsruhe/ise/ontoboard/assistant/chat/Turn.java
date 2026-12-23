@@ -160,6 +160,22 @@ public final class Turn {
         return steps;
     }
 
+    /**
+     * The rows of sheets this turn's chips read, each by what identified it then (E1, 1.159.0):
+     * its sheet cards change those rows wherever they are.
+     */
+    private volatile java.util.Map<String, Object> rowsRead =
+            Collections.<String, Object>emptyMap();
+
+    public void setRowsRead(java.util.Map<String, Object> read) {
+        this.rowsRead = read == null ? Collections.<String, Object>emptyMap()
+                : Collections.unmodifiableMap(new java.util.LinkedHashMap<String, Object>(read));
+    }
+
+    public java.util.Map<String, Object> getRowsRead() {
+        return rowsRead;
+    }
+
     public String getMessage() {
         return message;
     }

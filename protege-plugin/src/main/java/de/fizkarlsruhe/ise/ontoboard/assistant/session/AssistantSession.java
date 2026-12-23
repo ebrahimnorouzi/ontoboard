@@ -124,8 +124,15 @@ public final class AssistantSession {
     }
 
     /** The editor's check of sheet cards; null with none open (1.159.0, C5). */
-    private static ProposalValidator.SheetCheck sheetCheck(final SheetEditing editor) {
-        return editor == null ? null : card -> editor.check(SheetChange.of(card));
+    private static ProposalValidator.SheetCheck sheetCheck(final SheetEditing editor,
+            final Turn turn) {
+        return editor == null ? null
+                : card -> editor.check(SheetChange.of(card, rowsRead(turn)));
+    }
+
+    /** The rows a turn's sheet chips read (E1, 1.159.0); none for no turn. */
+    private static Map<String, Object> rowsRead(Turn turn) {
+        return turn == null ? Collections.<String, Object>emptyMap() : turn.getRowsRead();
     }
 
     /**
@@ -139,7 +146,8 @@ public final class AssistantSession {
             offerTheSheetsTab();
             return;
         }
-        String refused = editor.applyAll(Collections.singletonList(SheetChange.of(now)));
+        String refused = editor.applyAll(Collections.singletonList(SheetChange.of(now,
+                rowsRead(turn))));
         if (refused != null) {
             update(turn, now.invalid(refused));
             return;
@@ -161,7 +169,7 @@ public final class AssistantSession {
         }
         List<SheetChange> changes = new ArrayList<SheetChange>();
         for (Proposal card : cards) {
-            SheetChange change = SheetChange.of(card);
+            SheetChange change = SheetChange.of(card, rowsRead(turn));
             // The one that no longer fits says so on its card.
             String refused = editor.check(change);
             if (refused != null) {
@@ -954,6 +962,13 @@ public final class AssistantSession {
             offered.addAll(item.getSteps());
         }
         turn.setSteps(offered);
+        // The rows its sheet chips read, each by what identified it then (E1, 1.159.0): a sheet
+        // card changes the row it read, wherever a row put in or taken out above has moved it.
+        Map<String, Object> rowsRead = new LinkedHashMap<String, Object>();
+        for (ContextItem item : context()) {
+            rowsRead.putAll(item.getRowsRead());
+        }
+        turn.setRowsRead(rowsRead);
         turns.add(turn);
         // Said once: this request carries it.
         foundAgain = null;
@@ -2178,7 +2193,7 @@ public final class AssistantSession {
         List<Proposal> proposals = declined ? new ArrayList<Proposal>()
                 : new ProposalValidator(access.ontology()).withCandidates(turn.getCandidates())
                         .withSteps(turn.getSteps())
-                        .withSheets(sheetCheck(openSheets()))
+                        .withSheets(sheetCheck(openSheets(), turn))
                         .validateAll(ProposalBlock.parse(turn.getReply()));
         turn.setProposals(proposals);
         for (Proposal proposal : proposals) {

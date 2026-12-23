@@ -201,7 +201,7 @@ public final class ProposalBlock {
     }
 
     /** {@code "x"} or {@code `x`} as x, when the marks enclose the whole value and nothing else. */
-    static String unquote(String value) {
+    public static String unquote(String value) {
         String text = value;
         boolean changed = true;
         while (changed && text.length() >= 2) {

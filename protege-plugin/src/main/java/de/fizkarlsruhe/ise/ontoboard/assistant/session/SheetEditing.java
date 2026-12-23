@@ -89,6 +89,22 @@ public interface SheetEditing {
     /** What the last change made did, for the notice after it; empty before the first. */
     String lastChange();
 
+    /**
+     * What identifies a row of a sheet while the editor has it open (E1, 1.159.0): a row moved by
+     * a row put in or taken out above it is still the same row. Null when the editor cannot say.
+     */
+    default Object rowToken(String sheet, int row) {
+        return null;
+    }
+
+    /**
+     * Where the row {@link #rowToken} identified is now, as a spreadsheet numbers rows; 0 when it
+     * is no longer in the sheet - deleted, or the sheet read again from its file.
+     */
+    default int rowNow(String sheet, Object token) {
+        return 0;
+    }
+
     /** A finding of the check: where it is, what is wrong, and the cell it suggests. */
     final class Finding {
 
