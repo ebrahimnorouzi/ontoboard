@@ -417,13 +417,22 @@ class CollabClientTest {
         assertNull(client.getRefusedReason(), "an outage is not a refusal");
     }
 
+    /**
+     * Retried: a second socket is made once the first attempt fails, counted as it is made, before
+     * it connects (1.159.0, R3). On Windows, Java 8 - Protégé 5.5.0's - takes two seconds to report
+     * a refused connection to port 1, where Java 11 takes milliseconds, so waiting for two failed
+     * attempts outlasted the four seconds a wait allows. The failure is told before the retry is
+     * scheduled, so by then it has been told.
+     */
     @Test
     void aServerThatIsNotThereYetIsRetriedRatherThanTreatedAsARefusal() throws Exception {
         // Nothing is listening on this port, so the connection is refused at the TCP level.
         client = clientFor(settingsFor(1, TOKEN));
         client.start();
 
-        waitUntil("a retry to be scheduled", () -> recorder.disconnections.size() >= 2);
+        waitUntil("a second attempt", () -> client.socketsOpened() >= 2);
+        assertFalse(recorder.disconnections.isEmpty(),
+                "the first attempt was told as an outage");
         assertTrue(recorder.refusals.isEmpty(),
                 "a server that is down is an outage, not a refusal: " + recorder.refusals);
     }
