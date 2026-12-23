@@ -516,10 +516,7 @@ public class ImportTermsAction extends OntoBoardAction {
         // starting again.
         while (true) {
             Map<String, String> chosen = ParameterDialog.show(getOWLWorkspace(), "Import terms",
-                    "Extracts a module from another ontology and brings it into this one - what "
-                            + "'robot extract' does, including the import statement and the "
-                            + "catalog entry that make it resolve for everyone else.",
-                    parametersFrom(values, odk));
+                    formText(odk, seededMethod), parametersFrom(values, odk));
             if (chosen == null) {
                 return false;
             }
@@ -544,9 +541,10 @@ public class ImportTermsAction extends OntoBoardAction {
         String individuals = values.get(OPTION_INDIVIDUALS);
         if (odk) {
             // ODK builds the module by its rule for the kind; the extraction here, so that it
-            // works at once, is its SLME method where it has one, BOT otherwise.
+            // works at once, is its SLME method where it has one, BOT otherwise - and a reuse
+            // card's MIREOT, kept as it is (R7, 1.159.0).
             kind = kindByLabel(values.get(OPTION_KIND));
-            method = slmeMethodOf(kind);
+            method = extractionFor(kind, seededMethod);
             extractOptions = TermExtract.Options.defaults().withIndividuals(individuals);
             // N12 (H3, 1.157.0): ODK v1.6.1 reads an import's own annotation_properties only for
             // a special product; for any other the group's list is the one that counts.
@@ -595,6 +593,34 @@ public class ImportTermsAction extends OntoBoardAction {
             }
         }
         return found;
+    }
+
+    /**
+     * The extraction in an ODK project: the kind's SLME method, BOT for any other - and MIREOT
+     * for a reuse card's MIREOT kept as it is (R7, 1.159.0), which ODK has no kind for. A kind
+     * the person chooses in the form is theirs, with its own extraction.
+     */
+    static TermExtract.Method extractionFor(ImportProducts.Kind kind, TermExtract.Method seeded) {
+        if (kind == ImportProducts.Kind.CUSTOM && seeded == TermExtract.Method.MIREOT) {
+            return TermExtract.Method.MIREOT;
+        }
+        return slmeMethodOf(kind);
+    }
+
+    /**
+     * What the form says above its fields; in an ODK project opened by a MIREOT card, also how
+     * that is done there (R7, 1.159.0). ROBOT's form has a Method choice of its own.
+     */
+    static String formText(boolean odk, TermExtract.Method seeded) {
+        String text = "Extracts a module from another ontology and brings it into this one - what "
+                + "'robot extract' does, including the import statement and the "
+                + "catalog entry that make it resolve for everyone else.";
+        if (odk && seeded == TermExtract.Method.MIREOT) {
+            text += " The assistant's card chose MIREOT - the terms and their parents, with their"
+                    + " labels only - which ODK has no kind for: it is cut by MIREOT here and"
+                    + " kept as it is (custom).";
+        }
+        return text;
     }
 
     /** The extraction for a kind: its SLME method, BOT for any other. */
@@ -650,8 +676,9 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /**
-     * The ODK kind a reuse card's method opens the form at (1.159.0, C3): the nearest, and ODK's
-     * default for MIREOT, which ODK has no kind for. The person may choose another there.
+     * The ODK kind a reuse card's method opens the form at (1.159.0, C3): the nearest; for
+     * MIREOT, which ODK has no kind for, the module kept as it is extracted here (R7), cut by
+     * MIREOT - see {@link #extractionFor}. The person may choose another there.
      */
     static ImportProducts.Kind kindFor(TermExtract.Method method) {
         if (method == TermExtract.Method.TOP) {
@@ -662,6 +689,9 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         if (method == TermExtract.Method.SUBSET) {
             return ImportProducts.Kind.ONLY_THESE;
+        }
+        if (method == TermExtract.Method.MIREOT) {
+            return ImportProducts.Kind.CUSTOM;
         }
         return ImportProducts.Kind.MODULE;
     }
