@@ -260,7 +260,14 @@ public final class ConversationLog {
             for (String was : proposal.getReplaced()) {
                 out.append("  - was: ").append(was).append('\n');
             }
-            out.append("  - now: ").append(proposal.getValueText()).append('\n');
+            if (proposal.getAction() == Proposal.Action.ADD_TEST) {
+                // C4 (1.159.0): a test card writes a file; it has no value.
+                if (proposal.getTest().getFile() != null) {
+                    out.append("  - writes: ").append(proposal.getTest().getFile()).append('\n');
+                }
+            } else {
+                out.append("  - now: ").append(proposal.getValueText()).append('\n');
+            }
         }
         if (proposal.getReason() != null && !proposal.getReason().trim().isEmpty()) {
             out.append("  - why: ").append(proposal.getReason().trim()).append('\n');

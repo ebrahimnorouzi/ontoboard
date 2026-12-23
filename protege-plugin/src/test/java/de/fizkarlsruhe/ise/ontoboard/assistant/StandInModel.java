@@ -32,6 +32,9 @@ public final class StandInModel implements ModelClient {
     /** The last request. */
     public ChatRequest asked;
 
+    /** Why the stand-in's answer ends: "end_turn", or "max_tokens", "length", "refusal". */
+    public String stopReason = "end_turn";
+
     /** How many requests were made. */
     public int calls;
 
@@ -72,7 +75,7 @@ public final class StandInModel implements ModelClient {
         if (failure != null) {
             throw failure;
         }
-        return new Reply(text.toString(), 10, 5, "end_turn", 3);
+        return new Reply(text.toString(), 10, 5, stopReason, 3);
     }
 
     @Override

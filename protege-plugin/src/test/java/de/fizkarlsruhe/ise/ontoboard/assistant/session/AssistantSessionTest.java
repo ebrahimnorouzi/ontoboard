@@ -1087,4 +1087,26 @@ class AssistantSessionTest {
                 () -> assertTrue(use != null && "explain-questions".equals(use.getId()),
                         "the task: " + use));
     }
+
+    /**
+     * An answer cut at its length limit is said, and how to give it more (1.159.0, C4's probe:
+     * Claude Opus thinks first, and its thinking counts toward the limit, so 2,048 tokens cut a
+     * long answer mid-sentence and nothing said so). A model that declines is said too.
+     */
+    @Test
+    void aCutOrDeclinedAnswerIsSaid() {
+        client.answers("The first half of a long answer");
+        client.stopReason = "max_tokens";
+        session.send("Explain everything.");
+        String cut = heard.notices.isEmpty() ? "" : heard.notices.get(heard.notices.size() - 1);
+        client.answers("");
+        client.stopReason = "refusal";
+        session.send("Something it will not answer.");
+        String declined = heard.notices.isEmpty() ? ""
+                : heard.notices.get(heard.notices.size() - 1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(cut.contains("cut") && cut.contains("Max answer length"),
+                        "the cut said: " + cut),
+                () -> assertTrue(declined.contains("declined"), "the refusal said: " + declined));
+    }
 }

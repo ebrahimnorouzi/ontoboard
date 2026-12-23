@@ -1776,14 +1776,31 @@ public final class AssistantSession {
         turn.finish(reply);
         busy = false;
         current = null;
-        List<Proposal> proposals = new ProposalValidator(access.ontology())
-                .validateAll(ProposalBlock.parse(turn.getReply()));
+        String stop = reply == null || reply.getStopReason() == null ? ""
+                : reply.getStopReason();
+        // A model that declines offers nothing to accept, whatever it wrote before it stopped.
+        boolean declined = "refusal".equals(stop);
+        List<Proposal> proposals = declined ? new ArrayList<Proposal>()
+                : new ProposalValidator(access.ontology())
+                        .validateAll(ProposalBlock.parse(turn.getReply()));
         turn.setProposals(proposals);
         for (Proposal proposal : proposals) {
             proposalTurns.put(proposal.getId(), turn);
         }
         for (SessionListener listener : listeners) {
             listener.onTurnFinished(turn);
+        }
+        // Said, not left to a sentence that stops mid-way (1.159.0, C4's probe: Claude Opus
+        // thinks first, and its thinking counts toward the limit).
+        if ("max_tokens".equals(stop) || "length".equals(stop)) {
+            notice("The answer was cut at its length limit, " + (connection == null
+                    ? Connection.DEFAULT_MAX_OUTPUT_TOKENS : connection.getMaxOutputTokens())
+                    + " tokens. In Settings, the connection's Max answer length gives it more; a"
+                    + " model that thinks first, as Claude Opus does, spends part of it"
+                    + " thinking.");
+        } else if (declined) {
+            notice("The model declined to answer this request: it stopped with a refusal."
+                    + " Nothing it wrote is offered as a change.");
         }
         if (!proposals.isEmpty()) {
             for (SessionListener listener : listeners) {

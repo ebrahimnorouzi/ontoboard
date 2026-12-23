@@ -312,4 +312,19 @@ class ConversationLogTest {
         String text = read(log);
         assertTrue(text.contains("Task prompt: Suggest a definition, edited (a1b2c3d4)"), text);
     }
+
+    /** A test card's line names the file it writes (1.159.0, C4's probe: "now:" was empty). */
+    @Test
+    void aTestCardIsLoggedWithItsFile() throws IOException {
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+        log.write(Arrays.asList(answered("Write a test.", "```ontoboard-proposal\n"
+                + "action: add-test\nquestion: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\n```")),
+                Collections.<String>emptyList(), proposal -> null);
+        String text = read(log);
+        assertTrue(text.contains(
+                "  - writes: src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq"), text);
+        assertFalse(text.contains("  - now: \n"), "no empty now: " + text);
+    }
 }
