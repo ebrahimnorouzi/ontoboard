@@ -193,6 +193,20 @@ class TaskPromptsTest {
     }
 
     /**
+     * N6 (Claude in a probe): asked again after the project changed, the model began "I need to
+     * correct my last answer. I misread the project state". The state is worked out at each ask:
+     * a different one is a changed project, not an earlier mistake.
+     */
+    @Test
+    void whatNextSaysAChangedStateIsAChangedProjectNotAMistake() {
+        String asked = TaskPrompts.shipped("what-next");
+
+        assertTrue(asked != null && asked.contains("worked out again at each ask"), asked);
+        assertTrue(asked.contains("the project changed in between"), asked);
+        assertTrue(asked.contains("never call an earlier answer a mistake"), asked);
+    }
+
+    /**
      * A sheet's findings (1.159.0, S4) are asked about with their own prompt: what is wrong in
      * each marked cell, why the check marks it, and how to fix it in the sheet.
      */

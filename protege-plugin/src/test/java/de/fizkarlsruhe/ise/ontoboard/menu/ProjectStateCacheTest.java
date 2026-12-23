@@ -78,6 +78,41 @@ class ProjectStateCacheTest {
         assertTrue(!staged.equals(saved), "the edit file");
     }
 
+    /**
+     * N6 (found with Claude in a probe): a test written by Write a test from a question..., the
+     * requirements, or an import module change what the questions and the guide read, with no
+     * edit to the ontology and no commit - so they change the key.
+     */
+    @Test
+    void aTestARequirementOrAnImportWrittenChangesTheKey() throws IOException {
+        File edit = new File(root, "src/ontology/pizza-edit.owl");
+        edit.getParentFile().mkdirs();
+        Files.write(edit.toPath(), "x".getBytes("UTF-8"));
+
+        Object before = ProjectStateCache.keyOf(edit, 7L);
+        File sparql = new File(root, "src/sparql");
+        sparql.mkdirs();
+        File test = new File(sparql, "cq3_which_pizzas_are_spicy.rq");
+        Files.write(test.toPath(), "# Which pizzas are spicy?\n".getBytes("UTF-8"));
+        Object tested = ProjectStateCache.keyOf(edit, 7L);
+        File requirements = new File(root, "docs/xd/requirements.md");
+        requirements.getParentFile().mkdirs();
+        Files.write(requirements.toPath(), "| CQ | Question |\n".getBytes("UTF-8"));
+        Object asked = ProjectStateCache.keyOf(edit, 7L);
+        File imports = new File(root, "src/ontology/imports");
+        imports.mkdirs();
+        Files.write(new File(imports, "bfo_import.owl").toPath(), "<x/>".getBytes("UTF-8"));
+        Object imported = ProjectStateCache.keyOf(edit, 7L);
+        assertTrue(test.setLastModified(test.lastModified() + 5000L));
+        Object rewritten = ProjectStateCache.keyOf(edit, 7L);
+
+        assertTrue(!before.equals(tested), "a test written");
+        assertTrue(!tested.equals(asked), "the requirements");
+        assertTrue(!asked.equals(imported), "an import module");
+        assertTrue(!imported.equals(rewritten), "a test rewritten");
+        assertEquals(rewritten, ProjectStateCache.keyOf(edit, 7L), "nothing more changed");
+    }
+
     /** In a worktree, .git is a file that names the folder git keeps the index in. */
     @Test
     void aWorktreesIndexIsReadWhereItsGitFileSays() throws IOException {

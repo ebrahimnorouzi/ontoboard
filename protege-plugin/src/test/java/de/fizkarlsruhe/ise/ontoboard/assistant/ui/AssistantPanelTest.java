@@ -753,6 +753,34 @@ class AssistantPanelTest {
      * only the changes it applies, and the card says what Accept runs.
      */
     @Test
+    void aStepCardsWordsAreInTheCardsOwnFontNotAQuerys() throws Exception {
+        // N6 (seen in a probe): the step's words came in the monospaced face of a test's query.
+        String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
+                + "reason: The build failed.\n```";
+
+        Object family = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .projectState("The last build failed.", Arrays.asList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep
+                                    .offered("failed-build", "Make the build pass",
+                                            "The last build failed at make test.",
+                                            "de.fizkarlsruhe.ise.ontoboard.menu.BuildAction",
+                                            "Build..."))));
+            panel.showSession(session);
+            session.send("What next?");
+            ProposalCard card = find(panel, ProposalCard.class);
+            javax.swing.text.AttributeSet words = card.changePane().getStyledDocument()
+                    .getCharacterElement(0).getAttributes();
+            return words.isDefined(javax.swing.text.StyleConstants.FontFamily)
+                    ? words.getAttribute(javax.swing.text.StyleConstants.FontFamily) : "the card's";
+        });
+
+        assertEquals("the card's", family);
+    }
+
+    @Test
     void aStepCardIsNotCountedAmongTheChangesAcceptAllApplies() throws Exception {
         String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
                 + "reason: The build failed.\n```\n"
