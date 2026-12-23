@@ -4,9 +4,11 @@ import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.model.OntologyProjection;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.semanticweb.owlapi.model.OWLOntology;
@@ -21,6 +23,15 @@ import org.semanticweb.owlapi.model.parameters.Imports;
 public class CanvasMembership {
 
     private final CanvasLayout layout;
+
+    /**
+     * Where the terms {@link #dropGoneTerms} took off stood, by term, while this board is open (N6,
+     * 1.159.0): given back when one comes back - Edit &gt; Redo of an accepted answer - rather than
+     * a place beside its parent, as if it were new. Redo brought the classes back about 40 px off,
+     * and a board that arranges itself was laid out again around them.
+     */
+    private final Map<String, CanvasLayout.NodeLayout> dropped =
+            new HashMap<String, CanvasLayout.NodeLayout>();
 
     public CanvasMembership(CanvasLayout layout) {
         this.layout = layout;
@@ -101,7 +112,9 @@ public class CanvasMembership {
      * @param broughtAlong what the imports hold only because a term chosen from them needs it, left
      *     off until the ontology itself uses it; asked for such a board only
      * @param atMost how many of the ontology's terms such a board shows
-     * @return whether any joined; never on a board of chosen terms, or on one not filled yet
+     * @return whether any joined that is new to the board; never on a board of chosen terms, or on
+     *     one not filled yet. A term {@link #dropGoneTerms} took off comes back where it stood, and
+     *     is not new (N6, 1.159.0).
      */
     public boolean includeNewTerms(OWLOntology ontology,
             Supplier<? extends Collection<String>> broughtAlong, int atMost) {
@@ -118,6 +131,11 @@ public class CanvasMembership {
                 continue;
             }
             add(iri);
+            CanvasLayout.NodeLayout stood = dropped.remove(iri);
+            if (stood != null) {
+                layout.nodes.put(iri, stood);
+                continue;
+            }
             added = true;
             double[] near = OntologyProjection.besideItsParent(ontology, iri, layout);
             if (near != null) {
@@ -128,6 +146,38 @@ public class CanvasMembership {
             }
         }
         return added;
+    }
+
+    /**
+     * Terms the ontology no longer has, off a board that shows everything: a class taken back with
+     * Edit &gt; Undo, or deleted in Protégé. The view's own until 1.159.0 (N6), where it moved
+     * beside {@link #includeNewTerms}, which brings such a term back to where it stood.
+     *
+     * @return whether any went; never on a board of chosen terms, or on one not filled yet
+     */
+    public boolean dropGoneTerms(OWLOntology ontology) {
+        if (ontology == null || !Boolean.TRUE.equals(layout.showsEverything)
+                || layout.onCanvas.isEmpty()) {
+            return false;
+        }
+        Set<String> declared = OntologyProjection.termIdentifiers(ontology, Imports.INCLUDED);
+        List<String> gone = new ArrayList<String>();
+        for (String iri : asSet()) {
+            if (!declared.contains(iri) && !SchemaGraph.isAnnotationId(iri)
+                    && !CanvasLayout.isDerived(iri)) {
+                gone.add(iri);
+            }
+        }
+        // Not remove, which on this board also remembers a term as hidden: a class taken back with
+        // Undo and brought back with Redo then stayed off the board, found a tester.
+        for (String iri : gone) {
+            layout.onCanvas.remove(iri);
+            CanvasLayout.NodeLayout stood = layout.nodes.remove(iri);
+            if (stood != null) {
+                dropped.put(iri, stood);
+            }
+        }
+        return !gone.isEmpty();
     }
 
     /**

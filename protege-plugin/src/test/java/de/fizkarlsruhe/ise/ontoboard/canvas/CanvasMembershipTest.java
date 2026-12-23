@@ -141,6 +141,44 @@ class CanvasMembershipTest {
         assertTrue(board.contains(relation), "the ontology's own now");
     }
 
+    /**
+     * N6 (1.159.0): Edit &gt; Undo of an accepted answer takes its class off a board that shows
+     * everything; Edit &gt; Redo brings it back where it stood - not beside its parent, about 40
+     * px off, as if new - and the board does not count it as gained, so a board that arranges
+     * itself is not laid out again around it.
+     */
+    @Test
+    void aTermTakenBackAndBroughtBackComesBackToItsPlace() {
+        OWLOntologyManager manager = ontology.getOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLClass robot = factory.getOWLClass(IRI.create(NS + "Robot"));
+        java.util.List<org.semanticweb.owlapi.model.OWLAxiom> made = Arrays.asList(
+                factory.getOWLDeclarationAxiom(robot),
+                factory.getOWLSubClassOfAxiom(robot, factory.getOWLClass(IRI.create(NS + "Agent"))));
+        manager.addAxioms(ontology, new HashSet<org.semanticweb.owlapi.model.OWLAxiom>(made));
+        CanvasLayout layout = new CanvasLayout();
+        layout.showsEverything = Boolean.TRUE;
+        layout.onCanvas.addAll(Arrays.asList(NS + "Agent", NS + "Organization", NS + "Person",
+                NS + "alice", NS + "worksFor", NS + "Robot"));
+        layout.nodes.put(NS + "Agent", new CanvasLayout.NodeLayout(300, 40));
+        layout.nodes.put(NS + "Robot", new CanvasLayout.NodeLayout(300, 420));
+        CanvasMembership board = new CanvasMembership(layout);
+
+        manager.removeAxioms(ontology, new HashSet<org.semanticweb.owlapi.model.OWLAxiom>(made));
+        assertTrue(board.dropGoneTerms(ontology), "Undo takes it off");
+        assertFalse(board.contains(NS + "Robot"));
+
+        manager.addAxioms(ontology, new HashSet<org.semanticweb.owlapi.model.OWLAxiom>(made));
+        boolean gained = board.includeNewTerms(ontology, Collections::emptySet, 100);
+
+        assertTrue(board.contains(NS + "Robot"), "Redo brings it back");
+        CanvasLayout.NodeLayout at = layout.nodes.get(NS + "Robot");
+        assertEquals("300.0,420.0 160.0x60.0",
+                at == null ? "no place" : at.x + "," + at.y + " " + at.w + "x" + at.h,
+                "where it stood");
+        assertFalse(gained, "back, not new: nothing to arrange the board around");
+    }
+
     @Test
     void expandOneHopPullsInDirectlyRelatedEntitiesOnly() {
         membership.add(NS + "Person");
