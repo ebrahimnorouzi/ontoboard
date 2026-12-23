@@ -236,9 +236,11 @@ public final class ReleaseVerdict {
     }
 
     private static ReleaseVerdict ask(final OWLOntology ontology, String name,
-            final OWLReasonerFactory factory, long limitMillis, BooleanSupplier stopped,
+            OWLReasonerFactory factory, long limitMillis, BooleanSupplier stopped,
             long started) {
-        final AtomicReference<OWLReasoner> running = new AtomicReference<OWLReasoner>();
+        // Every reasoner the check makes, the explanation's included, so that a stop reaches
+        // each (N2): HermiT heeds no thread's interrupt, only its own.
+        final StoppableReasoners made = new StoppableReasoners(factory);
         final AtomicReference<Found> found = new AtomicReference<Found>();
         ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "OntoBoard release check (" + name + ")");
@@ -246,8 +248,7 @@ public final class ReleaseVerdict {
             return thread;
         });
         Future<String> asked = worker.submit(() -> {
-            OWLReasoner reasoner = factory.createReasoner(ontology);
-            running.set(reasoner);
+            OWLReasoner reasoner = made.createReasoner(ontology);
             Found answer = new Found();
             try {
                 answer.consistent = reasoner.isConsistent();
@@ -258,37 +259,36 @@ public final class ReleaseVerdict {
                     }
                 }
             } finally {
-                running.set(null);
                 reasoner.dispose();
             }
             found.set(answer);
             if (answer.consistent && answer.unsatisfiable.isEmpty()) {
                 return "";
             }
-            return explained(Explanations.run(ontology, factory, 1));
+            return explained(Explanations.run(ontology, made, 1));
         });
         worker.shutdown();
         try {
             while (true) {
                 if (stopped != null && stopped.getAsBoolean()) {
-                    stop(running, asked);
-                    return new ReleaseVerdict(Kind.STOPPED, name, elapsed(started),
-                            Collections.<String>emptyList(), "", "Stopped before " + name
-                                    + " finished, so nothing was released.");
+                    stop(made, asked);
+                    return endedBy(worker, new ReleaseVerdict(Kind.STOPPED, name,
+                            elapsed(started), Collections.<String>emptyList(), "",
+                            "Stopped before " + name + " finished, so nothing was released."));
                 }
                 long left = limitMillis - elapsed(started);
                 if (left <= 0) {
-                    stop(running, asked);
+                    stop(made, asked);
                     Found partly = found.get();
                     if (partly != null) {
-                        return verdict(partly, ontology, name, elapsed(started),
+                        return endedBy(worker, verdict(partly, ontology, name, elapsed(started),
                                 "The explanation did not finish within the time the check "
-                                        + "may take; " + name + "'s verdict above stands.");
+                                        + "may take; " + name + "'s verdict above stands."));
                     }
-                    return new ReleaseVerdict(Kind.TIMED_OUT, name, elapsed(started),
-                            Collections.<String>emptyList(), "", name + " did not finish "
-                                    + "within " + seconds(limitMillis) + ", so whether the "
-                                    + "ontology is consistent is not known.");
+                    return endedBy(worker, new ReleaseVerdict(Kind.TIMED_OUT, name,
+                            elapsed(started), Collections.<String>emptyList(), "", name
+                                    + " did not finish within " + seconds(limitMillis)
+                                    + ", so whether the ontology is consistent is not known."));
                 }
                 try {
                     String explanation = asked.get(Math.min(LOOK_MILLIS, left),
@@ -300,10 +300,10 @@ public final class ReleaseVerdict {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            stop(running, asked);
-            return new ReleaseVerdict(Kind.STOPPED, name, elapsed(started),
+            stop(made, asked);
+            return endedBy(worker, new ReleaseVerdict(Kind.STOPPED, name, elapsed(started),
                     Collections.<String>emptyList(), "", "Stopped before " + name
-                            + " finished, so nothing was released.");
+                            + " finished, so nothing was released."));
         } catch (ExecutionException failed) {
             Throwable cause = failed.getCause() == null ? failed : failed.getCause();
             Found partly = found.get();
@@ -376,16 +376,33 @@ public final class ReleaseVerdict {
         return text.toString().trim();
     }
 
-    private static void stop(AtomicReference<OWLReasoner> running, Future<?> asked) {
-        OWLReasoner reasoner = running.get();
-        if (reasoner != null) {
-            try {
-                reasoner.interrupt();
-            } catch (RuntimeException | LinkageError ignored) {
-                // Not every reasoner can be interrupted; the thread is a daemon and is cancelled.
-            }
-        }
+    /** Every reasoner the check made, asked to stop and disposed of; then the check, cancelled. */
+    private static void stop(StoppableReasoners made, Future<?> asked) {
+        made.stop();
         asked.cancel(true);
+    }
+
+    /** How long a check asked to stop is given to end before it is said to run on. */
+    private static final long ENDS_WITHIN_MILLIS = 500;
+
+    /**
+     * The verdict of a check asked to stop - stopped, or past its limit - with, when the check has
+     * not ended half a second later, that its reasoner did not stop when asked (N2): its thread is
+     * left to end by itself, using the machine meanwhile, and that is said, never hidden, as
+     * History says it since 1.158.0.
+     */
+    private static ReleaseVerdict endedBy(ExecutorService worker, ReleaseVerdict verdict) {
+        boolean ended;
+        try {
+            ended = worker.awaitTermination(ENDS_WITHIN_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            ended = worker.isTerminated();
+        }
+        return ended ? verdict : new ReleaseVerdict(verdict.kind, verdict.reasoner,
+                verdict.millis, verdict.unsatisfiable, verdict.explanation, verdict.said + " "
+                        + verdict.reasoner + " did not stop when asked, and runs on in the "
+                        + "background until it ends.");
     }
 
     /**
