@@ -61,6 +61,15 @@ public final class ReadableText {
         return best;
     }
 
+    /**
+     * Quiet text for {@code ink} on {@code surface}: the panels' own grey when it can be read
+     * there, else the quietest mix of the two that can, else the ink itself (R7, 1.159.0: a list
+     * row's second line, on the row's own colours, selected or not).
+     */
+    public static Color mutedFrom(Color ink, Color surface) {
+        return muted(null, ink, surface);
+    }
+
     /** WCAG 2's contrast ratio: 1 for one colour on itself, 21 for black on white. */
     public static double contrast(Color a, Color b) {
         double la = luminance(a);

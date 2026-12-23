@@ -250,8 +250,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         terms.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         terms.setCellRenderer(new TermRenderer());
 
-        details = new JEditorPane("text/html", "");
-        details.setEditable(false);
+        details = PatternSummary.pane();
         // The source, the reference and the licence are links (N52, 1.157.0).
         details.addHyperlinkListener(event -> {
             if (event.getEventType() == javax.swing.event.HyperlinkEvent.EventType.ACTIVATED
@@ -259,7 +258,6 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                 openOrShow(event.getDescription(), "Open the page");
             }
         });
-        details.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
         search = new JTextField();
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -1099,7 +1097,8 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                 String kind = shownContents != null && shownContents.isClass(term) ? "class"
                         : "property";
                 setText("<html>" + escape(label == null ? term.getShortForm() : label)
-                        + " <font size='-2' color='#777777'>" + (label == null ? ""
+                        + " <font size='-2' color='" + secondLineColour(list, selected)
+                        + "'>" + (label == null ? ""
                                 : escape(term.getShortForm()) + " &middot; ") + kind
                         + "</font></html>");
                 setToolTipText(term.toString());
@@ -1146,8 +1145,22 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         }
     }
 
+    /**
+     * The colour of a row's second line, from the list's own colours: as quiet as can still be
+     * read on the row, selected or not (R7, 1.159.0). It was #777777 on both: 4.48:1 on white,
+     * and hard to read on the selection's blue.
+     */
+    static String secondLineColour(JList<?> list, boolean selected) {
+        java.awt.Color ink = selected ? list.getSelectionForeground() : list.getForeground();
+        java.awt.Color surface = selected ? list.getSelectionBackground() : list.getBackground();
+        java.awt.Color quiet = de.fizkarlsruhe.ise.ontoboard.canvas.ReadableText.mutedFrom(
+                ink == null ? java.awt.Color.BLACK : ink,
+                surface == null ? java.awt.Color.WHITE : surface);
+        return String.format("#%02X%02X%02X", quiet.getRed(), quiet.getGreen(), quiet.getBlue());
+    }
+
     /** A pattern's row: its name, and its grouping key and any duplicate note under it. */
-    private static final class Row extends javax.swing.DefaultListCellRenderer {
+    static final class Row extends javax.swing.DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
 
         @Override
@@ -1163,7 +1176,8 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                         ? escape(pattern.getCollection()) + " &middot; yours"
                         : escape(pattern.getCategory());
                 setText("<html>" + escape(pattern.getName())
-                        + "<br><font size='-2' color='#777777'>"
+                        + "<br><font size='-2' color='" + secondLineColour(list, selected)
+                        + "'>"
                         + escape(pattern.getPublisher()) + " &middot; " + second
                         + (pattern.isDuplicate()
                                 ? " &middot; " + escape(PatternLibrary.twinNote(pattern)) : "")
