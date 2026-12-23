@@ -295,6 +295,12 @@ class RequirementsPanelTest {
         boolean askedForImages = false;
         for (List<String> command : machine.asked) {
             assertFalse(command.contains("pull"), "a pull was started: " + command);
+            // Whether a shell is there (1.159.0, N8): it runs nothing, and dash answers it where
+            // it refuses --version. Only these three words: `sh -c` with anything else could run
+            // anything, a pull too.
+            if (command.equals(Arrays.asList("sh", "-c", "exit 0"))) {
+                continue;
+            }
             String second = command.size() > 1 ? command.get(1) : "";
             assertTrue(Arrays.asList("info", "--version", "version", "image", "images",
                     "inspect", "-u", "-g").contains(second), "only questions: " + command);
