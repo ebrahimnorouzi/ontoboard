@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.chat;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -145,6 +146,18 @@ public final class Turn {
 
     public List<ReuseCandidates.Candidate> getCandidates() {
         return candidates;
+    }
+
+    /** The steps this turn offered (1.159.0, C6): the only steps its step cards run. */
+    private volatile List<ProposedStep> steps = Collections.<ProposedStep>emptyList();
+
+    public void setSteps(List<ProposedStep> offered) {
+        this.steps = offered == null ? Collections.<ProposedStep>emptyList()
+                : Collections.unmodifiableList(new ArrayList<ProposedStep>(offered));
+    }
+
+    public List<ProposedStep> getSteps() {
+        return steps;
     }
 
     public String getMessage() {

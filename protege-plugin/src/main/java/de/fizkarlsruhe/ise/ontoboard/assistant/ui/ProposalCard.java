@@ -4,6 +4,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
@@ -205,7 +206,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         boolean test = next.getAction() == Proposal.Action.ADD_TEST;
         boolean reuse = next.getAction() == Proposal.Action.REUSE;
         boolean sheet = next.getAction() != null && next.getAction().isSheet();
-        accept.setToolTipText(test ? "Write the test into the project, as a file: undone with"
+        boolean run = next.getAction() == Proposal.Action.RUN;
+        accept.setToolTipText(run ? "Run " + nonNull(next.getStep().getActionLabel())
+                + " for this step, as its menu item does. Edit > Undo does not take a run back."
+                : test ? "Write the test into the project, as a file: undone with"
                 + " this card's Undo, not Edit > Undo."
                 : sheet ? "Make the change in the Sheets tab: one change, undone with Undo there,"
                         + " not Edit > Undo. Saving the sheet is yours."
@@ -295,6 +299,15 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                     || (next.getAction() != null && next.getAction().isNewTerm())) {
                 // C1 (1.158.0): a new term as what it adds, under the name the answer gave.
                 document.insertString(0, nonNull(next.getShownAxiom()), added);
+            } else if (next.getAction() == Proposal.Action.RUN) {
+                // C6 (1.159.0): what OntoBoard saw, and what Accept runs.
+                ProposedStep step = next.getStep();
+                if (step.isOffered()) {
+                    document.insertString(0, nonNull(step.getWords()) + "\n", old(old));
+                    document.insertString(document.getLength(), "Accept runs "
+                            + nonNull(step.getActionLabel()) + ", as its menu item does.",
+                            added);
+                }
             } else if (next.getAction() == Proposal.Action.ADD_TEST) {
                 // C4 (1.159.0): the file Accept writes, how Build asks it, and its query.
                 String file = next.getTest().getFile();

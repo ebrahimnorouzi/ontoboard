@@ -24,6 +24,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
@@ -204,8 +205,54 @@ public final class AssistantSession {
     /** What opens Import terms for an accepted reuse card (1.159.0, C3); none in a test. */
     private ImportRunner importRunner;
 
+    /** What runs an accepted step card's action (1.159.0, C6); none in a test. */
+    private ActionRunner actionRunner;
+
+    public void setActionRunner(ActionRunner actionRunner) {
+        this.actionRunner = actionRunner;
+    }
+
     public void setImportRunner(ImportRunner importRunner) {
         this.importRunner = importRunner;
+    }
+
+    /**
+     * Accepts a step card (1.159.0, C6): its step's action run as its button runs it - Build,
+     * Release, a term shown - through the view's runner. The card is accepted once it ran; a run
+     * refused leaves it open. What the step does is its own: Edit > Undo does not take it back.
+     */
+    private void acceptStep(Turn turn, Proposal now) {
+        Proposal ready = new ProposalValidator(access.ontology())
+                .withSteps(turn == null ? null : turn.getSteps()).validate(now);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            update(turn, ready);
+            return;
+        }
+        ProposedStep step = ready.getStep();
+        String label = buttonWords(step);
+        if (actionRunner == null) {
+            notice("This view cannot run \"" + label + "\"; nothing was run.");
+            return;
+        }
+        String refused;
+        try {
+            refused = actionRunner.run(step.getAction());
+        } catch (RuntimeException failed) {
+            refused = failed.getMessage() == null ? failed.toString() : failed.getMessage();
+        }
+        if (refused != null) {
+            notice("\"" + label + "\" did not run: " + refused + " The card stays open.");
+            return;
+        }
+        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        notice("Ran \"" + label + "\" for \"" + step.getTitle() + "\", as its menu item does:"
+                + " it says what it did. Edit > Undo does not take a run back.");
+    }
+
+    /** "Build" for "Build...": a button's words, without the dots of an item that asks more. */
+    private static String buttonWords(ProposedStep step) {
+        String label = step.getActionLabel() == null ? step.getTitle() : step.getActionLabel();
+        return label == null ? "the step" : label.replaceAll("(\\.\\.\\.|\u2026)$", "").trim();
     }
 
     /** The words with a capital first letter, to begin a notice. */
@@ -875,6 +922,12 @@ public final class AssistantSession {
             sent.addAll(item.getCandidates());
         }
         turn.setCandidates(sent);
+        // The steps it offers are the only ones its step cards may run (1.159.0, C6).
+        List<ProposedStep> offered = new ArrayList<ProposedStep>();
+        for (ContextItem item : context()) {
+            offered.addAll(item.getSteps());
+        }
+        turn.setSteps(offered);
         turns.add(turn);
         // Said once: this request carries it.
         foundAgain = null;
@@ -1063,6 +1116,10 @@ public final class AssistantSession {
             acceptReuse(turn, now);
             return;
         }
+        if (now.getAction() == Proposal.Action.RUN) {
+            acceptStep(turn, now);
+            return;
+        }
         if (now.getAction() != null && now.getAction().isSheet()) {
             acceptSheet(turn, now);
             return;
@@ -1202,6 +1259,23 @@ public final class AssistantSession {
                     + " which Edit > Undo does not take back. Accept it on its card.");
             if (open.isEmpty()) {
                 return "Accept all applies changes to the ontology; accept a test on its card.";
+            }
+        }
+        // A step card runs its step as its button does, which Edit > Undo does not take back
+        // (1.159.0, C6): on its own card, never with the others.
+        List<Proposal> runs = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction() == Proposal.Action.RUN) {
+                runs.add(card);
+            }
+        }
+        if (!runs.isEmpty()) {
+            open.removeAll(runs);
+            notice((runs.size() == 1 ? "The step card is" : "The " + runs.size()
+                    + " step cards are") + " not accepted with the others: a step runs as its"
+                    + " menu item does, which Edit > Undo does not take back. Run it on its card.");
+            if (open.isEmpty()) {
+                return "Accept all applies changes to the ontology; a step is run on its card.";
             }
         }
         // A reuse card opens Import terms, where the person presses Import (1.159.0, C3): on its
@@ -1761,12 +1835,13 @@ public final class AssistantSession {
         List<Proposal> open = new ArrayList<Proposal>();
         int changesLogic = 0;
         for (Proposal proposal : proposals) {
-            // A test, a term to reuse and a sheet's change leave the ontology as it is
-            // (1.159.0).
+            // A test, a term to reuse, a sheet's change and a step run leave the ontology as
+            // it is (1.159.0).
             if (proposal.getAction() == null
                     || proposal.getStatus() != Proposal.Status.OFFERED
                     || proposal.getAction() == Proposal.Action.ADD_TEST
                     || proposal.getAction() == Proposal.Action.REUSE
+                    || proposal.getAction() == Proposal.Action.RUN
                     || proposal.getAction().isSheet()) {
                 continue;
             }
@@ -2076,6 +2151,7 @@ public final class AssistantSession {
         boolean declined = "refusal".equals(stop);
         List<Proposal> proposals = declined ? new ArrayList<Proposal>()
                 : new ProposalValidator(access.ontology()).withCandidates(turn.getCandidates())
+                        .withSteps(turn.getSteps())
                         .withSheets(sheetCheck(openSheets()))
                         .validateAll(ProposalBlock.parse(turn.getReply()));
         turn.setProposals(proposals);

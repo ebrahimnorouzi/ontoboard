@@ -79,6 +79,18 @@ public final class ProposalValidator {
     private List<ReuseCandidates.Candidate> candidates =
             Collections.<ReuseCandidates.Candidate>emptyList();
 
+    /**
+     * The steps OntoBoard offered with the question (1.159.0, C6): the only steps a step card may
+     * run.
+     */
+    public ProposalValidator withSteps(List<ProposedStep> offered) {
+        steps = offered == null ? Collections.<ProposedStep>emptyList()
+                : new ArrayList<ProposedStep>(offered);
+        return this;
+    }
+
+    private List<ProposedStep> steps = Collections.<ProposedStep>emptyList();
+
     /** The open sheet editor's check of a sheet card (1.159.0, C5). */
     public interface SheetCheck {
 
@@ -236,13 +248,16 @@ public final class ProposalValidator {
             return proposal.invalid("OntoBoard does not know the action \""
                     + nonNull(proposal.getActionText()) + "\": it knows set, add, remove-axiom,"
                     + " add-axiom, replace-axiom, add-class, add-relation, add-test, reuse,"
-                    + " set-cell and add-row.");
+                    + " set-cell, add-row and run.");
         }
         if (proposal.getAction() == Proposal.Action.ADD_TEST) {
             return test(proposal);
         }
         if (proposal.getAction() == Proposal.Action.REUSE) {
             return reuse(proposal);
+        }
+        if (proposal.getAction() == Proposal.Action.RUN) {
+            return step(proposal);
         }
         if (proposal.getAction().isSheet()) {
             return sheet(proposal);
@@ -334,6 +349,61 @@ public final class ProposalValidator {
                     + " as it is; there is nothing to import.");
         }
         return proposal.withReuse(found, method, notes);
+    }
+
+    /**
+     * A step card (1.159.0, C6): its step one OntoBoard offered with the question, named by its
+     * id, and one with something to run. The assistant chooses among the steps; one it names
+     * itself is refused. A card checked once keeps its step.
+     */
+    private Proposal step(Proposal proposal) {
+        ProposedStep step = proposal.getStep();
+        if (!step.isOffered()) {
+            String id = step.getId() == null ? "" : step.getId().trim();
+            if (id.isEmpty()) {
+                return proposal.invalid("It names no step: the step's id goes after \"step:\","
+                        + " as \"Project state\" gives it.");
+            }
+            ProposedStep found = stepNamed(id);
+            if (found == null) {
+                return proposal.invalid("\"" + id + "\" is not a step OntoBoard offered"
+                        + (steps.isEmpty() ? "; none was offered with this question"
+                                : ": it offered " + stepIds())
+                        + ". A step card runs one of the steps OntoBoard found: the assistant"
+                        + " never names one itself.");
+            }
+            step = found;
+        }
+        if (step.getAction() == null) {
+            return proposal.invalid("\"" + step.getTitle() + "\" has nothing to run: no button"
+                    + " does it.");
+        }
+        return proposal.stepChecked(step);
+    }
+
+    /** An offered step by its id, or by a title only one step has, in any case. */
+    private ProposedStep stepNamed(String id) {
+        ProposedStep byTitle = null;
+        int titled = 0;
+        for (ProposedStep offered : steps) {
+            if (offered.getId() != null && offered.getId().equalsIgnoreCase(id)) {
+                return offered;
+            }
+            if (offered.getTitle() != null && offered.getTitle().equalsIgnoreCase(id)) {
+                byTitle = offered;
+                titled++;
+            }
+        }
+        return titled == 1 ? byTitle : null;
+    }
+
+    /** The ids of the steps offered, as a step card names them. */
+    private String stepIds() {
+        List<String> ids = new ArrayList<String>();
+        for (ProposedStep offered : steps) {
+            ids.add(offered.getId());
+        }
+        return String.join(", ", ids);
     }
 
     /** A reuse card's term as written, without the angle brackets an IRI may come in. */

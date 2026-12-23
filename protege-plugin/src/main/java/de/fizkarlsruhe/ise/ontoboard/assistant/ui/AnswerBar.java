@@ -110,11 +110,13 @@ final class AnswerBar extends JPanel implements StackLayout.Measured {
         int sheets = 0;
         boolean drawn = false;
         for (Proposal card : turn.getProposals()) {
-            // Only what Accept all applies: a test card writes a file and a reuse card opens
-            // Import terms, each accepted on its own card (R7, 1.159.0).
+            // Only what Accept all applies: a test card writes a file, a reuse card opens
+            // Import terms and a step card runs a step, each accepted on its own card (R7, N3,
+            // 1.159.0).
             if (card.getStatus() == Proposal.Status.OFFERED && card.getAction() != null
                     && card.getAction() != Proposal.Action.ADD_TEST
-                    && card.getAction() != Proposal.Action.REUSE) {
+                    && card.getAction() != Proposal.Action.REUSE
+                    && card.getAction() != Proposal.Action.RUN) {
                 open++;
                 if (card.getAction().isSheet()) {
                     sheets++;

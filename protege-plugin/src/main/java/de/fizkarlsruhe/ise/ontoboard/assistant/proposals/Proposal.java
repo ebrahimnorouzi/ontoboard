@@ -46,7 +46,9 @@ public final class Proposal {
         /** A sheet's cell set, in the open sheet editor (1.159.0, C5). */
         SET_CELL("set-cell"),
         /** A row added at the end of a sheet, in the open sheet editor (1.159.0, C5). */
-        ADD_ROW("add-row");
+        ADD_ROW("add-row"),
+        /** A step OntoBoard offered, run as its button runs it: one at a time (1.159.0, C6). */
+        RUN("run");
 
         /** Whether the action is about logic rather than an annotation. */
         public boolean isLogic() {
@@ -208,6 +210,8 @@ public final class Proposal {
     private final ProposedReuse reuse;
     /** A sheet card's change (1.159.0, C5); null for any other card. */
     private final ProposedSheetChange sheetChange;
+    /** A step card's step (1.159.0, C6); null for any other card. */
+    private final ProposedStep step;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -252,6 +256,8 @@ public final class Proposal {
                         || !b.cells.isEmpty()
                         ? new ProposedSheetChange(b.sheet, b.row, b.heading, b.was, b.cells)
                         : null;
+        this.step = b.step != null ? b.step
+                : b.stepId != null ? new ProposedStep(b.stepId, null, null, null, null) : null;
     }
 
     /** A test card's question and test (1.159.0, C4); empty for any other card. */
@@ -275,6 +281,20 @@ public final class Proposal {
     Proposal sheetChecked(List<String> sayAlso) {
         Builder b = toBuilder();
         b.notes = sayAlso;
+        b.status = Status.OFFERED;
+        b.problem = null;
+        return b.build();
+    }
+
+    /** A step card's step (1.159.0, C6); empty for any other card. */
+    public ProposedStep getStep() {
+        return step != null ? step : ProposedStep.NONE;
+    }
+
+    /** A step card checked: the step OntoBoard offered under its id (1.159.0, C6). */
+    Proposal stepChecked(ProposedStep offered) {
+        Builder b = toBuilder();
+        b.step = getStep().checked(offered);
         b.status = Status.OFFERED;
         b.problem = null;
         return b.build();
@@ -575,6 +595,9 @@ public final class Proposal {
         if (action != null && action.isSheet()) {
             return "Change a sheet";
         }
+        if (action == Action.RUN) {
+            return "Run a step";
+        }
         String what = property == null ? propertyText : property.getWord();
         // "Add an example": it said "Add a example" (C7, 1.158.0).
         String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
@@ -656,6 +679,13 @@ public final class Proposal {
             return found != null ? "Reuse \"" + found.getLabel() + "\", from " + found.getSource()
                     : "Reuse " + (term == null || term.isEmpty() ? "a term" : term);
         }
+        // C6 (1.159.0): "Run "Make the build pass"" - the step as OntoBoard offered it.
+        if (action == Action.RUN) {
+            ProposedStep offered = getStep();
+            return offered.isOffered() ? "Run \"" + offered.getTitle() + "\""
+                    : "Run " + (offered.getId() == null || offered.getId().isEmpty() ? "a step"
+                            : offered.getId());
+        }
         // C5 (1.159.0): "Change row 4 of pizzas, Toppings", "Add a row to pizzas".
         if (action != null && action.isSheet()) {
             ProposedSheetChange change = getSheetChange();
@@ -705,6 +735,7 @@ public final class Proposal {
         b.test = test;
         b.reuse = reuse;
         b.sheetChange = sheetChange;
+        b.step = step;
         return b;
     }
 
@@ -750,6 +781,8 @@ public final class Proposal {
         String heading;
         String was;
         final Map<String, String> cells = new java.util.LinkedHashMap<String, String>();
+        ProposedStep step;
+        String stepId;
 
         Builder(int id) {
             this.id = id;

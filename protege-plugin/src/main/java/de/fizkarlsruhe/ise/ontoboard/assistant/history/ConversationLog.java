@@ -260,7 +260,13 @@ public final class ConversationLog {
             for (String was : proposal.getReplaced()) {
                 out.append("  - was: ").append(was).append('\n');
             }
-            if (proposal.getAction() == Proposal.Action.ADD_TEST) {
+            if (proposal.getAction() == Proposal.Action.RUN) {
+                // C6 (1.159.0): a step card runs its step's button; it has no value.
+                if (proposal.getStep().getActionLabel() != null) {
+                    out.append("  - runs: ").append(proposal.getStep().getActionLabel())
+                            .append('\n');
+                }
+            } else if (proposal.getAction() == Proposal.Action.ADD_TEST) {
                 // C4 (1.159.0): a test card writes a file; it has no value.
                 if (proposal.getTest().getFile() != null) {
                     out.append("  - writes: ").append(proposal.getTest().getFile()).append('\n');
@@ -304,7 +310,8 @@ public final class ConversationLog {
     private static String done(Proposal proposal) {
         switch (proposal.getStatus()) {
             case ACCEPTED:
-                return "accepted";
+                return proposal.getAction() == Proposal.Action.RUN ? DecisionTable.RAN
+                        : "accepted";
             case REJECTED:
                 return "rejected";
             case REVISED:

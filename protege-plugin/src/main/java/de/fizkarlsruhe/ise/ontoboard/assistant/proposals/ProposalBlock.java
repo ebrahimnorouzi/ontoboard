@@ -74,6 +74,14 @@ public final class ProposalBlock {
     private static final Pattern SHEET = Pattern.compile("(?im)^\\s*(?:[-*]\\s+)?action\\s*:"
             + "\\s*[\"'`]?(?:set[- _]cell|add[- _]row)[\"'`]?\\s*$");
 
+    /** A step card's keys (1.159.0, C6): read only in a block whose action is run. */
+    private static final Pattern RUN_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|step|reason)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern RUN = Pattern.compile(
+            "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?run[\"'`]?\\s*$");
+
     /** A new row's cell, as {@link #read} keeps it: this prefix, then the heading as written. */
     private static final String CELL = "cell:";
 
@@ -110,7 +118,8 @@ public final class ProposalBlock {
         boolean sheet = SHEET.matcher(body).find();
         Pattern keys = ADD_TEST.matcher(body).find() ? TEST_KEY_LINE
                 : REUSE.matcher(body).find() ? REUSE_KEY_LINE
-                : sheet ? SHEET_KEY_LINE : KEY_LINE;
+                : sheet ? SHEET_KEY_LINE
+                : RUN.matcher(body).find() ? RUN_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
             Matcher cell = sheet ? CELL_LINE.matcher(line) : null;
             Matcher matcher = keys.matcher(line);
@@ -186,6 +195,8 @@ public final class ProposalBlock {
             b.heading = value.isEmpty() ? null : value;
         } else if ("was".equals(key)) {
             b.was = value;
+        } else if ("step".equals(key)) {
+            b.stepId = value.isEmpty() ? null : value;
         }
     }
 

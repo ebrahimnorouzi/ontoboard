@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.context;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import java.util.Collections;
 import java.util.List;
@@ -40,6 +41,8 @@ public final class ContextItem {
     private final IRI subject;
     /** A "Terms to reuse" chip's candidates (1.159.0, C3); none for every other chip. */
     private final List<ReuseCandidates.Candidate> candidates;
+    /** A "Project state" chip's steps (1.159.0, C6); none for every other chip. */
+    private final List<ProposedStep> steps;
 
     private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
             IRI subject) {
@@ -49,6 +52,13 @@ public final class ContextItem {
 
     private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
             IRI subject, List<ReuseCandidates.Candidate> candidates) {
+        this(kind, iri, followsSelection, title, text, subject, candidates,
+                Collections.<ProposedStep>emptyList());
+    }
+
+    private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
+            IRI subject, List<ReuseCandidates.Candidate> candidates, List<ProposedStep> steps) {
+        this.steps = steps;
         this.candidates = candidates;
         this.kind = kind;
         this.iri = iri;
@@ -115,6 +125,26 @@ public final class ContextItem {
                         new java.util.ArrayList<ReuseCandidates.Candidate>(found));
         return new ContextItem(Kind.RESULT, null, false, "Terms to reuse",
                 ReuseCandidates.describe(all), null, all);
+    }
+
+    /** A "Project state" chip's title (1.159.0, C6). */
+    public static final String PROJECT_STATE = "Project state";
+
+    /**
+     * "Project state" (1.159.0, C6): what OntoBoard saw of the project and its next step, as a
+     * result the assistant is asked about. It carries the steps offered: the only ones a step
+     * card may run.
+     */
+    public static ContextItem projectState(String text, List<ProposedStep> offered) {
+        List<ProposedStep> all = offered == null ? Collections.<ProposedStep>emptyList()
+                : Collections.unmodifiableList(new java.util.ArrayList<ProposedStep>(offered));
+        return new ContextItem(Kind.RESULT, null, false, PROJECT_STATE, text, null,
+                Collections.<ReuseCandidates.Candidate>emptyList(), all);
+    }
+
+    /** The steps of a "Project state" chip; none for any other. */
+    public List<ProposedStep> getSteps() {
+        return steps;
     }
 
     /** The candidates of a "Terms to reuse" chip; none for any other. */

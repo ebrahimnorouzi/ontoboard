@@ -75,7 +75,9 @@ public final class DecisionTable {
                 // sheet card where in the sheet (C5).
                 de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate reused =
                         proposal.getReuse().getCandidate();
-                row.put("term", proposal.getAction() == Proposal.Action.ADD_TEST
+                row.put("term", proposal.getAction() == Proposal.Action.RUN
+                        ? nonNull(proposal.getStep().getTitle())
+                        : proposal.getAction() == Proposal.Action.ADD_TEST
                         ? nonNull(proposal.getTest().getQuestion())
                         : proposal.getAction() != null && proposal.getAction().isSheet()
                         ? proposal.getSheetChange().where(proposal.getAction())
@@ -89,7 +91,7 @@ public final class DecisionTable {
                 ProposalCheck.Check check = checks.apply(proposal);
                 row.put("reasoner", check == null ? "" : check.describe());
                 row.put("problem", nonNull(proposal.getProblem()));
-                row.put("decision", decision(proposal.getStatus()));
+                row.put("decision", decision(proposal));
                 row.put("decided", proposal.getDecided() > 0 ? when(proposal.getDecided()) : "");
                 row.put("together", proposal.getTogether() > 0
                         ? Integer.toString(proposal.getTogether()) : "");
@@ -323,7 +325,23 @@ public final class DecisionTable {
                     : proposal.getReuse().getCandidate().getSource() + ", "
                             + proposal.getReuse().getMethod().getLabel();
         }
+        if (action == Proposal.Action.RUN) {
+            return nonNull(proposal.getStep().getActionLabel());
+        }
         return "";
+    }
+
+    /**
+     * An accepted step card's decision (1.159.0, C6): a step run is not a change to the ontology,
+     * so it is never checked as one still in effect.
+     */
+    public static final String RAN = "ran";
+
+    /** As {@link #decision(Proposal.Status)} words it; an accepted step card "ran" (C6). */
+    static String decision(Proposal proposal) {
+        return proposal.getAction() == Proposal.Action.RUN
+                && proposal.getStatus() == Proposal.Status.ACCEPTED ? RAN
+                : decision(proposal.getStatus());
     }
 
     /** As the Markdown words it, without the reason a proposal cannot be applied. */
