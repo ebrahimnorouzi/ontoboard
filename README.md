@@ -13,6 +13,18 @@ whole ontology. New to it? *OntoBoard → Start here: the guide...*, or read
 
 ## Install
 
+**From Protégé's plugin installer:**
+
+1. In Protégé, *File → Preferences… → Plugins* (on a Mac: *Protégé → Settings…*). Paste this into
+   **Plugin registry**, then click **OK**:
+   `https://raw.githubusercontent.com/ebrahimnorouzi/ontoboard/main/protege-plugin/update-info/protege-5/ontoboard.repository`
+2. *File → Check for plugins…*, tick **OntoBoard**, then click **Install**.
+3. Restart Protégé, then open the board with *Window → Tabs → OntoBoard*.
+
+Later releases come the same way, through *File → Check for plugins…*.
+
+**By hand:**
+
 1. Download `ontoboard-<version>.jar` from the [latest release](https://github.com/ebrahimnorouzi/ontoboard/releases/latest).
 2. **Delete any older `ontoboard-*.jar` from Protégé's `plugins/` folder.**
 3. Put the jar into `plugins/` and restart Protégé.

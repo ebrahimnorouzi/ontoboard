@@ -12,6 +12,24 @@ New to ODK, ROBOT or eXtreme Design? Open **OntoBoard → Start here: the guide.
 
 ### Install
 
+**From Protégé's own plugin installer**, with nothing to download by hand. This is the address you
+will paste:
+
+```text
+https://raw.githubusercontent.com/ebrahimnorouzi/ontoboard/main/protege-plugin/update-info/protege-5/ontoboard.repository
+```
+
+1. In Protégé, open **File → Preferences…** (on a Mac: **Protégé → Settings…**) and go to the
+   **Plugins** tab. Paste the address into **Plugin registry**, and click **OK**. Protégé's own
+   plugins stay in the list.
+2. Choose **File → Check for plugins…**, tick **OntoBoard**, and click **Install**.
+3. Quit Protégé and start it again, then **Window → Tabs → OntoBoard**.
+
+Later releases come the same way: **File → Check for plugins…** offers them. Protégé replaces the
+OntoBoard it has, including one you installed by hand.
+
+**By hand**, if Protégé cannot reach the list:
+
 [:material-download: **Download the latest OntoBoard**](https://github.com/ebrahimnorouzi/ontoboard/releases/latest/download/ontoboard.jar){ .md-button .md-button--primary }
 [All releases](https://github.com/ebrahimnorouzi/ontoboard/releases){ .md-button }
 

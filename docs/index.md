@@ -17,7 +17,7 @@ whiteboard. No terminal, no Docker, no switching windows.
 [:material-map-marker-path: Start here: the guide](guide.md){ .md-button }
 </div>
 
-<p class="ob-sub">One jar. Protégé 5.6.x or 5.5.0. Nothing else to install.</p>
+<p class="ob-sub">One jar, or <a href="getting-started/#install">Protégé's own plugin installer</a>. Protégé 5.6.x or 5.5.0. Nothing else to install.</p>
 
 </div>
 
