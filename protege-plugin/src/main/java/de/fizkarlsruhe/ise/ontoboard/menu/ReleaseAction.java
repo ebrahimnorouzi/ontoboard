@@ -891,9 +891,28 @@ public class ReleaseAction extends OntoBoardAction {
             java.util.function.Predicate<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> goOn,
             OperationResult.Builder result,
             java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> found) {
+        return whatTheReasonerSays(ontology, reasoner, limitMillis, stopped, goOn, result, found,
+                de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict::check);
+    }
+
+    /**
+     * Who is asked about the ontology: the release's reasoner, or in a test one that cannot finish
+     * - a "did not finish" is never tested with a small limit given to a real one (1.159.0, N1).
+     */
+    interface Asker {
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict ask(OWLOntology ontology, String reasoner,
+                long limitMillis, java.util.function.BooleanSupplier stopped);
+    }
+
+    /** The same, asking {@code asker}. */
+    static String whatTheReasonerSays(OWLOntology ontology, String reasoner, long limitMillis,
+            java.util.function.BooleanSupplier stopped,
+            java.util.function.Predicate<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> goOn,
+            OperationResult.Builder result,
+            java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> found,
+            Asker asker) {
         de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict verdict =
-                de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict.check(ontology, reasoner,
-                        limitMillis, stopped);
+                asker.ask(ontology, reasoner, limitMillis, stopped);
         if (found != null) {
             found.accept(verdict);
         }

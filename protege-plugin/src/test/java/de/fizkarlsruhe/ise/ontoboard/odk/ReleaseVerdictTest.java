@@ -194,6 +194,29 @@ class ReleaseVerdictTest {
         assertTrue(verdict.said().contains("Pellet"), verdict.said());
     }
 
+    /**
+     * An answer that is in when the limit is looked at stands (1.159.0, N1): a reasoner that
+     * answers at once, on a consistent ontology, and a Stop that waits until its answer is in -
+     * so the check meets its limit of 0 ms with the answer there. A pin: the verdict is the
+     * answer, never "did not finish".
+     */
+    @Test
+    void anAnswerInWhenTheLimitIsLookedAtStands(@TempDir File top) throws Exception {
+        File ontology = new File(top, "src/ontology");
+        assertTrue(ontology.mkdirs());
+        File edit = new File(ontology, "pizza-edit.owl");
+        write(edit, PREFIXES + "Ontology(<http://purl.obolibrary.org/obo/pizza.owl>\n"
+                + "Declaration(Class(obo:PIZZA_1))\n)\n");
+        ReleaseVerdictStandIns.AtOnce atOnce = new ReleaseVerdictStandIns.AtOnce();
+
+        ReleaseVerdict verdict = ReleaseVerdict.check(edit, "HermiT", atOnce.factory(), 0,
+                atOnce::answered);
+
+        assertEquals(ReleaseVerdict.Kind.CLEAN, verdict.kind(), verdict.said());
+        assertEquals("", verdict.explanation());
+        assertTrue(verdict.said().contains("consistent"), verdict.said());
+    }
+
     /** A reasoner that takes ten seconds over isConsistent, and stops when interrupted. */
     private static OWLReasonerFactory slow() {
         return SlowReasoner.factory();

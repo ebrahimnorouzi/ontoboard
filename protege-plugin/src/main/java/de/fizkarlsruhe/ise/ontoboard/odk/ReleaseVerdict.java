@@ -165,6 +165,15 @@ public final class ReleaseVerdict {
                     "", "'" + reasoner + "' is not a reasoner a release can use. These can: "
                             + String.join(", ", ReleaseReasoners.names()) + ".");
         }
+        return check(ontology, name, ReleaseReasoners.factory(name), limitMillis, stopped);
+    }
+
+    /**
+     * As {@link #check(OWLOntology, String, long, BooleanSupplier)}, with the reasoner given: so a
+     * test can give one that cannot finish, never a small limit to a real one (1.159.0, N1).
+     */
+    static ReleaseVerdict check(OWLOntology ontology, String name,
+            final OWLReasonerFactory factory, long limitMillis, BooleanSupplier stopped) {
         // An import that did not load leaves the reasoner a part of the ontology: said, never
         // "with its imports, consistent" (the final review of 1.155.0).
         for (OWLOntology part : ontology.getImportsClosure()) {
@@ -181,8 +190,7 @@ public final class ReleaseVerdict {
                 }
             }
         }
-        return ask(ontology, name, ReleaseReasoners.factory(name), limitMillis, stopped,
-                System.currentTimeMillis());
+        return ask(ontology, name, factory, limitMillis, stopped, System.currentTimeMillis());
     }
 
     /**
