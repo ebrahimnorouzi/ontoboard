@@ -283,6 +283,31 @@ board puts [any new term](canvas.md#where-things-go).
 What you accept is annotated `dcterms:contributor "OntoBoard assistant (ollama qwen2.5:7b)"`;
 Settings → **Name the model on what I accept** switches that off.
 
+## Competency questions
+
+A project's competency questions are kept in two places: its tests, `src/sparql/*.rq`, whose first
+line is the question, and the requirements table the guide writes (`| CQ | Question | Story | Test
+|`). **More ▾ → Competency questions** asks every question's test of the ontology first - the
+asserted axioms with the imports, as Build asks them - and then gives the assistant the result as
+a chip: each question answered, not answered yet (with what breaks it), with no test yet, or with a
+test that names a term the ontology does not have, which passes without answering anything. The
+states are OntoBoard's; the assistant is told not to decide them again, and says which questions
+cannot be answered yet and why.
+
+For a question not answered yet it proposes the axioms that would answer it. For a question with no
+test it proposes a **test card**: the question, and one of the six rules of *Write a test from a
+question...* with its terms, or a SPARQL SELECT. The card names the file it writes and shows the
+query. Its terms must be in the ontology and of the kind the rule asks; SPARQL must be a SELECT.
+
+**Accept** writes `src/sparql/<name>.rq`, as *Write a test from a question...* does, and in an ODK
+project adds the rule that asks the project's questions to its own makefile. It never writes over
+another test of the same name. A test is a file, not a change to the ontology, so *Edit → Undo*
+does not take it back: the card's own **Undo** removes the file, if it is as the card wrote it.
+**Accept all** applies the ontology's changes and leaves a test card to be accepted on its own.
+
+*Write a test from a question...* asks its test without holding Protégé, and a test that does not
+pass can be asked about with **Ask the assistant**.
+
 ## Roles
 
 - **Ontology expert:** OWL, BFO and OBO conventions, and the quantifier traps.
