@@ -1541,6 +1541,81 @@ class AssistantPanelTest {
     }
 
     /**
+     * R7 (1.159.0), from the Claude probe: Accept all leaves reuse cards out - each opens Import
+     * terms - so an answer of two reuse cards has no bar offering it, nor one Edit > Undo.
+     */
+    @Test
+    void twoReuseCardsHaveNoAcceptAll() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\n```\n"
+                + "```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#has_topping\nmethod: MIREOT\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(
+                            new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("pizza topping",
+                                    "http://example.org/kitchen#pizza_topping", "Class",
+                                    "A food put on a pizza base.",
+                                    "https://example.org/kitchen.owl", de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED),
+                            new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("has topping",
+                                    "http://example.org/kitchen#has_topping", "Object property",
+                                    "A pizza's relation to what is put on it.",
+                                    "https://example.org/kitchen.owl", de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            return barOf(panel);
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("2", seen[0], "two reuse cards"),
+                () -> org.junit.jupiter.api.Assertions.assertFalse(
+                        seen[1].contains("changes in this answer"), seen[1]),
+                () -> assertEquals("", seen[2], "no Accept all, no Reject all"));
+    }
+
+    /**
+     * R7 (1.159.0): Accept all leaves test cards out too - a test is a file, which Edit > Undo
+     * does not take back - so two test cards have no bar either.
+     */
+    @Test
+    void twoTestCardsHaveNoAcceptAll() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\n```\n"
+                + "```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of Margherita has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: Margherita\nproperty: hasTopping\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Write tests.");
+            return barOf(panel);
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("2", seen[0], "two test cards"),
+                () -> org.junit.jupiter.api.Assertions.assertFalse(
+                        seen[1].contains("changes in this answer"), seen[1]),
+                () -> assertEquals("", seen[2], "no Accept all, no Reject all"));
+    }
+
+    /** How many cards, what the conversation says, and the "... all" buttons a person sees. */
+    private static String[] barOf(AssistantPanel panel) {
+        ConversationPanel conversation = find(panel, ConversationPanel.class);
+        StringBuilder all = new StringBuilder();
+        for (AbstractButton button : buttons(conversation)) {
+            if (button.getText().endsWith(" all") && shown(button, conversation)) {
+                all.append(button.getText()).append(';');
+            }
+        }
+        return new String[] {String.valueOf(panel.cards().size()), conversation.text(),
+            all.toString()};
+    }
+
+    /**
      * More offers the project's competency questions (1.159.0, C4): which the ontology cannot
      * answer yet, asked with their states.
      */
