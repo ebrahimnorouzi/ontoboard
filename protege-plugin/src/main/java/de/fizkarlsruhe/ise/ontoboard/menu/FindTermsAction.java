@@ -170,15 +170,7 @@ public class FindTermsAction extends ProtegeOWLAction {
 
                     @Override
                     public void close() {
-                        if (loading != null) {
-                            loading.stop();
-                        }
-                        // Closing lets go of every source read, and of what was chosen (N8).
-                        sessions.clear();
-                        repositoryShown.clear();
-                        repositoryKept.clear();
-                        chosen.clear();
-                        dialog.dispose();
+                        closeWindow();
                     }
 
                     @Override
@@ -209,6 +201,7 @@ public class FindTermsAction extends ProtegeOWLAction {
             window.status("Loading " + startWith + "...");
         }
         DialogKeys.escapePresses(dialog.getRootPane(), window.closeButton());
+        closesBy(dialog, this::closeWindow);
         dialog.setContentPane(window.content());
         dialog.setSize(openingSize());
         dialog.setLocationRelativeTo(getOWLWorkspace());
@@ -585,9 +578,7 @@ public class FindTermsAction extends ProtegeOWLAction {
                                     : cause.getMessage()) + "</html>");
                     return;
                 }
-                loaded = read.ontology();
-                index = read.index();
-                loadedFrom = text;
+                remember(read.index(), read.ontology(), text);
                 List<String> said = new ArrayList<String>(notes);
                 if (keptAlready) {
                     said.add("Kept from before in this window, so it was not read again.");
@@ -966,11 +957,53 @@ public class FindTermsAction extends ProtegeOWLAction {
     }
 
     /** The window's sources and what was chosen are handed on: this keeps none of them (N8). */
-    private void letGo() {
+    /** The source shown last, held for the questions asked of it while the window is open. */
+    void remember(TermSearch shown, OWLOntology ontology, String from) {
+        loaded = ontology;
+        index = shown;
+        loadedFrom = from;
+    }
+
+    /** Whether the source shown last is still held. */
+    boolean holdsASource() {
+        return index != null || loaded != null || loadedFrom != null;
+    }
+
+    /**
+     * A window's X does what its Close does (R7, 1.159.0). It only hid the window, which kept
+     * what was read, and a load still running went on.
+     */
+    static void closesBy(JDialog window, final Runnable close) {
+        window.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+        window.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent event) {
+                close.run();
+            }
+        });
+    }
+
+    /** Closing, by Close, Escape or the X: a load still running stops, and all is let go. */
+    private void closeWindow() {
+        if (loading != null) {
+            loading.stop();
+        }
+        letGo();
+        dialog.dispose();
+    }
+
+    /**
+     * Lets go of every source read and of what was chosen (N8), and of the source shown last,
+     * which a closed window held until it was opened again (R7, 1.159.0).
+     */
+    void letGo() {
         sessions.clear();
         repositoryShown.clear();
         repositoryKept.clear();
         chosen.clear();
+        loaded = null;
+        index = null;
+        loadedFrom = null;
     }
 
     /**
