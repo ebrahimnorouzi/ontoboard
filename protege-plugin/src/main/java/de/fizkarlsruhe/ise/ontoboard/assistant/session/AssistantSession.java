@@ -249,6 +249,14 @@ public final class AssistantSession {
         return Collections.unmodifiableList(new ArrayList<Turn>(turns));
     }
 
+    /**
+     * The ontology this conversation reads and changes: the object it was made for. One removed
+     * and its file opened again is another object with the same ID (F11, N6, 1.159.0).
+     */
+    public OWLOntology ontology() {
+        return access.ontology();
+    }
+
     /** The selected term first, following the selection; then what the person added. */
     public List<ContextItem> context() {
         List<ContextItem> items = new ArrayList<ContextItem>();
@@ -266,9 +274,10 @@ public final class AssistantSession {
 
     /**
      * Adds a chip. A reasoner problem with the same title replaces the one there (review #1):
-     * explaining again after a fix must send the new justification, not keep the old one. So
-     * does a result: "Result: Build failed" asked about after the next build is that build's
-     * (N12, 1.158.0).
+     * explaining again after a fix must send the new justification, not keep the old one. A
+     * result replaces every result chip there: "Result: Build failed" asked about after the next
+     * build is that build's (N12, 1.158.0), and a release's refusal asked about after it is asked
+     * about alone - the build's failure went with it, and with every later question (N6, 1.159.0).
      */
     public void addContext(ContextItem item) {
         if (item != null && item.getKind() == ContextItem.Kind.PROBLEM) {
@@ -277,7 +286,11 @@ public final class AssistantSession {
             explainedAt.remove(item);
             explainedAt.put(item, version);
         } else if (item != null && item.getKind() == ContextItem.Kind.RESULT) {
-            added.remove(item);
+            for (java.util.Iterator<ContextItem> each = added.iterator(); each.hasNext();) {
+                if (each.next().getKind() == ContextItem.Kind.RESULT) {
+                    each.remove();
+                }
+            }
             added.add(item);
         } else if (item != null && !added.contains(item)) {
             added.add(item);
@@ -984,8 +997,13 @@ public final class AssistantSession {
         OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
         long decided = System.currentTimeMillis();
         boolean logic = false;
+        RuntimeException unshown = null;
         for (Proposal card : ready) {
-            update(turn, card.mintedAs(minted, factory).acceptedTogether(ready.size(), decided));
+            RuntimeException notShown = updateQuietly(turn,
+                    card.mintedAs(minted, factory).acceptedTogether(ready.size(), decided));
+            if (unshown == null) {
+                unshown = notShown;
+            }
             logic |= card.getAction().isLogic();
         }
         ontologyChanged(logic);
@@ -994,6 +1012,10 @@ public final class AssistantSession {
             if (!stale.isEmpty()) {
                 askAgain(stale);
             }
+        }
+        if (unshown != null) {
+            // Accepted all the same: every card says so (F8). What failed is said once.
+            notice("Accepted. The column could not show it: " + unshown);
         }
         return null;
     }
@@ -1273,12 +1295,35 @@ public final class AssistantSession {
     }
 
     private void update(Turn turn, Proposal next) {
+        RuntimeException failed = updateQuietly(turn, next);
+        if (failed != null) {
+            notice("The column could not show the change to a card: " + failed);
+        }
+    }
+
+    /**
+     * The card replaced, and every listener told: one that throws - a column or a board with a
+     * bug - keeps neither the others from hearing it nor the cards after it from being decided.
+     * Accept all's later cards stayed open, and a second Accept all could write them again (F8,
+     * N6, 1.159.0).
+     *
+     * @return the first listener's failure, or null
+     */
+    private RuntimeException updateQuietly(Turn turn, Proposal next) {
         if (turn != null) {
             turn.replaceProposal(next);
         }
+        RuntimeException first = null;
         for (SessionListener listener : listeners) {
-            listener.onProposalChanged(next);
+            try {
+                listener.onProposalChanged(next);
+            } catch (RuntimeException failed) {
+                if (first == null) {
+                    first = failed;
+                }
+            }
         }
+        return first;
     }
 
     /**

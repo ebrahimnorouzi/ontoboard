@@ -608,6 +608,31 @@ class AssistantSessionTest {
         assertEquals(1, results, session.context().toString());
     }
 
+    /**
+     * N6 (1.159.0): a result asked about replaces the chips of the result asked about before, so
+     * "Result: Build failed" does not go along with a question about "Result: Cannot release".
+     * The chips of terms stay.
+     */
+    @Test
+    void aResultAskedAboutReplacesTheChipsOfTheResultBefore() {
+        ContextItem term = ContextItem.term(MiniPizza.iri("Pizza"), false);
+        session.addContext(term);
+        session.addContext(ContextItem.result("Result: Build failed", "BUILD LOG"));
+        session.send("Why did the build fail?");
+        session.addContext(ContextItem.result("Result: Cannot release", "NO VERSION"));
+        session.send("Why can it not be released?");
+
+        String system = client.asked.getSystem();
+        assertTrue(system.contains("NO VERSION"), system);
+        assertFalse(system.contains("BUILD LOG"), system);
+        int results = 0;
+        for (ContextItem item : session.context()) {
+            results += item.getKind() == ContextItem.Kind.RESULT ? 1 : 0;
+        }
+        assertEquals(1, results, session.context().toString());
+        assertTrue(session.context().contains(term), "a term's chip stays: " + session.context());
+    }
+
     /** Review #4: consent was given to one host; another host is asked about again. */
     @Test
     void aSecondCloudHostIsAskedAgain() {

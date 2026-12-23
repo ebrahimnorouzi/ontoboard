@@ -747,6 +747,36 @@ class AssistantSessionProposalsTest {
     }
 
     /**
+     * F8 (1.159.0, N6): a listener that throws when a card of Accept all is decided - a column or
+     * a board with a bug - leaves every card of it accepted. The cards after the first stayed
+     * open, and a second Accept all could write their changes again.
+     */
+    @Test
+    void aListenerThatThrowsOnACardLeavesEveryCardOfAcceptAllAccepted() {
+        session.setTermMinting(TermMinting.fromNames());
+        answerWith(block(DEFINITION) + block(THIN_BASE) + block(USES_IT));
+        Turn turn = session.turns().get(0);
+        assertEquals(3, turn.getProposals().size(), turn.getProposals().toString());
+        session.addListener(new SessionListener() {
+            @Override
+            public void onProposalChanged(Proposal proposal) {
+                throw new IllegalStateException("the column could not show it");
+            }
+        });
+
+        assertDoesNotThrow(() -> {
+            assertNull(session.acceptAll(turn), "applied");
+        });
+
+        assertEquals(1, applied.size(), "one list of changes");
+        for (Proposal card : session.turns().get(0).getProposals()) {
+            assertEquals(Proposal.Status.ACCEPTED, card.getStatus(), card.describe());
+        }
+        session.acceptAll(session.turns().get(0));
+        assertEquals(1, applied.size(), "a second Accept all writes nothing");
+    }
+
+    /**
      * N11 (review): the reasoner's verdict names a new class as its card does now - renamed while
      * the check ran, or after it - not by the name the answer gave it, nor by the identifier it
      * has until it is made.
