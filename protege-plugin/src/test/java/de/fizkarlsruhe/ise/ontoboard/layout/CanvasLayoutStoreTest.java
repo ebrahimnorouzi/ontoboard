@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.layout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,6 +69,33 @@ class CanvasLayoutStoreTest {
 
         assertEquals("#FFEEDD", CanvasLayoutStore.load(ontology).prefixFills
                 .get("http://example.org/pizza#"));
+    }
+
+    /**
+     * A board before 1.159.0 kept a namespace colour, and perhaps a fill, under each class
+     * expression's id and each literal's (N3). They are dropped when the board's file is read, so
+     * they are never written again; a namespace's stay.
+     */
+    @Test
+    void oldDerivedKeysAreDroppedWhenRead(@TempDir Path dir) throws Exception {
+        File ontology = dir.resolve("old.owl").toFile();
+        Files.write(CanvasLayoutStore.sidecarFor(ontology).toPath(), ("{\"version\":"
+                + CanvasLayout.CURRENT_VERSION + ",\"prefixColors\":{"
+                + "\"http://example.org/pizza#\":\"#2B7FD4\",\"exp|5f845e39cdaa\":\"#3B4652\","
+                + "\"lit|\\\"3\\\"\":\"#7B3FA0\"},\"prefixFills\":{"
+                + "\"exp|5f845e39cdaa\":\"#FFEEDD\",\"http://example.org/pizza#\":\"#EEDDCC\"}}")
+                .getBytes(StandardCharsets.UTF_8));
+
+        CanvasLayout read = CanvasLayoutStore.load(ontology);
+        assertEquals(java.util.Collections.singleton("http://example.org/pizza#"),
+                read.prefixColors.keySet());
+        assertEquals(java.util.Collections.singleton("http://example.org/pizza#"),
+                read.prefixFills.keySet());
+
+        CanvasLayoutStore.save(ontology, read);
+        String written = new String(Files.readAllBytes(CanvasLayoutStore.sidecarFor(ontology).toPath()),
+                StandardCharsets.UTF_8);
+        assertFalse(written.contains("exp|") || written.contains("lit|"), written);
     }
 
     /** A label's place somebody chose is kept with the board, its ends with it (1.157.0, H6). */

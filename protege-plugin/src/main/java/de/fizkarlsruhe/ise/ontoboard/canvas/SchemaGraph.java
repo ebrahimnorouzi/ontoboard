@@ -1902,7 +1902,9 @@ public class SchemaGraph extends mxGraph {
         // came from stops mattering the moment the reasoner says it can have no instances, and a
         // modelling error visible only to somebody who knows which shade of blue to look for is
         // not visible.
-        // Outlined by kind, the stylesheet's outline for the kind shows (1.157.0, H6).
+        // Outlined by kind, the stylesheet's outline for the kind shows (1.157.0, H6). So does it
+        // on a class expression's box or a literal's, which has no namespace, and so no colour or
+        // fill of one (1.159.0, N3).
         // What the assistant proposes takes the outline from everything else, as an unsatisfiable
         // class takes it from the namespace: while the preview shows, that it is not yet stated is
         // what matters about it (N10, 1.158.0).

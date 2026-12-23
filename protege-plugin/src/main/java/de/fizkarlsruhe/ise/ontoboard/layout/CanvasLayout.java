@@ -214,10 +214,20 @@ public class CanvasLayout {
      * dropped, so every drawing put each restriction's node back into the first free slot.
      */
     public static boolean isDerived(String id) {
-        return id != null && (id.startsWith("exp|") || id.startsWith("lit|")
+        return id != null && (namesNoTerm(id)
                 || id.startsWith("http://www.w3.org/2001/XMLSchema#")
                 || id.startsWith("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
                 || id.startsWith("http://www.w3.org/2000/01/rdf-schema#"));
+    }
+
+    /**
+     * Whether an id is the box of something that is not a term - a class expression, or a literal
+     * (1.159.0, N3). Such an id has no namespace, so the box takes no namespace's colour, and the
+     * board keeps no namespace colour or fill under it. A datatype's box is a term's: it is keyed
+     * by the datatype's IRI.
+     */
+    public static boolean namesNoTerm(String id) {
+        return id != null && (id.startsWith("exp|") || id.startsWith("lit|"));
     }
 
     public List<String> pruneMissing(java.util.Set<String> declaredIris) {

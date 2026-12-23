@@ -64,10 +64,15 @@ public final class PrefixColours {
 
     /**
      * The fill for the namespace {@code iri} belongs to (1.157.0, H6): the one somebody chose, or
-     * else the tint of its outline - the same on every board, as the outline is.
+     * else the tint of its outline - the same on every board, as the outline is. None for a box
+     * that names no term (1.159.0, N3), which keeps its kind's fill.
      */
     public String fillFor(String iri) {
-        String chosen = fills.get(namespaceOf(iri));
+        String namespace = namespaceOf(iri);
+        if (namespace == null) {
+            return null;
+        }
+        String chosen = fills.get(namespace);
         return chosen != null ? chosen : tintOf(colourFor(iri));
     }
 
@@ -96,9 +101,16 @@ public final class PrefixColours {
         return java.util.Collections.unmodifiableList(java.util.Arrays.asList(PALETTE));
     }
 
-    /** The stroke colour for the namespace {@code iri} belongs to. Stable for the session. */
+    /**
+     * The stroke colour for the namespace {@code iri} belongs to. Stable for the session. None for
+     * a box that names no term - a class expression's or a literal's (1.159.0, N3) - which keeps
+     * its kind's outline, and nothing is kept for it.
+     */
     public String colourFor(String iri) {
         String namespace = namespaceOf(iri);
+        if (namespace == null) {
+            return null;
+        }
         String existing = assignments.get(namespace);
         if (existing != null) {
             return existing;
@@ -129,8 +141,14 @@ public final class PrefixColours {
     /**
      * Everything up to and including the final {@code #} or {@code /}. Returns the whole
      * string when neither is present, so a delimiter-less IRI still groups with itself.
+     *
+     * <p>Null for the id of a box that names no term (1.159.0, N3): a class expression's or a
+     * literal's id has neither, and was taken whole, so each such box was a namespace of its own.
      */
     public static String namespaceOf(String iri) {
+        if (iri == null || de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout.namesNoTerm(iri)) {
+            return null;
+        }
         int hash = iri.lastIndexOf('#');
         if (hash >= 0) {
             return iri.substring(0, hash + 1);

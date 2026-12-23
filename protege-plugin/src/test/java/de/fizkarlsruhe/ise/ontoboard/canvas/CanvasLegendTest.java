@@ -408,4 +408,24 @@ class CanvasLegendTest {
         assertEquals("#FFFFFF", CanvasLegend.namespaces(outlines, null, BoardLook.defaults(), null)
                 .get(0).getFill(), "today's key: outlined, unfilled");
     }
+
+    /**
+     * The key lists namespaces only (1.159.0, N3): not a class expression's box or a literal's,
+     * kept under its own id by a board before 1.159.0, and not a key that only a derived box's id
+     * begins with. The key, the exported key and Board settings all take their namespaces here.
+     */
+    @Test
+    void theKeyListsNoDerivedBoxes() {
+        Map<String, String> outlines = new java.util.LinkedHashMap<String, String>();
+        outlines.put("http://example.org/pizza#", "#2B7FD4");
+        outlines.put("exp|5f845e39cdaa", "#3B4652");
+        outlines.put("lit|0c9d2a7e41b3", "#7B3FA0");
+        outlines.put("ex", "#1E7F5C");
+
+        Map<String, String> kept = CanvasLegend.coloursIn(outlines, java.util.Arrays.asList(
+                "http://example.org/pizza#Pizza", "exp|5f845e39cdaa", "lit|0c9d2a7e41b3"));
+
+        assertEquals(java.util.Collections.singletonMap("http://example.org/pizza#", "#2B7FD4"),
+                kept);
+    }
 }
