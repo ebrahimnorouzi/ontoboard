@@ -169,4 +169,33 @@ class ProjectQuestionsTest {
                 () -> assertTrue(text.contains("Calzone"), "the missing term: " + text),
                 () -> assertTrue(text.contains("cannot be asked"), text));
     }
+
+    /**
+     * A table with more columns is read by its headings (L5's probe on the pizza example:
+     * {@code | CQ | Question | Story | Answered by | Test |}): the Test column is the one named
+     * so, and a cell that names no .rq file ("reasoned release", "-") is no test.
+     */
+    @Test
+    void aTableWithMoreColumnsIsReadByItsHeadings() throws IOException {
+        write("docs/xd/requirements.md", "## Competency questions\n\n"
+                + "| CQ | Question | Story | Answered by | Test |\n|---|---|---|---|---|\n"
+                + "| CQ1 | What are the base and the toppings of a pizza? | S1 |"
+                + " `docs/cq/cq1-components.rq` | `src/sparql/"
+                + QuestionTests.fileNameFor(MARGHERITA) + "` |\n"
+                + "| CQ3 | Which pizzas are spicy? | S1 | `docs/cq/cq3.rq` | reasoned release |\n"
+                + "| CQ7 | Which pizzas cost less than 10 euros? | S3 | `docs/cq/cq7.rq` | - |\n");
+        test(MARGHERITA, "Margherita");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question cq1 = find(all, "What are the base and the toppings of a pizza?");
+        assertAll(
+                () -> assertEquals(3, all.size(), "the three rows, the test joined: " + all),
+                () -> assertTrue(cq1 != null && cq1.getFile() != null
+                        && cq1.getFile().endsWith(QuestionTests.fileNameFor(MARGHERITA)),
+                        "CQ1 by the Test column: " + cq1),
+                () -> assertEquals(Question.State.ANSWERED, stateOf(all,
+                        "What are the base and the toppings of a pizza?")),
+                () -> assertEquals(Question.State.NO_TEST, stateOf(all, "Which pizzas are spicy?")),
+                () -> assertEquals(Question.State.NO_TEST,
+                        stateOf(all, "Which pizzas cost less than 10 euros?")));
+    }
 }

@@ -36,9 +36,12 @@ public final class ProjectQuestions {
     /** How many of the terms that break a rule are named. */
     static final int NAMED = 10;
 
-    /** A row of the requirements table: {@code | CQ2 | question | story | test |}. */
-    private static final Pattern ROW = Pattern.compile(
-            "^\\s*\\|\\s*(CQ\\d+)\\s*\\|([^|]*)\\|([^|]*)\\|([^|]*)\\|.*$");
+    /** A row of the requirements table: {@code | CQ2 | question | ... |}. */
+    private static final Pattern ROW = Pattern.compile("^\\s*\\|\\s*(CQ\\d+)\\s*\\|.*$");
+
+    /** The table's heading row: {@code | CQ | Question | Story | Test |}, or with more columns. */
+    private static final Pattern HEADING = Pattern.compile("^\\s*\\|\\s*CQ\\s*\\|.*$",
+            Pattern.CASE_INSENSITIVE);
 
     /** An IRI written in full in a query, outside its PREFIX lines. */
     private static final Pattern IRI_IN = Pattern.compile("<([^<>\\s]+)>");
@@ -146,20 +149,51 @@ public final class ProjectQuestions {
         if (!document.isFile()) {
             return rows;
         }
+        // The guide's columns, unless a heading row says otherwise: the pizza example's table has
+        // an "Answered by" column before its Test (1.159.0, L5's probe).
+        int question = 1;
+        int test = 3;
         try {
             for (String line : Files.readAllLines(document.toPath(), StandardCharsets.UTF_8)) {
-                Matcher row = ROW.matcher(line);
-                if (!row.matches() || row.group(2).trim().isEmpty()) {
+                List<String> cells = cells(line);
+                if (HEADING.matcher(line).matches()) {
+                    for (int i = 0; i < cells.size(); i++) {
+                        String heading = cells.get(i).toLowerCase(Locale.ROOT);
+                        if (heading.equals("question")) {
+                            question = i;
+                        } else if (heading.equals("test")) {
+                            test = i;
+                        }
+                    }
                     continue;
                 }
-                String test = row.group(4).replace("`", "").trim();
-                rows.add(new String[] {row.group(1), row.group(2).trim(),
-                    test.isEmpty() || test.contains("....") ? null : test});
+                Matcher row = ROW.matcher(line);
+                if (!row.matches() || cells.size() <= question || cells.get(question).isEmpty()) {
+                    continue;
+                }
+                String path = cells.size() > test ? cells.get(test).replace("`", "").trim() : "";
+                rows.add(new String[] {row.group(1), cells.get(question),
+                    !path.endsWith(".rq") || path.contains("....") ? null : path});
             }
         } catch (IOException | RuntimeException unreadable) {
             return rows;
         }
         return rows;
+    }
+
+    /** A table row's cells, trimmed, without the empty ones outside its first and last bar. */
+    private static List<String> cells(String line) {
+        List<String> cells = new ArrayList<String>();
+        String row = line.trim();
+        if (!row.startsWith("|")) {
+            return cells;
+        }
+        String[] parts = row.substring(1, row.endsWith("|") ? row.length() - 1 : row.length())
+                .split("\\|", -1);
+        for (String part : parts) {
+            cells.add(part.trim());
+        }
+        return cells;
     }
 
     /**
