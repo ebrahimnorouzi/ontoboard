@@ -1,5 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.session;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -40,6 +42,23 @@ public final class SheetChange {
         return new SheetChange(sheet, 0, null, null, null, Collections.unmodifiableMap(
                 new LinkedHashMap<String, String>(cells == null
                         ? Collections.<String, String>emptyMap() : cells)));
+    }
+
+    /**
+     * A sheet card's change (S5): an add-row's cells, or a set-cell's cell - a value one line, as
+     * a cell holds it.
+     */
+    public static SheetChange of(Proposal card) {
+        ProposedSheetChange change = card.getSheetChange();
+        if (card.getAction() == Proposal.Action.ADD_ROW) {
+            Map<String, String> cells = new LinkedHashMap<String, String>();
+            for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+                cells.put(cell.getKey(), ProposedSheetChange.oneLine(cell.getValue()));
+            }
+            return addRow(change.getSheet(), cells);
+        }
+        return set(change.getSheet(), change.getRow(), change.getHeading(), change.getWas(),
+                card.getValueText());
     }
 
     public boolean addsARow() {

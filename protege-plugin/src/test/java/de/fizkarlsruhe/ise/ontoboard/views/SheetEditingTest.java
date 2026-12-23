@@ -112,12 +112,12 @@ class SheetEditingTest {
     @Test
     void aNewRowIsOneChangeToUndo() {
         Map<String, String> cells = new LinkedHashMap<String, String>();
-        cells.put("ID", "ex:hawaii");
         cells.put("Label", "hawaii");
         cells.put("Kind", "ex:Pizza");
         assertNull(SheetChange.addRow("pizzas", cells).apply(editing));
         assertEquals(5, book.get("pizzas").getLastRow());
-        assertEquals("ex:hawaii", book.cell("pizzas", 5, 1));
+        assertEquals("", book.cell("pizzas", 5, 1),
+                "S5: no identifier from the assistant, and this editor has none to give");
         assertEquals("hawaii", book.cell("pizzas", 5, 2));
         assertEquals("ex:Pizza", book.cell("pizzas", 5, 3));
         assertTrue(book.isUnsaved());

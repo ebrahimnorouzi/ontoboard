@@ -154,6 +154,11 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             }
             recheck();
         }
+
+        @Override
+        public IriGenerator identifiers(String sheet) {
+            return minterFor(sheet);
+        }
     });
     private File folder;
 
@@ -1261,18 +1266,22 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     }
 
     /**
-     * Mints one identifier into one cell, from the right-click menu.
-     *
-     * <p>Using whatever the dialog was last told to use, so the two ways of minting into one
-     * sheet do not quietly disagree about its shape.
+     * What mints one identifier into a sheet: whatever the Generate IRIs dialog was last told to
+     * use, so the ways of minting into one sheet - the right-click menu, and a row the assistant
+     * added (1.159.0, S5) - do not quietly disagree about its shape.
      */
-    private void generateOneIdentifier(String sheetName, int sheetRow, int column) {
-        IriGenerator minting = lastChosen == null
+    private IriGenerator minterFor(String sheetName) {
+        return lastChosen == null
                 ? IriGenerator.forSheet(book, sheetName, ontologyOrNull(), ontologyFileOrNull(),
                         IriGenerator.editorName(ontologyFileOrNull()))
                 : IriGenerator.using(lastChosen, book, ontologyOrNull(), ontologyFileOrNull(),
                         IriGenerator.editorName(ontologyFileOrNull()), sheetName,
                         IriGenerator.Moment.now());
+    }
+
+    /** Mints one identifier into one cell, from the right-click menu. */
+    private void generateOneIdentifier(String sheetName, int sheetRow, int column) {
+        IriGenerator minting = minterFor(sheetName);
         if (!minting.canMint()) {
             JOptionPane.showMessageDialog(this, wrap(minting.getRefusal()),
                     "No identifier to give", JOptionPane.WARNING_MESSAGE);

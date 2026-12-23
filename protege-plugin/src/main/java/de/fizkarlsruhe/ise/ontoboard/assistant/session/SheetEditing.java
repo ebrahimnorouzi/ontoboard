@@ -61,6 +61,26 @@ public interface SheetEditing {
     /** How the person takes the last change back, for a card to say. */
     String undoHint();
 
+    /**
+     * Whether a change could be made now, as {@link #applyAll} checks it (S5): the sheet, row and
+     * heading there, the cell still holding what the assistant read, no identifier from the
+     * assistant, every name it writes one the sheets or the ontology have.
+     *
+     * @return null when it could; otherwise why not, for the person to read
+     */
+    String check(SheetChange change);
+
+    /**
+     * Makes these changes as one change to undo, once each is checked; none when one is refused.
+     * A new row is given its identifier by OntoBoard, never by the assistant.
+     *
+     * @return null when they were made; otherwise why none was, for the person to read
+     */
+    String applyAll(List<SheetChange> changes);
+
+    /** What the last change made did, for the notice after it; empty before the first. */
+    String lastChange();
+
     /** A finding of the check: where it is, what is wrong, and the cell it suggests. */
     final class Finding {
 

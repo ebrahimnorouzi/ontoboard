@@ -66,6 +66,17 @@ public class SheetEditorAction extends OntoBoardAction {
                     "There is no workspace to open a tab in: " + noWorkspace);
         }
 
+        String failed = showTheSheetsTab(workspace);
+        return failed == null ? null : OperationResult.failed(operationName(), failed);
+    }
+
+    /**
+     * Shows the OntoBoard Sheets tab, selected: the open one, else one added. A sheet card's
+     * Accept opens it too, when no sheet editor is open (1.159.0, C5).
+     *
+     * @return null when it shows; otherwise why not
+     */
+    public static String showTheSheetsTab(TabbedWorkspace workspace) {
         // Already open: select it and stop. Adding a second copy of a tab somebody already has
         // would be a surprising answer to "show me the sheet editor".
         for (WorkspaceTab open : workspace.getWorkspaceTabs()) {
@@ -90,15 +101,13 @@ public class SheetEditorAction extends OntoBoardAction {
                     || (id != null && id.endsWith(TAB_ID))) {
                 WorkspaceTab added = workspace.addTabForPlugin(candidate);
                 if (added == null) {
-                    return OperationResult.failed(operationName(),
-                            "Protege would not create the \"" + SheetsTab.LABEL + "\" tab.");
+                    return "Protege would not create the \"" + SheetsTab.LABEL + "\" tab.";
                 }
                 workspace.setSelectedTab(added);
                 return null;
             }
         }
-        return OperationResult.failed(operationName(),
-                "No workspace tab is registered as " + TAB_ID + " or \"" + SheetsTab.LABEL
-                        + "\". Protege offers: " + offered);
+        return "No workspace tab is registered as " + TAB_ID + " or \"" + SheetsTab.LABEL
+                + "\". Protege offers: " + offered;
     }
 }

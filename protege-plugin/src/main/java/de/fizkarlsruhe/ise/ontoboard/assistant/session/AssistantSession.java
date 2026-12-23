@@ -97,6 +97,110 @@ public final class AssistantSession {
         this.testWriter = testWriter;
     }
 
+    /** The window's open sheet editor, or null (1.159.0, C5): where a sheet card is made. */
+    private java.util.function.Supplier<SheetEditing> sheets = () -> null;
+
+    /** What offers to open the Sheets tab for a sheet card; none in a test (1.159.0, C5). */
+    private SheetOpener sheetOpener;
+
+    /** Where sheet cards are checked and made: the window's open sheet editor (1.159.0, C5). */
+    public void setSheets(java.util.function.Supplier<SheetEditing> sheets) {
+        this.sheets = sheets == null ? () -> null : sheets;
+    }
+
+    /** What offers to open the Sheets tab when a sheet card is accepted with none open. */
+    public void setSheetOpener(SheetOpener opener) {
+        this.sheetOpener = opener;
+    }
+
+    /** The open sheet editor, or null - also when asking for it failed. */
+    private SheetEditing openSheets() {
+        try {
+            return sheets.get();
+        } catch (RuntimeException failed) {
+            return null;
+        }
+    }
+
+    /** The editor's check of sheet cards; null with none open (1.159.0, C5). */
+    private static ProposalValidator.SheetCheck sheetCheck(final SheetEditing editor) {
+        return editor == null ? null : card -> editor.check(SheetChange.of(card));
+    }
+
+    /**
+     * Accepts a sheet card (1.159.0, C5): checked again and made by the open sheet editor, as one
+     * change its Undo takes back; nothing is written until the person saves. With no editor open
+     * it offers to open the Sheets tab, and the card stays open.
+     */
+    private void acceptSheet(Turn turn, Proposal now) {
+        SheetEditing editor = openSheets();
+        if (editor == null) {
+            offerTheSheetsTab();
+            return;
+        }
+        String refused = editor.applyAll(Collections.singletonList(SheetChange.of(now)));
+        if (refused != null) {
+            update(turn, now.invalid(refused));
+            return;
+        }
+        update(turn, now.withStatus(Proposal.Status.ACCEPTED));
+        notice(madeInTheSheets(editor));
+    }
+
+    /**
+     * Several sheet cards, made as one change of the sheet editor's (1.159.0, C5).
+     *
+     * @return null when they were made; else why nothing was
+     */
+    private String acceptSheets(Turn turn, List<Proposal> cards) {
+        SheetEditing editor = openSheets();
+        if (editor == null) {
+            offerTheSheetsTab();
+            return SheetEditing.NONE_OPEN;
+        }
+        List<SheetChange> changes = new ArrayList<SheetChange>();
+        for (Proposal card : cards) {
+            SheetChange change = SheetChange.of(card);
+            // The one that no longer fits says so on its card.
+            String refused = editor.check(change);
+            if (refused != null) {
+                update(turn, card.invalid(refused));
+                return "Nothing was changed: \"" + card.describe() + "\" no longer fits. "
+                        + refused;
+            }
+            changes.add(change);
+        }
+        String refused = editor.applyAll(changes);
+        if (refused != null) {
+            return refused;
+        }
+        long at = System.currentTimeMillis();
+        for (Proposal card : cards) {
+            update(turn, card.acceptedTogether(cards.size(), at));
+        }
+        notice(madeInTheSheets(editor));
+        return null;
+    }
+
+    /** No sheet editor is open: the person is asked whether to open the Sheets tab. */
+    private void offerTheSheetsTab() {
+        boolean opened;
+        try {
+            opened = sheetOpener != null && sheetOpener.offerToOpen(SheetEditing.NONE_OPEN);
+        } catch (RuntimeException failed) {
+            notice("The OntoBoard Sheets tab could not be opened: " + failed.getMessage());
+            return;
+        }
+        notice(opened ? "The OntoBoard Sheets tab is open: accept the card again once it shows"
+                + " the sheet." : SheetEditing.NONE_OPEN);
+    }
+
+    /** What a sheet card's Accept says: what it did, how to take it back, and who saves. */
+    private static String madeInTheSheets(SheetEditing editor) {
+        return (editor.lastChange() + " " + editor.undoHint()).trim() + " Edit > Undo does not"
+                + " reach it, and saving is yours: Save in the Sheets tab writes the sheet.";
+    }
+
     /** What opens Import terms for an accepted reuse card (1.159.0, C3); none in a test. */
     private ImportRunner importRunner;
 
@@ -959,6 +1063,10 @@ public final class AssistantSession {
             acceptReuse(turn, now);
             return;
         }
+        if (now.getAction() != null && now.getAction().isSheet()) {
+            acceptSheet(turn, now);
+            return;
+        }
         OWLOntology ontology = access.ontology();
         // C1 (1.158.0): a change using a term this answer adds waits for that term's card.
         Proposal needed = needs(turn, now);
@@ -1135,6 +1243,23 @@ public final class AssistantSession {
         if (conflict != null) {
             return conflict;
         }
+        // Sheet cards are made by the sheet editor, as one change its Undo takes back (1.159.0,
+        // C5): together when they are all the open cards, else each on its own card.
+        List<Proposal> sheetCards = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction().isSheet()) {
+                sheetCards.add(card);
+            }
+        }
+        if (!sheetCards.isEmpty() && sheetCards.size() == open.size()) {
+            return acceptSheets(turn, sheetCards);
+        }
+        if (!sheetCards.isEmpty()) {
+            open.removeAll(sheetCards);
+            notice((sheetCards.size() == 1 ? "The sheet card is" : "The " + sheetCards.size()
+                    + " sheet cards are") + " not accepted with the others: a sheet is changed"
+                    + " in the Sheets tab, whose Undo is not Edit > Undo. Accept it on its card.");
+        }
         if (applier == null) {
             return "This view cannot change the ontology; nothing was applied.";
         }
@@ -1256,8 +1381,18 @@ public final class AssistantSession {
     public String conflicts(Turn turn) {
         List<Proposal> writes = new ArrayList<Proposal>();
         Set<OWLAxiom> removing = new HashSet<OWLAxiom>();
+        Set<String> cells = new HashSet<String>();
         for (Proposal card : open(turn)) {
             Proposal.Action action = card.getAction();
+            // C5 (1.159.0): two cards setting one cell.
+            if (action == Proposal.Action.SET_CELL) {
+                SheetChange cell = SheetChange.of(card);
+                if (!cells.add(cell.getSheet() + "\n" + cell.getRow() + "\n"
+                        + cell.getHeading())) {
+                    return "Two of these change " + card.getSheetChange().where(action)
+                            + ": reject one first.";
+                }
+            }
             if ((action == Proposal.Action.SET || action == Proposal.Action.ADD)
                     && card.getProperty() != null) {
                 for (Proposal other : writes) {
@@ -1626,11 +1761,13 @@ public final class AssistantSession {
         List<Proposal> open = new ArrayList<Proposal>();
         int changesLogic = 0;
         for (Proposal proposal : proposals) {
-            // A test or a term to reuse changes nothing Accept all applies (1.159.0).
+            // A test, a term to reuse and a sheet's change leave the ontology as it is
+            // (1.159.0).
             if (proposal.getAction() == null
                     || proposal.getStatus() != Proposal.Status.OFFERED
                     || proposal.getAction() == Proposal.Action.ADD_TEST
-                    || proposal.getAction() == Proposal.Action.REUSE) {
+                    || proposal.getAction() == Proposal.Action.REUSE
+                    || proposal.getAction().isSheet()) {
                 continue;
             }
             open.add(proposal);
@@ -1939,6 +2076,7 @@ public final class AssistantSession {
         boolean declined = "refusal".equals(stop);
         List<Proposal> proposals = declined ? new ArrayList<Proposal>()
                 : new ProposalValidator(access.ontology()).withCandidates(turn.getCandidates())
+                        .withSheets(sheetCheck(openSheets()))
                         .validateAll(ProposalBlock.parse(turn.getReply()));
         turn.setProposals(proposals);
         for (Proposal proposal : proposals) {

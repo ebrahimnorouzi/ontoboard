@@ -444,6 +444,36 @@ class DecisionTableTest {
         return turn;
     }
 
+    /**
+     * S5 (1.159.0, C5): a sheet card's row - "Change a sheet", where (the row and its heading, or
+     * a new row), what the cell held and what it holds now; it adds and removes no axiom.
+     */
+    @Test
+    void aSheetCardsRow() {
+        String reply = "I suggest:\n" + block("action: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas: nothing called this\nvalue: mushroom\n"
+                + "reason: The row names no topping.")
+                + block("action: add-row\nsheet: pizzas\ncell Label: hawaii\n"
+                        + "cell Kind: ex:Pizza");
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(answered(
+                "Fix the sheet.", reply)), proposal -> null);
+        Map<String, String> cell = rows.get(0);
+        Map<String, String> added = rows.get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Change a sheet", cell.get("kind")),
+                () -> assertEquals("row 4 of pizzas, Toppings", cell.get("term")),
+                () -> assertEquals("", cell.get("iri")),
+                () -> assertEquals("nothing called this", cell.get("was")),
+                () -> assertEquals("mushroom", cell.get("now")),
+                () -> assertEquals("The row names no topping.", cell.get("why")),
+                () -> assertEquals("", cell.get("adds")),
+                () -> assertEquals("", cell.get("removes")),
+                () -> assertEquals("Change a sheet", added.get("kind")),
+                () -> assertEquals("a new row of pizzas", added.get("term")),
+                () -> assertEquals("", added.get("was")),
+                () -> assertEquals("Label: hawaii | Kind: ex:Pizza", added.get("now")));
+    }
+
     /** C3 (1.159.0): a pattern's term is brought by the pattern library: its row says so. */
     @Test
     void aLibraryCardsRowNamesThePattern() {

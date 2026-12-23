@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** The line format the fixed rules ask for, read as models actually write it. */
@@ -192,5 +194,35 @@ class ProposalBlockTest {
                 () -> assertEquals("It is what a topping is.", reuse.getReason()),
                 () -> assertEquals("Tasty.\nterm: none", read.get(1).getValue(),
                         "\"term:\" continues another card's value"));
+    }
+
+    /**
+     * S5 (1.159.0, C5): a sheet card - its sheet, row, heading and what the cell held; a new row's
+     * cells, one "cell <heading>:" line each, the heading as written, even one called "value".
+     */
+    @Test
+    void aSheetCardsCellsKeepTheirHeadings() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: add-row\n"
+                + "sheet: pizzas\ncell Label: hawaii\ncell Has Topping: tomato\n"
+                + "  and pineapple\ncell value: 9\nreason: On the menu.\n```\n"
+                + "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas:\nvalue: tomato\n```\n");
+        assertEquals(Proposal.Action.ADD_ROW, read.get(0).getAction());
+        ProposedSheetChange row = read.get(0).getSheetChange();
+        assertEquals("pizzas", row.getSheet());
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("Label", "hawaii");
+        cells.put("Has Topping", "tomato\nand pineapple");
+        cells.put("value", "9");
+        assertEquals(cells, row.getCells());
+        assertEquals("On the menu.", read.get(0).getReason());
+
+        assertEquals(Proposal.Action.SET_CELL, read.get(1).getAction());
+        ProposedSheetChange cell = read.get(1).getSheetChange();
+        assertEquals("pizzas", cell.getSheet());
+        assertEquals(4, cell.getRow());
+        assertEquals("Toppings", cell.getHeading());
+        assertEquals("", cell.getWas());
+        assertEquals("tomato", read.get(1).getValue());
     }
 }

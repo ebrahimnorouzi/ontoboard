@@ -79,6 +79,33 @@ public final class ProposalValidator {
     private List<ReuseCandidates.Candidate> candidates =
             Collections.<ReuseCandidates.Candidate>emptyList();
 
+    /** The open sheet editor's check of a sheet card (1.159.0, C5). */
+    public interface SheetCheck {
+
+        /** Null when the card fits the sheet as it is now; otherwise why not. */
+        String check(Proposal card);
+    }
+
+    /** Null while no sheet editor is open. */
+    private SheetCheck sheets;
+
+    /**
+     * The open sheet editor's check, for sheet cards (1.159.0, C5); null when none is open, which
+     * offers a card that is well formed, to be checked once Accept has opened the Sheets tab.
+     */
+    public ProposalValidator withSheets(SheetCheck check) {
+        sheets = check;
+        return this;
+    }
+
+    /** What a sheet card says while the sheet editor is open (1.159.0, C5). */
+    static final String MADE_IN_THE_SHEETS = "It is made in the Sheets tab, where its Undo takes"
+            + " it back: Edit > Undo does not. Saving the sheet is yours.";
+
+    /** What a sheet card says while no sheet editor is open (1.159.0, C5). */
+    static final String NO_SHEETS_OPEN = "No sheet editor is open: Accept offers to open the"
+            + " OntoBoard Sheets tab, where it is checked and made.";
+
     /**
      * The blocks of one answer. The terms it adds are read first, so that its other blocks may
      * use them (C1, 1.158.0). A new class whose parent is another new class needs that one valid,
@@ -208,13 +235,17 @@ public final class ProposalValidator {
             // (1.149.0, the 1.148.0 bench reviewer's declined note).
             return proposal.invalid("OntoBoard does not know the action \""
                     + nonNull(proposal.getActionText()) + "\": it knows set, add, remove-axiom,"
-                    + " add-axiom, replace-axiom, add-class, add-relation, add-test and reuse.");
+                    + " add-axiom, replace-axiom, add-class, add-relation, add-test, reuse,"
+                    + " set-cell and add-row.");
         }
         if (proposal.getAction() == Proposal.Action.ADD_TEST) {
             return test(proposal);
         }
         if (proposal.getAction() == Proposal.Action.REUSE) {
             return reuse(proposal);
+        }
+        if (proposal.getAction().isSheet()) {
+            return sheet(proposal);
         }
         if (proposal.getAction().isNewTerm()) {
             return newTerm(proposal, new HashMap<String, String>());
@@ -229,6 +260,44 @@ public final class ProposalValidator {
             return replacement(proposal);
         }
         return annotation(proposal);
+    }
+
+    /**
+     * A sheet card (1.159.0, C5): well formed - a sheet; for set-cell a row, a heading and a
+     * value; for add-row its cells - then checked by the open sheet editor, as {@code SheetFix}
+     * checks a finding: the sheet and heading there, the cell still holding what the assistant
+     * read, no identifier, every name it writes one the sheets or the ontology have. With no
+     * editor open it is offered, and checked once Accept has opened the Sheets tab.
+     */
+    private Proposal sheet(Proposal proposal) {
+        ProposedSheetChange change = proposal.getSheetChange();
+        boolean row = proposal.getAction() == Proposal.Action.ADD_ROW;
+        if (change.getSheet() == null) {
+            return proposal.invalid("It names no sheet: the sheet's name goes after \"sheet:\","
+                    + " as \"Rows of\" a sheet shows it.");
+        }
+        if (!row && change.getRow() < 1) {
+            return proposal.invalid("It names no row: the row's number goes after \"row:\", as"
+                    + " \"Rows of\" a sheet numbers it.");
+        }
+        if (!row && change.getHeading() == null) {
+            return proposal.invalid("It names no column: the column's heading goes after"
+                    + " \"heading:\".");
+        }
+        if (!row && proposal.getValue() == null) {
+            return proposal.invalid("It gives no value: what the cell should hold goes after"
+                    + " \"value:\".");
+        }
+        if (row && change.getCells().isEmpty()) {
+            return proposal.invalid("A new row needs its cells: one \"cell <heading>: <value>\""
+                    + " line each.");
+        }
+        if (sheets == null) {
+            return proposal.sheetChecked(Collections.singletonList(NO_SHEETS_OPEN));
+        }
+        String refused = sheets.check(proposal);
+        return refused != null ? proposal.invalid(refused)
+                : proposal.sheetChecked(Collections.singletonList(MADE_IN_THE_SHEETS));
     }
 
     /**

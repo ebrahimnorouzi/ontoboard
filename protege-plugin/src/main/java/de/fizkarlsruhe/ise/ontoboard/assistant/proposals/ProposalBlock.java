@@ -60,6 +60,23 @@ public final class ProposalBlock {
     private static final Pattern REUSE = Pattern.compile(
             "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?reuse[\"'`]?\\s*$");
 
+    /**
+     * A sheet card's keys (1.159.0, C5): read only in a block whose action is set-cell or add-row.
+     * A new row's cells come one {@code cell <heading>:} line each, the heading as written.
+     */
+    private static final Pattern SHEET_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|sheet|row|heading|was|value|reason)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern CELL_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?cell\\s+([^:]+?)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SHEET = Pattern.compile("(?im)^\\s*(?:[-*]\\s+)?action\\s*:"
+            + "\\s*[\"'`]?(?:set[- _]cell|add[- _]row)[\"'`]?\\s*$");
+
+    /** A new row's cell, as {@link #read} keeps it: this prefix, then the heading as written. */
+    private static final String CELL = "cell:";
+
     private static final AtomicInteger NEXT_ID = new AtomicInteger(1);
 
     private ProposalBlock() {
@@ -90,11 +107,19 @@ public final class ProposalBlock {
         Proposal.Builder b = new Proposal.Builder(NEXT_ID.getAndIncrement());
         String key = null;
         StringBuilder value = new StringBuilder();
+        boolean sheet = SHEET.matcher(body).find();
         Pattern keys = ADD_TEST.matcher(body).find() ? TEST_KEY_LINE
-                : REUSE.matcher(body).find() ? REUSE_KEY_LINE : KEY_LINE;
+                : REUSE.matcher(body).find() ? REUSE_KEY_LINE
+                : sheet ? SHEET_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
+            Matcher cell = sheet ? CELL_LINE.matcher(line) : null;
             Matcher matcher = keys.matcher(line);
-            if (matcher.matches()) {
+            if (cell != null && cell.matches()) {
+                put(b, key, value.toString());
+                key = CELL + cell.group(1).trim();
+                value.setLength(0);
+                value.append(cell.group(2).trim());
+            } else if (matcher.matches()) {
                 put(b, key, value.toString());
                 key = matcher.group(1).toLowerCase(Locale.ROOT);
                 value.setLength(0);
@@ -115,6 +140,10 @@ public final class ProposalBlock {
             return;
         }
         String value = unquote(raw.trim());
+        if (key.startsWith(CELL)) {
+            b.cells.put(key.substring(CELL.length()), value);
+            return;
+        }
         if ("action".equals(key)) {
             b.actionText = value;
         } else if ("subject".equals(key)) {
@@ -149,6 +178,14 @@ public final class ProposalBlock {
             b.term = value.isEmpty() ? null : value;
         } else if ("method".equals(key)) {
             b.method = value.isEmpty() ? null : value;
+        } else if ("sheet".equals(key)) {
+            b.sheet = value.isEmpty() ? null : value;
+        } else if ("row".equals(key)) {
+            b.row = value;
+        } else if ("heading".equals(key)) {
+            b.heading = value.isEmpty() ? null : value;
+        } else if ("was".equals(key)) {
+            b.was = value;
         }
     }
 

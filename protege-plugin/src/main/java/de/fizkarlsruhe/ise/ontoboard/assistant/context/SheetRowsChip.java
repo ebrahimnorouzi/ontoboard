@@ -51,6 +51,12 @@ public final class SheetRowsChip {
         text.append("Sheet \"").append(oneLine(sheet)).append("\" of the open folder. Rows are "
                 + "numbered as in a spreadsheet: row 1 holds the headings, row 2 the template, "
                 + "the data starts at row 3.\n");
+        // The card format travels with the sheet, not with every request (1.159.0, C5).
+        text.append("To change it, answer with ontoboard-proposal blocks: \"action: set-cell\" "
+                + "with sheet:, row:, heading:, was: (the cell as shown here) and value:; or "
+                + "\"action: add-row\" with sheet: and one \"cell <heading>: <value>\" line per "
+                + "cell. Never write an identifier: OntoBoard gives an added row its own. A cell "
+                + "that names a term uses a name the sheets or the ontology have.\n");
         text.append("Columns, each with its template string and what it means:\n");
         for (TemplateColumns.Column column : columns.getColumns()) {
             text.append("- ").append(cut(redacted(described(column), keys), CELL)).append('\n');

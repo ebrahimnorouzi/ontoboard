@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -391,6 +392,21 @@ class SheetRowsChipTest {
         @Override
         public String addRow(String sheet, Map<String, String> cells) {
             throw new UnsupportedOperationException("the chip changes nothing");
+        }
+
+        @Override
+        public String check(SheetChange change) {
+            throw new UnsupportedOperationException("read only");
+        }
+
+        @Override
+        public String applyAll(List<SheetChange> changes) {
+            throw new UnsupportedOperationException("read only");
+        }
+
+        @Override
+        public String lastChange() {
+            return "";
         }
 
         @Override

@@ -1,12 +1,15 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
+import de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns;
+import de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,6 +22,10 @@ import java.util.Set;
  * after any edit of their own. A cell is set only while it still holds what the assistant read,
  * as {@code SheetFix} applies a finding only while its cell still holds what the check saw; the
  * person may have typed in it since.
+ *
+ * <p>An identifier never comes from the assistant (S5): a cell in the ID column is refused, and an
+ * added row is given its identifier as Generate IRIs... would give it one. A name the change
+ * writes must name something the sheets or the ontology have, as the check reads the sheet.
  */
 final class SheetBookEditing implements SheetEditing {
 
@@ -34,9 +41,20 @@ final class SheetBookEditing implements SheetEditing {
 
         /** A sheet changed: its table and the check catch up. */
         void changed(String sheet);
+
+        /**
+         * What gives a new row of the sheet its identifier, as Generate IRIs... would (S5); null
+         * when the editor has nothing to mint with.
+         */
+        default IriGenerator identifiers(String sheet) {
+            return null;
+        }
     }
 
     private final Editor editor;
+
+    /** What the last change made did; empty before the first. */
+    private String lastChange = "";
 
     SheetBookEditing(Editor editor) {
         this.editor = editor;
@@ -104,81 +122,238 @@ final class SheetBookEditing implements SheetEditing {
     }
 
     @Override
-    public String set(final String sheet, final int row, String heading, String was,
-            String value) {
+    public String set(String sheet, int row, String heading, String was, String value) {
+        return applyAll(Collections.singletonList(SheetChange.set(sheet, row, heading, was,
+                value)));
+    }
+
+    @Override
+    public String addRow(String sheet, Map<String, String> cells) {
+        return applyAll(Collections.singletonList(SheetChange.addRow(sheet, cells)));
+    }
+
+    @Override
+    public String check(SheetChange change) {
+        String refused = change.addsARow() ? rowRefusal(change) : cellRefusal(change);
+        return refused != null ? refused : nameRefusal(change);
+    }
+
+    @Override
+    public String applyAll(final List<SheetChange> changes) {
+        if (changes == null || changes.isEmpty()) {
+            return "There is no change to make.";
+        }
+        for (SheetChange change : changes) {
+            String refused = check(change);
+            if (refused != null) {
+                return refused + (changes.size() == 1 && change.addsARow()
+                        ? " Nothing was added." : " Nothing was changed.");
+            }
+        }
         final SheetBook book = editor.book();
-        if (sheet == null || book.get(sheet) == null) {
-            return noSheet(sheet) + " Nothing was changed.";
+        final List<String> said = new ArrayList<String>();
+        int made = book.asOneChange(what(changes), () -> {
+            int count = 0;
+            for (SheetChange change : changes) {
+                String done = make(book, change);
+                if (done != null) {
+                    said.add(done);
+                    count++;
+                }
+            }
+            return count;
+        });
+        if (made == 0) {
+            return "Nothing could be changed in " + changes.get(0).getSheet() + ".";
         }
-        if (row < SheetBook.FIRST_DATA_ROW) {
-            return "Row " + row + " of " + sheet + " is one of its two heading rows, and the "
-                    + "assistant changes data rows only. Nothing was changed.";
+        Set<String> touched = new LinkedHashSet<String>();
+        for (SheetChange change : changes) {
+            touched.add(change.getSheet());
         }
-        int last = book.get(sheet).getLastRow();
-        if (row > last) {
-            return sheet + " has no row " + row + ": its last row is " + last
-                    + ". Nothing was changed.";
+        for (String sheet : touched) {
+            editor.changed(sheet);
         }
-        final int column = columnOf(sheet, heading);
-        if (column < 1) {
-            return sheet + " has no column headed \"" + heading + "\". Nothing was changed.";
-        }
-        String now = book.cell(sheet, row, column);
-        String expected = was == null ? "" : was;
-        if (!now.equals(expected)) {
-            return heading + " in row " + row + " of " + sheet + " now holds \"" + now
-                    + "\", not \"" + expected + "\": it changed after the assistant read it. "
-                    + "Nothing was changed.";
-        }
-        final String after = value == null ? "" : value;
-        if (now.equals(after)) {
-            return heading + " in row " + row + " of " + sheet + " already holds \"" + after
-                    + "\". Nothing was changed.";
-        }
-        book.asOneChange("the assistant's change to row " + row + " of " + sheet,
-                () -> book.setCell(sheet, row, column, after) ? 1 : 0);
-        editor.changed(sheet);
+        lastChange = String.join(" ", said);
         return null;
     }
 
     @Override
-    public String addRow(final String sheet, Map<String, String> cells) {
-        final SheetBook book = editor.book();
+    public String lastChange() {
+        return lastChange;
+    }
+
+    /** What Undo calls the change. */
+    private static String what(List<SheetChange> changes) {
+        if (changes.size() > 1) {
+            return "the assistant's " + changes.size() + " changes";
+        }
+        SheetChange change = changes.get(0);
+        return change.addsARow() ? "the assistant's new row in " + change.getSheet()
+                : "the assistant's change to row " + change.getRow() + " of " + change.getSheet();
+    }
+
+    /** One checked change, inside the editor's one change: what it did, or null. */
+    private String make(SheetBook book, SheetChange change) {
+        String sheet = change.getSheet();
+        if (!change.addsARow()) {
+            int column = columnOf(sheet, change.getHeading());
+            return book.setCell(sheet, change.getRow(), column, change.getValue())
+                    ? "Changed " + change.getHeading() + " in row " + change.getRow() + " of "
+                            + sheet + " to \"" + change.getValue() + "\"." : null;
+        }
+        int row = book.addRow(sheet);
+        if (row == 0) {
+            return null;
+        }
+        for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+            book.setCell(sheet, row, columnOf(sheet, cell.getKey()),
+                    cell.getValue() == null ? "" : cell.getValue());
+        }
+        return "Added row " + row + " to " + sheet + identified(book, sheet, row) + ".";
+    }
+
+    /**
+     * Gives an added row its identifier, as Generate IRIs... would: ", its identifier
+     * ex:pizza_003"; or says why it has none. Inside the same change, so one Undo takes both.
+     */
+    private String identified(SheetBook book, String sheet, int row) {
+        int column = identifierColumn(sheet);
+        if (column < 1) {
+            return "";
+        }
+        IriGenerator minting = editor.identifiers(sheet);
+        if (minting == null || !minting.canMint()) {
+            return ", without an identifier: Generate IRIs... gives it one";
+        }
+        String minted;
+        try {
+            minted = minting.mintFor(Collections.singletonList(minting.labelIn(sheet, row)))
+                    .get(0);
+        } catch (IllegalStateException cannot) {
+            return ", without an identifier: " + cannot.getMessage();
+        }
+        book.setCell(sheet, row, column, minted);
+        return ", its identifier " + minted;
+    }
+
+    /** Why a cell cannot be set as the change says, or null. */
+    private String cellRefusal(SheetChange change) {
+        SheetBook book = editor.book();
+        String sheet = change.getSheet();
+        int row = change.getRow();
+        String heading = change.getHeading();
         if (sheet == null || book.get(sheet) == null) {
-            return noSheet(sheet) + " Nothing was added.";
+            return noSheet(sheet);
         }
-        if (cells == null || cells.isEmpty()) {
-            return "A new row needs at least one cell. Nothing was added.";
+        if (row < SheetBook.FIRST_DATA_ROW) {
+            return "Row " + row + " of " + sheet + " is one of its two heading rows, and the "
+                    + "assistant changes data rows only.";
         }
-        final Map<Integer, String> byColumn = new LinkedHashMap<Integer, String>();
+        int last = book.get(sheet).getLastRow();
+        if (row > last) {
+            return sheet + " has no row " + row + ": its last row is " + last + ".";
+        }
+        int column = columnOf(sheet, heading);
+        if (column < 1) {
+            return sheet + " has no column headed \"" + heading + "\".";
+        }
+        if (column == identifierColumn(sheet)) {
+            return identifierRefusal(heading);
+        }
+        String now = book.cell(sheet, row, column);
+        String expected = change.getWas();
+        if (!now.equals(expected)) {
+            return heading + " in row " + row + " of " + sheet + " now holds \"" + now
+                    + "\", not \"" + expected + "\": it changed after the assistant read it.";
+        }
+        if (now.equals(change.getValue())) {
+            return heading + " in row " + row + " of " + sheet + " already holds \"" + now
+                    + "\".";
+        }
+        return null;
+    }
+
+    /** Why a row cannot be added as the change says, or null. */
+    private String rowRefusal(SheetChange change) {
+        String sheet = change.getSheet();
+        if (sheet == null || editor.book().get(sheet) == null) {
+            return noSheet(sheet);
+        }
+        if (change.getCells().isEmpty()) {
+            return "A new row needs at least one cell.";
+        }
         List<String> unknown = new ArrayList<String>();
-        for (Map.Entry<String, String> cell : cells.entrySet()) {
+        for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
             int column = columnOf(sheet, cell.getKey());
             if (column < 1) {
                 unknown.add("\"" + cell.getKey() + "\"");
-            } else {
-                byColumn.put(column, cell.getValue() == null ? "" : cell.getValue());
+            } else if (column == identifierColumn(sheet) && cell.getValue() != null
+                    && !cell.getValue().trim().isEmpty()) {
+                return identifierRefusal(cell.getKey());
             }
         }
         if (!unknown.isEmpty()) {
-            return sheet + " has no column headed " + String.join(" or ", unknown)
-                    + ". Nothing was added.";
+            return sheet + " has no column headed " + String.join(" or ", unknown) + ".";
         }
-        int added = book.asOneChange("the assistant's new row in " + sheet, () -> {
-            int row = book.addRow(sheet);
-            if (row == 0) {
-                return 0;
-            }
-            for (Map.Entry<Integer, String> cell : byColumn.entrySet()) {
-                book.setCell(sheet, row, cell.getKey(), cell.getValue());
-            }
-            return 1;
-        });
-        if (added == 0) {
-            return "No row could be added to " + sheet + ". Nothing was added.";
-        }
-        editor.changed(sheet);
         return null;
+    }
+
+    private static String identifierRefusal(String heading) {
+        return heading + " holds the row's identifier, and an identifier never comes from the "
+                + "assistant: OntoBoard gives an added row its own, and Generate IRIs... fills "
+                + "the rest.";
+    }
+
+    /**
+     * A name the change writes that names nothing: the sheet checked as it would be after the
+     * change, on a copy, in the cells the change writes alone; null for none.
+     */
+    private String nameRefusal(SheetChange change) {
+        SheetBook book = editor.book();
+        String sheet = change.getSheet();
+        List<List<String>> copy = new ArrayList<List<String>>();
+        for (List<String> cells : book.get(sheet).getRows()) {
+            copy.add(new ArrayList<String>(cells));
+        }
+        int row;
+        Set<Integer> columns = new HashSet<Integer>();
+        if (change.addsARow()) {
+            copy.add(new ArrayList<String>());
+            row = copy.size();
+            for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+                int column = columnOf(sheet, cell.getKey());
+                put(copy.get(row - 1), column, cell.getValue());
+                columns.add(column);
+            }
+        } else {
+            row = change.getRow();
+            int column = columnOf(sheet, change.getHeading());
+            put(copy.get(row - 1), column, change.getValue());
+            columns.add(column);
+        }
+        for (SheetAudit.Finding finding : SheetAudit.of(sheet, copy, book.index())) {
+            if (finding.getKind() == SheetAudit.Kind.UNRESOLVED_REFERENCE
+                    && finding.getRow() == row && columns.contains(finding.getColumn())) {
+                return finding.getHeading() + " in " + (change.addsARow() ? "the new row"
+                        : "row " + row) + " of " + sheet + ": " + finding.getMessage();
+            }
+        }
+        return null;
+    }
+
+    private static void put(List<String> cells, int column, String value) {
+        while (cells.size() < column) {
+            cells.add("");
+        }
+        cells.set(column - 1, value == null ? "" : value);
+    }
+
+    /** The sheet's ID column, as its template says; 0 for none. */
+    private int identifierColumn(String sheet) {
+        SheetBook.Sheet open = editor.book().get(sheet);
+        TemplateColumns.Column id = open == null ? null
+                : open.getColumns().firstOf(TemplateColumns.Kind.ID);
+        return id == null ? 0 : id.getNumber();
     }
 
     @Override

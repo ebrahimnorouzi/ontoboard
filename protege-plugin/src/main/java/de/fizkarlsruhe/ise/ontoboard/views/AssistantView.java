@@ -465,6 +465,31 @@ public class AssistantView extends AbstractOWLViewComponent {
      * an answer in progress stopped when another view had changed the active connection (1.147.0,
      * review 1.146.0 ui-4).
      */
+    /**
+     * Asks whether to open the OntoBoard Sheets tab, for a sheet card accepted with none open,
+     * and opens it, selected (1.159.0, C5).
+     *
+     * @return whether it shows now
+     */
+    private static boolean offerTheSheetsTab(org.protege.editor.owl.OWLEditorKit kit, String why) {
+        org.protege.editor.owl.model.OWLWorkspace workspace = kit.getOWLWorkspace();
+        Object[] choices = {"Open the Sheets tab", "Cancel"};
+        int chosen = javax.swing.JOptionPane.showOptionDialog(workspace, why, "OntoBoard Sheets",
+                javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,
+                null, choices, choices[0]);
+        if (chosen != 0) {
+            return false;
+        }
+        String failed = de.fizkarlsruhe.ise.ontoboard.menu.SheetEditorAction
+                .showTheSheetsTab(workspace);
+        if (failed != null) {
+            javax.swing.JOptionPane.showMessageDialog(workspace, failed, "OntoBoard Sheets",
+                    javax.swing.JOptionPane.WARNING_MESSAGE);
+            return false;
+        }
+        return true;
+    }
+
     private void configureProject(AssistantSession session, OWLOntology ontology) {
         // What the conversation keeps holds the window and the preferences, not this column:
         // another of the window's columns may show it after this one closed (C5, 1.159.0).
@@ -485,6 +510,11 @@ public class AssistantView extends AbstractOWLViewComponent {
                         (candidate, method) -> de.fizkarlsruhe.ise.ontoboard.menu
                                 .PatternLibraryAction.openAt(kit,
                                         candidate.getSource(), candidate.getIri())));
+        // A sheet card is checked and made by the window's sheet editor; with none open, Accept
+        // offers to open the Sheets tab (1.159.0, C5).
+        session.setSheets(() -> de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions
+                .sheetsOf(kit));
+        session.setSheetOpener(why -> offerTheSheetsTab(kit, why));
         // The task prompts, from the same place as the role (1.159.0, Phase 2).
         session.setPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(project != null ? project.tasks(() -> knownKeys(prefs))
                 : preferences.tasks()));

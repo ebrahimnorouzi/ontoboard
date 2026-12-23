@@ -280,6 +280,18 @@ public final class ConversationLog {
                                                     : proposal.getReuse().getMethod().getLabel()))
                             .append('\n');
                 }
+            } else if (proposal.getAction() != null && proposal.getAction().isSheet()) {
+                // C5 (1.159.0): where in the sheet; what the cell held and holds now, or the new
+                // row's cells.
+                de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange sheet =
+                        proposal.getSheetChange();
+                out.append("  - in: ").append(sheet.where(proposal.getAction())).append('\n');
+                if (proposal.getAction() == Proposal.Action.ADD_ROW) {
+                    out.append("  - adds: ").append(sheet.cellsText()).append('\n');
+                } else {
+                    out.append("  - was: ").append(sheet.getWas()).append('\n');
+                    out.append("  - now: ").append(proposal.getValueText()).append('\n');
+                }
             } else {
                 out.append("  - now: ").append(proposal.getValueText()).append('\n');
             }
