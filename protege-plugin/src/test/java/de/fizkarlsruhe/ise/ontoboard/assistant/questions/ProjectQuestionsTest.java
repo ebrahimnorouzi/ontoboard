@@ -1,0 +1,145 @@
+package de.fizkarlsruhe.ise.ontoboard.assistant.questions;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.semanticweb.owlapi.model.OWLOntology;
+
+/**
+ * A project's competency questions (1.159.0, Phase 3, C4): from its tests in {@code src/sparql}
+ * and its requirements table, each with a state OntoBoard computes - never one a model guesses.
+ */
+class ProjectQuestionsTest {
+
+    @TempDir
+    File root;
+
+    private final OWLOntology pizza = MiniPizza.load();
+
+    private static final String MARGHERITA = "Every kind of margherita has some topping";
+    private static final String NAMED = "Every kind of named pizza has some topping";
+
+    private void write(String path, String text) throws IOException {
+        File file = new File(root, path);
+        file.getParentFile().mkdirs();
+        Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void test(String question, String localClass) throws IOException {
+        write("src/sparql/" + QuestionTests.fileNameFor(question), QuestionTests.query(
+                QuestionTests.Template.EVERY_SUBCLASS_HAS_SOME, question,
+                MiniPizza.iri(localClass), MiniPizza.iri("hasTopping"), null, 0));
+    }
+
+    /** The guide's table, its Test column naming one file and holding the placeholder in two. */
+    private void requirements() throws IOException {
+        write("docs/requirements.md", "# Requirements\n\n## Competency questions\n\n"
+                + "| CQ | Question | Story | Test |\n|---|---|---|---|\n"
+                + "| CQ1 | " + MARGHERITA + " | S1 | `src/sparql/"
+                + QuestionTests.fileNameFor(MARGHERITA) + "` |\n"
+                + "| CQ2 | " + NAMED.toLowerCase(java.util.Locale.ROOT) + " | S1 |"
+                + " `src/sparql/cq1_....rq` |\n"
+                + "| CQ3 | Which cities are in Italy? | S2 | `src/sparql/cq1_....rq` |\n\n"
+                + "## Contextual statements\n\n- \n");
+    }
+
+    private static Question find(List<Question> all, String words) {
+        for (Question question : all) {
+            if (question.getWords().equalsIgnoreCase(words)) {
+                return question;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A row is joined to its test by the Test column's path, or by the test's first line read as
+     * the question, spaces and case aside; a row with neither has no test; a test with no row is
+     * a question of its own.
+     */
+    @Test
+    void bothPlacesAreJoined() throws IOException {
+        requirements();
+        test(MARGHERITA, "Margherita");
+        test(NAMED, "NamedPizza");
+        test("Every kind of pizza has some topping", "Pizza");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question cq1 = find(all, MARGHERITA);
+        Question cq2 = find(all, NAMED);
+        Question cq3 = find(all, "Which cities are in Italy?");
+        Question own = find(all, "Every kind of pizza has some topping");
+        assertAll(
+                () -> assertEquals(4, all.size(), "four questions: " + all),
+                () -> assertTrue(cq1 != null && "CQ1".equals(cq1.getId()) && cq1.getFile() != null,
+                        "CQ1 by its path: " + cq1),
+                () -> assertTrue(cq2 != null && "CQ2".equals(cq2.getId()) && cq2.getFile() != null,
+                        "CQ2 by its first line: " + cq2),
+                () -> assertTrue(cq3 != null && cq3.getFile() == null
+                        && cq3.getState() == Question.State.NO_TEST, "CQ3 has no test: " + cq3),
+                () -> assertTrue(own != null && own.getId() == null && own.getFile() != null,
+                        "a test with no row: " + own));
+    }
+
+    private static Question.State stateOf(List<Question> all, String words) {
+        Question found = find(all, words);
+        return found == null ? null : found.getState();
+    }
+
+    /** Each state, computed: passing, failing, no test, a class gone, a query that cannot run. */
+    @Test
+    void eachStateIsComputed() throws IOException {
+        requirements();
+        test(MARGHERITA, "Margherita");
+        test(NAMED, "NamedPizza");
+        test("Every kind of calzone has some topping", "Calzone");
+        write("src/sparql/broken.rq", "# Nothing is broken\nSELEC ?term WHERE { }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question named = find(all, NAMED);
+        String breaking = named == null ? "(no such question)" : named.getBreaking().toString();
+        assertAll(
+                () -> assertEquals(Question.State.ANSWERED, stateOf(all, MARGHERITA)),
+                () -> assertEquals(Question.State.NOT_ANSWERED, stateOf(all, NAMED)),
+                () -> assertTrue(breaking.toLowerCase(java.util.Locale.ROOT).contains("named"),
+                        "what breaks it: " + breaking),
+                () -> assertEquals(Question.State.NO_TEST,
+                        stateOf(all, "Which cities are in Italy?")),
+                () -> assertEquals(Question.State.TERMS_MISSING,
+                        stateOf(all, "Every kind of calzone has some topping")),
+                () -> assertEquals(Question.State.CANNOT_RUN, stateOf(all, "Nothing is broken")));
+    }
+
+    /**
+     * A test on a class that is gone passes - nothing is left to break it - but the question is
+     * not answered: its state says which term is missing.
+     */
+    @Test
+    void aGoneClassIsNeverAnswered() throws IOException {
+        test("Every kind of calzone has some topping", "Calzone");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        assertEquals(1, all.size(), "one question: " + all);
+        Question calzone = all.get(0);
+        assertAll(
+                () -> assertEquals(Question.State.TERMS_MISSING, calzone.getState()),
+                () -> assertTrue(calzone.getMissing().toString().contains("Calzone"),
+                        "the term named: " + calzone.getMissing()));
+    }
+
+    /** The guide's starter test and the label check are not questions. */
+    @Test
+    void theStarterTestIsNoQuestion() throws IOException {
+        write("src/sparql/cq1_your_first_test.rq",
+                "# CQ1: <the rule>\nSELECT ?term WHERE { ?term a :ReplaceThisWithYourRule }\n");
+        write("src/sparql/check_labels.rq", "# Every class has a label\nSELECT ?term WHERE { }\n");
+        assertEquals(0, ProjectQuestions.of(root, pizza).size());
+    }
+}
