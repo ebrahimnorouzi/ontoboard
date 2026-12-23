@@ -20,6 +20,9 @@ import org.semanticweb.owlapi.model.OWLEntity;
  * the term existed. Only the same answer knows them; a later answer asks the ontology, which has
  * them once a person accepted them.
  *
+ * <p>Besides, the terms its reuse cards bring (1.159.0, C3), under their own IRIs: candidates
+ * OntoBoard found, which the answer's other blocks may use too, and which wait for their import.
+ *
  * <p>A provisional IRI is never written: Accept mints the real one, and
  * {@link ProposalChanges#build} refuses a change list that still holds a provisional IRI. The IRI
  * is {@link #PREFIX} and the block's id, so the same blocks read again give the same terms.
@@ -36,9 +39,34 @@ public final class ProposedTerms {
     private final Map<IRI, String> names;
     private final Map<IRI, EntityType<?>> types;
 
+    /** The terms the answer's reuse cards bring, under their own IRIs (1.159.0, C3). */
+    private final Map<IRI, String> reused;
+    private final Map<IRI, EntityType<?>> reusedTypes;
+
     private ProposedTerms(Map<IRI, String> names, Map<IRI, EntityType<?>> types) {
+        this(names, types, Collections.<IRI, String>emptyMap(),
+                Collections.<IRI, EntityType<?>>emptyMap());
+    }
+
+    private ProposedTerms(Map<IRI, String> names, Map<IRI, EntityType<?>> types,
+            Map<IRI, String> reused, Map<IRI, EntityType<?>> reusedTypes) {
         this.names = names;
         this.types = types;
+        this.reused = reused;
+        this.reusedTypes = reusedTypes;
+    }
+
+    /**
+     * These terms and the ones the answer's reuse cards bring (1.159.0, C3): each a candidate's
+     * IRI, its label and its kind, a class or an object property.
+     */
+    public ProposedTerms withReused(Map<IRI, String> labels, Map<IRI, EntityType<?>> kinds) {
+        if (labels == null || labels.isEmpty()) {
+            return this;
+        }
+        return new ProposedTerms(names, types,
+                Collections.unmodifiableMap(new LinkedHashMap<IRI, String>(labels)),
+                Collections.unmodifiableMap(new LinkedHashMap<IRI, EntityType<?>>(kinds)));
     }
 
     /** No new terms: what a proposal outside an answer knows. */
@@ -138,6 +166,12 @@ public final class ProposedTerms {
                 return entry.getKey();
             }
         }
+        for (Map.Entry<IRI, String> entry : reused.entrySet()) {
+            if (normal(entry.getValue()).equals(key)
+                    && type.equals(reusedTypes.get(entry.getKey()))) {
+                return entry.getKey();
+            }
+        }
         return null;
     }
 
@@ -146,14 +180,26 @@ public final class ProposedTerms {
         return iri(name, EntityType.CLASS) != null || iri(name, EntityType.OBJECT_PROPERTY) != null;
     }
 
-    /** The name the answer gave the term; null for one it does not add. */
+    /** The name the answer gave the term, or a reused term's label; null for neither. */
     public String name(IRI iri) {
-        return names.get(iri);
+        String named = names.get(iri);
+        return named != null ? named : reused.get(iri);
     }
 
     /** {@code CLASS} or {@code OBJECT_PROPERTY}; null for a term the answer does not add. */
     public EntityType<?> type(IRI iri) {
-        return types.get(iri);
+        EntityType<?> type = types.get(iri);
+        return type != null ? type : reusedTypes.get(iri);
+    }
+
+    /** Every name the answer's other blocks may use: its new terms' and its reused terms'. */
+    public Map<IRI, String> allNames() {
+        if (reused.isEmpty()) {
+            return names;
+        }
+        Map<IRI, String> all = new LinkedHashMap<IRI, String>(names);
+        all.putAll(reused);
+        return all;
     }
 
     /** Every new term with its name, in the answer's order. */

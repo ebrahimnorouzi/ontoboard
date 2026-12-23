@@ -952,6 +952,10 @@ public final class AssistantSession {
         if (needed != null) {
             if (needed.getStatus() == Proposal.Status.OFFERED) {
                 notice("Accept \"" + needed.describe() + "\" first: this change needs it.");
+            } else if (needed.getAction() == Proposal.Action.REUSE
+                    && needed.getStatus() == Proposal.Status.ACCEPTED) {
+                notice("\"" + needed.getReuse().getCandidate().getLabel() + "\" is not in the"
+                        + " imports yet: accept this once Import terms has brought it in.");
             } else {
                 update(turn, now.invalid(whyNot(needed)));
             }
@@ -1095,6 +1099,23 @@ public final class AssistantSession {
             if (open.isEmpty()) {
                 return "Accept all applies changes to the ontology; a term to reuse is accepted"
                         + " on its card.";
+            }
+        }
+        // A change using a term to reuse waits for its import (1.159.0, C3).
+        List<Proposal> waiting = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            Proposal needed = needs(turn, card);
+            if (needed != null && needed.getAction() == Proposal.Action.REUSE) {
+                waiting.add(card);
+            }
+        }
+        if (!waiting.isEmpty()) {
+            open.removeAll(waiting);
+            notice((waiting.size() == 1 ? "One change waits" : waiting.size() + " changes wait")
+                    + " for a term to reuse: accept " + (waiting.size() == 1 ? "it" : "them")
+                    + " once Import terms has brought the term in.");
+            if (open.isEmpty()) {
+                return "Nothing to apply yet: the changes wait for a term to reuse.";
             }
         }
         String conflict = conflicts(turn);
@@ -1333,9 +1354,9 @@ public final class AssistantSession {
      * (C1, 1.158.0): a class its axiom names, the class it goes under, the term it is about.
      * Null when it uses none.
      */
-    private static Proposal needs(Turn turn, Proposal now) {
+    private Proposal needs(Turn turn, Proposal now) {
         Set<IRI> uses = ProposedTerms.usedBy(now);
-        if (turn == null || uses.isEmpty()) {
+        if (turn == null) {
             return null;
         }
         for (Proposal other : turn.getProposals()) {
@@ -1344,19 +1365,59 @@ public final class AssistantSession {
                 return other;
             }
         }
+        // A term to reuse that the imports do not bring yet (1.159.0, C3).
+        Set<IRI> names = termsIn(now);
+        for (Proposal other : turn.getProposals()) {
+            if (other.getId() != now.getId() && waitsFor(other, names)) {
+                return other;
+            }
+        }
         return null;
+    }
+
+    /**
+     * Whether a change naming these terms waits for this card: a reuse card whose term it names
+     * and the imports closure does not declare yet (1.159.0, C3).
+     */
+    private boolean waitsFor(Proposal card, Set<IRI> names) {
+        ReuseCandidates.Candidate found = card.getAction() == Proposal.Action.REUSE
+                ? card.getReuse().getCandidate() : null;
+        return found != null && names.contains(IRI.create(found.getIri()))
+                && !access.ontology().containsEntityInSignature(IRI.create(found.getIri()),
+                        Imports.INCLUDED);
+    }
+
+    /** The terms a card names: in the axiom it adds, as the parent it goes under, its subject. */
+    private static Set<IRI> termsIn(Proposal proposal) {
+        Set<IRI> terms = new HashSet<IRI>();
+        if (proposal.getNewAxiom() != null) {
+            for (org.semanticweb.owlapi.model.OWLEntity entity
+                    : proposal.getNewAxiom().getSignature()) {
+                terms.add(entity.getIRI());
+            }
+        }
+        if (proposal.getParentIri() != null) {
+            terms.add(proposal.getParentIri());
+        }
+        if (proposal.getSubjectIri() != null) {
+            terms.add(proposal.getSubjectIri());
+        }
+        return terms;
     }
 
     /** Why what needs this new term cannot be applied, as the card's status says (C1). */
     private static String whyNot(Proposal needed) {
-        String name = "It needs '" + ProposedTerms.spaced(needed.getSubject()) + "', which ";
+        ReuseCandidates.Candidate reused = needed.getReuse().getCandidate();
+        String name = "It needs '" + (reused != null ? reused.getLabel()
+                : ProposedTerms.spaced(needed.getSubject())) + "', which ";
         if (needed.getStatus() == Proposal.Status.REJECTED) {
             return name + "was rejected.";
         }
         if (needed.getStatus() == Proposal.Status.REVISED) {
             return name + "was sent back for revision.";
         }
-        return name + "this answer adds in a block that cannot be applied.";
+        return name + (reused != null ? "this answer reuses" : "this answer adds")
+                + " in a block that cannot be applied.";
     }
 
     /**
@@ -1364,8 +1425,10 @@ public final class AssistantSession {
      * revised - cannot be applied, and says why; and what needs those, in turn (C1, 1.158.0).
      */
     private void dropWhatNeeds(Turn turn, Proposal card) {
-        if (turn == null || card.getAction() == null || !card.getAction().isNewTerm()
-                || card.getSubjectIri() == null) {
+        boolean reuse = card.getAction() == Proposal.Action.REUSE
+                && card.getReuse().getCandidate() != null;
+        if (turn == null || card.getAction() == null
+                || !((card.getAction().isNewTerm() && card.getSubjectIri() != null) || reuse)) {
             return;
         }
         String why = whyNot(card);
@@ -1374,7 +1437,8 @@ public final class AssistantSession {
             Proposal other = turn.proposal(listed.getId());
             if (other != null && other.getId() != card.getId()
                     && other.getStatus() == Proposal.Status.OFFERED
-                    && ProposedTerms.usedBy(other).contains(card.getSubjectIri())) {
+                    && (reuse ? waitsFor(card, termsIn(other))
+                            : ProposedTerms.usedBy(other).contains(card.getSubjectIri()))) {
                 Proposal dropped = other.invalid(why);
                 update(turn, dropped);
                 dropWhatNeeds(turn, dropped);
@@ -1549,8 +1613,11 @@ public final class AssistantSession {
         List<Proposal> open = new ArrayList<Proposal>();
         int changesLogic = 0;
         for (Proposal proposal : proposals) {
+            // A test or a term to reuse changes nothing Accept all applies (1.159.0).
             if (proposal.getAction() == null
-                    || proposal.getStatus() != Proposal.Status.OFFERED) {
+                    || proposal.getStatus() != Proposal.Status.OFFERED
+                    || proposal.getAction() == Proposal.Action.ADD_TEST
+                    || proposal.getAction() == Proposal.Action.REUSE) {
                 continue;
             }
             open.add(proposal);

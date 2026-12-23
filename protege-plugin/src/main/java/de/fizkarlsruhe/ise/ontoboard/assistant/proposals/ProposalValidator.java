@@ -87,7 +87,25 @@ public final class ProposalValidator {
     public List<Proposal> validateAll(List<Proposal> proposals) {
         Proposal[] checked = new Proposal[proposals.size()];
         boolean[] inACircle = new boolean[proposals.size()];
-        ProposedTerms known = ProposedTerms.of(proposals);
+        // The terms its reuse cards bring may be used by its other blocks (1.159.0, C3).
+        Map<IRI, String> reusedNames = new java.util.LinkedHashMap<IRI, String>();
+        Map<IRI, EntityType<?>> reusedKinds = new java.util.LinkedHashMap<IRI, EntityType<?>>();
+        for (Proposal one : proposals) {
+            ReuseCandidates.Candidate found = one.getAction() != Proposal.Action.REUSE
+                    || methodNamed(one.getReuse().getMethodText()) == null ? null
+                    : candidateNamed(termOf(one.getReuse()));
+            EntityType<?> kind = found == null
+                    || found.getWhere() == ReuseCandidates.Where.IMPORTED ? null
+                    : found.getKind() == null ? EntityType.CLASS
+                    : found.getKind().startsWith("Object") ? EntityType.OBJECT_PROPERTY
+                    : found.getKind().startsWith("Class") ? EntityType.CLASS : null;
+            if (kind != null) {
+                IRI iri = IRI.create(found.getIri());
+                reusedNames.put(iri, found.getLabel());
+                reusedKinds.put(iri, kind);
+            }
+        }
+        ProposedTerms known = ProposedTerms.of(proposals).withReused(reusedNames, reusedKinds);
         refused = Collections.<String, String>emptyMap();
         // A round can only lose terms: as many rounds as blocks is the most it takes.
         for (int round = 0; round <= proposals.size(); round++) {
@@ -113,7 +131,7 @@ public final class ProposalValidator {
                     added.add(one);
                 }
             }
-            ProposedTerms next = ProposedTerms.of(added);
+            ProposedTerms next = ProposedTerms.of(added).withReused(reusedNames, reusedKinds);
             boolean settled = next.names().keySet().equals(known.names().keySet());
             known = next;
             refused = notAdded(added, known);
@@ -227,10 +245,7 @@ public final class ProposalValidator {
                     + "\": BOT, TOP, STAR, MIREOT or SUBSET, and BOT when none is given.");
         }
         ReuseCandidates.Candidate found = reuse.getCandidate();
-        String term = reuse.getTerm() == null ? "" : reuse.getTerm().trim();
-        if (term.startsWith("<") && term.endsWith(">")) {
-            term = term.substring(1, term.length() - 1).trim();
-        }
+        String term = termOf(reuse);
         if (found == null && term.isEmpty()) {
             return proposal.invalid("It names no term: a candidate's IRI goes after \"term:\","
                     + " as \"Terms to reuse\" lists it.");
@@ -250,6 +265,15 @@ public final class ProposalValidator {
                     + " as it is; there is nothing to import.");
         }
         return proposal.withReuse(found, method, notes);
+    }
+
+    /** A reuse card's term as written, without the angle brackets an IRI may come in. */
+    private static String termOf(ProposedReuse reuse) {
+        String term = reuse.getTerm() == null ? "" : reuse.getTerm().trim();
+        if (term.startsWith("<") && term.endsWith(">")) {
+            term = term.substring(1, term.length() - 1).trim();
+        }
+        return term;
     }
 
     /** A candidate by its IRI, or by a label that only one candidate has. */

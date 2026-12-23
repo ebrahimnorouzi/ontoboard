@@ -1527,4 +1527,72 @@ class AssistantSessionProposalsTest {
                         session.turns().get(0).getProposals().get(0).getStatus()),
                 () -> assertTrue(said.contains("cannot open Import terms"), said));
     }
+
+    /** A term to reuse, and a change that uses it (1.159.0, C3). */
+    private static final String REUSE_TOPPING = "action: reuse\n"
+            + "term: http://example.org/kitchen#pizza_topping";
+    private static final String USES_TOPPING = "action: add-axiom\n"
+            + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'pizza topping'";
+
+    /**
+     * C3 (1.159.0): a change using a term to reuse is offered with it, and waits for it - its
+     * card first, then its import - and is applied once the imports bring the term.
+     */
+    @Test
+    void aChangeUsingATermToReuseWaitsForItsImport() {
+        session.addContext(candidatesChip());
+        answerWith(block(REUSE_TOPPING) + block(USES_TOPPING));
+        Proposal reuse = session.turns().get(0).getProposals().get(0);
+        Proposal uses = session.turns().get(0).getProposals().get(1);
+        session.accept(uses);
+        String first = lastNotice();
+        importsWith(true);
+        session.accept(reuse);
+        session.accept(session.turns().get(0).getProposals().get(1));
+        String importing = lastNotice();
+        int before = applied.size();
+        // Import terms brought it in: the imports closure declares it.
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLDeclarationAxiom(
+                factory.getOWLClass(IRI.create("http://example.org/kitchen#pizza_topping"))));
+        session.accept(session.turns().get(0).getProposals().get(1));
+        Proposal now = session.turns().get(0).getProposals().get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED, uses.getStatus(),
+                        String.valueOf(uses.getProblem())),
+                () -> assertTrue(first.contains("first"), first),
+                () -> assertTrue(importing.contains("not in the imports yet"), importing),
+                () -> assertEquals(0, before, "nothing applied before the import"),
+                () -> assertEquals(1, applied.size(), "applied once it was imported"),
+                () -> assertEquals(Proposal.Status.ACCEPTED, now.getStatus(),
+                        String.valueOf(now.getProblem())));
+    }
+
+    /** C3 (1.159.0): Accept all leaves a change that waits for an import, and says so. */
+    @Test
+    void acceptAllLeavesAChangeThatWaitsForAnImport() {
+        session.addContext(candidatesChip());
+        answerWith(block(DEFINITION) + block(REUSE_TOPPING) + block(USES_TOPPING));
+        session.acceptAll(session.turns().get(0));
+        List<Proposal> now = session.turns().get(0).getProposals();
+        String said = String.join(" | ", heard.notices);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, applied.size(), "the definition, applied"),
+                () -> assertEquals(Proposal.Status.OFFERED, now.get(2).getStatus(),
+                        String.valueOf(now.get(2).getProblem())),
+                () -> assertTrue(said.contains("waits for"), said));
+    }
+
+    /** C3 (1.159.0): a term to reuse rejected leaves what uses it nothing to apply. */
+    @Test
+    void rejectingATermToReuseMakesWhatUsesItCannotBeApplied() {
+        session.addContext(candidatesChip());
+        answerWith(block(REUSE_TOPPING) + block(USES_TOPPING));
+        session.reject(session.turns().get(0).getProposals().get(0));
+        Proposal uses = session.turns().get(0).getProposals().get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.INVALID, uses.getStatus()),
+                () -> assertTrue(String.valueOf(uses.getProblem()).contains("pizza topping")
+                        && String.valueOf(uses.getProblem()).contains("rejected"),
+                        String.valueOf(uses.getProblem())));
+    }
 }
