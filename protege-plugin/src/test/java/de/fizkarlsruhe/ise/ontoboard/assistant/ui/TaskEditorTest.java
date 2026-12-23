@@ -117,4 +117,36 @@ class TaskEditorTest {
                 () -> assertEquals(TaskPrompts.shipped("better-axiom"), editor.text().getText(),
                         "the shipped prompt shown"));
     }
+
+    /** E1 (I3): what was typed and not saved stays when the prompts are read again. */
+    @Test
+    void typedTextStaysWhenThePromptsAreReadAgain() {
+        TaskEditor editor = editor();
+        editor.choose("explain-row");
+        editor.text().setText("Typed, not saved.");
+        editor.reload();
+        assertAll(
+                () -> assertEquals("Typed, not saved.", editor.text().getText()),
+                () -> assertFalse(library.isEdited("explain-row"), "and not saved"));
+    }
+
+    /** E1 (I3): another task shown keeps the typed text aside; Discard drops it. */
+    @Test
+    void aDraftWaitsWhileAnotherTaskIsShown() {
+        TaskEditor editor = editor();
+        editor.choose("explain-row");
+        editor.text().setText("My own words.");
+        editor.choose("better-axiom");
+        String other = editor.text().getText();
+        editor.choose("explain-row");
+        String back = editor.text().getText();
+        editor.discard().doClick();
+        assertAll(
+                () -> assertEquals(TaskPrompts.shipped("better-axiom"), other,
+                        "the other task's own prompt"),
+                () -> assertEquals("My own words.", back, "the typed text back"),
+                () -> assertEquals(TaskPrompts.shipped("explain-row"), editor.text().getText(),
+                        "Discard drops it"),
+                () -> assertFalse(library.isEdited("explain-row"), "never saved"));
+    }
 }
