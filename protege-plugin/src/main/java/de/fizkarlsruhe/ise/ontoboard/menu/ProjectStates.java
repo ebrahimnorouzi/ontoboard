@@ -1,0 +1,253 @@
+package de.fizkarlsruhe.ise.ontoboard.menu;
+
+import de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions;
+import de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question;
+import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
+import de.fizkarlsruhe.ise.ontoboard.odk.Release;
+import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAnnotationAssertionAxiom;
+import org.semanticweb.owlapi.model.OWLEntity;
+import org.semanticweb.owlapi.model.OWLLiteral;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.parameters.Imports;
+
+/**
+ * Works out a {@link ProjectState} (C6, 1.159.0), off the event thread: the guide's facts, what
+ * differs from the newest release, the questions as C4 asks them, and the own terms without a
+ * definition. What the event thread already knows - the last runs, the open sheets' findings, the
+ * reuse cards - comes in as values.
+ *
+ * <p>Each fact is cheap. "Unreleased" is one git process - the working tree against the newest
+ * release's tag, so a change committed since the release counts as one not committed - or, for a
+ * release that is a folder only, the edit file's time against the folder's; the reasoned
+ * difference stays History's, asked for.
+ */
+public final class ProjectStates {
+
+    static final IRI IAO_DEFINITION = IRI.create("http://purl.obolibrary.org/obo/IAO_0000115");
+    static final IRI SKOS_DEFINITION = IRI.create(
+            "http://www.w3.org/2004/02/skos/core#definition");
+
+    /** Reads the own terms without a definition into the two lists; replaced in tests. */
+    public interface Definitions {
+        void read(OWLOntology ontology, List<String> labels, List<String> iris);
+    }
+
+    /** What a state is worked out from. */
+    public static final class Inputs {
+        final File editFile;
+        final OWLOntology ontology;
+        public Guide.Start start = Guide.Start.FILE;
+        public ProcessRunner.Runner git = ProcessRunner.real();
+        public ProjectState.LastRun lastBuild;
+        public ProjectState.LastRun lastRelease;
+        public List<String> importsNotMade = Collections.emptyList();
+        public Map<String, Integer> sheetFindings = Collections.emptyMap();
+        public Definitions definitions = ProjectStates::withoutDefinition;
+
+        /** @param editFile the ontology's file, or null for one never saved */
+        public Inputs(File editFile, OWLOntology ontology) {
+            this.editFile = editFile;
+            this.ontology = ontology;
+        }
+    }
+
+    private ProjectStates() {
+    }
+
+    /**
+     * The state, every fact read now. An ontology edited while this reads it reads as it could:
+     * the facts that failed are left out, and the next edit changes the cache's key anyway.
+     */
+    public static ProjectState of(Inputs in) {
+        Guide.Facts facts;
+        try {
+            facts = Guide.factsOf(in.editFile, in.ontology);
+        } catch (RuntimeException editedMeanwhile) {
+            facts = Guide.factsOf(in.editFile, null);
+        }
+        ProjectState.Builder state = ProjectState.builder(facts).start(in.start)
+                .lastBuild(in.lastBuild).lastRelease(in.lastRelease)
+                .importsNotMade(in.importsNotMade).sheetFindings(in.sheetFindings);
+        File root = in.editFile == null || !facts.inProject ? null
+                : ReleaseAction.projectRootOf(in.editFile);
+        if (root != null && facts.releases > 0) {
+            try {
+                List<ReleaseHistory.Entry> releases = ReleaseHistory.releasesOf(root,
+                        Release.ontologyIdFrom(in.editFile), in.git);
+                if (!releases.isEmpty()) {
+                    ReleaseHistory.Entry newest = releases.get(0);
+                    state.unreleased(unreleased(root, in.editFile, newest.tag(), newest.folder(),
+                            in.git));
+                }
+            } catch (RuntimeException unreadable) {
+                // No claim: the step is never "release" on a guess.
+            }
+        }
+        if (root != null && in.ontology != null) {
+            List<String> notAnswered = new ArrayList<String>();
+            List<String> noTest = new ArrayList<String>();
+            try {
+                questions(root, in.ontology, notAnswered, noTest);
+                state.failing(notAnswered).withoutTest(noTest);
+            } catch (RuntimeException editedMeanwhile) {
+                // Asked again after the next edit.
+            }
+        }
+        if (in.ontology != null) {
+            List<String> labels = new ArrayList<String>();
+            List<String> iris = new ArrayList<String>();
+            try {
+                in.definitions.read(in.ontology, labels, iris);
+                state.withoutDefinition(labels, iris);
+            } catch (RuntimeException editedMeanwhile) {
+                // Read again after the next edit.
+            }
+        }
+        return state.make();
+    }
+
+    /**
+     * The files under the edit file's folder that differ from the newest release: by git, the
+     * working tree against the release's tag; for a release that is a folder only, the edit file
+     * when it is newer than the folder. Empty when neither can say.
+     */
+    static List<String> unreleased(File root, File editFile, String tag, File folder,
+            ProcessRunner.Runner git) {
+        String ontologyFolder = relative(root, editFile.getParentFile());
+        if (tag != null && ontologyFolder != null) {
+            try {
+                ProcessRunner.Outcome said = git.run(root, Arrays.asList("git", "diff",
+                        "--name-only", tag, "--", ontologyFolder), 1, null);
+                if (!said.isSuccess()) {
+                    return Collections.emptyList();
+                }
+                List<String> files = new ArrayList<String>();
+                for (String line : said.getOutput()) {
+                    if (!line.trim().isEmpty()) {
+                        files.add(line.trim());
+                    }
+                }
+                return files;
+            } catch (IOException cannotRun) {
+                return Collections.emptyList();
+            }
+        }
+        if (folder != null && folder.isDirectory()
+                && editFile.lastModified() > folder.lastModified()) {
+            String path = relative(root, editFile);
+            return Collections.singletonList(path == null ? editFile.getName() : path);
+        }
+        return Collections.emptyList();
+    }
+
+    /** A path inside {@code root}, with forward slashes; null for one outside it. */
+    private static String relative(File root, File inside) {
+        if (inside == null) {
+            return null;
+        }
+        String base = root.getAbsoluteFile().toURI().getPath();
+        String path = inside.getAbsoluteFile().toURI().getPath();
+        if (!path.startsWith(base)) {
+            return null;
+        }
+        String rest = path.substring(base.length());
+        return rest.endsWith("/") ? rest.substring(0, rest.length() - 1) : rest;
+    }
+
+    /**
+     * The competency questions as C4 asks them: those not answered - a test that lists terms,
+     * names terms gone, or cannot be asked - and those with no test.
+     */
+    static void questions(File root, OWLOntology ontology, List<String> notAnswered,
+            List<String> noTest) {
+        for (Question question : ProjectQuestions.of(root, ontology)) {
+            switch (question.getState()) {
+                case NOT_ANSWERED:
+                case TERMS_MISSING:
+                case CANNOT_RUN:
+                    notAnswered.add(question.getWords());
+                    break;
+                case NO_TEST:
+                    noTest.add(question.getWords());
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    /**
+     * The ontology's own classes and properties without a definition anywhere in its imports:
+     * declared here and in no import, not deprecated, with neither IAO_0000115 nor
+     * skos:definition. By label, as a person reads them; their IRIs in the same order.
+     */
+    public static void withoutDefinition(OWLOntology ontology, List<String> labels,
+            List<String> iris) {
+        List<OWLEntity> found = new ArrayList<OWLEntity>();
+        for (OWLEntity entity : ontology.getSignature(Imports.EXCLUDED)) {
+            if (entity.isBuiltIn() || !(entity.isOWLClass() || entity.isOWLObjectProperty()
+                    || entity.isOWLDataProperty())) {
+                continue;
+            }
+            if (ontology.getDeclarationAxioms(entity).isEmpty() || declaredElsewhere(ontology,
+                    entity) || deprecatedOrDefined(ontology, entity.getIRI())) {
+                continue;
+            }
+            found.add(entity);
+        }
+        final java.util.Map<OWLEntity, String> named = new java.util.HashMap<OWLEntity, String>();
+        for (OWLEntity entity : found) {
+            named.put(entity, DisplayLabels.forEntity(ontology, entity));
+        }
+        Collections.sort(found, new Comparator<OWLEntity>() {
+            @Override
+            public int compare(OWLEntity one, OWLEntity other) {
+                int byLabel = named.get(one).toLowerCase(Locale.ROOT).compareTo(
+                        named.get(other).toLowerCase(Locale.ROOT));
+                return byLabel != 0 ? byLabel : one.getIRI().compareTo(other.getIRI());
+            }
+        });
+        for (OWLEntity entity : found) {
+            labels.add(named.get(entity));
+            iris.add(entity.getIRI().toString());
+        }
+    }
+
+    private static boolean declaredElsewhere(OWLOntology ontology, OWLEntity entity) {
+        for (OWLOntology imported : ontology.getImports()) {
+            if (!imported.getDeclarationAxioms(entity).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean deprecatedOrDefined(OWLOntology ontology, IRI term) {
+        for (OWLOntology each : ontology.getImportsClosure()) {
+            for (OWLAnnotationAssertionAxiom said : each.getAnnotationAssertionAxioms(term)) {
+                IRI property = said.getProperty().getIRI();
+                if (property.equals(IAO_DEFINITION) || property.equals(SKOS_DEFINITION)) {
+                    return true;
+                }
+                if (said.getProperty().isDeprecated() && said.getValue() instanceof OWLLiteral
+                        && ((OWLLiteral) said.getValue()).isBoolean()
+                        && ((OWLLiteral) said.getValue()).parseBoolean()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}
