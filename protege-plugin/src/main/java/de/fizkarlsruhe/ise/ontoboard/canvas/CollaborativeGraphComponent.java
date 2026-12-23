@@ -479,6 +479,38 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
                 return new BoardToolTip(this);
             }
 
+            /**
+             * A filled frame first, then the lines, then the boxes (1.159.0): JGraphX draws the
+             * lines before every other cell, a frame among them, and Cards' white panel hid the
+             * lines inside it. See {@link SchemaGraph#isFilledFrame}.
+             */
+            @Override
+            protected void drawChildren(Object cell, boolean edges, boolean others) {
+                if (!(getGraph() instanceof SchemaGraph) || edges == others) {
+                    super.drawChildren(cell, edges, others);
+                    return;
+                }
+                SchemaGraph board = (SchemaGraph) getGraph();
+                com.mxgraph.model.mxIGraphModel model = board.getModel();
+                int count = model.getChildCount(cell);
+                if (edges) {
+                    for (int i = 0; i < count; i++) {
+                        Object child = model.getChildAt(cell, i);
+                        if (board.isFilledFrame(child)) {
+                            drawCell(canvas, child);
+                        }
+                    }
+                    super.drawChildren(cell, true, false);
+                } else {
+                    for (int i = 0; i < count; i++) {
+                        Object child = model.getChildAt(cell, i);
+                        if (!model.isEdge(child) && !board.isFilledFrame(child)) {
+                            drawCell(canvas, child);
+                        }
+                    }
+                }
+            }
+
             @Override
             public void paint(Graphics graphics) {
                 super.paint(graphics);

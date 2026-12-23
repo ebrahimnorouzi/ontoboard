@@ -235,6 +235,57 @@ class BoardCanvasTest {
                 instanceof BoardCanvas);
     }
 
+    /** A frame in {@code style} with two classes in it, the second below, its subclass line up. */
+    private static SchemaGraph framed(String style) {
+        SchemaGraph graph = new SchemaGraph();
+        graph.useLook(BoardLook.defaults().with(BoardLook.STYLE, style));
+        Object parent = graph.getDefaultParent();
+        graph.insertVertex(parent, "frame-1", "Toppings", 40, 40, 320, 300, SchemaStyles.FRAME);
+        Object a = graph.insertVertex(parent, "http://example.org/a", "a", 80, 100, 160, 40,
+                SchemaStyles.CLASS);
+        Object b = graph.insertVertex(parent, "http://example.org/b", "b", 80, 240, 160, 40,
+                SchemaStyles.CLASS);
+        graph.insertEdge(parent, "sub|b|a", "", b, a, SchemaStyles.SUBCLASS);
+        return graph;
+    }
+
+    /** The darkest pixel's luminance in row {@code y} from {@code x0} to {@code x1}, 0-255. */
+    private static int darkest(BufferedImage image, int y, int x0, int x1) {
+        int least = 255;
+        for (int x = x0; x <= x1; x++) {
+            Color c = new Color(image.getRGB(x, y));
+            least = Math.min(least, (int) (0.299 * c.getRed() + 0.587 * c.getGreen()
+                    + 0.114 * c.getBlue()));
+        }
+        return least;
+    }
+
+    /**
+     * A line inside a frame is drawn over it (1.159.0; L5's pictures found it): on Cards a frame
+     * is a white panel, and the board draws its lines before its boxes - a frame among them - so
+     * the frame's fill hid every line inside it, on the board and in a picture of it alike.
+     */
+    @Test
+    void aLineInsideAFrameIsDrawnOverIt() {
+        SchemaGraph graph = framed("cards");
+        BufferedImage picture = drawn(graph);
+        CollaborativeGraphComponent board = new CollaborativeGraphComponent(graph);
+        javax.swing.JComponent control = board.getGraphControl();
+        control.setBounds(0, 0, 400, 400);
+        BufferedImage onBoard = new BufferedImage(400, 400, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = onBoard.createGraphics();
+        g.setColor(new Color(CANVAS));
+        g.fillRect(0, 0, 400, 400);
+        control.paint(g);
+        g.dispose();
+        // The line runs up from b's top (y 240) to a's bottom (y 140), at x 160.
+        assertAll(
+                () -> assertTrue(darkest(picture, 190, 156, 164) < 128,
+                        "in a picture, the line over the frame: " + row(picture, 190, 156, 164)),
+                () -> assertTrue(darkest(onBoard, 190, 156, 164) < 128,
+                        "on the board: " + row(onBoard, 190, 156, 164)));
+    }
+
     /** Two classes side by side in {@code style}, joined by a property line with a label. */
     private static SchemaGraph joined(String style) {
         SchemaGraph graph = new SchemaGraph();

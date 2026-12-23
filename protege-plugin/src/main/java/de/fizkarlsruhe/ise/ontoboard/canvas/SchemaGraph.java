@@ -1577,14 +1577,31 @@ public class SchemaGraph extends mxGraph {
         }
         drawState(canvas, getView().getState(cell), true);
         int count = getModel().getChildCount(cell);
-        for (int pass = 0; pass < 2; pass++) {
+        // A filled frame, then the lines, then the boxes: see isFilledFrame.
+        for (int pass = 0; pass < 3; pass++) {
             for (int i = 0; i < count; i++) {
                 Object child = getModel().getChildAt(cell, i);
-                if (getModel().isEdge(child) == (pass == 0)) {
+                boolean frame = isFilledFrame(child);
+                boolean edge = getModel().isEdge(child);
+                if (pass == 0 ? frame : pass == 1 ? edge : !edge && !frame) {
                     drawCell(canvas, child);
                 }
             }
         }
+    }
+
+    /**
+     * Whether this cell is a frame with a fill, as on Cards, where a frame is a white panel
+     * (1.159.0). It is drawn before the lines, so that it stays behind every line and every box:
+     * the board draws its lines before its boxes, a frame among them, and the panel hid every
+     * line inside it. A frame without a fill, Classic's, is drawn among the boxes, as in 1.158.0.
+     */
+    public boolean isFilledFrame(Object cell) {
+        if (!getModel().isVertex(cell) || !SchemaStyles.FRAME.equals(baseStyleOf(cell))) {
+            return false;
+        }
+        Object fill = getCellStyle(cell).get(mxConstants.STYLE_FILLCOLOR);
+        return fill != null && !mxConstants.NONE.equals(fill);
     }
 
     /**
