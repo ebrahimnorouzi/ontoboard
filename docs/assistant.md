@@ -420,7 +420,7 @@ this computer: OntoBoard keeps each one's result in your own Protégé preferenc
 | **Accept all** over changes to the ontology | changes the ontology, as one change | one *Edit → Undo* |
 | A test card | writes `src/sparql/<name>.rq` | the card's own **Undo**, which removes the file if it is as the card wrote it |
 | A reuse card | opens *Import terms*, filled in, where you press **Import** | not *Edit → Undo*: the files *Import terms* wrote stay in the project, as after any import |
-| A sheet card, or **Accept all** over sheet cards | changes the sheet in the editor, unsaved | the Sheets tab's **Undo** |
+| A sheet card, or **Accept all** over sheet cards | changes the sheet in the editor, unsaved: **Save** in the Sheets tab keeps it, and Protégé's *Exit* does not ask | the Sheets tab's **Undo** |
 | A step card | runs the step | nothing: a run is not undone, and its row in the decisions' table says *ran* |
 
 ## Roles
