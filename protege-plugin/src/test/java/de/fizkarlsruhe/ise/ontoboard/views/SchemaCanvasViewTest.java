@@ -611,25 +611,55 @@ class SchemaCanvasViewTest {
     }
 
     /**
-     * The shortcuts fit a 1280 x 720 screen without scrolling (1.159.0, the look phase): in two
-     * columns, under the height {@code TallForm} allows a dialog there - Windows' taskbar leaves
-     * windows 680 px - and the dialog the board shows them in, with a window's frame round it,
-     * narrower than the screen.
+     * The shortcuts fit without scrolling (1.159.0, the look phase): in two columns they are no
+     * taller than {@code TallForm} allows a dialog on a 720 px screen - Windows' taskbar leaves
+     * windows 680 px - and a screen wide enough for them, as 1920 x 1080 is, shows them so,
+     * unscrolled. How wide two columns are depends on the font: 1,231 px in Protégé's own on
+     * Windows, 1,430 in DejaVu Sans; the next test holds every screen to its width.
      */
     @Test
     void theShortcutsFitWithoutScrolling() {
-        de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel panel =
-                new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel();
-        java.awt.Dimension wanted = panel.getPreferredSize();
+        int wanted = new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel()
+                .getPreferredSize().height;
         int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolledOn(680);
-        // As showShortcuts shows them; a window's frame adds 8 px a side.
-        int dialog = new javax.swing.JOptionPane(panel, javax.swing.JOptionPane.PLAIN_MESSAGE)
-                .getPreferredSize().width + 16;
+        java.awt.Component wide = SchemaCanvasView.shortcutsShownOn(
+                new java.awt.Dimension(1920, 1040));
         org.junit.jupiter.api.Assertions.assertAll(
-                () -> assertTrue(wanted.height <= ceiling, "the shortcuts are " + wanted.height
-                        + " px tall; a 1280 x 720 screen allows " + ceiling),
-                () -> assertTrue(dialog <= 1280, "their dialog is " + dialog + " px wide, the "
-                        + "shortcuts " + wanted.width));
+                () -> assertTrue(wanted <= ceiling, "two columns are " + wanted
+                        + " px tall; a 720 px screen allows " + ceiling),
+                () -> assertTrue(wide instanceof de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel
+                        && ((de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel) wide)
+                                .columns() == 2,
+                        "on 1920 x 1080, two columns, unscrolled: " + wide));
+    }
+
+    /**
+     * The shortcuts never outgrow the screen (1.159.0, L5's probe): on a 1152 x 720 screen at 300%,
+     * whose windows are 672 px high, the two columns came to a dialog 1,263 px wide, past the
+     * screen's edge. Where two columns do not fit a screen's width one does, scrolled when it is
+     * taller than {@code TallForm} allows: on a small screen, a usual one and a large one, in
+     * whatever font the run has, the dialog is never wider than the screen nor taller than it may
+     * be.
+     */
+    @Test
+    void theShortcutsNeverOutgrowTheScreen() {
+        java.util.List<org.junit.jupiter.api.function.Executable> checks =
+                new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
+        for (java.awt.Dimension screen : new java.awt.Dimension[] {
+            new java.awt.Dimension(1152, 672), new java.awt.Dimension(1280, 680),
+            new java.awt.Dimension(1920, 1040)}) {
+            java.awt.Component shown = SchemaCanvasView.shortcutsShownOn(screen);
+            int dialog = SchemaCanvasView.dialogWidth((javax.swing.JComponent) shown);
+            int tall = shown.getPreferredSize().height;
+            int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm
+                    .tallestUnscrolledOn(screen.height);
+            String on = "windows up to " + screen.width + " x " + screen.height + ": ";
+            checks.add(() -> assertTrue(dialog <= screen.width, on + "a dialog " + dialog
+                    + " px wide"));
+            checks.add(() -> assertTrue(tall <= ceiling, on + tall + " px tall, " + ceiling
+                    + " allowed"));
+        }
+        org.junit.jupiter.api.Assertions.assertAll(checks);
     }
 
     /**

@@ -78,11 +78,15 @@ public final class TallForm {
      * beside their fields, which is harder to use than a narrow dialog.
      */
     public static Component scrolledIfTall(JComponent form) {
+        return scrolledIfTallerThan(form, tallestUnscrolled());
+    }
+
+    /** The form itself when it is no taller than {@code ceiling}, or the form in a scroll pane. */
+    public static Component scrolledIfTallerThan(JComponent form, int ceiling) {
         if (form == null) {
             return form;
         }
         Dimension wanted = form.getPreferredSize();
-        int ceiling = tallestUnscrolled();
         if (wanted.height <= ceiling) {
             return form;
         }

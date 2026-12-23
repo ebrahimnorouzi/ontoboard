@@ -60,6 +60,8 @@ public final class ShortcutsPanel extends JPanel {
         {"Alt-drag", "Place a node off the grid"},
     };
 
+    private final int columns;
+
     /** The room between the two columns. */
     private static final int COLUMN_GAP = 28;
 
@@ -68,8 +70,18 @@ public final class ShortcutsPanel extends JPanel {
         return themed != null ? themed : new Color(r, g, b);
     }
 
+    /** The shortcuts in two columns. */
     public ShortcutsPanel() {
+        this(2);
+    }
+
+    /**
+     * The shortcuts in {@code columns} columns, read down the first and then the next: two
+     * where a screen is wide enough for them (1.159.0), one where it is not.
+     */
+    public ShortcutsPanel(int columns) {
         super(new GridBagLayout());
+        this.columns = Math.max(1, columns);
         setBorder(BorderFactory.createEmptyBorder(16, 18, 18, 18));
 
         Color ink = uiColour("Label.foreground", 0x1A, 0x1D, 0x21);
@@ -87,26 +99,26 @@ public final class ShortcutsPanel extends JPanel {
         heading.setForeground(ink);
         add(heading, at);
 
-        // Two columns (1.159.0, the look phase), read down the left and then the right: in one,
-        // the list was taller than a 1280 x 720 screen allows a dialog, and it scrolled.
-        int half = (ROWS.length + 1) / 2;
+        // Two columns by default (1.159.0, the look phase): in one, the list was taller than a
+        // 1280 x 720 screen allows a dialog, and it scrolled.
+        int perColumn = (ROWS.length + Math.max(1, columns) - 1) / Math.max(1, columns);
         at.gridwidth = 1;
         for (int i = 0; i < ROWS.length; i++) {
-            boolean second = i >= half;
-            at.gridy = 1 + (second ? i - half : i);
-            at.gridx = second ? 2 : 0;
-            at.insets = new Insets(2, second ? COLUMN_GAP : 0, 2, 14);
+            int column = i / perColumn;
+            at.gridy = 1 + i % perColumn;
+            at.gridx = 2 * column;
+            at.insets = new Insets(2, column > 0 ? COLUMN_GAP : 0, 2, 14);
             JLabel cap = new JLabel(new CanvasIcons.KeyCap(ROWS[i][0]), SwingConstants.LEFT);
             add(cap, at);
 
-            at.gridx = second ? 3 : 1;
+            at.gridx = 2 * column + 1;
             at.insets = new Insets(2, 0, 2, 0);
             JLabel meaning = new JLabel(ROWS[i][1]);
             meaning.setForeground(ink);
             add(meaning, at);
         }
 
-        at.gridy = 1 + half;
+        at.gridy = 1 + perColumn;
         at.gridx = 0;
         at.gridwidth = GridBagConstraints.REMAINDER;
         at.insets = new Insets(14, 0, 0, 0);
@@ -115,6 +127,11 @@ public final class ShortcutsPanel extends JPanel {
         footer.setForeground(muted);
         footer.setFont(footer.getFont().deriveFont(Font.PLAIN, footer.getFont().getSize() - 1f));
         add(footer, at);
+    }
+
+    /** How many columns the shortcuts stand in. */
+    public int columns() {
+        return columns;
     }
 
     /** How many interactions this panel documents, so a test can hold it to the real number. */

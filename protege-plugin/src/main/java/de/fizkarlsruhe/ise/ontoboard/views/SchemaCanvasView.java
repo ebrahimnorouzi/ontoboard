@@ -3600,8 +3600,37 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * - with the wheel's three rows (1.159.0) its OK was below a 720-pixel screen.
      */
     static java.awt.Component shortcutsShown() {
-        return de.fizkarlsruhe.ise.ontoboard.menu.TallForm.scrolledIfTall(
-                new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel());
+        Dimension usable;
+        try {
+            usable = java.awt.GraphicsEnvironment.isHeadless() ? new Dimension(1280, 680)
+                    : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                            .getMaximumWindowBounds().getSize();
+        } catch (RuntimeException cannotAsk) {
+            usable = new Dimension(1280, 680);
+        }
+        return shortcutsShownOn(usable);
+    }
+
+    /**
+     * The shortcuts as shown on a screen whose windows can be {@code usable} big (1.159.0): in
+     * two columns where their dialog fits its width, in one where not - a 1152 x 720 screen at
+     * 300% had two columns 1,263 px wide - and scrolled when taller than {@code TallForm}
+     * allows there.
+     */
+    static java.awt.Component shortcutsShownOn(Dimension usable) {
+        de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel panel =
+                new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel();
+        if (dialogWidth(panel) > usable.width) {
+            panel = new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel(1);
+        }
+        return de.fizkarlsruhe.ise.ontoboard.menu.TallForm.scrolledIfTallerThan(panel,
+                de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolledOn(usable.height));
+    }
+
+    /** How wide the message dialog showing {@code shown} is, a window's frame included. */
+    static int dialogWidth(javax.swing.JComponent shown) {
+        // A window's frame adds 8 px a side on Windows.
+        return new JOptionPane(shown, JOptionPane.PLAIN_MESSAGE).getPreferredSize().width + 16;
     }
 
     /**
