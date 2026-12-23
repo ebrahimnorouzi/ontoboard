@@ -22,8 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.JDialog;
@@ -150,6 +152,51 @@ class HistoryActionTest {
                 assertTrue(history.statusText().contains("compared without reasoning: stopped"),
                         history.statusText());
                 assertFalse(history.stopReasoning().isShowing(), "nothing is left to stop");
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
+     * A status as long as PMDco's when HermiT did not finish is read whole (1.159.0, Task 3): on
+     * a label it was cut at the window's edge - "... HermiT did not finish within 180 seconds.
+     * Choose one to see what ..." - and what came after was lost. It wraps, beside "Compare
+     * without reasoning" too.
+     */
+    @Test
+    void aLongStatusIsReadWhole(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false);
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, null));
+        try {
+            until(() -> !history.statusText().startsWith("Looking for releases"),
+                    "the history read");
+            onTheEventThread(() -> {
+                javax.swing.JComponent line = history.statusLine();
+                assertTrue(line instanceof javax.swing.text.JTextComponent,
+                        "a status line that wraps: " + line.getClass().getSimpleName());
+                javax.swing.text.JTextComponent text = (javax.swing.text.JTextComponent) line;
+                text.setText("23 releases, newest first, and the working copy above them - the "
+                        + "working copy compared without reasoning: HermiT did not finish "
+                        + "within 3 minutes - HermiT did not stop when asked, and runs on in the "
+                        + "background until it ends. Choose one to see what changed in it.");
+                for (boolean beside : new boolean[] {false, true}) {
+                    history.stopReasoning().setVisible(beside);
+                    dialog.validate();
+                    java.awt.Rectangle end = text.modelToView(text.getDocument().getLength());
+                    assertTrue(end != null && end.x <= text.getWidth()
+                            && end.y + end.height <= text.getHeight(),
+                            "its end, " + end + ", within the line, " + text.getSize()
+                                    + (beside ? ", beside Compare without reasoning" : ""));
+                }
                 return null;
             });
         } finally {
@@ -371,7 +418,9 @@ class HistoryActionTest {
         CountDownLatch second = new CountDownLatch(1);
         CountDownLatch goOn = new CountDownLatch(1);
         List<String> after = Collections.synchronizedList(new ArrayList<String>());
+        BlockingQueue<String> settled = new LinkedBlockingQueue<String>();
         HistoryAction history = new HistoryAction();
+        history.settled = settled::add;
         history.loader = entry -> {
             if ("1.1.0".equals(entry.version())) {
                 second.countDown();
@@ -390,8 +439,12 @@ class HistoryActionTest {
             assertTrue(second.await(20, TimeUnit.SECONDS), "the second release is being read");
             pressX(dialog);
             goOn.countDown();
-            Thread.sleep(1500);
+            // Once the reading is done (1.159.0, Task 2's sweep): a release read after the close
+            // was read before that; a reasoning started for the closed window would show its stop.
+            assertTrue(settled(settled, "releases", 1), "the reading done");
             assertEquals(Collections.<String>emptyList(), new ArrayList<String>(after));
+            assertFalse(onTheEventThread(() -> history.stopReasoning().isVisible()),
+                    "a reasoning started for a window that is closed");
         } finally {
             goOn.countDown();
             disposed(dialog);
@@ -450,7 +503,9 @@ class HistoryActionTest {
         CountDownLatch ended = new CountDownLatch(1);
         HistoryAction.WorkingCopyReader slow = untilStopped(reasoning, ended);
         AtomicBoolean again = new AtomicBoolean();
+        BlockingQueue<String> settled = new LinkedBlockingQueue<String>();
         HistoryAction history = new HistoryAction();
+        history.settled = settled::add;
         history.workingCopyReader = (copy, file, newest, stop) -> again.compareAndSet(false, true)
                 ? slow.read(copy, file, newest, stop)
                 : ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
@@ -463,7 +518,9 @@ class HistoryActionTest {
             });
             assertTrue(ended.await(5, TimeUnit.SECONDS), "the reasoning before is stopped");
             until(() -> history.statusText().contains("newest first"), "the history read again");
-            Thread.sleep(1000);
+            // Both reasonings done, the one before too (1.159.0, Task 2's sweep): what it would
+            // have shown has had its chance to come in.
+            assertTrue(settled(settled, "reasoning", 2), "both reasonings done");
             assertEquals(Arrays.asList(ReleaseHistory.WORKING_COPY, "1.0.0"),
                     onTheEventThread(() -> names(history)));
             assertFalse(onTheEventThread(() -> history.stopReasoning().isShowing()),
@@ -504,7 +561,9 @@ class HistoryActionTest {
         release(project, "1.0.0", "A");
         CountDownLatch asked = new CountDownLatch(1);
         CountDownLatch answer = new CountDownLatch(1);
+        BlockingQueue<String> settled = new LinkedBlockingQueue<String>();
         HistoryAction history = new HistoryAction();
+        history.settled = settled::add;
         history.gitHub = () -> url -> {
             asked.countDown();
             waitOn(answer);
@@ -524,14 +583,18 @@ class HistoryActionTest {
             assertTrue(asked.await(20, TimeUnit.SECONDS), "github.com is asked");
             pressX(dialog);
             answer.countDown();
+            // Until the answer's worker is done, or a question shows (1.159.0, Task 2's sweep): a
+            // question asked in its place would hold that worker until it is answered.
             Window question = null;
-            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while (question == null && System.nanoTime() < end) {
-                Thread.sleep(25);
+            boolean done = false;
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!done && question == null && System.nanoTime() < end) {
+                done = "github".equals(settled.poll(25, TimeUnit.MILLISECONDS));
                 question = onTheEventThread(() -> showing("Fetch the history from GitHub"));
             }
             disposed(question);
             assertNull(question, "a question about a window that is closed");
+            assertTrue(done, "github.com's answer taken");
         } finally {
             answer.countDown();
             disposed(dialog);
@@ -558,6 +621,27 @@ class HistoryActionTest {
             throws Exception {
         return onTheEventThread(() -> history.showFor(null, null, "demo", editFile(project),
                 project, copy));
+    }
+
+    /**
+     * Whether {@code what} is told {@code times} times within 20 seconds, by {@link
+     * HistoryAction#settled}; what else is told is passed over.
+     */
+    private static boolean settled(BlockingQueue<String> told, String what, int times)
+            throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        int seen = 0;
+        while (seen < times) {
+            long left = end - System.nanoTime();
+            String next = left > 0 ? told.poll(left, TimeUnit.NANOSECONDS) : null;
+            if (next == null) {
+                return false;
+            }
+            if (what.equals(next)) {
+                seen++;
+            }
+        }
+        return true;
     }
 
     /** The window's X, as the window system presses it; the closing has been heard on return. */

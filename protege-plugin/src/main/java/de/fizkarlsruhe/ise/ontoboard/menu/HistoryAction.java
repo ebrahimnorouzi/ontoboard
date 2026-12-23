@@ -75,7 +75,7 @@ public class HistoryAction extends ProtegeOWLAction {
      */
     private java.util.Set<String> tagsWithFiles;
     private boolean askingGitHub;
-    private JLabel status;
+    private javax.swing.JTextArea status;
     private OWLOntology workingCopy;
     /** The working copy's file, whose project says which reasoner Release would use (A1). */
     private File workingCopyFile;
@@ -126,6 +126,13 @@ public class HistoryAction extends ProtegeOWLAction {
     /** How github.com is reached: over HTTPS, or a test's answer. */
     java.util.function.Supplier<de.fizkarlsruhe.ise.ontoboard.tools.Download.Opener> gitHub =
             de.fizkarlsruhe.ise.ontoboard.tools.HttpsOpener::real;
+    /**
+     * For a test: told on the Swing thread when one of the window's workers is done - "releases",
+     * "reasoning" or "github" - after whatever it then did, a closed window's worker's too
+     * (1.159.0, Task 2's sweep: tests waited a second or two instead, and what a late worker did
+     * went unchecked).
+     */
+    java.util.function.Consumer<String> settled = what -> { };
 
     @Override
     public void initialise() {
@@ -167,6 +174,7 @@ public class HistoryAction extends ProtegeOWLAction {
         another.loader = loader;
         another.workingCopyReader = workingCopyReader;
         another.gitHub = gitHub;
+        another.settled = settled;
         return another;
     }
 
@@ -284,12 +292,13 @@ public class HistoryAction extends ProtegeOWLAction {
         right.add(close);
         bottom.add(right, BorderLayout.EAST);
 
-        status = new JLabel("Looking for releases of " + id + "...");
-        status.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         stopReasoning = new JButton("Compare without reasoning");
         stopReasoning.setToolTipText("Stops reasoning over the working copy, and compares it with "
                 + "the releases as it is");
         stopReasoning.setVisible(false);
+        status = wrapped(stopReasoning);
+        status.setText("Looking for releases of " + id + "...");
+        status.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         stopReasoning.addActionListener(e -> {
             if (reasoning != null) {
                 reasoning.stop();
@@ -329,6 +338,20 @@ public class HistoryAction extends ProtegeOWLAction {
      * selectable, so that a command in it - git's fix (N10, 1.159.0) - can be copied.
      */
     private static javax.swing.JTextArea beneathTheStatus() {
+        javax.swing.JTextArea area = wrapped(null);
+        area.setBorder(BorderFactory.createEmptyBorder(0, 8, 4, 8));
+        area.setVisible(false);
+        return area;
+    }
+
+    /**
+     * A line of the window read as a label, but wrapped to the width it is laid out in, and
+     * selectable. The status line is one (1.159.0, Task 3): as a label it was cut at the window's
+     * edge, and on PMDco what HermiT's "did not finish" went on to say was lost. {@code beside},
+     * while it shows, shares the line's row and takes its width from it: "Compare without
+     * reasoning" beside the status.
+     */
+    private static javax.swing.JTextArea wrapped(final java.awt.Component beside) {
         javax.swing.JTextArea area = new javax.swing.JTextArea() {
             private static final long serialVersionUID = 1L;
 
@@ -339,7 +362,13 @@ public class HistoryAction extends ProtegeOWLAction {
                 java.awt.Container parent = getParent();
                 if (parent != null && parent.getWidth() > 0) {
                     java.awt.Insets insets = parent.getInsets();
-                    setSize(parent.getWidth() - insets.left - insets.right, Short.MAX_VALUE);
+                    int width = parent.getWidth() - insets.left - insets.right;
+                    if (beside != null && beside.isVisible()) {
+                        int gap = parent.getLayout() instanceof BorderLayout
+                                ? ((BorderLayout) parent.getLayout()).getHgap() : 0;
+                        width -= beside.getPreferredSize().width + gap;
+                    }
+                    setSize(Math.max(1, width), Short.MAX_VALUE);
                 }
                 return super.getPreferredSize();
             }
@@ -350,8 +379,6 @@ public class HistoryAction extends ProtegeOWLAction {
         area.setOpaque(false);
         area.setFont(javax.swing.UIManager.getFont("Label.font"));
         area.setForeground(javax.swing.UIManager.getColor("Label.foreground"));
-        area.setBorder(BorderFactory.createEmptyBorder(0, 8, 4, 8));
-        area.setVisible(false);
         return area;
     }
 
@@ -388,6 +415,11 @@ public class HistoryAction extends ProtegeOWLAction {
     /** For a test: what the line above the table says. */
     String statusText() {
         return status == null ? "" : status.getText();
+    }
+
+    /** For a test: the line above the table itself. */
+    javax.swing.JComponent statusLine() {
+        return status;
     }
 
     /** For a test: how many rows the table shows. */
@@ -620,6 +652,14 @@ public class HistoryAction extends ProtegeOWLAction {
 
             @Override
             protected void done() {
+                try {
+                    whenDone();
+                } finally {
+                    settled.accept("releases");
+                }
+            }
+
+            private void whenDone() {
                 if (run.isStopped()) {
                     return;
                 }
@@ -669,6 +709,14 @@ public class HistoryAction extends ProtegeOWLAction {
 
             @Override
             protected void done() {
+                try {
+                    whenDone();
+                } finally {
+                    settled.accept("reasoning");
+                }
+            }
+
+            private void whenDone() {
                 if (run.isStopped()) {
                     // Closed, or filled again: the window's list is no longer this one's.
                     return;
@@ -788,6 +836,14 @@ public class HistoryAction extends ProtegeOWLAction {
 
             @Override
             protected void done() {
+                try {
+                    whenDone();
+                } finally {
+                    settled.accept("github");
+                }
+            }
+
+            private void whenDone() {
                 if (closed) {
                     return;
                 }
