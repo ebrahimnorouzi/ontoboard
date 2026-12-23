@@ -255,6 +255,9 @@ the column. Otherwise, decide a suggestion in the column and the board drops it;
 the preview goes. An answer with two or more open suggestions has **Show on the board** on its bar,
 to draw it again or to draw an older answer instead, and to move the board back to it. Only one
 answer is drawn at a time; switching to another ontology, or **Clear** in the column, takes it off.
+An answer that comes while no board is open is drawn once one opens, and **Show on the board** comes
+and goes as a board opens and closes. With boards open in two tabs, the one opened last draws the
+answer; close it and the other draws it again.
 The preview is never part of the board: what the board saves, **Arrange** and an export to DOT leave
 it out, while a PNG or SVG exported as it shows has it dashed, as on screen.
 
