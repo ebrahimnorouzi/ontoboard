@@ -1292,6 +1292,150 @@ class AssistantPanelTest {
                 + heights[1] + " px");
     }
 
+    /** A sheet change's notice, as the Sheets tab's assistant column showed it in E4. */
+    private static final String SHEET_NOTICE = "Changed Kind in row 4 of pizza-extras (row 3 when"
+            + " the assistant read it) to \"named pizza\". Undo in the Sheets tab takes it back"
+            + " (edit of pizza-extras row 4 column 3). Edit > Undo does not reach it, and saving"
+            + " is yours: Save in the Sheets tab writes the sheet.";
+
+    /**
+     * E4 (1.159.0): at the column the Sheets tab gives the assistant on a 1152 x 720 screen
+     * (277 x 511), a sheet change's notice - six lines there - and the term lines, sized while
+     * the column was taller, left the conversation no height at all: the cards "Ask the
+     * assistant for a fix" brings could not be seen. The conversation keeps room for a card
+     * before the term lines keep theirs: all the room there is, in a column too short for both.
+     */
+    @Test
+    void aLongNoticeLeavesTheConversationRoomForACard() throws Exception {
+        hostSelected = null;
+        AssistantSession session = session(Collections.<String>emptyList());
+        int[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            panel.showSession(session);
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                panel.onContextChanged(chips(7));
+                column(frame, 277, 900);
+                settled(frame);
+                painted(panel);
+                javax.swing.JSplitPane split = find(panel, javax.swing.JSplitPane.class);
+                split.setDividerLocation(300);
+                settled(frame);
+                column(frame, 277, 511);
+                settled(frame);
+                panel.onNotice(SHEET_NOTICE);
+                settled(frame);
+                int[] shortColumn = shares(panel, split);
+                column(frame, 277, 620);
+                settled(frame);
+                int[] roomier = shares(panel, split);
+                return new int[] {shortColumn[0], shortColumn[1], roomier[0], roomier[1],
+                    panel.getFontMetrics(panel.getFont()).getHeight()};
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        int line = seen[4];
+        assertTrue(seen[0] > 0 && (seen[0] >= 5 * line || seen[1] == 0), "in 511 px the"
+                + " conversation shows " + seen[0] + " px and the term lines " + seen[1]
+                + " px; five lines are " + 5 * line + " px");
+        assertTrue(seen[2] >= 5 * line && seen[3] > 0, "in 620 px the conversation shows "
+                + seen[2] + " px and the term lines " + seen[3] + " px; five lines are "
+                + 5 * line + " px");
+    }
+
+    /** How much the conversation and the term lines show. */
+    private static int[] shares(AssistantPanel panel, javax.swing.JSplitPane split) {
+        return new int[] {
+            shownHeight(((javax.swing.JScrollPane) split.getBottomComponent()).getViewport(),
+                    panel),
+            shownHeight(((javax.swing.JScrollPane) split.getTopComponent()).getViewport(), panel)};
+    }
+
+    /**
+     * E4 (1.159.0): the notice is at most three lines high in the column - a longer one scrolls,
+     * all of it kept - and so from its first showing: measured before it had ever been laid out,
+     * it wrapped as if it were no wider than its border, thousands of pixels high.
+     */
+    @Test
+    void aLongNoticeScrollsAfterThreeLines() throws Exception {
+        hostSelected = null;
+        AssistantSession session = session(Collections.<String>emptyList());
+        Object[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            panel.showSession(session);
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                column(frame, 277, 511);
+                panel.onNotice(SHEET_NOTICE);
+                frame.validate();
+                javax.swing.JTextArea notice = area(panel, "notice");
+                javax.swing.JScrollPane box = (javax.swing.JScrollPane)
+                        SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, notice);
+                java.awt.Insets insets = notice.getInsets();
+                int line = notice.getFontMetrics(notice.getFont()).getHeight();
+                int most = 3 * line + insets.top + insets.bottom;
+                javax.swing.JScrollBar bar = box == null ? null : box.getVerticalScrollBar();
+                return new Object[] {shownHeight(notice, panel), most, notice.getText(),
+                    box != null, bar == null ? 0 : bar.getMaximum() - bar.getVisibleAmount(),
+                    box == null ? -1 : box.getViewport().getViewPosition().y};
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        int shown = (Integer) seen[0];
+        int most = (Integer) seen[1];
+        assertTrue(shown > 0 && shown <= most, "the notice shows " + shown + " px; three lines"
+                + " are " + most + " px");
+        assertEquals(SHEET_NOTICE, seen[2], "the notice keeps all it says");
+        assertTrue((Boolean) seen[3], "a longer notice scrolls");
+        assertTrue((Integer) seen[4] > 0, "the rest of it is reached by scrolling");
+        assertEquals(0, seen[5], "it shows its beginning");
+    }
+
+    /** The frame's content this size, the window's borders aside. */
+    private static void column(java.awt.Window frame, int width, int height) {
+        java.awt.Insets insets = frame.getInsets();
+        frame.setSize(width + insets.left + insets.right, height + insets.top + insets.bottom);
+        frame.validate();
+    }
+
+    /**
+     * The panel painted once, as a screen shows it: a split pane shares a resize out by its
+     * parts' least heights only once it has been painted.
+     */
+    private static void painted(javax.swing.JComponent panel) {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
+                Math.max(1, panel.getWidth()), Math.max(1, panel.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        try {
+            panel.paint(g);
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /** How much of {@code part} is on screen in {@code root}: every ancestor clips it. */
+    private static int shownHeight(Component part, Component root) {
+        java.awt.Rectangle shown = new java.awt.Rectangle(0, 0, part.getWidth(), part.getHeight());
+        for (Component at = part; at != root && at.getParent() != null; at = at.getParent()) {
+            shown.translate(at.getX(), at.getY());
+            Container up = at.getParent();
+            shown = shown.intersection(new java.awt.Rectangle(0, 0, up.getWidth(), up.getHeight()));
+            if (shown.isEmpty()) {
+                return 0;
+            }
+        }
+        return shown.height;
+    }
+
     private static void invalidateAll(Component component) {
         component.invalidate();
         if (component instanceof Container) {
