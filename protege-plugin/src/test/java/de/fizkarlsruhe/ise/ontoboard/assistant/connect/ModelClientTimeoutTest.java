@@ -26,13 +26,19 @@ class ModelClientTimeoutTest {
         return new ChatRequest("You help.", Arrays.asList(Message.user("a long question")), 64);
     }
 
-    /** A server that accepts the connection, reads the request, and never answers. */
+    /**
+     * A server that accepts the connection, reads the request, and never answers. Its port is
+     * registered, as a FakeModelServer's is, so that the run lets the client reach it (1.159.0,
+     * N9).
+     */
     private static final class Silent implements AutoCloseable {
         private final ServerSocket server;
+        private final FakeModelServer.Registration allowed;
         private volatile Socket held;
 
         private Silent() throws IOException {
             server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+            allowed = FakeModelServer.allow(server.getLocalPort());
             Thread accepting = new Thread(() -> {
                 try {
                     held = server.accept();
@@ -55,6 +61,7 @@ class ModelClientTimeoutTest {
 
         @Override
         public void close() throws IOException {
+            allowed.close();
             Socket socket = held;
             if (socket != null) {
                 socket.close();

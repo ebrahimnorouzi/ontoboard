@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
@@ -76,8 +77,7 @@ class AssistantSessionProposalsTest {
 
     private final OWLOntology pizza = MiniPizza.load();
     private final OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
-    private final AssistantSessionTest.ScriptedClient client =
-            new AssistantSessionTest.ScriptedClient();
+    private final StandInModel client = new StandInModel();
     private final Heard heard = new Heard();
     private final List<List<OWLOntologyChange>> applied = new ArrayList<List<OWLOntologyChange>>();
     private IRI selected = MiniPizza.iri("VegetarianPizza");

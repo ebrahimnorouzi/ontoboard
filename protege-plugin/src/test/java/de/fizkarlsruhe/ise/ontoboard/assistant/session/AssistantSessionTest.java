@@ -6,22 +6,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.NameResolver;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelCallException;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLine;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLines;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,41 +32,6 @@ import org.semanticweb.owlapi.model.OWLOntology;
 class AssistantSessionTest {
 
     private static final Executor INLINE = Runnable::run;
-
-    /** A model that answers from a script and remembers what it was asked. */
-    static final class ScriptedClient implements ModelClient {
-        List<String> deltas = new ArrayList<String>();
-        ModelCallException failure;
-        ChatRequest asked;
-        int calls;
-        boolean stopped;
-
-        @Override
-        public List<String> listModels() {
-            return Collections.emptyList();
-        }
-
-        @Override
-        public Reply chat(ChatRequest request, StreamListener listener)
-                throws ModelCallException {
-            asked = request;
-            calls++;
-            StringBuilder text = new StringBuilder();
-            for (String delta : deltas) {
-                listener.onText(delta);
-                text.append(delta);
-            }
-            if (failure != null) {
-                throw failure;
-            }
-            return new Reply(text.toString(), 10, 5, "end_turn", 3);
-        }
-
-        @Override
-        public void stop() {
-            stopped = true;
-        }
-    }
 
     /** Everything a listener heard, in order. */
     static final class Heard implements SessionListener {
@@ -115,7 +76,7 @@ class AssistantSessionTest {
 
     private final OWLOntology pizza = MiniPizza.load();
     private IRI selected = MiniPizza.iri("VegetarianPizza");
-    private final ScriptedClient client = new ScriptedClient();
+    private final StandInModel client = new StandInModel();
     private final Heard heard = new Heard();
     private final List<String> confirmations = new ArrayList<String>();
     private boolean confirm = true;
@@ -752,21 +713,11 @@ class AssistantSessionTest {
     /** Round-1 M7: an Error escaping the model call left the session busy for good. */
     @Test
     void anErrorInTheModelCallEndsTheTurn() {
-        session.setClientFactory((connection, key) -> new ModelClient() {
-            @Override
-            public List<String> listModels() {
-                return Collections.emptyList();
-            }
-
-            @Override
-            public Reply chat(ChatRequest request, StreamListener listener) {
-                throw new StackOverflowError();
-            }
-
-            @Override
-            public void stop() {
-            }
-        });
+        StandInModel breaking = new StandInModel();
+        breaking.whileAnswering = () -> {
+            throw new StackOverflowError();
+        };
+        session.setClientFactory((connection, key) -> breaking);
 
         session.send("q");
 

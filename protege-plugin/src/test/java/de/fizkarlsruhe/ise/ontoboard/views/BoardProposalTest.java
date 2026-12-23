@@ -10,13 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.mxgraph.model.mxCell;
 import com.mxgraph.model.mxGeometry;
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
 import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionTable;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
@@ -198,22 +195,8 @@ class BoardProposalTest {
                     return null;
                 }
             }, Runnable::run, Runnable::run);
-            session.setClientFactory((connection, key) -> new ModelClient() {
-                @Override
-                public List<String> listModels() {
-                    return Collections.emptyList();
-                }
-
-                @Override
-                public Reply chat(ChatRequest request, StreamListener listener) {
-                    listener.onText(reply);
-                    return new Reply(reply, 10, 5, "stop", 100);
-                }
-
-                @Override
-                public void stop() {
-                }
-            });
+            StandInModel model = StandInModel.answering(reply);
+            session.setClientFactory((connection, key) -> model);
             session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA)
                     .withModel("qwen2.5:7b"), "");
             session.setProposalApplier(changes -> {

@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * A model server on 127.0.0.1 for tests: answers each path with a scripted status and body,
  * sends the body in separately flushed chunks so streaming is exercised, and records what it was
- * sent. No test calls a real model.
+ * sent. No test calls a real model: in a test run the model clients reach no address but one
+ * registered here (1.159.0, N9).
  */
 public final class FakeModelServer implements AutoCloseable {
 
@@ -54,15 +55,77 @@ public final class FakeModelServer implements AutoCloseable {
     private volatile Map<String, String> lastHeaders = Collections.emptyMap();
     private volatile int requests;
 
+    private final Registration registration;
+
     private FakeModelServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.setExecutor(threads);
         server.createContext("/", this::handle);
         server.start();
+        registration = allow(server.getAddress().getPort());
     }
 
     public static FakeModelServer start() throws IOException {
         return new FakeModelServer();
+    }
+
+    /**
+     * Turns the test run's guard on, with no address allowed yet (1.159.0, N9): from then on the
+     * model clients call only an address registered here. {@link NoLiveModels} calls it before
+     * the first test.
+     */
+    static synchronized void guardTheRun() {
+        if (System.getProperty(AbstractModelClient.ONLY_TO) == null) {
+            System.setProperty(AbstractModelClient.ONLY_TO, "");
+        }
+    }
+
+    /**
+     * Lets the model clients reach port {@code port} on this machine until the registration is
+     * closed (1.159.0, N9). Every FakeModelServer registers its own port. A test that means to
+     * reach a port of its own - a server that never answers, or a port that is closed - registers
+     * it here, so that no address is reached by accident.
+     */
+    public static synchronized Registration allow(int port) {
+        List<String> allowed = allowedNow();
+        allowed.add("127.0.0.1:" + port);
+        allowed.add("localhost:" + port);
+        System.setProperty(AbstractModelClient.ONLY_TO, String.join(" ", allowed));
+        return new Registration(port);
+    }
+
+    private static List<String> allowedNow() {
+        List<String> allowed = new ArrayList<String>();
+        for (String one : System.getProperty(AbstractModelClient.ONLY_TO, "").trim().split("\\s+")) {
+            if (!one.isEmpty()) {
+                allowed.add(one);
+            }
+        }
+        return allowed;
+    }
+
+    /** A port the model clients may reach, until {@link #close}. */
+    public static final class Registration implements AutoCloseable {
+        private final int port;
+        private boolean closed;
+
+        private Registration(int port) {
+            this.port = port;
+        }
+
+        @Override
+        public void close() {
+            synchronized (FakeModelServer.class) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+                List<String> allowed = allowedNow();
+                allowed.remove("127.0.0.1:" + port);
+                allowed.remove("localhost:" + port);
+                System.setProperty(AbstractModelClient.ONLY_TO, String.join(" ", allowed));
+            }
+        }
     }
 
     /** {@code http://127.0.0.1:<port>}, without a trailing slash. */
@@ -187,5 +250,6 @@ public final class FakeModelServer implements AutoCloseable {
         closing.countDown();
         server.stop(0);
         threads.shutdownNow();
+        registration.close();
     }
 }

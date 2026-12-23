@@ -194,8 +194,12 @@ class OllamaClientTest {
         Connection nobody = connection.withBaseUrl("http://ontouser:s3cretPassw0rd@127.0.0.1:"
                 + closed);
 
-        ModelCallException failure = assertThrows(ModelCallException.class,
-                () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        ModelCallException failure;
+        // Registered, so that the run lets the client try the closed port (1.159.0, N9).
+        try (FakeModelServer.Registration allowed = FakeModelServer.allow(closed)) {
+            failure = assertThrows(ModelCallException.class,
+                    () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        }
 
         assertFalse(failure.getMessage().contains("s3cretPassw0rd"), failure.getMessage());
         assertFalse(failure.getMessage().contains("ontouser"), failure.getMessage());
@@ -210,8 +214,12 @@ class OllamaClientTest {
         }
         Connection nobody = connection.withBaseUrl("http://127.0.0.1:" + closed);
 
-        ModelCallException failure = assertThrows(ModelCallException.class,
-                () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        ModelCallException failure;
+        // Registered, so that the run lets the client try the closed port (1.159.0, N9).
+        try (FakeModelServer.Registration allowed = FakeModelServer.allow(closed)) {
+            failure = assertThrows(ModelCallException.class,
+                    () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        }
 
         assertEquals(ModelCallException.Kind.UNREACHABLE, failure.getKind());
         assertTrue(failure.getMessage().contains("ollama serve"), failure.getMessage());

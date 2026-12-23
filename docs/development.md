@@ -97,6 +97,12 @@ filtering.
 - Put decisions in plain classes and keep Swing a thin shell.
 - Ask whether a test would still fail if the code were deleted: break a fix and watch the test
   fail before trusting it.
+- No test reaches a live model. A test that needs replies gives the session the tests' stand-in,
+  `StandInModel`, with `session.setClientFactory((connection, key) -> model)`. A test of a model
+  client talks to a `FakeModelServer`. Before the first test, `NoLiveModels` sets the system
+  property `ontoboard.assistant.onlyTo`. From then on the model clients refuse, before anything
+  is sent, every address that no `FakeModelServer` registered. A test that means to reach a port
+  of its own, such as a closed one, registers it with `FakeModelServer.allow(port)`.
 
 ### Layout of the plugin
 

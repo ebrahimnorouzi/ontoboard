@@ -8,7 +8,10 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /**
  * What the three clients share: one {@link HttpsOpener} per call, kept so {@link #stop} can close
@@ -146,6 +149,10 @@ abstract class AbstractModelClient implements ModelClient {
         if (stopped) {
             throw stoppedNow();
         }
+        String refusal = refusedByTheTestRun(request.getUrl());
+        if (refusal != null) {
+            throw new ModelCallException(ModelCallException.Kind.REFUSED_BY_POLICY, refusal);
+        }
         HttpsOpener fresh = HttpsOpener.real();
         opener = fresh;
         // Either stop() saw this opener, or this sees stop(): never neither.
@@ -166,6 +173,45 @@ abstract class AbstractModelClient implements ModelClient {
             throw new ModelCallException(ModelCallException.Kind.BAD_REPLY, "The request to "
                     + connection.getHost() + " could not be made ("
                     + refused.getClass().getSimpleName() + "). Check the address and the key.");
+        }
+    }
+
+    /**
+     * The system property a test run sets, and Protégé never does (1.159.0, N9). When set, it
+     * lists the only addresses a model call may go to, as {@code host:port} separated by spaces:
+     * the fake model servers the tests start. A call to any other address is refused before
+     * anything is sent, so a test that forgets its stand-in cannot reach a real model, such as an
+     * Ollama on the developer's own machine. {@code docs/assistant.md} says so for developers.
+     */
+    static final String ONLY_TO = "ontoboard.assistant.onlyTo";
+
+    /**
+     * Why the test run refuses a call to this address, or null when it does not: {@link #ONLY_TO}
+     * is not set, as in Protégé, or it lists the address.
+     */
+    static String refusedByTheTestRun(String url) {
+        String only = System.getProperty(ONLY_TO);
+        if (only == null) {
+            return null;
+        }
+        String address = addressOf(url);
+        for (String allowed : only.trim().split("\\s+")) {
+            if (!allowed.isEmpty() && allowed.equalsIgnoreCase(address)) {
+                return null;
+            }
+        }
+        return "A test run calls no model but its own fake servers, and " + address
+                + " is not one of them: give the session a stand-in, or start a FakeModelServer.";
+    }
+
+    /** A URL's {@code host:port}, with the scheme's own port when it names none. */
+    private static String addressOf(String url) {
+        try {
+            URL parsed = new URL(url);
+            int port = parsed.getPort() == -1 ? parsed.getDefaultPort() : parsed.getPort();
+            return parsed.getHost().toLowerCase(Locale.ROOT) + ":" + port;
+        } catch (MalformedURLException unreadable) {
+            return url;
         }
     }
 

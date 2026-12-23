@@ -5,12 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.AssistantSession;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.OntologyAccess;
@@ -20,7 +17,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +32,12 @@ class ConversationRecorderTest {
 
     private final OWLOntology pizza = MiniPizza.load();
     private final List<String> problems = new ArrayList<String>();
-    private String reply = "ok";
+    /**
+     * The model. Its {@code whileAnswering} is done once inside the next call, while its
+     * answer is coming: where a click in Settings, or a pulled project file, lands in
+     * Protégé (1.146.0, review 1.145.0 recorder-01).
+     */
+    private final StandInModel model = StandInModel.answering("ok");
     private ProjectFolder project;
     private AssistantSession session;
     /** This person's choice for their own conversations (1.144.0, review 1.143.0 I-1). */
@@ -45,11 +46,6 @@ class ConversationRecorderTest {
     /** The keys OntoBoard knows at each save; a test can replace them, as Settings does. */
     private List<String> currentKeys = new ArrayList<String>(
             Arrays.asList("sk-secret-key-0123456789"));
-    /**
-     * Done once inside the next model call, while its answer is coming: where a click in
-     * Settings, or a pulled project file, lands in Protégé (1.146.0, review 1.145.0 recorder-01).
-     */
-    private Runnable whileAnswering;
     /**
      * While true, a model call waits in {@link #calls} until the test runs it, as on Protégé's
      * background thread: run at once, the answer ends inside send() (review 1.145.0 recorder-03).
@@ -89,27 +85,7 @@ class ConversationRecorderTest {
                 call.run();
             }
         }, Runnable::run);
-        session.setClientFactory((connection, key) -> new ModelClient() {
-            @Override
-            public List<String> listModels() {
-                return Collections.emptyList();
-            }
-
-            @Override
-            public Reply chat(ChatRequest request, StreamListener listener) {
-                listener.onText(reply);
-                Runnable during = whileAnswering;
-                whileAnswering = null;
-                if (during != null) {
-                    during.run();
-                }
-                return new Reply(reply, 10, 5, "stop", 100);
-            }
-
-            @Override
-            public void stop() {
-            }
-        });
+        session.setClientFactory((connection, key) -> model);
         session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA)
                 .withModel("qwen2.5:7b"), "");
         session.setProposalApplier(changes -> pizza.getOWLOntologyManager().applyChanges(changes));
@@ -156,8 +132,8 @@ class ConversationRecorderTest {
     @Test
     void anAcceptedProposalIsRecordedAsAccepted() throws IOException {
         project.setSavingConversations(true);
-        reply = "```ontoboard-proposal\naction: set\nsubject: vegetarian pizza\n"
-                + "property: definition\nvalue: A pizza whose toppings are all vegetarian.\n```";
+        model.answers("```ontoboard-proposal\naction: set\nsubject: vegetarian pizza\n"
+                + "property: definition\nvalue: A pizza whose toppings are all vegetarian.\n```");
         session.send("Write a definition.");
 
         session.accept(session.turns().get(0).getProposals().get(0));
@@ -168,7 +144,7 @@ class ConversationRecorderTest {
     @Test
     void theSessionsKeyIsNotWritten() throws IOException {
         project.setSavingConversations(true);
-        reply = "Your key sk-secret-key-0123456789 should not be pasted here.";
+        model.answers("Your key sk-secret-key-0123456789 should not be pasted here.");
 
         session.send("q");
 
@@ -1227,10 +1203,10 @@ class ConversationRecorderTest {
         project.setSavingConversations(true);
         String old = "Mx7pLq2Rt9Vw4Yz8Ab3Cd6Ef1Gh5Jk0";
         currentKeys = new ArrayList<String>(Arrays.asList(old));
-        reply = "The server says 401. Is " + old + " right?";
+        model.answers("The server says 401. Is " + old + " right?");
         session.send("q");
         currentKeys = new ArrayList<String>(Arrays.asList("Nw2Corrected0Key1Typed2In3Settings"));
-        reply = "ok";
+        model.answers("ok");
 
         session.send("again");
 
@@ -1403,7 +1379,7 @@ class ConversationRecorderTest {
     void aQuestionAskedWhileNothingWasSavedIsNotReleasedWhenSavingGoesOnDuringItsAnswer()
             throws IOException {
         sharing = ProjectFolder.ConversationSharing.RELEASED;
-        whileAnswering = () -> saving(true);
+        model.whileAnswering = () -> saving(true);
         session.send("asked while nothing was saved");
 
         session.send("asked after saving went on");
@@ -1423,7 +1399,7 @@ class ConversationRecorderTest {
         saving(true);
         session.send("first, released");
         saving(false);
-        whileAnswering = () -> saving(true);
+        model.whileAnswering = () -> saving(true);
         session.send("asked while it was off");
 
         session.send("after that");
@@ -1440,7 +1416,7 @@ class ConversationRecorderTest {
     void aQuestionAskedUndecidedIsNotReleasedWhenReleaseIsChosenDuringItsAnswer()
             throws IOException {
         saving(true);
-        whileAnswering = () -> sharing = ProjectFolder.ConversationSharing.RELEASED;
+        model.whileAnswering = () -> sharing = ProjectFolder.ConversationSharing.RELEASED;
         session.send("asked while undecided");
 
         session.send("after that");
@@ -1459,7 +1435,7 @@ class ConversationRecorderTest {
         sharing = ProjectFolder.ConversationSharing.RELEASED;
         session.send("first, released");
         sharing = ProjectFolder.ConversationSharing.PRIVATE;
-        whileAnswering = () -> sharing = ProjectFolder.ConversationSharing.RELEASED;
+        model.whileAnswering = () -> sharing = ProjectFolder.ConversationSharing.RELEASED;
         session.send("asked while private");
 
         session.send("after that");
@@ -1481,7 +1457,7 @@ class ConversationRecorderTest {
         project.setSavingConversations(true);
         sharing = ProjectFolder.ConversationSharing.RELEASED;
         sharingUnreadable = true;
-        whileAnswering = () -> sharingUnreadable = false;
+        model.whileAnswering = () -> sharingUnreadable = false;
         session.send("asked while the choice could not be read");
 
         session.send("after that");
@@ -1499,7 +1475,7 @@ class ConversationRecorderTest {
     void aReleasedTableHoldsOnlyTheReleasedTurns() throws IOException {
         project.setSavingConversations(true);
         sharing = ProjectFolder.ConversationSharing.PRIVATE;
-        reply = DEFINITION;
+        model.answers(DEFINITION);
         session.send("asked while private");
         sharing = ProjectFolder.ConversationSharing.RELEASED;
         session.send("answered when the switch was seen");
@@ -1536,7 +1512,7 @@ class ConversationRecorderTest {
         sharing = ProjectFolder.ConversationSharing.PRIVATE;
         session.send("said while private");
         sharing = ProjectFolder.ConversationSharing.RELEASED;
-        reply = DEFINITION;
+        model.answers(DEFINITION);
         session.send("answered when the switch was seen");
 
         session.accept(session.turns().get(1).getProposals().get(0));
@@ -1554,11 +1530,11 @@ class ConversationRecorderTest {
     void anAnswerInFlightAtTheSplitIsSavedInThePrivateFile() throws IOException {
         project.setSavingConversations(true);
         sharing = ProjectFolder.ConversationSharing.PRIVATE;
-        reply = DEFINITION;
+        model.answers(DEFINITION);
         session.send("said while private");
         sharing = ProjectFolder.ConversationSharing.RELEASED;
         queueCalls = true;
-        reply = "the revised answer";
+        model.answers("the revised answer");
         assertTrue(session.revise(session.turns().get(0).getProposals().get(0), "shorter"));
 
         drain();
@@ -1684,7 +1660,7 @@ class ConversationRecorderTest {
         File before = in(ProjectFolder.ConversationSharing.PRIVATE);
         session.clear();
         File inner = takingThemBack();
-        reply = DEFINITION;
+        model.answers(DEFINITION);
         session.send("not saved");
         session.accept(session.turns().get(0).getProposals().get(0));
 

@@ -5,13 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.NameResolver;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLine;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLines;
@@ -152,26 +149,9 @@ class AssistantPanelTest {
                 return null;
             }
         }, worker, Runnable::run);
-        session.setClientFactory((connection, key) -> new ModelClient() {
-            @Override
-            public List<String> listModels() {
-                return Collections.emptyList();
-            }
-
-            @Override
-            public Reply chat(ChatRequest request, StreamListener listener) {
-                StringBuilder text = new StringBuilder();
-                for (String delta : deltas) {
-                    listener.onText(delta);
-                    text.append(delta);
-                }
-                return new Reply(text.toString(), 1, 1, "stop", 1);
-            }
-
-            @Override
-            public void stop() {
-            }
-        });
+        StandInModel model = new StandInModel();
+        model.deltas = deltas;
+        session.setClientFactory((connection, key) -> model);
         session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA).withModel("m"), "");
         session.setProposalApplier(changes -> {
             applied.add(changes);

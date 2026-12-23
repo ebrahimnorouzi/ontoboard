@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelCallException;
@@ -31,8 +32,7 @@ class AssistantSessionStatusTest {
     private static final Executor INLINE = Runnable::run;
 
     private final OWLOntology pizza = MiniPizza.load();
-    private final AssistantSessionTest.ScriptedClient client =
-            new AssistantSessionTest.ScriptedClient();
+    private final StandInModel client = new StandInModel();
     private final List<String> statuses = new ArrayList<String>();
     private final List<Boolean> working = new ArrayList<Boolean>();
     private AssistantSession session;
