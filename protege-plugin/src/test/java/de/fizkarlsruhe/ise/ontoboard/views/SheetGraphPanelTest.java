@@ -310,6 +310,70 @@ class SheetGraphPanelTest {
         });
     }
 
+    /** 300 pizzas and 300 toppings: more than 500 boxes together, fewer than 500 each. */
+    private static Map<String, List<List<String>>> twoLargeSheets() {
+        Map<String, List<List<String>>> large = sheets();
+        for (String sheet : new String[] {"pizzas", "toppings"}) {
+            for (int i = 0; i < 300; i++) {
+                large.get(sheet).add(new ArrayList<String>(java.util.Arrays.asList(
+                        "ex:" + sheet + i, sheet + " " + i,
+                        sheet.equals("pizzas") ? "ex:Pizza" : "ex:Topping")));
+            }
+        }
+        return large;
+    }
+
+    /**
+     * S8 (1.159.0; 1.157.0's minor): drawn in place of all the sheets, the sheet the editor showed
+     * stayed drawn when another tab was shown, and "Choose another sheet above" meant this pane's
+     * list. The sheet shown now is drawn, and the pane says how to draw another.
+     */
+    @Test
+    void aboveFiveHundredBoxesTheDrawingFollowsTheSheetShown() throws Exception {
+        SheetGraph graph = built(twoLargeSheets());
+        final java.util.concurrent.atomic.AtomicReference<String> here =
+                new java.util.concurrent.atomic.AtomicReference<String>("pizzas");
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>(),
+                here::get);
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            assertNotNull(panel.graph().getCellForId(EX + "pizzas1"), panel.said());
+            here.set("toppings");
+            panel.sheetShown();
+            assertNotNull(panel.graph().getCellForId(EX + "toppings1"),
+                    "the sheet shown now: " + panel.said());
+            assertNull(panel.graph().getCellForId(EX + "pizzas1"), "not the one before");
+            String said = panel.said();
+            assertTrue(said.contains("toppings") && said.contains("tab")
+                    && said.contains("this pane's list"), said);
+            return null;
+        });
+    }
+
+    /** S8: a sheet chosen in the pane's own list is the person's choice: another tab leaves it. */
+    @Test
+    void aSheetChosenInThePanesListStaysWhenAnotherIsShown() throws Exception {
+        SheetGraph graph = built(twoLargeSheets());
+        final java.util.concurrent.atomic.AtomicReference<String> here =
+                new java.util.concurrent.atomic.AtomicReference<String>("toppings");
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>(),
+                here::get);
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            sheetChooser(panel).setSelectedItem("pizzas");
+            here.set("pizzas");
+            panel.sheetShown();
+            here.set("toppings");
+            panel.sheetShown();
+            assertEquals("pizzas", sheetChooser(panel).getSelectedItem());
+            assertNotNull(panel.graph().getCellForId(EX + "pizzas1"));
+            assertNull(panel.graph().getCellForId(EX + "toppings1"), panel.said());
+            return null;
+        });
+    }
+
     /**
      * 1.157.0's review, finding 2: a sheet chosen above was drawn whole, however large - projected,
      * laid out and routed on the event thread each time the pane drew - and a sheet of thousands
@@ -332,7 +396,7 @@ class SheetGraphPanelTest {
             String said = panel.said();
             assertTrue(said.contains("pizzas") && said.contains(Counted.of(boxes, "box", "boxes"))
                     && said.contains("500") && said.contains("not drawn"), said);
-            assertTrue(said.contains("Choose another sheet above"), said);
+            assertTrue(said.contains("Choose another sheet in this pane's list"), said);
             assertFalse(said.contains("Show the ontology"), "it is off: " + said);
             return null;
         });

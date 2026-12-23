@@ -304,6 +304,39 @@ class SuggestingEditorTest {
                 "two toppings are called 'b': the CURIE names one");
     }
 
+    /**
+     * S8 (1.159.0; 1.157.0's minor): a line wider than the list's window - the heading row's
+     * forms on Linux, 607 px in a window of 560 - scrolls across, and the bar that takes covered
+     * the list's last line. The window is taller by the bar: every line it offers is in view.
+     */
+    @Test
+    void aLineWiderThanTheWindowLeavesEveryLineInView() throws Exception {
+        final StringBuilder wide = new StringBuilder("tomato");
+        while (wide.length() < 200) {
+            wide.append(" with basil");
+        }
+        onTheEventThread(() -> {
+            book.add("more toppings", null, rows(new String[] {"ID", "Label", "Kind"},
+                    new String[] {"ID", "LABEL", "TYPE"},
+                    new String[] {"ex:wide", wide.toString(), "ex:Topping"}), '\t');
+            return null;
+        });
+        SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, TOPPINGS, "tomato");
+
+        onTheEventThread(() -> {
+            assertTrue(editor.listShowing(), "the list follows the typing");
+            JScrollPane scroll = (JScrollPane) javax.swing.SwingUtilities.getAncestorOfClass(
+                    JScrollPane.class, editor.list());
+            int lines = editor.list().getPreferredScrollableViewportSize().height;
+            assertTrue(editor.list().getPreferredSize().width > scroll.getViewport().getWidth(),
+                    "a line wider than the window: " + editor.list().getPreferredSize().width
+                            + " px in " + scroll.getViewport().getWidth());
+            assertTrue(scroll.getViewport().getHeight() >= lines, "every line in view: "
+                    + scroll.getViewport().getHeight() + " px for " + lines + " px of lines");
+            return null;
+        });
+    }
+
     @Test
     void theListNeverTakesTheFocus() throws Exception {
         SuggestingEditor<SheetSuggestions.Suggestion> editor = typing(0, KIND, "piz");

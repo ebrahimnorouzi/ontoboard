@@ -200,6 +200,51 @@ class SheetEditorViewGraphTest {
         });
     }
 
+    /**
+     * S8 (1.159.0; 1.157.0's minor): above 500 boxes the pane draws the sheet in front, and
+     * showing another sheet's tab left the one before drawn. The tab shown is drawn; a box
+     * clicked, which shows its own sheet's tab, leaves the drawing it was clicked in.
+     */
+    @Test
+    void anotherTabShownIsDrawnWhenTheSheetsAreTooManyBoxes() throws Exception {
+        StringBuilder pizzas = new StringBuilder("ID\tLabel\tKind\tToppings\n"
+                + "ID\tLABEL\tTYPE\tI 'has topping'\n");
+        StringBuilder toppings = new StringBuilder("ID\tLabel\tKind\nID\tLABEL\tTYPE\n");
+        for (int i = 0; i < 300; i++) {
+            pizzas.append("ex:pizza").append(i).append("\tpizza ").append(i)
+                    .append("\tex:Pizza\t").append(i == 0 ? "ex:topping1" : "").append('\n');
+            toppings.append("ex:topping").append(i).append("\ttopping ").append(i)
+                    .append("\tex:Topping\n");
+        }
+        write("pizzas.tsv", pizzas.toString());
+        write("toppings.tsv", toppings.toString());
+        final SheetBook large = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+        onTheEventThread(() -> {
+            view.open(large);
+            selectTab("pizzas");
+            return null;
+        });
+        graphShown();
+
+        onTheEventThread(() -> {
+            SheetGraphPanel pane = view.graphPane();
+            assertNotNull(pane.graph().getCellForId(EX + "pizza1"), pane.said());
+            pane.goToBox(pane.graph().getCellForId(EX + "topping1"));
+            JTabbedPane tabs = tabs();
+            assertEquals("toppings", tabs.getTitleAt(tabs.getSelectedIndex()));
+            assertNotNull(pane.graph().getCellForId(EX + "pizza1"),
+                    "the drawing the box was clicked in stays: " + pane.said());
+
+            selectTab("pizzas");
+            selectTab("toppings");
+            assertNotNull(pane.graph().getCellForId(EX + "topping2"),
+                    "the tab shown: " + pane.said());
+            assertTrue(pane.graph().getCellForId(EX + "pizza1") == null, pane.said());
+            return null;
+        });
+    }
+
     private JTabbedPane tabs() throws Exception {
         java.lang.reflect.Field field = SheetEditorView.class.getDeclaredField("sheets");
         field.setAccessible(true);

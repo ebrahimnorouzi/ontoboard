@@ -773,7 +773,8 @@ class DialogDesignProofTest {
     @Test
     void aCellThatIsCutSaysItsWholeTextWhenPointedAt() {
         String cut = "changes: its import declarations are brought in line with the "
-                + "configuration";
+                + "configuration, and its annotations are written again from the project's "
+                + "configuration file, as ODK writes them";
         OperationResult result = OperationResult.of("Update project files")
                 .columns("File", "State")
                 .row("src/ontology/Makefile", "changes")
@@ -793,6 +794,36 @@ class DialogDesignProofTest {
         assertNull(table.getToolTipText(over(table, 0, 0)), "a path that fits");
         assertNull(table.getToolTipText(at(table, 10, table.getRowHeight() * 2 + 30)),
                 "below the last row");
+    }
+
+    /**
+     * S8 (1.159.0; 1.157.0's minor): Check sheets' list gave its five columns 135 px each, and
+     * Where and What were cut beside a Why that needs the room of three. A column that needs less
+     * than an even share has what it needs, so Where, What, Cell and Change it to read whole; Why
+     * has what is left - cut, and its whole text when pointed at.
+     */
+    @Test
+    void aShortColumnIsReadWholeAndTheLongestHasWhatIsLeft() {
+        String why = "The name is not a label, a CURIE or an identifier of any term the "
+                + "ontology, its imports or the sheets have, so ROBOT would make a new term of "
+                + "it, with no label and no type, in the place of the one the row means.";
+        OperationResult result = OperationResult.of("Check sheets")
+                .columns("Where", "What", "Cell", "Change it to", "Why")
+                .row("02_pizzerias.tsv, row 14", "An unresolved reference", "D14", "", why)
+                .summary("1 finding across 10 sheets, 0 of them with an obvious correction.")
+                .build();
+        JPanel content = ResultDialog.buildContent(result);
+        render(content);
+        javax.swing.JTable table = find(content, javax.swing.JTable.class);
+
+        for (int column = 0; column < 4; column++) {
+            java.awt.Rectangle cell = table.getCellRect(0, column, false);
+            int wanted = table.prepareRenderer(table.getCellRenderer(0, column), 0, column)
+                    .getPreferredSize().width;
+            assertTrue(wanted <= cell.width, table.getColumnName(column) + ": " + wanted
+                    + " px of words in " + cell.width + " px");
+        }
+        assertEquals(why, table.getToolTipText(over(table, 0, 4)), "Why, cut, said whole");
     }
 
     private static java.awt.event.MouseEvent over(javax.swing.JTable table, int row,
