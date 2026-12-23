@@ -66,7 +66,10 @@ public final class ProposalPreview {
 
     /** The boxes it adds - new ones, and the ones brought on - in the order they are placed. */
     private final List<CanvasNode> added;
-    /** By id: a box on the board whose rows or name change, as it was and as it would be. */
+    /**
+     * By {@link #box}: a box on the board whose rows or name change, as it was and as it would
+     * be.
+     */
     private final Map<String, CanvasNode[]> changed;
     private final List<CanvasEdge> proposedEdges;
     private final Set<String> removedEdges;
@@ -181,19 +184,19 @@ public final class ProposalPreview {
 
         Map<String, CanvasNode> was = new HashMap<String, CanvasNode>();
         for (CanvasNode node : before.getNodes()) {
-            was.put(node.getId(), node);
+            was.put(box(node), node);
         }
         List<CanvasNode> added = new ArrayList<CanvasNode>();
         Map<String, CanvasNode[]> changed = new LinkedHashMap<String, CanvasNode[]>();
         Set<String> drawnAfter = new HashSet<String>();
         for (CanvasNode node : after.getNodes()) {
             drawnAfter.add(node.getId());
-            CanvasNode then = was.get(node.getId());
+            CanvasNode then = was.get(box(node));
             if (then == null) {
                 added.add(node.asProposed());
             } else if (!then.getRows().equals(node.getRows())
                     || !then.getLabel().equals(node.getLabel())) {
-                changed.put(node.getId(), new CanvasNode[] {then, node});
+                changed.put(box(node), new CanvasNode[] {then, node});
             }
         }
         Set<String> edgesBefore = new HashSet<String>();
@@ -371,13 +374,13 @@ public final class ProposalPreview {
         List<CanvasNode> nodes = new ArrayList<CanvasNode>();
         Set<String> present = new HashSet<String>();
         for (CanvasNode node : shown.getNodes()) {
-            CanvasNode[] change = changed.get(node.getId());
+            CanvasNode[] change = changed.get(box(node));
             nodes.add(change == null ? node : changedFrom(node, change[0], change[1]));
             present.add(node.getId());
         }
         for (CanvasNode node : added) {
             if (present.add(node.getId())) {
-                CanvasNode[] change = changed.get(node.getId());
+                CanvasNode[] change = changed.get(box(node));
                 nodes.add(change == null ? node : changedFrom(node, change[0], change[1]));
             }
         }
@@ -396,6 +399,17 @@ public final class ProposalPreview {
             }
         }
         return new Projection(nodes, edges);
+    }
+
+    /**
+     * A box as the preview tells it from the others: its kind and its id. A term that is a class
+     * and an individual - a unit of measurement in PMDco - is two boxes with one id, each
+     * compared with its own (1.159.0, Task 2a): compared by id, the class's "≡ mole fraction"
+     * met the individual's "mole fraction", and both were drawn changed by an answer that
+     * touched neither.
+     */
+    private static String box(CanvasNode node) {
+        return node.getKind() + " " + node.getId();
     }
 
     /**
@@ -433,7 +447,9 @@ public final class ProposalPreview {
             boxes.add(node.getId());
         }
         if (boxes.isEmpty()) {
-            boxes.addAll(changed.keySet());
+            for (CanvasNode[] change : changed.values()) {
+                boxes.add(change[1].getId());
+            }
             for (CanvasEdge edge : proposedEdges) {
                 boxes.add(edge.getSourceId());
             }
@@ -591,8 +607,10 @@ public final class ProposalPreview {
 
     /** The boxes a line of the preview's own joins, or its box itself; none for the board's own. */
     private Set<String> endsOf(String id) {
-        if (changed.containsKey(id)) {
-            return Collections.singleton(id);
+        for (CanvasNode[] change : changed.values()) {
+            if (change[1].getId().equals(id)) {
+                return Collections.singleton(id);
+            }
         }
         for (CanvasNode node : added) {
             if (node.isProposed() && node.getId().equals(id)) {
@@ -763,10 +781,10 @@ public final class ProposalPreview {
             Own found = new Own();
             Map<String, CanvasNode> was = new HashMap<String, CanvasNode>();
             for (CanvasNode node : before.getNodes()) {
-                was.put(node.getId(), node);
+                was.put(box(node), node);
             }
             for (CanvasNode node : alone.getNodes()) {
-                CanvasNode then = was.get(node.getId());
+                CanvasNode then = was.get(box(node));
                 if (then == null) {
                     if (node.getId().equals(term)
                             || !node.getId().startsWith(ProposedTerms.PREFIX)) {
