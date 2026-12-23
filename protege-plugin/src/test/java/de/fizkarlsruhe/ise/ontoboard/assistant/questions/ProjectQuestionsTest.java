@@ -198,4 +198,26 @@ class ProjectQuestionsTest {
                 () -> assertEquals(Question.State.NO_TEST,
                         stateOf(all, "Which pizzas cost less than 10 euros?")));
     }
+
+    /**
+     * E1 (M4): the ontology is made RDF once for all of a project's tests - with no model set up
+     * this runs at every save - not once per test.
+     */
+    @Test
+    void theOntologyIsMadeRdfOnceForAllItsTests() throws IOException {
+        test(MARGHERITA, "Margherita");
+        test(NAMED, "NamedPizza");
+        test("Every kind of pizza has some topping", "Pizza");
+        int[] made = {0};
+        List<Question> all = ProjectQuestions.of(root, pizza, ontology -> {
+            made[0]++;
+            return de.fizkarlsruhe.ise.ontoboard.robot.OntologyDataset.modelOf(ontology);
+        });
+        List<Question> before = ProjectQuestions.of(root, pizza);
+        assertAll(
+                () -> assertEquals(3, all.size(), all.toString()),
+                () -> assertEquals(1, made[0], "made once"),
+                () -> assertEquals(stateOf(before, MARGHERITA), stateOf(all, MARGHERITA)),
+                () -> assertEquals(stateOf(before, NAMED), stateOf(all, NAMED)));
+    }
 }

@@ -141,4 +141,23 @@ class RunRecordsTest {
         assertEquals(Arrays.asList("owldef-self-import-violation.sparql"), red.getFailed());
         assertTrue(green.isSucceeded());
     }
+
+    /** E1 (M1): a run the person stopped says nothing about the project, so it is not kept. */
+    @Test
+    void aStoppedRunIsNotKept() throws IOException {
+        File edit = new File(folder, "src/ontology/pizza-edit.owl");
+        assertTrue(edit.getParentFile().mkdirs());
+        assertTrue(edit.createNewFile());
+        OperationResult passed = OperationResult.of("Build").note("all done").build();
+        OperationResult stopped = OperationResult.of("Build").failed("Stopped.").build();
+
+        records.recordBuild(edit, "test", passed, 1000L, false);
+        records.recordBuild(edit, "test", stopped, 2000L, true);
+        records.recordRelease(edit, stopped, 3000L, true);
+
+        ProjectState.LastRun build = records.last(folder, RunRecords.Run.BUILD);
+        assertTrue(build != null && build.isSucceeded() && build.getTime() == 1000L,
+                "the green Build stays: " + build);
+        assertNull(records.last(folder, RunRecords.Run.RELEASE), "no Release kept");
+    }
 }
