@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 import static de.fizkarlsruhe.ise.ontoboard.menu.FindTermsWindowTest.onTheEventThread;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.odk.ImportsGraph;
 import de.fizkarlsruhe.ise.ontoboard.odk.ImportsOverview;
@@ -119,10 +120,17 @@ class ImportsOverviewWindowAtScaleTest {
         ImportsOverview overview = ImportsOverview.made(rows,
                 new ArrayList<ImportsOverview.Overlap>());
         ImportsGraph imports = ImportsOverviewPanelTest.graphOf(overview);
+        List<String> notGot = new ArrayList<String>();
         for (Dimension size : new Dimension[] {ImportsGraphAction.OPENING,
                 new Dimension(1280, 680)}) {
             ImportsGraphAction.Window window = opened(imports, overview, size);
             onTheEventThread(() -> {
+                if (!hasItsSize(size)) {
+                    notGot.add(capped(size));
+                    frame.dispose();
+                    frame = null;
+                    return null;
+                }
                 com.mxgraph.swing.mxGraphComponent component = window.graph();
                 com.mxgraph.view.mxGraph graph = component.getGraph();
                 Rectangle seen = component.getViewport().getViewRect();
@@ -141,6 +149,7 @@ class ImportsOverviewWindowAtScaleTest {
                 return null;
             });
         }
+        assumeTrue(notGot.size() < 2, () -> String.join("; ", notGot));
     }
 
     /** A picture that fits its pane top-down, at its full size, is left as it is laid out. */
@@ -158,6 +167,8 @@ class ImportsOverviewWindowAtScaleTest {
         ImportsGraph imports = ImportsOverviewPanelTest.graphOf(overview);
         ImportsGraphAction.Window window = opened(imports, overview, ImportsGraphAction.OPENING);
         onTheEventThread(() -> {
+            assumeTrue(hasItsSize(ImportsGraphAction.OPENING),
+                    () -> capped(ImportsGraphAction.OPENING));
             com.mxgraph.view.mxGraph graph = window.graph().getGraph();
             Object own = ImportsGraphAction.ownBox(graph, imports);
             Rectangle top = graph.getView().getState(own).getRectangle();
@@ -190,6 +201,21 @@ class ImportsOverviewWindowAtScaleTest {
             return null;
         });
         return shown.get();
+    }
+
+    /**
+     * Whether the window has the size it was asked for, on the event thread. A screen that cannot
+     * hold it caps the window - Windows did at 150 % on GitHub's runner (1.159.0's pull request,
+     * 2026-12-23) - and the picture is then fitted to a smaller pane than these tests are about,
+     * so a size the window did not get is not tested.
+     */
+    private boolean hasItsSize(Dimension size) {
+        return frame.getWidth() >= size.width && frame.getHeight() >= size.height;
+    }
+
+    private String capped(Dimension size) {
+        return "a window asked for at " + size.width + " x " + size.height + " is "
+                + frame.getWidth() + " x " + frame.getHeight() + " on this screen at this scale";
     }
 
     private static void tall(JComponent part, String what) {
