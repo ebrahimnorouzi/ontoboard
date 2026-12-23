@@ -406,8 +406,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     /** The file row: where the sheets come from and where they go. */
     private JComponent toolbar() {
-        JToolBar bar = new JToolBar();
-        bar.setFloatable(false);
+        JToolBar bar = wrapping(new JToolBar());
         final JButton project = button("Project templates ▾",
                 "Every place this project's templates may be, with how many sheets each holds - "
                         + "choose one, reload the open folder, or open another", null);
@@ -488,8 +487,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
      * five releases was every one past "Fill down".
      */
     private JComponent dataBar() {
-        JToolBar bar = new JToolBar();
-        bar.setFloatable(false);
+        JToolBar bar = wrapping(new JToolBar());
         bar.add(button("Add row", "A new empty row at the end", new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
@@ -539,7 +537,23 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                     }
                 }));
         bar.addSeparator();
-        bar.add(new JLabel(" Find "));
+        bar.add(findGroup());
+        return bar;
+    }
+
+    /**
+     * Find, its box and Next, as one piece: when the data row wraps (see {@link #wrapping}) they
+     * go on to the next line together, never the word at the end of one line and its box at the
+     * start of the next, as they did when each wrapped alone. A toolbar of its own, so that Next
+     * is drawn as the row's other buttons are under any look and feel, with no border and no
+     * background, so that it does not show as one.
+     */
+    private JToolBar findGroup() {
+        JToolBar find = new JToolBar();
+        find.setFloatable(false);
+        find.setBorder(BorderFactory.createEmptyBorder());
+        find.setOpaque(false);
+        find.add(new JLabel(" Find "));
         search.setToolTipText("Any text, in any sheet. Enter finds the next one and wraps "
                 + "round.");
         search.addActionListener(new ActionListener() {
@@ -548,14 +562,35 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 findNext();
             }
         });
-        bar.add(search);
-        bar.add(button("Next", "The next cell containing that text, in any sheet",
+        find.add(search);
+        find.add(button("Next", "The next cell containing that text, in any sheet",
                 new ActionListener() {
                     @Override
                     public void actionPerformed(ActionEvent event) {
                         findNext();
                     }
                 }));
+        return find;
+    }
+
+    /**
+     * A toolbar row whose buttons go on to a second line when the editor is narrower than they
+     * are, and which is as tall as its lines - {@code canvas/WrapLayout}, as the board's toolbar
+     * has had since 1.136.0. {@code JToolBar}'s own layout keeps one line and leaves the rest past
+     * the edge, unpainted.
+     *
+     * <p>Since 1.159.0 the Sheets tab gives the assistant's column 28% of its width. In a window
+     * 1,024 pixels wide the editor then has about 730, and with DejaVu Sans, the font Linux draws
+     * with, both rows are 30 to 40 pixels longer than that.
+     *
+     * <p>No gaps, as {@code JToolBar}'s own layout had none, so the rows are as tall and their
+     * buttons as close together as before. What changed is the Find box: it keeps its own width
+     * instead of filling the rest of the row, as the board's has since 1.136.0.
+     */
+    private static JToolBar wrapping(JToolBar bar) {
+        bar.setFloatable(false);
+        bar.setLayout(new de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout(
+                java.awt.FlowLayout.LEFT, 0, 0));
         return bar;
     }
 

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.AbstractButton;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.JToolBar;
@@ -30,6 +31,11 @@ import org.junit.jupiter.api.io.TempDir;
  * inside it - reachable, not just present - at the split the tab opens with, in a window 1,024
  * and 1,280 pixels wide. Runs at the display's scale, and again at 1.5 in the surefire run
  * "scaled".
+ *
+ * <p>Inside means inside the toolbar too, from top to bottom. A row that wraps but still reports
+ * one row's height draws its second row where nobody sees it, under the sheet. R3's DejaVu run
+ * found both rows 30-40 px longer than the editor at 1,024 px: DejaVu Sans, the font Linux runners
+ * draw with, is wider than Windows' own.
  */
 class SheetsTabAtScaleTest {
 
@@ -69,6 +75,8 @@ class SheetsTabAtScaleTest {
         List<String> outside = new ArrayList<String>();
         onTheEventThread(() -> {
             for (JToolBar bar : all(view, JToolBar.class)) {
+                Rectangle row = SwingUtilities.convertRectangle(bar.getParent(), bar.getBounds(),
+                        view);
                 for (Component control : bar.getComponents()) {
                     if (!(control instanceof AbstractButton || control instanceof JTextField)
                             || !control.isVisible()) {
@@ -76,16 +84,74 @@ class SheetsTabAtScaleTest {
                     }
                     Rectangle at = SwingUtilities.convertRectangle(control.getParent(),
                             control.getBounds(), view);
-                    if (at.x + at.width > view.getWidth() || at.width < 8) {
+                    if (at.x + at.width > view.getWidth() || at.width < 8
+                            || at.y < row.y || at.y + at.height > row.y + row.height) {
                         outside.add(name(control) + " at " + at.x + ".." + (at.x + at.width)
-                                + " in " + view.getWidth());
+                                + " in " + view.getWidth() + ", rows " + at.y + ".."
+                                + (at.y + at.height) + " in " + row.y + ".."
+                                + (row.y + row.height));
                     }
                 }
             }
             return null;
         });
         painted(picture);
-        assertTrue(outside.isEmpty(), "controls past the editor's right edge: " + outside);
+        assertTrue(outside.isEmpty(), "controls outside the editor or their toolbar: "
+                + outside);
+    }
+
+    /**
+     * When the data row wraps, Find, its box and Next go on to the next line together. Wrapped
+     * one by one, the word stayed at the end of the first line and its box began the second.
+     */
+    @Test
+    void theFindBoxStaysOnTheLineOfItsWordAndItsButtonInA1024PixelWindow() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the editor needs a display");
+        opened(1024, 700);
+        List<String> apart = new ArrayList<String>();
+        onTheEventThread(() -> {
+            Rectangle word = null;
+            for (JLabel label : all(view, JLabel.class)) {
+                if ("Find".equals(String.valueOf(label.getText()).trim())) {
+                    word = at(label);
+                }
+            }
+            Rectangle box = null;
+            for (JToolBar bar : all(view, JToolBar.class)) {
+                for (JTextField field : all(bar, JTextField.class)) {
+                    box = at(field);
+                }
+            }
+            Rectangle next = null;
+            for (AbstractButton button : all(view, AbstractButton.class)) {
+                if ("Next".equals(button.getText())) {
+                    next = at(button);
+                }
+            }
+            if (word == null || box == null || next == null) {
+                apart.add("missing: word " + word + ", box " + box + ", Next " + next);
+            } else {
+                if (!sameLine(word, box)) {
+                    apart.add("the word at " + word.y + ".." + (word.y + word.height)
+                            + ", its box at " + box.y + ".." + (box.y + box.height));
+                }
+                if (!sameLine(box, next)) {
+                    apart.add("the box at " + box.y + ".." + (box.y + box.height)
+                            + ", Next at " + next.y + ".." + (next.y + next.height));
+                }
+            }
+            return null;
+        });
+        assertTrue(apart.isEmpty(), "Find, its box and Next on different lines: " + apart);
+    }
+
+    private Rectangle at(Component control) {
+        return SwingUtilities.convertRectangle(control.getParent(), control.getBounds(), view);
+    }
+
+    private static boolean sameLine(Rectangle one, Rectangle other) {
+        double apart = Math.abs(one.getCenterY() - other.getCenterY());
+        return apart < Math.min(one.height, other.height) / 2.0;
     }
 
     /**
