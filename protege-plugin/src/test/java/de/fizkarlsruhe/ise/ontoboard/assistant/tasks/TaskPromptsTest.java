@@ -1,0 +1,145 @@
+package de.fizkarlsruhe.ise.ontoboard.assistant.tasks;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+
+/**
+ * The task prompts (1.159.0, Phase 2): each task the assistant does for a button has a prompt of
+ * its own, shipped as a file, and moving the wording out of the code changes nothing a model sees.
+ */
+class TaskPromptsTest {
+
+    /** One request of the golden: the task, the case, the prompt's values and the request. */
+    private static final class Golden {
+        String task;
+        String kase;
+        final Map<String, String> values = new LinkedHashMap<String, String>();
+        String request;
+    }
+
+    private static String unescape(String text) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length()) {
+                char next = text.charAt(++i);
+                out.append(next == 'n' ? '\n' : next == 't' ? '\t' : next);
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** The requests 1.158.0's {@code Questions} made, written once by a generator. */
+    private static List<Golden> golden() throws Exception {
+        List<Golden> records = new ArrayList<Golden>();
+        try (InputStream in = TaskPromptsTest.class.getResourceAsStream(
+                "/assistant/tasks/requests-1.158.0.txt")) {
+            String text = new String(readAll(in), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            for (String line : text.split("\n")) {
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                String[] fields = line.split("\t");
+                Golden record = new Golden();
+                record.task = fields[0];
+                record.kase = fields[1];
+                for (int i = 2; i < fields.length; i++) {
+                    int at = fields[i].indexOf('=');
+                    String name = fields[i].substring(0, at);
+                    String value = unescape(fields[i].substring(at + 1));
+                    if ("made".equals(name)) {
+                        record.request = value;
+                    } else {
+                        record.values.put(name, value);
+                    }
+                }
+                records.add(record);
+            }
+        }
+        return records;
+    }
+
+    private static byte[] readAll(InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * The shipped prompts give 1.158.0's requests, byte for byte, for every case the golden holds:
+     * each task, each choice in a prompt, quotes, a text over two lines, a language and none.
+     */
+    @Test
+    void theShippedPromptsGiveTheRequestsOf1158() throws Exception {
+        List<Executable> checks = new ArrayList<Executable>();
+        for (Golden record : golden()) {
+            String text = TaskPrompts.shipped(record.task);
+            String made = text == null ? null : TaskPrompts.render(text, record.values);
+            checks.add(() -> assertEquals(record.request, made,
+                    record.task + ", " + record.kase));
+        }
+        assertTrue(checks.size() >= 19, "the golden's requests: " + checks.size());
+        assertAll(checks);
+    }
+
+    /** Every task has its prompt, the golden asks each one, and each prompt uses its placeholders. */
+    @Test
+    void everyTaskHasItsPrompt() throws Exception {
+        Set<String> asked = new LinkedHashSet<String>();
+        for (Golden record : golden()) {
+            asked.add(record.task);
+        }
+        List<Executable> checks = new ArrayList<Executable>();
+        for (String id : TaskPrompts.ids()) {
+            String text = TaskPrompts.shipped(id);
+            checks.add(() -> assertTrue(text != null && !text.trim().isEmpty(),
+                    id + " has a prompt"));
+            checks.add(() -> assertTrue(asked.contains(id), id + " is in the golden"));
+            for (String name : TaskPrompts.placeholders(id)) {
+                checks.add(() -> assertTrue(text != null && (text.contains("{" + name + "}")
+                        || text.contains("{?" + name + "}") || text.contains("{!" + name + "}")),
+                        id + " uses {" + name + "}"));
+            }
+        }
+        assertEquals(9, TaskPrompts.ids().size(), "the nine tasks: " + TaskPrompts.ids());
+        assertAll(checks);
+    }
+
+    /**
+     * A prompt's choices: {@code {?name}...{/name}} is kept when the value is given and not empty,
+     * {@code {!name}...{/name}} when it is not; a placeholder no value is given for stays as it is
+     * written.
+     */
+    @Test
+    void aChoiceIsKeptOnlyWhenItsValueIsGiven() {
+        String text = "A{?x} with {x}{/x}{!x} alone{/x}. {y} stays.";
+        Map<String, String> given = new LinkedHashMap<String, String>();
+        given.put("x", "B");
+        Map<String, String> empty = new LinkedHashMap<String, String>();
+        empty.put("x", "");
+        assertAll(
+                () -> assertEquals("A with B. {y} stays.", TaskPrompts.render(text, given)),
+                () -> assertEquals("A alone. {y} stays.", TaskPrompts.render(text, empty)),
+                () -> assertEquals("A alone. {y} stays.", TaskPrompts.render(text,
+                        Collections.<String, String>emptyMap())));
+    }
+}

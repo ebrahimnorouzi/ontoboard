@@ -1264,7 +1264,7 @@ public final class AssistantSession {
                     : now.getProperty().getWord());
         }
         int before = turns.size();
-        send("Revise your proposal for " + what + ": " + request.trim());
+        send(Questions.revise(what, request.trim()));
         if (turns.size() > before) {
             Turn turn = proposalTurns.get(now.getId());
             Proposal revised = now.withStatus(Proposal.Status.REVISED);

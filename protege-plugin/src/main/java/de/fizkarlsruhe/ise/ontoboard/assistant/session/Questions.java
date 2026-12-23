@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.session;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskPrompts;
 import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,39 +14,30 @@ import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
 /**
  * The questions OntoBoard asks on the person's behalf when they press a button: the reasoner
  * problem, a definition. One place, because the benchmark asks exactly these: a score is only
- * what a user would get if the model was asked the same thing.
+ * what a user would get if the model was asked the same thing. Their words are the task prompts
+ * (1.159.0, Phase 2): see {@link TaskPrompts}.
  */
 public final class Questions {
-
-    private static final String REPAIR = " Then propose the repair as an ontoboard-proposal block:"
-            + " action: remove-axiom when an axiom of the justification is wrong, or action:"
-            + " replace-axiom when it is right in spirit but wrong in a detail (a range, a"
-            + " quantifier, a class), with the axiom copied exactly as the justification shows"
-            + " it.";
 
     private Questions() {
     }
 
     public static String whyInconsistent() {
-        return "Why is the ontology inconsistent? Explain the justification in plain language,"
-                + " and say which axiom is most likely the mistake." + REPAIR;
+        return TaskPrompts.ask("explain-inconsistency");
     }
 
     public static String whyUnsatisfiable(String label) {
-        return "Why is " + label + " unsatisfiable? Explain the justification in plain language,"
-                + " and say which axiom is most likely the mistake." + REPAIR;
+        return TaskPrompts.ask("explain-unsatisfiable", "label", label);
     }
 
     /** A result handed to the assistant, its chip the result as its dialog showed it (N12). */
     public static String explainResult() {
-        return "Explain this result: what went wrong, why, and how to fix it. Where the fix is a"
-                + " change to the ontology, propose it.";
+        return TaskPrompts.ask("explain-result");
     }
 
     /** One row of a result handed to the assistant, with the row's term where it has one (N12). */
     public static String explainRow() {
-        return "Explain this row of the result, and how to fix it. Where the fix is a change to the"
-                + " ontology, propose it.";
+        return TaskPrompts.ask("explain-row");
     }
 
     /**
@@ -58,28 +50,8 @@ public final class Questions {
      */
     public static String suggestDefinition(String subject, List<String> parents,
             boolean hasDefinition) {
-        StringBuilder out = new StringBuilder();
-        out.append(hasDefinition ? "Suggest a better definition for " : "Write a definition for ")
-                .append(subject).append(", as one ontoboard-proposal block (action: set,"
-                        + " property: definition). Use the genus-differentia form, \"A <genus>"
-                        + " that <differentia>\".");
-        if (parents.isEmpty()) {
-            out.append(" It has no asserted parent class: name the genus you assume in the"
-                    + " reason, or say that this needs a domain expert.");
-        } else {
-            out.append(" The genus is its asserted parent: ").append(String.join(", ", parents))
-                    .append('.');
-        }
-        if (hasDefinition) {
-            out.append(" Keep what the current definition gets right, and say in the reason what"
-                    + " you improved.");
-        } else {
-            out.append(" Say in the reason what sets it apart from its parent's other"
-                    + " subclasses.");
-        }
-        out.append(" If the context does not tell you enough, say what you need instead of"
-                + " guessing.");
-        return out.toString();
+        return TaskPrompts.ask("suggest-definition", "subject", subject, "parents",
+                String.join(", ", parents), "hasDefinition", hasDefinition ? "yes" : "");
     }
 
     /**
@@ -89,36 +61,27 @@ public final class Questions {
      */
     public static String betterWording(String subject, String property, String text,
             String language) {
-        String tag = language == null || language.isEmpty() ? "" : ", language: " + language;
-        return "Suggest a better wording for this " + property + " of " + subject + ", as one"
-                + " ontoboard-proposal block (action: set, property: " + property + tag + "):\n"
-                + text + "\nKeep its meaning, and say in the reason what you improved. If it is"
-                + " already good, say so and propose nothing.";
+        return TaskPrompts.ask("better-wording", "subject", subject, "property", property,
+                "text", text, "language", language == null ? "" : language);
     }
 
     /**
-     * "Write as OWL…": the person's sentence, as one axiom about the term. The hint names every
+     * "Write as OWL…": the person's sentence, as one axiom about the term. The prompt names every
      * restriction a sentence can need: it named only "some" and "only", which a sentence with a
      * number or one named value cannot use (1.145.0, review 1.144.0 bench-2).
      */
     public static String sentenceToAxiom(String subject, String sentence) {
-        return "Write this as OWL about " + subject + ", as one ontoboard-proposal block (action:"
-                + " add-axiom), in Manchester syntax with the names the context uses - a name"
-                + " with a space in single quotes:\n" + sentence + "\nUse \"some\" where"
-                + " something must exist, \"only\" where it restricts what may be, \"min\","
-                + " \"max\" or \"exactly\" with the number where the sentence gives one, and"
-                + " \"value\" where it names one individual or value; say in the reason which"
-                + " you chose and why. If a term it needs is not in the context, ask for it"
-                + " instead of inventing it.";
+        return TaskPrompts.ask("sentence-to-owl", "subject", subject, "sentence", sentence);
     }
 
     /** ✦ "Suggest a better axiom": a replacement for one axiom of the term. */
     public static String betterAxiom(String subject, String axiom) {
-        return "Suggest a better axiom for " + subject + " in place of this one, as one"
-                + " ontoboard-proposal block (action: replace-axiom): the axiom copied exactly"
-                + " after \"axiom:\" and the new one after \"with:\".\n" + axiom + "\nSay in the"
-                + " reason what was wrong with it. If it is right as it is, say so and propose"
-                + " nothing.";
+        return TaskPrompts.ask("better-axiom", "subject", subject, "axiom", axiom);
+    }
+
+    /** "Revise…" on a proposal: what it proposes, and the person's words, trimmed. */
+    public static String revise(String what, String request) {
+        return TaskPrompts.ask("revise", "what", what, "request", request);
     }
 
     /** The labels of a class's asserted named superclasses, sorted; empty for anything else. */
