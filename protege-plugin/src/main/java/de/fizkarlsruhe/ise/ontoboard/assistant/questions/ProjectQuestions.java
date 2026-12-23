@@ -90,6 +90,54 @@ public final class ProjectQuestions {
         return questions;
     }
 
+    /**
+     * The chip the assistant is given: the questions and their states, as computed here
+     * (1.159.0, C4).
+     */
+    public static de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem chip(
+            List<Question> questions) {
+        return de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.result(
+                "Competency questions", describe(questions));
+    }
+
+    /** The questions and their states, one line each, and how the states were found. */
+    public static String describe(List<Question> questions) {
+        if (questions.isEmpty()) {
+            return "This project has no competency questions yet: no test in src/sparql, and no"
+                    + " question in its requirements table.";
+        }
+        StringBuilder out = new StringBuilder("The project's competency questions, each with its"
+                + " state as OntoBoard computed it: its test asked of the asserted axioms with the"
+                + " imports, as Build's question_test asks it. No reasoner was run.\n");
+        for (Question question : questions) {
+            out.append("- ").append(question.getId() == null ? "" : question.getId() + " ")
+                    .append('"').append(question.getWords()).append("\": ")
+                    .append(question.getState().getWords());
+            switch (question.getState()) {
+                case NOT_ANSWERED:
+                    int count = question.getBreakingCount();
+                    out.append(": ").append(count)
+                            .append(count == 1 ? " term breaks" : " terms break")
+                            .append(" its rule: ").append(String.join(", ", question.getBreaking()))
+                            .append(count > question.getBreaking().size() ? ", ..." : "");
+                    break;
+                case TERMS_MISSING:
+                    out.append(": ").append(String.join(", ", question.getMissing()));
+                    break;
+                case CANNOT_RUN:
+                    out.append(": ").append(question.getWhy());
+                    break;
+                default:
+                    break;
+            }
+            if (question.getFile() != null) {
+                out.append(" (").append(question.getFile()).append(')');
+            }
+            out.append('\n');
+        }
+        return out.toString().trim();
+    }
+
     /** The requirements table's rows with a question: id, question, test path or null. */
     static List<String[]> rows(File root) {
         File xd = new File(root, "docs/xd/requirements.md");
@@ -114,7 +162,10 @@ public final class ProjectQuestions {
         return rows;
     }
 
-    /** The project's tests, by name: every {@code .rq} but the label check and the guide's starter. */
+    /**
+     * The project's tests, by name: every {@code .rq} but the label check and the guide's
+     * starter.
+     */
     static List<File> tests(File root) {
         List<File> tests = new ArrayList<File>();
         File[] files = new File(root, "src/sparql").listFiles();
@@ -205,7 +256,10 @@ public final class ProjectQuestions {
         }
     }
 
-    /** The terms a query names in full, outside its PREFIX lines and the RDF and OWL vocabularies. */
+    /**
+     * The terms a query names in full, outside its PREFIX lines and the RDF and OWL
+     * vocabularies.
+     */
     static List<IRI> termsIn(String sparql) {
         Set<IRI> terms = new LinkedHashSet<IRI>();
         for (String line : sparql.split("\n")) {

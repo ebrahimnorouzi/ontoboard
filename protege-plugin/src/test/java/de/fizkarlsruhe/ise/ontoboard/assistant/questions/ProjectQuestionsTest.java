@@ -142,4 +142,31 @@ class ProjectQuestionsTest {
         write("src/sparql/check_labels.rq", "# Every class has a label\nSELECT ?term WHERE { }\n");
         assertEquals(0, ProjectQuestions.of(root, pizza).size());
     }
+
+    /**
+     * The chip the assistant is given says each question's state as computed, and how: asked of
+     * the asserted axioms with the imports, no reasoner run. The model words the states; it never
+     * decides them.
+     */
+    @Test
+    void theChipSaysEachState() throws IOException {
+        requirements();
+        test(MARGHERITA, "Margherita");
+        test(NAMED, "NamedPizza");
+        test("Every kind of calzone has some topping", "Calzone");
+        write("src/sparql/broken.rq", "# Nothing is broken\nSELEC ?term WHERE { }\n");
+        de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem chip =
+                ProjectQuestions.chip(ProjectQuestions.of(root, pizza));
+        String text = chip.getText();
+        assertAll(
+                () -> assertEquals("Competency questions", chip.getTitle()),
+                () -> assertTrue(text.contains("asserted axioms with the imports"), text),
+                () -> assertTrue(text.contains("CQ1 \"" + MARGHERITA + "\": answered"), text),
+                () -> assertTrue(text.contains("not answered yet") && text.contains("named pizza")
+                        || text.contains("NamedPizza"), text),
+                () -> assertTrue(text.contains("CQ3 \"Which cities are in Italy?\": no test yet"),
+                        text),
+                () -> assertTrue(text.contains("Calzone"), "the missing term: " + text),
+                () -> assertTrue(text.contains("cannot be asked"), text));
+    }
 }

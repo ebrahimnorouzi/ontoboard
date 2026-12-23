@@ -858,6 +858,57 @@ public class AssistantView extends AbstractOWLViewComponent {
             return AssistantSessions.boardOf(getOWLEditorKit()) != null;
         }
 
+        /**
+         * The project's competency questions, their states computed off the event thread - each
+         * test is a query - then asked about with them as a chip (1.159.0, C4).
+         */
+        @Override
+        public void explainQuestions() {
+            final OWLOntology ontology = ontology();
+            final java.io.File root = ontology == null ? null
+                    : de.fizkarlsruhe.ise.ontoboard.menu.ProjectTestWriter.projectRootOf(
+                            fileOf(ontology));
+            if (root == null) {
+                panel.onNotice("Competency questions are a project's: its tests in src/sparql"
+                        + " and its requirements table. This ontology is in no project.");
+                return;
+            }
+            panel.onNotice("Asking the project's questions of the ontology…");
+            new javax.swing.SwingWorker<List<de.fizkarlsruhe.ise.ontoboard.assistant.questions
+                    .Question>, Void>() {
+                @Override
+                protected List<de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question>
+                        doInBackground() {
+                    return de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions
+                            .of(root, ontology);
+                }
+
+                @Override
+                protected void done() {
+                    List<de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question> found;
+                    try {
+                        found = get();
+                    } catch (Exception failed) {
+                        panel.onNotice("The questions could not be asked: " + failed.getMessage());
+                        return;
+                    }
+                    panel.onNotice(" ");
+                    if (found.isEmpty()) {
+                        panel.onNotice(de.fizkarlsruhe.ise.ontoboard.assistant.questions
+                                .ProjectQuestions.describe(found));
+                        return;
+                    }
+                    AssistantSession now = current();
+                    explain(java.util.Collections.singletonList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions
+                                    .chip(found)),
+                            Questions.explainQuestions(now == null
+                                    ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary
+                                            .shipped() : now.prompts()));
+                }
+            }.execute();
+        }
+
         @Override
         public String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
             de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board =

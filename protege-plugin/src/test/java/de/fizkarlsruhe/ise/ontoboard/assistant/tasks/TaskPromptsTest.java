@@ -113,14 +113,15 @@ class TaskPromptsTest {
             String text = TaskPrompts.shipped(id);
             checks.add(() -> assertTrue(text != null && !text.trim().isEmpty(),
                     id + " has a prompt"));
-            checks.add(() -> assertTrue(asked.contains(id), id + " is in the golden"));
+            checks.add(() -> assertTrue(asked.contains(id) || SINCE_1158.contains(id),
+                    id + " is in the golden, or new since 1.158.0"));
             for (String name : TaskPrompts.placeholders(id)) {
                 checks.add(() -> assertTrue(text != null && (text.contains("{" + name + "}")
                         || text.contains("{?" + name + "}") || text.contains("{!" + name + "}")),
                         id + " uses {" + name + "}"));
             }
         }
-        assertEquals(9, TaskPrompts.ids().size(), "the nine tasks: " + TaskPrompts.ids());
+        assertEquals(10, TaskPrompts.ids().size(), "the ten tasks: " + TaskPrompts.ids());
         assertAll(checks);
     }
 
@@ -167,5 +168,23 @@ class TaskPromptsTest {
                 () -> assertEquals("A alone. {y} stays.", TaskPrompts.render(text, empty)),
                 () -> assertEquals("A alone. {y} stays.", TaskPrompts.render(text,
                         Collections.<String, String>emptyMap())));
+    }
+
+    /** The tasks 1.158.0 had none of, so its golden has no request of theirs (1.159.0, C4). */
+    private static final java.util.Set<String> SINCE_1158 = new java.util.HashSet<String>(
+            java.util.Arrays.asList("explain-questions"));
+
+    /**
+     * The questions' task (1.159.0, C4) asks which questions cannot be answered yet, takes their
+     * states as computed, and asks for a test card where a question has none.
+     */
+    @Test
+    void theQuestionsTaskTakesTheStatesAsComputed() {
+        String asked = TaskPrompts.shipped("explain-questions");
+        assertAll(
+                () -> assertTrue(asked != null && asked.contains("cannot answer yet"),
+                        String.valueOf(asked)),
+                () -> assertTrue(asked != null && asked.contains("computed"), "the states are"),
+                () -> assertTrue(asked != null && asked.contains("add-test"), "a test card"));
     }
 }

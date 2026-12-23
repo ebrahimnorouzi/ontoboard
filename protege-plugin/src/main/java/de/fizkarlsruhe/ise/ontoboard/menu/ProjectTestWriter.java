@@ -22,6 +22,11 @@ public final class ProjectTestWriter implements TestWriter {
         this.odk = odk;
     }
 
+    /** The project around {@code ontologyFile}, or null when it is in none. */
+    public static File projectRootOf(File ontologyFile) {
+        return QuestionTestAction.projectRoot(ontologyFile);
+    }
+
     /** The writer for the project around {@code ontologyFile}, or null when it is in none. */
     public static ProjectTestWriter forOntologyFile(File ontologyFile) {
         File root = QuestionTestAction.projectRoot(ontologyFile);

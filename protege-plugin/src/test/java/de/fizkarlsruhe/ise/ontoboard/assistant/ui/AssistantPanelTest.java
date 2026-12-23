@@ -48,7 +48,15 @@ class AssistantPanelTest {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Swing needs a display");
     }
 
+    /** How many times the column asked about the project's questions (1.159.0, C4). */
+    private int questionsAsked;
+
     private class TestHost implements AssistantPanel.Host {
+        @Override
+        public void explainQuestions() {
+            questionsAsked++;
+        }
+
         @Override
         public List<TermLine> lines() {
             return TermLines.of(pizza, selected);
@@ -1473,5 +1481,25 @@ class AssistantPanelTest {
                         && seen[2].contains(".rq"), "accepted, written, Undo shown: " + seen[2]),
                 () -> assertTrue(seen[3].contains("accept true") && seen[3].contains("files []"),
                         "undone: removed, open again: " + seen[3]));
+    }
+
+    /**
+     * More offers the project's competency questions (1.159.0, C4): which the ontology cannot
+     * answer yet, asked with their states.
+     */
+    @Test
+    void moreOffersTheQuestions() throws Exception {
+        String item = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            for (javax.swing.JMenuItem offered : panel.chips().scopeItems()) {
+                if (offered.getText().startsWith("Competency questions")) {
+                    offered.doClick();
+                    return offered.getText();
+                }
+            }
+            return null;
+        });
+        assertTrue(item != null, "a Competency questions item in More");
+        assertEquals(1, questionsAsked, "it asks about them");
     }
 }

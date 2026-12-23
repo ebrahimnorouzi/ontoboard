@@ -101,6 +101,13 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         default String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
             return "No board is open in this window.";
         }
+
+        /**
+         * Asks which of the project's competency questions the ontology cannot answer yet, with
+         * their states computed first (1.159.0, C4).
+         */
+        default void explainQuestions() {
+        }
     }
 
     /** A term offered when adding to the context by name: the person picks, nothing is guessed. */
@@ -182,6 +189,10 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     private final ConversationPanel conversation;
     private final NeedsBar needs;
     private final ChipsPanel chips;
+
+    ChipsPanel chips() {
+        return chips;
+    }
     private final JTextArea input = new JTextArea(3, 20);
     private final JButton send = new JButton("Send");
     private final JButton stop = new JButton("Stop");

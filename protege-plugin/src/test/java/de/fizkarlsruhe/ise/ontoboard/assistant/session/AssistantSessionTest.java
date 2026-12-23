@@ -1047,4 +1047,44 @@ class AssistantSessionTest {
         assertTrue(shown.contains("[you]\nIs this right?"), shown);
         assertTrue(shown.contains("[context: vegetarian pizza]"), shown);
     }
+
+    /**
+     * A project's questions are asked about with their states (1.159.0, C4): the chip's text goes
+     * with the request, and the turn knows the task that asked.
+     */
+    @Test
+    void theQuestionsAreAskedWithTheirStates(@org.junit.jupiter.api.io.TempDir java.io.File root)
+            throws Exception {
+        java.io.File sparql = new java.io.File(root, "src/sparql");
+        sparql.mkdirs();
+        String question = "Every kind of named pizza has some topping";
+        java.nio.file.Files.write(new java.io.File(sparql,
+                de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests.fileNameFor(question)).toPath(),
+                de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests.query(
+                        de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests.Template
+                                .EVERY_SUBCLASS_HAS_SOME, question, MiniPizza.iri("NamedPizza"),
+                        MiniPizza.iri("hasTopping"), null, 0)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        client.answers("Named pizza has no topping restriction.");
+        session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions
+                .chip(de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.of(root,
+                        pizza)));
+        session.send(Questions.explainQuestions(session.prompts()));
+        StringBuilder sent = new StringBuilder(client.asked == null ? ""
+                : client.asked.getSystem());
+        if (client.asked != null) {
+            for (de.fizkarlsruhe.ise.ontoboard.assistant.connect.Message message
+                    : client.asked.getMessages()) {
+                sent.append('\n').append(message.getText());
+            }
+        }
+        de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse use =
+                session.turns().isEmpty() ? null : session.turns().get(0).getTask();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(sent.toString().contains(question + "\": not answered yet"),
+                        "the state, computed: " + sent),
+                () -> assertTrue(sent.toString().contains("cannot answer yet"), "the task's words"),
+                () -> assertTrue(use != null && "explain-questions".equals(use.getId()),
+                        "the task: " + use));
+    }
 }

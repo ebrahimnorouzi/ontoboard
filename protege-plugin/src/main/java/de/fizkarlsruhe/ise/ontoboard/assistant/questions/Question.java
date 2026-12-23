@@ -104,7 +104,7 @@ public final class Question {
 
     @Override
     public String toString() {
-        return (id == null ? "" : id + " ") + words + " [" + state + (file == null ? "" : ", " + file)
-                + "]";
+        return (id == null ? "" : id + " ") + words + " [" + state
+                + (file == null ? "" : ", " + file) + "]";
     }
 }

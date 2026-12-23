@@ -333,7 +333,7 @@ public final class ProposalValidator {
         return null;
     }
 
-    /** Whether {@code sparql} reads as a SPARQL update: INSERT, DELETE, LOAD, CLEAR and the like. */
+    /** Whether {@code sparql} reads as a SPARQL update: INSERT, DELETE, LOAD, CLEAR and such. */
     private static boolean isUpdate(String sparql) {
         try {
             org.apache.jena.update.UpdateFactory.create(sparql);

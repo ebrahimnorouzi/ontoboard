@@ -115,6 +115,14 @@ public final class Questions {
         return prompts.ask("better-axiom", "subject", subject, "axiom", axiom);
     }
 
+    /**
+     * A project's competency questions, given with their computed states as a chip: which cannot
+     * be answered yet (1.159.0, C4).
+     */
+    public static String explainQuestions(TaskLibrary prompts) {
+        return prompts.ask("explain-questions");
+    }
+
     /** "Revise…" on a proposal: what it proposes, and the person's words, trimmed. */
     public static String revise(String what, String request) {
         return revise(TaskLibrary.shipped(), what, request);
