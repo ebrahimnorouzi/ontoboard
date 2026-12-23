@@ -579,6 +579,10 @@ class BoardProposalTest {
      * the row a change gives it - is kept with the box's own size, as the view keeps it, so it
      * stays once the preview goes. Kept with the bigger size, its ends did not match the box drawn
      * again at its own, and the next capture dropped it: the label jumped back.
+     *
+     * <p>Two new rows, not one (R3): a box's height is rounded up to 20 px, and one row fits the
+     * 60 px of a box without rows in DejaVu Sans, Linux's font - the box grew wider only, and the
+     * line still met it where it did. Two rows make it taller in every font.
      */
     @Test
     void aLabelKeptDuringThePreviewOnALineOfAChangedBoxStaysAfterIt() throws Exception {
@@ -586,18 +590,23 @@ class BoardProposalTest {
             Board board = new Board();
             board.expressions = true;
             OWLDataFactory factory = board.ontology.getOWLOntologyManager().getOWLDataFactory();
-            board.ontology.getOWLOntologyManager().addAxiom(board.ontology,
-                    factory.getOWLDeclarationAxiom(
-                            factory.getOWLDataProperty(MiniPizza.iri("hasPrice"))));
+            for (String property : new String[] {"hasPrice", "hasCalories"}) {
+                board.ontology.getOWLOntologyManager().addAxiom(board.ontology,
+                        factory.getOWLDeclarationAxiom(
+                                factory.getOWLDataProperty(MiniPizza.iri(property))));
+            }
             board.draw();
             SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
             double pizzaHeight = board.at(PIZZA).getHeight();
             String line = "sub|" + NAMED + "|" + PIZZA;
             List<Proposal> open = ProposalPreviewTest.open(board.ontology, ProposalPreviewTest
-                    .block("action: add-axiom\naxiom: Pizza SubClassOf hasPrice some xsd:decimal"));
+                    .block("action: add-axiom\naxiom: Pizza SubClassOf hasPrice some xsd:decimal")
+                    + ProposalPreviewTest.block(
+                            "action: add-axiom\naxiom: Pizza SubClassOf hasCalories some xsd:integer"));
             board.proposal.show(proposing(open, new int[1], new int[1]));
             assertTrue(board.at(PIZZA).getHeight() > pizzaHeight,
-                    "Pizza drawn bigger for its new row: " + board.cells());
+                    "Pizza drawn taller for its two new rows (" + pizzaHeight + " before): "
+                            + board.cells());
 
             double[] ends = SchemaCanvasView.endsToKeep(board.graph, board.layout, line);
             assertNotNull(ends, board.cells());
