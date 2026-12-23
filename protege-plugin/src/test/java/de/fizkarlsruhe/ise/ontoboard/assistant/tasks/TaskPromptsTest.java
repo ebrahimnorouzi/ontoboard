@@ -121,7 +121,7 @@ class TaskPromptsTest {
                         id + " uses {" + name + "}"));
             }
         }
-        assertEquals(12, TaskPrompts.ids().size(), "the twelve tasks: " + TaskPrompts.ids());
+        assertEquals(13, TaskPrompts.ids().size(), "the thirteen tasks: " + TaskPrompts.ids());
         assertAll(checks);
     }
 
@@ -175,7 +175,8 @@ class TaskPromptsTest {
      * of C5).
      */
     private static final java.util.Set<String> SINCE_1158 = new java.util.HashSet<String>(
-            java.util.Arrays.asList("explain-questions", "suggest-reuse", "explain-findings"));
+            java.util.Arrays.asList("explain-questions", "suggest-reuse", "explain-findings",
+                    "fill-sheet"));
 
     /**
      * A sheet's findings (1.159.0, S4) are asked about with their own prompt: what is wrong in
@@ -187,6 +188,26 @@ class TaskPromptsTest {
         assertTrue(text != null && text.contains("finding") && text.contains("why the check")
                 && text.contains("fix it in the sheet"), String.valueOf(text));
         assertEquals("Explain a sheet's findings", TaskPrompts.name("explain-findings"));
+    }
+
+    /**
+     * Rows for a sheet (1.159.0, S6): add-row cards, the model's own words in the text cells
+     * alone, a term by a name the ontology or the sheets have, and never an identifier.
+     */
+    @Test
+    void theFillTaskWritesOnlyTextCells() {
+        String asked = TaskPrompts.shipped("fill-sheet");
+        assertAll(
+                () -> assertTrue(asked != null && asked.contains("add-row"),
+                        String.valueOf(asked)),
+                () -> assertTrue(asked != null && asked.contains("text cells"),
+                        "its own words in the text cells alone"),
+                () -> assertTrue(asked != null
+                        && asked.contains("a name the ontology or the sheets have"),
+                        "a term by its name"),
+                () -> assertTrue(asked != null && asked.contains("Never write an identifier"),
+                        "no identifier"));
+        assertEquals("Propose rows for a sheet", TaskPrompts.name("fill-sheet"));
     }
 
     /**

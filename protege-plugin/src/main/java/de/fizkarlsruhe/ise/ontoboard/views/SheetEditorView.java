@@ -1853,6 +1853,20 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                     }));
                 }
             }
+            // S6 (1.159.0, C5): rows like this one - or like the rows chosen, when it is among
+            // them - asked for.
+            final ResultDialog.Asking askingRows = asking();
+            if (askingRows != null && sheetRow >= SheetBook.FIRST_DATA_ROW) {
+                if (menu.getComponentCount() > 0) {
+                    menu.addSeparator();
+                }
+                menu.add(item("Ask the assistant for rows like this", new ActionListener() {
+                    @Override
+                    public void actionPerformed(ActionEvent event) {
+                        askForRows(askingRows, sheetName, sheetRow);
+                    }
+                }));
+            }
             return menu;
         }
     }
@@ -2037,6 +2051,23 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 ResultContext.knownKeys())), Questions.explainFindings(asking.prompts()));
         say("Asked the assistant about " + Counted.of(rows.size(), "row", "rows") + " of "
                 + sheet + ": the answer comes in its column.");
+    }
+
+    /**
+     * Asks the assistant for rows like {@code sheetRow} of {@code sheet} - or like the rows chosen,
+     * when it is among them (S6): the rows a chip, asked with the fill prompt.
+     */
+    private void askForRows(ResultDialog.Asking asking, String sheet, int sheetRow) {
+        List<Integer> chosen = sheet.equals(shownSheet()) ? editing.selectedRows()
+                : java.util.Collections.<Integer>emptyList();
+        List<Integer> rows = chosen.contains(sheetRow)
+                ? new ArrayList<Integer>(new java.util.TreeSet<Integer>(chosen))
+                : java.util.Collections.singletonList(sheetRow);
+        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
+                ResultContext.knownKeys())), Questions.fillSheet(asking.prompts()));
+        say("Asked the assistant for rows like " + (rows.size() == 1 ? "row " + sheetRow
+                : Counted.of(rows.size(), "row", "rows")) + " of " + sheet
+                + ": its cards come in its column.");
     }
 
     /** What the status line says, so a test can read it without a screen. */

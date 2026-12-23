@@ -41,6 +41,7 @@ class SheetEditorAskTest {
     private static final String WHY = "Why is this marked?";
     private static final String ASK_ROW = "Ask the assistant about this finding";
     private static final String ASK = "Ask the assistant";
+    private static final String ASK_ROWS = "Ask the assistant for rows like this";
 
     @TempDir
     File folder;
@@ -125,6 +126,46 @@ class SheetEditorAskTest {
     }
 
     /**
+     * S6 (1.159.0, C5): a data row's right-click asks the assistant for rows like it - the row, or
+     * the rows chosen when it is among them - asked with the fill prompt.
+     */
+    @Test
+    void aRowsMenuAsksForRowsLikeIt() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the editor needs a display");
+        Asked asked = new Asked();
+        final SheetEditorView view = opened(asked, true);
+        List<String> items = onTheEventThread(() -> texts(menuAt(view, 3)));
+        assertTrue(items.contains(ASK_ROWS), "an unmarked row's menu: " + items);
+
+        onTheEventThread(() -> {
+            item(menuAt(view, 3), ASK_ROWS).doClick();
+            return null;
+        });
+        assertEquals(Collections.singletonList(Questions.fillSheet()), asked.questions);
+        ContextItem chip = asked.chips.get(0).get(0);
+        assertEquals("Rows of pizzas", chip.getTitle());
+        assertTrue(chip.getText().contains("Row 3: ") && !chip.getText().contains("Row 4: "),
+                "its row alone: " + chip.getText());
+
+        onTheEventThread(() -> {
+            choose(view, 3, 4);
+            item(menuAt(view, 4), ASK_ROWS).doClick();
+            return null;
+        });
+        String chosen = asked.chips.get(1).get(0).getText();
+        assertTrue(chosen.contains("Row 3: ") && chosen.contains("Row 4: ")
+                && !chosen.contains("Row 5: "), "the rows chosen: " + chosen);
+
+        onTheEventThread(() -> {
+            item(menuAt(view, 5), ASK_ROWS).doClick();
+            return null;
+        });
+        String clicked = asked.chips.get(2).get(0).getText();
+        assertTrue(clicked.contains("Row 5: ") && !clicked.contains("Row 3: "),
+                "a row not among those chosen goes alone: " + clicked);
+    }
+
+    /**
      * No assistant: told so, or outside Protégé, where there is no workspace - the finding is
      * still marked and explained, and nothing offers to ask.
      */
@@ -136,6 +177,8 @@ class SheetEditorAskTest {
             List<String> items = onTheEventThread(() -> texts(menuAtTheFinding(view)));
             assertTrue(items.contains(WHY), "still marked: " + items);
             assertFalse(items.contains(ASK_ROW), "told " + told + ": " + items);
+            assertFalse(onTheEventThread(() -> texts(menuAt(view, 3))).contains(ASK_ROWS),
+                    "told " + told + ": no rows asked for");
             assertNull(onTheEventThread(() -> button(view, ASK)),
                     "told " + told + ": no Ask in the fixes bar");
         }
@@ -182,6 +225,39 @@ class SheetEditorAskTest {
             }
         }
         throw new AssertionError("row 4 of pizzas has no marked cell");
+    }
+
+    /** The menu a right-click shows on the Label cell of a row of pizzas. */
+    private static JPopupMenu menuAt(SheetEditorView view, int sheetRow) {
+        SheetTable table = table(view, "pizzas");
+        SheetTableModel model = (SheetTableModel) table.getModel();
+        for (int row = 0; row < model.getRowCount(); row++) {
+            if (model.sheetRowOf(row) == sheetRow) {
+                return rightClick(table).menu(row, table.convertColumnIndexToView(1));
+            }
+        }
+        throw new AssertionError("pizzas has no row " + sheetRow);
+    }
+
+    /** Shows pizzas and chooses these of its rows. */
+    private static void choose(SheetEditorView view, int... sheetRows) {
+        SheetTable table = table(view, "pizzas");
+        JTabbedPane tabs = (JTabbedPane) SwingUtilities.getAncestorOfClass(JTabbedPane.class,
+                table);
+        for (int tab = 0; tab < tabs.getTabCount(); tab++) {
+            if (SwingUtilities.isDescendingFrom(table, tabs.getComponentAt(tab))) {
+                tabs.setSelectedIndex(tab);
+            }
+        }
+        SheetTableModel model = (SheetTableModel) table.getModel();
+        table.clearSelection();
+        for (int row = 0; row < model.getRowCount(); row++) {
+            for (int wanted : sheetRows) {
+                if (model.sheetRowOf(row) == wanted) {
+                    table.addRowSelectionInterval(row, row);
+                }
+            }
+        }
     }
 
     private static SheetEditorView.RightClick rightClick(SheetTable table) {

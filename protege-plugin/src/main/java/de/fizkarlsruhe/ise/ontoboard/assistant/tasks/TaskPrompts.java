@@ -24,6 +24,7 @@ public final class TaskPrompts {
         tasks.put("explain-result", Collections.<String>emptyList());
         tasks.put("explain-row", Collections.<String>emptyList());
         tasks.put("explain-findings", Collections.<String>emptyList());
+        tasks.put("fill-sheet", Collections.<String>emptyList());
         tasks.put("suggest-definition", Arrays.asList("subject", "parents", "hasDefinition"));
         tasks.put("better-wording", Arrays.asList("subject", "property", "text", "language"));
         tasks.put("sentence-to-owl", Arrays.asList("subject", "sentence"));
@@ -52,6 +53,7 @@ public final class TaskPrompts {
         names.put("explain-result", "Explain a result");
         names.put("explain-row", "Explain a row of a result");
         names.put("explain-findings", "Explain a sheet's findings");
+        names.put("fill-sheet", "Propose rows for a sheet");
         names.put("suggest-definition", "Suggest a definition");
         names.put("better-wording", "Suggest a better wording");
         names.put("sentence-to-owl", "Write a sentence as OWL");

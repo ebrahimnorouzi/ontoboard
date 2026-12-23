@@ -264,6 +264,32 @@ class SheetCardTest {
         assertEquals("nothing called this", book.cell("pizzas", 4, 4));
     }
 
+    /**
+     * S6 (1.159.0, C5): a fill answer's rows - the one naming nothing refused, the others added
+     * together, each given its own identifier by OntoBoard, in one Undo.
+     */
+    @Test
+    void aFillAnswersRowsAreAddedTogetherEachWithItsOwnIdentifier() {
+        List<Proposal> cards = answer(block(HAWAII) + block("action: add-row\nsheet: pizzas\n"
+                + "cell Label: marinara\ncell Kind: ex:Pizza\ncell Toppings: tomato")
+                + block(HAWAII.replace("hawaii", "tropical").replace("cell Toppings: tomato",
+                        "cell Toppings: pineapple")));
+        assertEquals(3, cards.size());
+        assertEquals(Proposal.Status.OFFERED, cards.get(0).getStatus(), cards.get(0).getProblem());
+        assertEquals(Proposal.Status.OFFERED, cards.get(1).getStatus(), cards.get(1).getProblem());
+        assertEquals(Proposal.Status.INVALID, cards.get(2).getStatus());
+
+        assertNull(session.acceptAll(last()));
+        assertEquals(6, book.get("pizzas").getLastRow());
+        assertEquals("hawaii", book.cell("pizzas", 5, 2));
+        assertEquals("marinara", book.cell("pizzas", 6, 2));
+        assertEquals("ex:pizza_003", book.cell("pizzas", 5, 1));
+        assertEquals("ex:pizza_004", book.cell("pizzas", 6, 1), "each its own");
+
+        book.undo();
+        assertEquals(4, book.get("pizzas").getLastRow(), "both rows: one Undo");
+    }
+
     private static String block(String body) {
         return "```ontoboard-proposal\n" + body + "\n```\n";
     }

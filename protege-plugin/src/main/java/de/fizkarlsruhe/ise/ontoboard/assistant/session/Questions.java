@@ -71,6 +71,18 @@ public final class Questions {
     }
 
     /**
+     * "Ask the assistant for rows like this" in the sheet editor (1.159.0, S6): new rows for the
+     * sheet, the rows asked from as a chip, each an add-row card.
+     */
+    public static String fillSheet() {
+        return fillSheet(TaskLibrary.shipped());
+    }
+
+    public static String fillSheet(TaskLibrary prompts) {
+        return prompts.ask("fill-sheet");
+    }
+
+    /**
      * "Suggest a definition": genus-differentia, the genus being the asserted parent, as a
      * proposal the person accepts.
      *
