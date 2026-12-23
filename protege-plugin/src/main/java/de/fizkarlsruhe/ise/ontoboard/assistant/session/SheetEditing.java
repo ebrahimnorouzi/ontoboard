@@ -26,6 +26,12 @@ public interface SheetEditing {
     /** A sheet's headings, its first row; empty for a sheet that is not open. */
     List<String> headings(String sheet);
 
+    /**
+     * A row's cells by column, as wide as the sheet; empty for a row or a sheet that is not
+     * there. Row 2 is the template: what each column does.
+     */
+    List<String> row(String sheet, int row);
+
     /** The cell under a heading in a row, or empty. */
     String cell(String sheet, int row, String heading);
 

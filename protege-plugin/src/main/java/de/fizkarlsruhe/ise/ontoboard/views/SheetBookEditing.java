@@ -53,15 +53,21 @@ final class SheetBookEditing implements SheetEditing {
 
     @Override
     public List<String> headings(String sheet) {
+        return row(sheet, 1);
+    }
+
+    @Override
+    public List<String> row(String sheet, int row) {
         SheetBook book = editor.book();
-        if (sheet == null || book.get(sheet) == null) {
+        if (sheet == null || book.get(sheet) == null || row < 1
+                || row > book.get(sheet).getLastRow()) {
             return Collections.emptyList();
         }
-        List<String> headings = new ArrayList<String>();
+        List<String> cells = new ArrayList<String>();
         for (int column = 1; column <= book.width(sheet); column++) {
-            headings.add(book.cell(sheet, 1, column));
+            cells.add(book.cell(sheet, row, column));
         }
-        return headings;
+        return cells;
     }
 
     @Override

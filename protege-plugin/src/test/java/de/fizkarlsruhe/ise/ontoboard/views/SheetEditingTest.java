@@ -143,6 +143,12 @@ class SheetEditingTest {
         assertEquals(Arrays.asList("ID", "Label", "Kind", "Toppings"),
                 editing.headings("pizzas"));
         assertEquals("odd pizza", editing.cell("pizzas", 4, "Label"));
+        assertEquals(Arrays.asList("ex:odd", "odd pizza", "ex:Pizza", "nothing called this"),
+                editing.row("pizzas", 4));
+        assertEquals(Arrays.asList("ID", "LABEL", "TYPE", "I 'has topping'"),
+                editing.row("pizzas", 2), "the template");
+        assertTrue(editing.row("pizzas", 9).isEmpty());
+        assertTrue(editing.row("salads", 3).isEmpty());
         assertEquals("", editing.cell("pizzas", 4, "Crust"));
         assertEquals("pizzas", editing.shownSheet());
         assertEquals(Arrays.asList(4), editing.selectedRows());
