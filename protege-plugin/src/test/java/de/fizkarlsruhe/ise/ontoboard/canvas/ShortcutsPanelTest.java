@@ -179,4 +179,41 @@ class ShortcutsPanelTest {
         assertTrue(panel.getComponentCount() >= ShortcutsPanel.documentedCount(),
                 "every row should have reached the panel");
     }
+
+    /**
+     * The shortcuts are in two columns (1.159.0, the look phase), so the list is read whole on a
+     * laptop's screen: in one, it was taller than a 1280 x 720 screen allows a dialog.
+     */
+    @Test
+    void theShortcutsAreInTwoColumns() {
+        ShortcutsPanel panel = new ShortcutsPanel();
+        panel.setSize(panel.getPreferredSize());
+        panel.doLayout();
+        java.util.Map<Integer, java.util.List<Integer>> keysByColumn =
+                new java.util.TreeMap<Integer, java.util.List<Integer>>();
+        for (java.awt.Component part : panel.getComponents()) {
+            if (part instanceof javax.swing.JLabel
+                    && ((javax.swing.JLabel) part).getIcon() instanceof CanvasIcons.KeyCap) {
+                java.util.List<Integer> tops = keysByColumn.get(part.getX());
+                if (tops == null) {
+                    tops = new java.util.ArrayList<Integer>();
+                    keysByColumn.put(part.getX(), tops);
+                }
+                tops.add(part.getY());
+            }
+        }
+        java.util.List<java.util.List<Integer>> columns =
+                new java.util.ArrayList<java.util.List<Integer>>(keysByColumn.values());
+        int rows = ShortcutsPanel.documentedCount();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(2, columns.size(), "the keys stand in two columns, at x "
+                        + keysByColumn.keySet()),
+                () -> assertTrue(columns.size() == 2
+                        && Math.abs(columns.get(0).size() - columns.get(1).size()) <= 1
+                        && columns.get(0).size() + columns.get(1).size() == rows,
+                        "half the " + rows + " rows in each: " + columns),
+                () -> assertTrue(columns.size() == 2
+                        && columns.get(0).get(0).equals(columns.get(1).get(0)),
+                        "the two columns start level: " + columns));
+    }
 }

@@ -60,6 +60,9 @@ public final class ShortcutsPanel extends JPanel {
         {"Alt-drag", "Place a node off the grid"},
     };
 
+    /** The room between the two columns. */
+    private static final int COLUMN_GAP = 28;
+
     private static Color uiColour(String key, int r, int g, int b) {
         Color themed = UIManager.getColor(key);
         return themed != null ? themed : new Color(r, g, b);
@@ -76,7 +79,7 @@ public final class ShortcutsPanel extends JPanel {
         GridBagConstraints at = new GridBagConstraints();
         at.gridx = 0;
         at.gridy = 0;
-        at.gridwidth = 2;
+        at.gridwidth = GridBagConstraints.REMAINDER;
         at.anchor = GridBagConstraints.WEST;
         at.insets = new Insets(0, 0, 12, 0);
         JLabel heading = new JLabel("Canvas shortcuts");
@@ -84,24 +87,28 @@ public final class ShortcutsPanel extends JPanel {
         heading.setForeground(ink);
         add(heading, at);
 
+        // Two columns (1.159.0, the look phase), read down the left and then the right: in one,
+        // the list was taller than a 1280 x 720 screen allows a dialog, and it scrolled.
+        int half = (ROWS.length + 1) / 2;
         at.gridwidth = 1;
-        for (String[] row : ROWS) {
-            at.gridy++;
-            at.gridx = 0;
-            at.insets = new Insets(3, 0, 3, 14);
-            JLabel cap = new JLabel(new CanvasIcons.KeyCap(row[0]), SwingConstants.LEFT);
+        for (int i = 0; i < ROWS.length; i++) {
+            boolean second = i >= half;
+            at.gridy = 1 + (second ? i - half : i);
+            at.gridx = second ? 2 : 0;
+            at.insets = new Insets(2, second ? COLUMN_GAP : 0, 2, 14);
+            JLabel cap = new JLabel(new CanvasIcons.KeyCap(ROWS[i][0]), SwingConstants.LEFT);
             add(cap, at);
 
-            at.gridx = 1;
-            at.insets = new Insets(3, 0, 3, 0);
-            JLabel meaning = new JLabel(row[1]);
+            at.gridx = second ? 3 : 1;
+            at.insets = new Insets(2, 0, 2, 0);
+            JLabel meaning = new JLabel(ROWS[i][1]);
             meaning.setForeground(ink);
             add(meaning, at);
         }
 
-        at.gridy++;
+        at.gridy = 1 + half;
         at.gridx = 0;
-        at.gridwidth = 2;
+        at.gridwidth = GridBagConstraints.REMAINDER;
         at.insets = new Insets(14, 0, 0, 0);
         JLabel footer = new JLabel("Undo here is the board's own - which terms are shown, where they "
                 + "sit, the notes and frames. Axioms are undone with Protégé's Edit › Undo.");

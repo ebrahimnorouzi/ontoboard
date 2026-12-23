@@ -609,4 +609,134 @@ class SchemaCanvasViewTest {
         assertEquals("Saved.", SchemaCanvasView.statusAfter("Saved.", 88));
         assertEquals(null, SchemaCanvasView.statusAfter(null, 88));
     }
+
+    /**
+     * The shortcuts fit a 1280 x 720 screen without scrolling (1.159.0, the look phase): in two
+     * columns, under the height {@code TallForm} allows a dialog there - Windows' taskbar leaves
+     * windows 680 px - and the dialog the board shows them in, with a window's frame round it,
+     * narrower than the screen.
+     */
+    @Test
+    void theShortcutsFitWithoutScrolling() {
+        de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel panel =
+                new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel();
+        java.awt.Dimension wanted = panel.getPreferredSize();
+        int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolledOn(680);
+        // As showShortcuts shows them; a window's frame adds 8 px a side.
+        int dialog = new javax.swing.JOptionPane(panel, javax.swing.JOptionPane.PLAIN_MESSAGE)
+                .getPreferredSize().width + 16;
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(wanted.height <= ceiling, "the shortcuts are " + wanted.height
+                        + " px tall; a 1280 x 720 screen allows " + ceiling),
+                () -> assertTrue(dialog <= 1280, "their dialog is " + dialog + " px wide, the "
+                        + "shortcuts " + wanted.width));
+    }
+
+    /**
+     * A long status is read whole (1.159.0; 1.157.0's minor): after Arrange the board's line was
+     * cut, and "The 61 terms inside frames stay where they are" was only in its tooltip. On a
+     * status bar 900 px wide, the board's line - beside the session's 220 px - takes a second line
+     * rather than cutting it.
+     */
+    @Test
+    void aLongStatusIsReadWhole() throws Exception {
+        String said = de.fizkarlsruhe.ise.ontoboard.canvas.CanvasZoom.arranged(false, 0.5,
+                de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLayouts.Algorithm.HIERARCHICAL)
+                + SchemaCanvasView.inFramesSentence(61);
+        javax.swing.JComponent line = SchemaCanvasView.boardLine();
+        SchemaCanvasView.say(line, said, said);
+        javax.swing.JPanel bar = SchemaCanvasView.statusBar(
+                new javax.swing.JLabel("Working through git"), line, new javax.swing.JLabel(""));
+        // A line that wraps asks for its height once it knows its width: the layout runs again.
+        // doLayout, as validate lays out nothing that is not on a screen.
+        for (int pass = 0; pass < 3; pass++) {
+            bar.setSize(900, bar.getPreferredSize().height);
+            bar.doLayout();
+        }
+        assertEquals(said, shownOn(line), "the board's line, " + line.getWidth() + " x "
+                + line.getHeight() + " px");
+    }
+
+    /**
+     * What a person reads on the board's line: a label's text as Swing cuts it to fit, or a text
+     * area's text when its last character lies inside its height.
+     */
+    private static String shownOn(javax.swing.JComponent line) throws Exception {
+        if (line instanceof javax.swing.JLabel) {
+            javax.swing.JLabel label = (javax.swing.JLabel) line;
+            java.awt.Rectangle inside = javax.swing.SwingUtilities.calculateInnerArea(label, null);
+            return javax.swing.SwingUtilities.layoutCompoundLabel(label,
+                    label.getFontMetrics(label.getFont()), label.getText(), label.getIcon(),
+                    label.getVerticalAlignment(), label.getHorizontalAlignment(),
+                    label.getVerticalTextPosition(), label.getHorizontalTextPosition(), inside,
+                    new java.awt.Rectangle(), new java.awt.Rectangle(), label.getIconTextGap());
+        }
+        javax.swing.text.JTextComponent area = (javax.swing.text.JTextComponent) line;
+        @SuppressWarnings("deprecation")
+        java.awt.Rectangle end = area.modelToView(area.getDocument().getLength());
+        return end != null && end.y + end.height <= area.getHeight() ? area.getText()
+                : "cut at " + area.getHeight() + " px: " + area.getText();
+    }
+
+    /**
+     * The toolbar's buttons are flat (1.159.0, the look phase): at rest only their words, on the
+     * bar's own colour; a background under the pointer, and while a mode is on; their size, words
+     * and tooltip as they were. On a bar whose look and feel draws raised buttons, as Protégé's
+     * did.
+     */
+    @Test
+    void theToolbarsButtonsAreFlat() {
+        javax.swing.JToolBar bar = new javax.swing.JToolBar();
+        bar.setRollover(false);
+        javax.swing.JButton arrange = new javax.swing.JButton("Arrange");
+        arrange.setToolTipText("Lay the board out");
+        javax.swing.JToggleButton focus = new javax.swing.JToggleButton("Focus");
+        bar.add(arrange);
+        bar.add(focus);
+        java.awt.Dimension arrangeWas = arrange.getPreferredSize();
+        java.awt.Dimension focusWas = focus.getPreferredSize();
+
+        SchemaCanvasView.flat(bar);
+
+        java.awt.image.BufferedImage rest = painted(arrange, bar.getBackground());
+        arrange.getModel().setRollover(true);
+        java.awt.image.BufferedImage hover = painted(arrange, bar.getBackground());
+        arrange.getModel().setRollover(false);
+        java.awt.image.BufferedImage off = painted(focus, bar.getBackground());
+        focus.setSelected(true);
+        java.awt.image.BufferedImage on = painted(focus, bar.getBackground());
+        String barColour = hex(bar.getBackground().getRGB());
+        int w = rest.getWidth();
+        int h = rest.getHeight();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(arrangeWas, arrange.getPreferredSize(), "Arrange's size"),
+                () -> assertEquals(focusWas, focus.getPreferredSize(), "Focus's size"),
+                () -> assertEquals("Arrange", arrange.getText(), "its words"),
+                () -> assertEquals("Lay the board out", arrange.getToolTipText(), "its tooltip"),
+                () -> assertEquals(barColour + " " + barColour + " " + barColour,
+                        hex(rest.getRGB(2, 2)) + " " + hex(rest.getRGB(w / 2, 1)) + " "
+                                + hex(rest.getRGB(1, h / 2)),
+                        "at rest, no face and no border: the bar's colour"),
+                () -> assertTrue(hover.getRGB(3, h / 2) != rest.getRGB(3, h / 2),
+                        "under the pointer, a background: " + hex(hover.getRGB(3, h / 2))),
+                () -> assertTrue(on.getRGB(3, h / 2) != off.getRGB(3, h / 2),
+                        "a mode on has a background: " + hex(on.getRGB(3, h / 2))));
+    }
+
+    private static java.awt.image.BufferedImage painted(javax.swing.AbstractButton button,
+            java.awt.Color under) {
+        button.setSize(button.getPreferredSize());
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(button.getWidth(),
+                button.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        g.setColor(under);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        button.paint(g);
+        g.dispose();
+        return image;
+    }
+
+    private static String hex(int rgb) {
+        return String.format("%06X", rgb & 0xFFFFFF);
+    }
 }

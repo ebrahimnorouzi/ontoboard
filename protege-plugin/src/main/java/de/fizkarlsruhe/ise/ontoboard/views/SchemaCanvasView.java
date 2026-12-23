@@ -397,7 +397,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * switched ontology". Whichever wrote last won, permanently. So arranging the board erased the
      * only warning that a colleague would never see your edit, and nothing brought it back.
      */
-    private javax.swing.JLabel boardStatus;
+    private de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine boardStatus;
 
     /**
      * How many of this user's edits were never shared, in a place nothing else writes.
@@ -1982,17 +1982,23 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // runs before the first paint, so the board is draggable immediately instead of
                 // becoming draggable after the first resize.
                 giveTheBoardRoomToPan();
-                Dimension zoom = zoomCluster.getPreferredSize();
-                Dimension map = minimapPanel.getPreferredSize();
+                // The two cards are placed by their faces, what is seen of them; their bounds
+                // take in the shadow round the face as well (1.159.0, the look phase).
+                Dimension zoom = de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.faceOf(
+                        zoomCluster.getPreferredSize());
+                Dimension map = de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.faceOf(
+                        minimapPanel.getPreferredSize());
                 int right = getWidth() - margin;
                 int bottom = getHeight() - margin;
-                zoomCluster.setBounds(right - zoom.width, bottom - zoom.height,
-                        zoom.width, zoom.height);
-                minimapPanel.setBounds(overviewBounds(getWidth(), getHeight(), zoom, map));
+                zoomCluster.setBounds(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                        new java.awt.Rectangle(right - zoom.width, bottom - zoom.height,
+                                zoom.width, zoom.height)));
+                minimapPanel.setBounds(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                        overviewBounds(getWidth(), getHeight(), zoom, map)));
                 // The properties down the right edge, above the zoom: the overview steps aside
                 // while they are open (1.155.0) - beside it they were 200px tall at 1024x768.
                 int panelBottom = bottom - zoom.height - 8
-                        - (minimapPanel.isVisible() ? map.height + 8 : 0);
+                        - (minimapPanel.isVisible() ? map.height + OVERVIEW_GAP : 0);
                 propertiesPanel.setBounds(right - propertiesPanel.getPreferredSize().width,
                         top + margin, propertiesPanel.getPreferredSize().width,
                         Math.max(120, panelBottom - margin - top));
@@ -2011,19 +2017,27 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         return layers;
     }
 
-    /** The Overview's size: its board outline, 200 x 140, under its title. */
+    /** The Overview's size - its card's face: its board outline, 200 x 140, under its title. */
     static final Dimension OVERVIEW_SIZE = new Dimension(200, 168);
 
     /**
-     * Where the Overview floats on a board this size: at the right edge, above the zoom cluster,
-     * 12px in from the edges and 8px above the zoom.
+     * How far above the zoom's card the Overview's stands: 12px, as its shadow reaches 11px below
+     * it and would otherwise fall on the zoom's (1.159.0).
+     */
+    static final int OVERVIEW_GAP =
+            de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.SHADOW.bottom + 1;
+
+    /**
+     * Where the Overview's face floats on a board this size, given the faces' sizes: at the right
+     * edge, above the zoom cluster, 12px in from the edges and {@link #OVERVIEW_GAP} above the
+     * zoom.
      */
     static java.awt.Rectangle overviewBounds(int width, int height, Dimension zoom,
             Dimension map) {
         int right = width - 12;
         int bottom = height - 12;
-        return new java.awt.Rectangle(right - map.width, bottom - zoom.height - 8 - map.height,
-                map.width, map.height);
+        return new java.awt.Rectangle(right - map.width,
+                bottom - zoom.height - OVERVIEW_GAP - map.height, map.width, map.height);
     }
 
     /**
@@ -2139,8 +2153,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         for (java.awt.Component floating : new java.awt.Component[] {minimapPanel,
             propertiesPanel}) {
             if (floating != null && floating.isVisible() && floating.getParent() != null) {
+                // A card covers the board with its face; its shadow is drawn round it.
+                java.awt.Rectangle seen = floating
+                        instanceof de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard
+                        ? de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.faceOf(
+                                floating.getBounds())
+                        : floating.getBounds();
                 covering.add(javax.swing.SwingUtilities.convertRectangle(floating.getParent(),
-                        floating.getBounds(), port));
+                        seen, port));
             }
         }
         return freeArea(view, covering, fit);
@@ -2234,11 +2254,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** Zoom out, the readout, zoom in, fit, and the key to everything else. */
     private JPanel buildZoomCluster() {
-        JPanel cluster = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 2, 3));
-        cluster.setOpaque(true);
-        cluster.setBackground(java.awt.Color.WHITE);
-        cluster.setBorder(javax.swing.BorderFactory.createLineBorder(
-                new java.awt.Color(0xD8, 0xDD, 0xE3)));
+        // A card that floats over the board (1.159.0, the look phase), its buttons flat.
+        JPanel cluster = new de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard(
+                new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 2, 3));
 
         // U+2212, the minus sign, which is present in Tahoma, Segoe UI and the logical Dialog
         // family - the three this plugin can end up drawing with.
@@ -2262,7 +2280,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 + "Ctrl+2 frames the selection.", this::fitToWindow));
         cluster.add(floatingButton(null, "?", "Every keyboard shortcut and mouse gesture",
                 this::showShortcuts));
-        return cluster;
+        return de.fizkarlsruhe.ise.ontoboard.canvas.FlatButtons.flatten(cluster);
     }
 
     /** The overview, with a header that collapses it. */
@@ -2273,12 +2291,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         minimapOutline.setAntiAlias(true);
         minimapOutline.setPreferredSize(new Dimension(200, 140));
 
-        final JPanel panel = new JPanel(new BorderLayout());
-        panel.setOpaque(true);
-        panel.setBackground(java.awt.Color.WHITE);
-        panel.setBorder(javax.swing.BorderFactory.createLineBorder(
-                new java.awt.Color(0xD8, 0xDD, 0xE3)));
-        panel.setPreferredSize(new Dimension(OVERVIEW_SIZE));
+        // A card that floats over the board (1.159.0, the look phase): OVERVIEW_SIZE is its face.
+        final JPanel panel = new de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard(
+                new BorderLayout());
+        panel.setPreferredSize(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                OVERVIEW_SIZE));
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
@@ -2291,8 +2308,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 () -> setMinimapOpen(!minimapOutline.isVisible(), panel)), BorderLayout.EAST);
 
         panel.add(header, BorderLayout.NORTH);
-        panel.add(minimapOutline, BorderLayout.CENTER);
-        return panel;
+        // A little in from the face's edges, so the outline's square corners stay inside its
+        // round ones.
+        JPanel inset = new JPanel(new BorderLayout());
+        inset.setOpaque(false);
+        inset.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 2, 2, 2));
+        inset.add(minimapOutline, BorderLayout.CENTER);
+        panel.add(inset, BorderLayout.CENTER);
+        return de.fizkarlsruhe.ise.ontoboard.canvas.FlatButtons.flatten(panel);
     }
 
     /**
@@ -2304,7 +2327,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private void setMinimapOpen(boolean open, JPanel panel) {
         minimapOutline.setVisible(open);
-        panel.setPreferredSize(open ? new Dimension(200, 168) : new Dimension(200, 24));
+        // Closed, the face keeps its header's 22 px inside the card's padding.
+        panel.setPreferredSize(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                open ? OVERVIEW_SIZE : new Dimension(OVERVIEW_SIZE.width, 26)));
         panel.revalidate();
         if (panel.getParent() != null) {
             panel.getParent().doLayout();
@@ -3014,9 +3039,13 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     }
 
     /** Text and tooltip together, because a label whose text is cut off needs the tooltip. */
-    private static void say(javax.swing.JLabel label, String text, String tooltip) {
+    static void say(javax.swing.JComponent label, String text, String tooltip) {
+        if (label instanceof javax.swing.JLabel) {
+            ((javax.swing.JLabel) label).setText(text);
+        } else if (label instanceof javax.swing.text.JTextComponent) {
+            ((javax.swing.text.JTextComponent) label).setText(text);
+        }
         if (label != null) {
-            label.setText(text);
             label.setToolTipText(tooltip);
         }
     }
@@ -5021,7 +5050,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         });
         bar.add(help);
         bar.add(buildOverflowButton());
-        return bar;
+        return flat(bar);
+    }
+
+    /**
+     * The toolbar's buttons, flat (1.159.0, the look phase): their words and icons on the bar,
+     * with a background under the pointer, while pressed and while a mode is on.
+     */
+    static JToolBar flat(JToolBar bar) {
+        return de.fizkarlsruhe.ise.ontoboard.canvas.FlatButtons.flatten(bar);
     }
 
     /**
@@ -5287,21 +5324,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 java.awt.Font.PLAIN, collabStatus.getFont().getSize() - 1f));
         collabStatus.setIconTextGap(6);
 
-        boardStatus = new javax.swing.JLabel(" ");
-        boardStatus.setFont(boardStatus.getFont().deriveFont(
-                java.awt.Font.PLAIN, boardStatus.getFont().getSize() - 1f));
-
-        JPanel statusBar = new JPanel(new BorderLayout(8, 0));
-        Color rule = javax.swing.UIManager.getColor("controlShadow");
-        statusBar.setBorder(javax.swing.BorderFactory.createCompoundBorder(
-                javax.swing.BorderFactory.createMatteBorder(1, 0, 0, 0,
-                        rule == null ? Color.GRAY : rule),
-                javax.swing.BorderFactory.createEmptyBorder(2, 8, 2, 4)));
-        // The session on the left at a fixed width, the board's own line in the middle taking
-        // whatever is left. Fixed, so a long session message does not push the board's line about.
-        collabStatus.setPreferredSize(new Dimension(220, collabStatus.getPreferredSize().height));
-        statusBar.add(collabStatus, BorderLayout.WEST);
-        statusBar.add(boardStatus, BorderLayout.CENTER);
+        boardStatus = (de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine) boardLine();
         // On the right, and invisible until there is something to say. A warning that outlives
         // every connection status needs somewhere no status writes over it.
         unshareableStatus = new javax.swing.JLabel("", new CanvasIcons.Dot(LIGHT_ATTENTION),
@@ -5310,11 +5333,36 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 java.awt.Font.PLAIN, unshareableStatus.getFont().getSize() - 1f));
         unshareableStatus.setIconTextGap(6);
         unshareableStatus.setVisible(false);
-        statusBar.add(unshareableStatus, BorderLayout.EAST);
         // The zoom controls moved onto the board itself in 1.68.0, where a drawing tool puts them
         // and where they are next to what they act on. Keeping a second copy here would also have
         // meant two buttons claiming to be the readout, with only whichever was built last actually
         // wired to the scale event.
+        return statusBar(collabStatus, boardStatus, unshareableStatus);
+    }
+
+    /**
+     * The board's own line in the status bar, where the board says what it did: read whole, on a
+     * second line if it must (1.159.0; 1.157.0's minor).
+     */
+    static javax.swing.JComponent boardLine() {
+        return new de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine();
+    }
+
+    /** The status bar: the session's line, the board's, and a warning that outlives them. */
+    static JPanel statusBar(javax.swing.JComponent session, javax.swing.JComponent board,
+            javax.swing.JComponent warning) {
+        JPanel statusBar = new JPanel(new BorderLayout(8, 0));
+        Color rule = javax.swing.UIManager.getColor("controlShadow");
+        statusBar.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createMatteBorder(1, 0, 0, 0,
+                        rule == null ? Color.GRAY : rule),
+                javax.swing.BorderFactory.createEmptyBorder(2, 8, 2, 4)));
+        // The session on the left at a fixed width, the board's own line in the middle taking
+        // whatever is left. Fixed, so a long session message does not push the board's line about.
+        session.setPreferredSize(new Dimension(220, session.getPreferredSize().height));
+        statusBar.add(session, BorderLayout.WEST);
+        statusBar.add(board, BorderLayout.CENTER);
+        statusBar.add(warning, BorderLayout.EAST);
         return statusBar;
     }
 

@@ -55,12 +55,20 @@ public final class TallForm {
             if (screen <= 0) {
                 return FALLBACK_HEIGHT;
             }
-            // Never below the fallback: on a very short display, scrolling everything into a
-            // 200px window would be worse than the clipping it replaces.
-            return Math.max(FALLBACK_HEIGHT, (int) (screen * SHARE_OF_SCREEN));
+            return tallestUnscrolledOn(screen);
         } catch (RuntimeException cannotAsk) {
             return FALLBACK_HEIGHT;
         }
+    }
+
+    /**
+     * The tallest a form may be before scrolling, where windows can be {@code windowHeight} high:
+     * a 1280 x 720 screen with Windows' taskbar gives 680 (1.159.0).
+     */
+    public static int tallestUnscrolledOn(int windowHeight) {
+        // Never below the fallback: on a very short display, scrolling everything into a
+        // 200px window would be worse than the clipping it replaces.
+        return Math.max(FALLBACK_HEIGHT, (int) (windowHeight * SHARE_OF_SCREEN));
     }
 
     /**
