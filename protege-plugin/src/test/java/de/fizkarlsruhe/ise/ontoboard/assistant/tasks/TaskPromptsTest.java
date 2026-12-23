@@ -125,6 +125,32 @@ class TaskPromptsTest {
     }
 
     /**
+     * A placeholder left out of an edited prompt is said: the model will not see what it stood
+     * for. The shipped prompts leave none out.
+     */
+    @Test
+    void aMissingPlaceholderIsSaid() {
+        List<String> said = TaskPrompts.check("sentence-to-owl", "Write {subject} as OWL.");
+        List<Executable> checks = new ArrayList<Executable>();
+        checks.add(() -> assertTrue(said.contains(
+                "{sentence} is missing: the model will not see the sentence"), said.toString()));
+        for (String id : TaskPrompts.ids()) {
+            checks.add(() -> assertEquals("[]", TaskPrompts.check(id, TaskPrompts.shipped(id))
+                    .toString(), id + "'s shipped prompt"));
+        }
+        assertAll(checks);
+    }
+
+    /** A placeholder the task does not have is marked: it is sent as written. */
+    @Test
+    void anUnknownOneIsMarked() {
+        List<String> said = TaskPrompts.check("sentence-to-owl",
+                "Write {subject} as OWL: {sentence}, in {dialect}.");
+        assertEquals("[{dialect} is not a placeholder of this task: it is sent as written]",
+                said.toString());
+    }
+
+    /**
      * A prompt's choices: {@code {?name}...{/name}} is kept when the value is given and not empty,
      * {@code {!name}...{/name}} when it is not; a placeholder no value is given for stays as it is
      * written.

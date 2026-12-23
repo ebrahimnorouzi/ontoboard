@@ -39,6 +39,84 @@ public final class TaskPrompts {
         return Collections.unmodifiableList(new java.util.ArrayList<String>(TASKS.keySet()));
     }
 
+    /** How Settings names each task. */
+    private static final Map<String, String> NAMES = names();
+
+    private static Map<String, String> names() {
+        Map<String, String> names = new LinkedHashMap<String, String>();
+        names.put("explain-inconsistency", "Explain why the ontology is inconsistent");
+        names.put("explain-unsatisfiable", "Explain why a class is unsatisfiable");
+        names.put("explain-result", "Explain a result");
+        names.put("explain-row", "Explain a row of a result");
+        names.put("suggest-definition", "Suggest a definition");
+        names.put("better-wording", "Suggest a better wording");
+        names.put("sentence-to-owl", "Write a sentence as OWL");
+        names.put("better-axiom", "Suggest a better axiom");
+        names.put("revise", "Revise a proposal");
+        return Collections.unmodifiableMap(names);
+    }
+
+    /** What each placeholder stands for, as the Tasks page says it. */
+    private static final Map<String, String> MEANS = means();
+
+    private static Map<String, String> means() {
+        Map<String, String> means = new LinkedHashMap<String, String>();
+        means.put("label", "class's name");
+        means.put("subject", "term's name");
+        means.put("parents", "term's parents");
+        means.put("hasDefinition", "whether the term has a definition");
+        means.put("property", "property's name");
+        means.put("text", "text");
+        means.put("language", "text's language");
+        means.put("sentence", "sentence");
+        means.put("axiom", "axiom");
+        means.put("what", "proposal");
+        means.put("request", "person's words");
+        return Collections.unmodifiableMap(means);
+    }
+
+    /** How Settings names task {@code id}. */
+    public static String name(String id) {
+        String name = NAMES.get(id);
+        return name == null ? id : name;
+    }
+
+    /** What placeholder {@code name} stands for: "the sentence". */
+    public static String means(String name) {
+        String means = MEANS.get(name);
+        return "the " + (means == null ? name : means);
+    }
+
+    /** Any name in braces: a placeholder, or a choice's start or end. */
+    private static final Pattern ANY_NAME = Pattern.compile("\\{[?!/]?([A-Za-z][A-Za-z0-9-]*)\\}");
+
+    /**
+     * What is wrong with {@code text} as task {@code id}'s prompt, in the person's words: a
+     * placeholder of the task it leaves out - the model will not see what it stood for - and a
+     * name in braces the task does not have, which is sent as written. Empty for none.
+     */
+    public static List<String> check(String id, String text) {
+        List<String> said = new java.util.ArrayList<String>();
+        String body = text == null ? "" : text;
+        for (String name : placeholders(id)) {
+            if (!body.contains("{" + name + "}") && !body.contains("{?" + name + "}")
+                    && !body.contains("{!" + name + "}")) {
+                said.add("{" + name + "} is missing: the model will not see " + means(name));
+            }
+        }
+        java.util.Set<String> unknown = new java.util.LinkedHashSet<String>();
+        Matcher name = ANY_NAME.matcher(body);
+        while (name.find()) {
+            if (!placeholders(id).contains(name.group(1))) {
+                unknown.add(name.group(1));
+            }
+        }
+        for (String word : unknown) {
+            said.add("{" + word + "} is not a placeholder of this task: it is sent as written");
+        }
+        return said;
+    }
+
     /** The placeholders this task's prompt is given. */
     public static List<String> placeholders(String id) {
         List<String> names = TASKS.get(id);
