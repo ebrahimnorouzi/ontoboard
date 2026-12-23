@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import de.fizkarlsruhe.ise.ontoboard.odk.ImportsGraph;
+import de.fizkarlsruhe.ise.ontoboard.odk.ImportsOverview;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -74,23 +75,10 @@ class ImportsOverviewWindowAtScaleTest {
         }
         ImportsGraph imports = ImportsGraph.of(edit, manager);
 
-        java.util.concurrent.atomic.AtomicReference<ImportsGraphAction.Window> shown =
-                new java.util.concurrent.atomic.AtomicReference<ImportsGraphAction.Window>();
-        onTheEventThread(() -> {
-            ImportsGraphAction.Window window = ImportsGraphAction.window(imports,
-                    ImportsOverviewPanelTest.sample(), () -> { });
-            frame = new JFrame("Imports graph");
-            frame.setContentPane(window.content());
-            frame.setSize(size);
-            frame.setVisible(true);
-            frame.validate();
-            shown.set(window);
-            return null;
-        });
+        ImportsGraphAction.Window window = opened(imports, ImportsOverviewPanelTest.sample(), size);
         // Measured and painted after the events showing it queued, the graph's fit among them,
         // as a person first sees it.
         onTheEventThread(() -> {
-            ImportsGraphAction.Window window = shown.get();
             Container content = frame.getContentPane();
             tall(window.graph(), "the graph");
             tall(enclosing(window.overview().table()), "the table");
@@ -107,6 +95,101 @@ class ImportsOverviewWindowAtScaleTest {
             painted(content, "imports-graph-" + size.width + "x" + size.height);
             return null;
         });
+    }
+
+    /**
+     * 1.157.0's deferred minor, taken up by 1.159.0 (R7): a project of seven imports opened its
+     * picture on 2 1/2 of them, and not on the project's own box - seven boxes side by side are
+     * three times as wide as the picture's pane, and it was shrunk to 70 % at most. It opens with
+     * the project's own box and every module in sight, at the opening size and on a laptop's.
+     */
+    @Test
+    void sevenImportsOpenWithTheProjectsOwnBoxAndEveryModuleInSight() throws Exception {
+        String[][] seven = {{"bfo", "BOT", "12"}, {"bfo_sdi", "pattern library", "40"},
+            {"ro", "filter", "7"}, {"iao", "BOT", "300"}, {"obi", "custom", "2000"},
+            {"uo", "MIREOT", "25"}, {"pato", "slme TOP", "900"}};
+        List<ImportsOverview.Row> rows = new ArrayList<ImportsOverview.Row>();
+        for (String[] one : seven) {
+            rows.add(new ImportsOverview.Row(one[0], one[1], 3, Integer.parseInt(one[2]) / 4,
+                    Integer.parseInt(one[2]), "", "", "not recorded",
+                    new java.util.LinkedHashMap<String, Integer>(), 0,
+                    new ArrayList<ImportsOverview.TermLine>(), IRI.create(
+                            "http://example.org/pizzeria/imports/" + one[0] + "_import.owl")));
+        }
+        ImportsOverview overview = ImportsOverview.made(rows,
+                new ArrayList<ImportsOverview.Overlap>());
+        ImportsGraph imports = ImportsOverviewPanelTest.graphOf(overview);
+        for (Dimension size : new Dimension[] {ImportsGraphAction.OPENING,
+                new Dimension(1280, 680)}) {
+            ImportsGraphAction.Window window = opened(imports, overview, size);
+            onTheEventThread(() -> {
+                com.mxgraph.swing.mxGraphComponent component = window.graph();
+                com.mxgraph.view.mxGraph graph = component.getGraph();
+                Rectangle seen = component.getViewport().getViewRect();
+                Object[] boxes = graph.getChildVertices(graph.getDefaultParent());
+                assertTrue(boxes.length == 8, boxes.length + " boxes");
+                for (Object box : boxes) {
+                    Rectangle at = graph.getView().getState(box).getRectangle();
+                    assertTrue(seen.contains(at), "at " + size.width + "x" + size.height + ", '"
+                            + graph.getLabel(box) + "' at " + at + " is out of sight in " + seen
+                            + ", at " + Math.round(graph.getView().getScale() * 100) + " %");
+                }
+                painted(frame.getContentPane(), "imports-graph-seven-" + size.width + "x"
+                        + size.height);
+                frame.dispose();
+                frame = null;
+                return null;
+            });
+        }
+    }
+
+    /** A picture that fits its pane top-down, at its full size, is left as it is laid out. */
+    @Test
+    void aPictureThatFitsStaysTopDown() throws Exception {
+        List<ImportsOverview.Row> rows = new ArrayList<ImportsOverview.Row>();
+        for (String name : new String[] {"ro", "uo"}) {
+            rows.add(new ImportsOverview.Row(name, "BOT", 1, 1, 10, "", "", "not recorded",
+                    new java.util.LinkedHashMap<String, Integer>(), 0,
+                    new ArrayList<ImportsOverview.TermLine>(), IRI.create(
+                            "http://example.org/pizzeria/imports/" + name + "_import.owl")));
+        }
+        ImportsOverview overview = ImportsOverview.made(rows,
+                new ArrayList<ImportsOverview.Overlap>());
+        ImportsGraph imports = ImportsOverviewPanelTest.graphOf(overview);
+        ImportsGraphAction.Window window = opened(imports, overview, ImportsGraphAction.OPENING);
+        onTheEventThread(() -> {
+            com.mxgraph.view.mxGraph graph = window.graph().getGraph();
+            Object own = ImportsGraphAction.ownBox(graph, imports);
+            Rectangle top = graph.getView().getState(own).getRectangle();
+            for (Object box : graph.getChildVertices(graph.getDefaultParent())) {
+                if (box != own) {
+                    Rectangle at = graph.getView().getState(box).getRectangle();
+                    assertTrue(at.y > top.y + top.height, "'" + graph.getLabel(box) + "' at " + at
+                            + " is not under the project's own box at " + top);
+                }
+            }
+            assertTrue(graph.getView().getScale() == 1, "at " + graph.getView().getScale());
+            return null;
+        });
+    }
+
+    /** The window, shown at {@code size}, as Imports graph opens it. */
+    private ImportsGraphAction.Window opened(ImportsGraph imports, ImportsOverview overview,
+            Dimension size) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<ImportsGraphAction.Window> shown =
+                new java.util.concurrent.atomic.AtomicReference<ImportsGraphAction.Window>();
+        onTheEventThread(() -> {
+            ImportsGraphAction.Window window = ImportsGraphAction.window(imports, overview,
+                    () -> { });
+            frame = new JFrame("Imports graph");
+            frame.setContentPane(window.content());
+            frame.setSize(size);
+            frame.setVisible(true);
+            frame.validate();
+            shown.set(window);
+            return null;
+        });
+        return shown.get();
     }
 
     private static void tall(JComponent part, String what) {
