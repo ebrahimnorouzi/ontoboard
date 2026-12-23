@@ -215,8 +215,18 @@ public final class ProjectQuestions {
             return new Question(id, words, null, null, Question.State.NO_TEST, null, 0, null,
                     null);
         }
-        String path = root.toPath().relativize(file.toPath()).toString().replace('\\', '/');
-        String sparql = read(file);
+        return asked(id, words, root.toPath().relativize(file.toPath()).toString()
+                .replace('\\', '/'), read(file), ontology);
+    }
+
+    /**
+     * One question, its test given as text: its state in {@code ontology}, as {@link #of} works
+     * it out for a file (1.159.0, C4: Write a test from a question... asks about its result).
+     *
+     * @param path the test's file, or null when it is not saved
+     */
+    public static Question asked(String id, String words, String path, String sparql,
+            OWLOntology ontology) {
         QuestionTests.Template template = QuestionTests.templateOf(sparql);
         List<String> missing = new ArrayList<String>();
         for (IRI term : termsIn(sparql)) {

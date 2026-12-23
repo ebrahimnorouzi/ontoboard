@@ -192,27 +192,89 @@ public class QuestionTestAction extends ProtegeOWLAction {
             }
             kept = save(root, odk, question.getText(), sparql);
         }
-        String answer;
+        // Asked off the event thread (1.159.0, C4): a query over a large ontology with its
+        // imports held Protégé for seconds.
+        final String saved = kept == null ? "" : kept.getMessage();
+        final String path = kept == null ? null : "src/sparql/" + kept.getFile().getName();
+        final String asked = question.getText();
+        final java.awt.Component parent = getOWLWorkspace();
+        answerApart(ontology, sparql, BACKGROUND, answer -> {
+            JComponent shown = root == null ? new javax.swing.JScrollPane(
+                    new javax.swing.JTextArea(sparql + "\n# " + answer.replace("\n", "\n# "),
+                            16, 70)) : null;
+            Object message = shown != null ? shown
+                    // An ODK project's sentences are long: at a width one reads.
+                    : odk ? ReleaseAction.wrapped(saved + answer) : saved + answer;
+            // A result that is not a pass can be asked about (1.159.0, C4).
+            ResultDialog.Asking asking = ResultDialog.asker(parent);
+            List<de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem> chips =
+                    asking == null ? java.util.Collections
+                            .<de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem>emptyList()
+                            : askAbout(ontology, asked, path, sparql);
+            if (chips.isEmpty()) {
+                JOptionPane.showMessageDialog(parent, message, "Write a test from a question",
+                        JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            Object[] choices = {"OK", ResultDialog.ASK};
+            if (JOptionPane.showOptionDialog(parent, message, "Write a test from a question",
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, choices,
+                    choices[0]) == 1) {
+                asking.ask(chips, de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions
+                        .explainQuestions(asking.prompts()));
+            }
+        });
+    }
+
+    /**
+     * What the test says of the ontology, in the dialog's words: a pass, what breaks the rule, or
+     * why it could not be run.
+     */
+    static String answerOf(OWLOntology ontology, String sparql) {
         try {
             List<String> broken = new ArrayList<String>();
             for (List<String> found : SparqlQuery.run(ontology, sparql).getRows()) {
                 broken.add(labelOf(ontology, found.isEmpty() ? "" : found.get(0)));
             }
-            answer = broken.isEmpty() ? "Passes: nothing breaks the rule."
+            return broken.isEmpty() ? "Passes: nothing breaks the rule."
                     : broken.size() + (broken.size() == 1 ? " term breaks" : " terms break")
                             + " the rule:\n  " + String.join("\n  ",
                                     broken.subList(0, Math.min(30, broken.size())))
                             + (broken.size() > 30 ? "\n  ..." : "");
         } catch (RuntimeException cannotRun) {
-            answer = "It could not be run: " + cannotRun.getMessage();
+            return "It could not be run: " + cannotRun.getMessage();
         }
-        JComponent shown = root == null ? new javax.swing.JScrollPane(new javax.swing.JTextArea(
-                sparql + "\n# " + answer.replace("\n", "\n# "), 16, 70)) : null;
-        String saved = kept == null ? "" : kept.getMessage();
-        JOptionPane.showMessageDialog(getOWLWorkspace(), shown != null ? shown
-                // An ODK project's sentences are long: at a width one reads.
-                : odk ? ReleaseAction.wrapped(saved + answer) : saved + answer,
-                "Write a test from a question", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    /** The test's answer, worked out on {@code background}, given on the event thread. */
+    static void answerApart(OWLOntology ontology, String sparql, java.util.concurrent.Executor
+            background, java.util.function.Consumer<String> onEventThread) {
+        background.execute(() -> {
+            String answer = answerOf(ontology, sparql);
+            javax.swing.SwingUtilities.invokeLater(() -> onEventThread.accept(answer));
+        });
+    }
+
+    /** Where a test is asked off the event thread: one at a time, never holding Protégé open. */
+    private static final java.util.concurrent.Executor BACKGROUND = command -> {
+        Thread thread = new Thread(command, "OntoBoard question test");
+        thread.setDaemon(true);
+        thread.start();
+    };
+
+    /** The chips a result that is not a pass is asked about with; none for a pass. */
+    static List<de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem> askAbout(
+            OWLOntology ontology, String question, String path, String sparql) {
+        de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question asked =
+                de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.asked(null,
+                        question, path, sparql, ontology);
+        if (asked.getState()
+                == de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question.State.ANSWERED) {
+            return java.util.Collections.emptyList();
+        }
+        return java.util.Collections.singletonList(
+                de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.chip(
+                        java.util.Collections.singletonList(asked)));
     }
 
     /**
