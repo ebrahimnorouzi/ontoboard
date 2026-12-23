@@ -299,13 +299,39 @@ Every role gets OntoBoard's fixed rules, shown in "What is sent": the assistant 
 decide; "I don't know" is a good answer; it never writes an IRI it was not shown; it asks for
 missing terms; it writes every change as a proposal.
 
+## Task prompts
+
+Each button that asks the assistant something asks it in words of its own, its **task prompt**:
+explaining an inconsistency, an unsatisfiable class, a result or one of its rows; suggesting a
+definition, a better wording or a better axiom; writing a sentence as OWL; and revising a
+suggestion. A question you type has none: your words are the prompt.
+
+Settings → **Tasks** shows each task's prompt, and you can change it. **Save** keeps it,
+**Discard** drops what you typed, and **Reset** brings OntoBoard's own prompt back. An edited
+prompt is saved in `assistant/tasks/` beside the ontology, so the team shares it, or in your
+Protégé preferences while the ontology has no file; the line under the text says which, and
+whether the prompt is edited.
+
+A prompt fills in what the button knows through placeholders, such as `{subject}` (the term's
+name) or `{sentence}`; the page lists each task's. A part written `{?parents}...{/parents}` is
+kept only when the term has parents, and `{!parents}...{/parents}` only when it has none. An edit
+that leaves a placeholder out is saved, with a warning that the model will not see what it stood
+for; a name the task does not have is marked, and sent as written.
+
+OntoBoard's fixed rules go with every request, whatever a prompt says, and cannot be edited.
+"What is sent" names the task prompt above a question a button asked, with a short hash of the
+prompt's text, and says whether it is edited. A saved conversation records the same with each
+turn, and its decisions' table has them in the `prompt` column (`suggest-definition@a1b2c3d4`),
+so a decision can be traced to the words that asked for it.
+
 ## Comparing models
 
 A benchmark in the repository runs any mix of models on the same cases with the assistant's own
 code, and checks what each model produces: whether an explanation names the clash, whether the
 model asks for a term it was not shown, whether a definition is one valid card naming the genus,
 whether a repair solves the problem without breaking what the ontology needed, and whether an
-axiom written from a sentence says exactly that. See
+axiom written from a sentence says exactly that. It asks with OntoBoard's own task prompts, or with
+those a project edited (`generate --prompts <the project's ontology>`). See
 [benchmarks/assistant](https://github.com/ebrahimnorouzi/ontoboard/tree/main/benchmarks/assistant).
 
 ## Limits
