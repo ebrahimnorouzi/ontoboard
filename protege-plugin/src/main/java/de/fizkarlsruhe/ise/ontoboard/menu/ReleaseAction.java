@@ -1042,6 +1042,14 @@ public class ReleaseAction extends OntoBoardAction {
 
     @Override
     protected OperationResult run(OWLOntology ontology) {
+        OperationResult released = release(ontology);
+        // Kept for the next step (C6, 1.159.0): a failed Release is the step until one passes.
+        RunRecords.forThisPerson().recordRelease(fileOf(ontology), released,
+                System.currentTimeMillis());
+        return released;
+    }
+
+    private OperationResult release(OWLOntology ontology) {
         if (odkStart != null) {
             return releaseWithOdk();
         }

@@ -390,7 +390,12 @@ public class BuildAction extends OntoBoardAction {
         de.fizkarlsruhe.ise.ontoboard.odk.FileStamps open = stampsOfWhatIsOpen();
         OperationResult.Builder result = OperationResult.of(operationName());
         OperationResult built = runTheTarget(ontology, result);
-        return readAgainWhatWasWritten(open, result) ? result.build() : built;
+        OperationResult finished = readAgainWhatWasWritten(open, result) ? result.build() : built;
+        // Kept for the next step (C6, 1.159.0): a failed Build is a check that fails until the
+        // same target passes.
+        RunRecords.forThisPerson().recordBuild(fileOf(ontology), target, finished,
+                System.currentTimeMillis());
+        return finished;
     }
 
     /** The target, run by whoever was decided; what came of it goes into the result. */
