@@ -169,6 +169,9 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
     void show(Proposal next) {
         this.proposal = next;
         title.setText(next.describe());
+        // A narrow column cuts a long title with "...", a new class's parent first: whole on
+        // hover (N6, 1.159.0).
+        title.setToolTipText(next.describe());
         Proposal.Status status = next.getStatus();
         badge.setText(status == Proposal.Status.ACCEPTED ? "Accepted ✓"
                 : status == Proposal.Status.REJECTED ? "Rejected"

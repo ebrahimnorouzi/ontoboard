@@ -447,6 +447,45 @@ class AssistantPanelTest {
         assertFalse(cards.get(1).contains("Cannot be applied"), cards.get(1));
     }
 
+    /**
+     * N6 (1.159.0): a card's title cut short at the column's width - a new class with a long
+     * name, whose parent is the part that is cut - can be read whole on hover.
+     */
+    @Test
+    void aLongCardTitleIsReadableWhole() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: stuffed crust base"
+                + " with a ring of mozzarella\nparent: Pizza\n```";
+
+        String[] title = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Bases.");
+            JLabel label = titleOf(panel.cards().get(0));
+            return new String[] {label.getText(), label.getToolTipText()};
+        });
+
+        assertTrue(title[0].startsWith("Add the class stuffed crust base"), title[0]);
+        assertEquals(title[0], title[1], "the whole title, on hover");
+    }
+
+    /** The card's title: the label that says what the card does. */
+    private static JLabel titleOf(Container card) {
+        for (Component part : card.getComponents()) {
+            String text = part instanceof JLabel ? ((JLabel) part).getText() : null;
+            if (text != null && text.startsWith("Add the class")) {
+                return (JLabel) part;
+            }
+            if (part instanceof Container) {
+                JLabel found = titleOf((Container) part);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     /** Two synonyms for vegetarian pizza: an answer with two open changes. */
     private static final String TWO_SYNONYMS = "```ontoboard-proposal\naction: add\n"
             + "subject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie\n```\n"

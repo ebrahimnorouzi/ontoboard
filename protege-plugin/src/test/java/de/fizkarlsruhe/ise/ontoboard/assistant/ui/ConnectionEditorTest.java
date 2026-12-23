@@ -140,6 +140,23 @@ class ConnectionEditorTest {
     }
 
     /**
+     * N6 (1.159.0): Save takes the model as it is typed in the Model box, though nothing
+     * committed it - Enter not pressed and the focus not moved, as when Save is reached from the
+     * keyboard. It took the box's chosen item, the old model.
+     */
+    @Test
+    void saveTakesTheModelAsTyped() throws Exception {
+        onEdt(() -> {
+            ConnectionEditor editor = editor(NO_ENVIRONMENT);
+            editor.typeModel("llama3.2");
+            editor.save();
+            return null;
+        });
+
+        assertEquals("llama3.2", stored("OpenAI").getModel());
+    }
+
+    /**
      * (b) Saved with another host and no key typed, the name's typed and remembered keys are
      * forgotten - and stay known, so what is written later keeps them out.
      */
