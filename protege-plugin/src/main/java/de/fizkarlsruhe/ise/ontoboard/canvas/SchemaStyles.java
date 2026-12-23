@@ -191,6 +191,22 @@ public final class SchemaStyles {
     /** Canvas background - a hair off white so white node fills read as raised. */
     public static final String CANVAS_BACKGROUND = "#F7F8FA";
 
+    /**
+     * Cards (1.159.0, the look phase): a box with a soft shadow, painted by the board's canvas
+     * outside the box's outline. JGraphX's own shadow - one flat copy, 2 px down - is off where
+     * this is on.
+     */
+    public static final String SOFT_SHADOW = "obSoftShadow";
+
+    /** Cards (1.159.0): a rounded box's corner, in pixels at 100%, the same whatever its size. */
+    public static final String CORNER = "obCorner";
+
+    /** The corner every rounded box has in Cards, in pixels at 100%. */
+    public static final Integer CARD_CORNER = 10;
+
+    /** Cards (1.159.0): a line label's chip with round ends, painted by the board's canvas. */
+    public static final String ROUND_CHIP = "obRoundChip";
+
     private static final String FONT = resolveFont();
     private static final String INK = "#1A1D21";
     private static final String EDGE_INK = "#4A5560";
@@ -264,7 +280,7 @@ public final class SchemaStyles {
     private SchemaStyles() {
     }
 
-    /** 1.154.0's board: {@link BoardLook#defaults()}. */
+    /** The board in the default look, {@link BoardLook#defaults()}: painted as cards (1.159.0). */
     public static void install(mxGraph graph) {
         install(graph, BoardLook.defaults());
     }
@@ -473,6 +489,50 @@ public final class SchemaStyles {
                 stroke(look, OBJECT_PROPERTY_NODE)), look, OBJECT_PROPERTY_NODE));
         sheet.putCellStyle(DATA_PROPERTY_NODE, shaped(hexagon(fill(look, DATA_PROPERTY_NODE),
                 stroke(look, DATA_PROPERTY_NODE)), look, DATA_PROPERTY_NODE));
+
+        if (BoardLook.cards(look)) {
+            paintAsCards(sheet, look);
+        }
+    }
+
+    /** The hairline round a line's label in Cards: lighter than Classic's {@code #C9D2DC}. */
+    static final String CHIP_HAIRLINE = "#DCE2E9";
+
+    /**
+     * Cards (1.159.0, the look phase): how the board is painted, never where anything is.
+     * <ul>
+     * <li>A box gets a soft shadow in place of JGraphX's flat copy, and a rounded box the same
+     * corner whatever its size. An expression is scaffolding and stays flat, as a frame does.</li>
+     * <li>A frame is a white panel with a solid outline, unless the look fills it.</li>
+     * <li>A sticky note has no outline. Its square corners keep it apart from every term.</li>
+     * <li>A line's label sits on a round chip with a lighter hairline.</li>
+     * </ul>
+     * No key a box's size, a line's route or a label's place is measured from changes: fonts,
+     * spacing, shapes, arrowheads and routing stay Classic's. The board's canvas and view paint
+     * what the new keys say.
+     */
+    private static void paintAsCards(mxStylesheet sheet, BoardLook look) {
+        Map<String, Map<String, Object>> styles = sheet.getStyles();
+        for (String kind : new String[] {CLASS, NOTED, UNSATISFIABLE, PROPOSED, IMPORTED,
+            INDIVIDUAL, DATATYPE, LITERAL, OBJECT_PROPERTY_NODE, DATA_PROPERTY_NODE, STICKY_NOTE}) {
+            Map<String, Object> style = styles.get(kind);
+            style.put(mxConstants.STYLE_SHADOW, Boolean.FALSE);
+            style.put(SOFT_SHADOW, Boolean.TRUE);
+            if (Boolean.TRUE.equals(style.get(mxConstants.STYLE_ROUNDED))) {
+                style.put(CORNER, CARD_CORNER);
+            }
+        }
+        Map<String, Object> frame = styles.get(FRAME);
+        if ("none".equals(fill(look, FRAME))) {
+            frame.put(mxConstants.STYLE_FILLCOLOR, "#FFFFFF");
+        }
+        frame.put(mxConstants.STYLE_DASHED, Boolean.FALSE);
+        styles.get(STICKY_NOTE).put(mxConstants.STYLE_STROKECOLOR, mxConstants.NONE);
+        for (String[] line : BoardLook.LINES) {
+            Map<String, Object> style = styles.get(line[0]);
+            style.put(ROUND_CHIP, Boolean.TRUE);
+            style.put(mxConstants.STYLE_LABEL_BORDERCOLOR, CHIP_HAIRLINE);
+        }
     }
 
     private static String fill(BoardLook look, String kind) {

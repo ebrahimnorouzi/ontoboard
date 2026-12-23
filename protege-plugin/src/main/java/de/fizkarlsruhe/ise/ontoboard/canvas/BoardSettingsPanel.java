@@ -352,6 +352,12 @@ public final class BoardSettingsPanel extends JPanel {
         at.anchor = GridBagConstraints.WEST;
         at.gridy = 0;
 
+        // How the board is painted (1.159.0, the look phase). Nothing moves either way.
+        setting(form, at, "Style", choice(BoardLook.STYLE,
+                Arrays.asList("Cards", "Classic (1.158.0's board)"), Arrays.asList("cards", "classic")),
+                "<html>Cards: boxes lift off the board with soft shadows, frames are white panels"
+                        + "<br>and line labels sit on rounded chips. Classic: the board as 1.158.0"
+                        + " drew it.<br>Only the painting changes: no box, line or label moves.</html>");
         heading(form, at, "Boxes", "Fill", "Outline", "Shape");
         for (String[] box : BoardLook.BOXES) {
             String kind = box[0];
