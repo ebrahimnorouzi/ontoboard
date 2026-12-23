@@ -742,6 +742,53 @@ class AssistantPanelTest {
                 + " takes all of it back. A sheet card is accepted on its own card."), text);
     }
 
+    /**
+     * N3 (1.159.0, C6): a step card runs on its own card, never with Accept all: the bar counts
+     * only the changes it applies, and the card says what Accept runs.
+     */
+    @Test
+    void aStepCardIsNotCountedAmongTheChangesAcceptAllApplies() throws Exception {
+        String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
+                + "reason: The build failed.\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```\n"
+                + "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .projectState("The last build failed.", Arrays.asList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep
+                                    .offered("failed-build", "Make the build pass",
+                                            "The last build failed at make test.",
+                                            "de.fizkarlsruhe.ise.ontoboard.menu.BuildAction",
+                                            "Build..."))));
+            panel.showSession(session);
+            session.send("What next?");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            String text = conversation.text();
+            List<String> found = new ArrayList<String>();
+            found.add(text.contains("2 changes in this answer") ? "two" : text);
+            found.add(text.contains("Run \"Make the build pass\"") ? "the step" : text);
+            found.add(text.contains("Accept runs Build..., as its menu item does") ? "what runs"
+                    : text);
+            String tip = null;
+            for (AbstractButton button : buttons(conversation)) {
+                if ("Accept".equals(button.getText()) && button.getToolTipText() != null
+                        && button.getToolTipText().startsWith("Run ")) {
+                    tip = button.getToolTipText();
+                }
+            }
+            found.add(tip != null && tip.contains("Edit > Undo does not take a run back")
+                    ? "its tip" : String.valueOf(tip));
+            return found;
+        });
+
+        assertEquals(Arrays.asList("two", "the step", "what runs", "its tip"), seen);
+    }
+
     /** A host whose window has a board, or not, and that records what is shown on it. */
     private final class BoardHost extends TestHost {
         /** Whether the window has a board: a board opened or closed changes it. */
