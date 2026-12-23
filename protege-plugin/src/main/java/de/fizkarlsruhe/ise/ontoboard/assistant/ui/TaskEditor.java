@@ -47,6 +47,10 @@ public final class TaskEditor extends JPanel {
     private final JButton discard = new JButton("Discard");
     private final JButton reset = new JButton("Reset");
     private String shown;
+    /** What the shown prompt held when it was read or saved: typed text differs from it. */
+    private String loaded = "";
+    /** Typed and not saved, by task, while another task is shown (E1, 1.159.0, I3). */
+    private final java.util.Map<String, String> drafts = new java.util.HashMap<String, String>();
 
     /**
      * @param library the active ontology's prompts: its project's, or the person's
@@ -73,7 +77,7 @@ public final class TaskEditor extends JPanel {
         tasks.addActionListener(event -> {
             Object chosen = tasks.getSelectedItem();
             if (chosen != null && !chosen.equals(shown)) {
-                show(chosen.toString());
+                pick(chosen.toString());
             }
         });
         text.setLineWrap(true);
@@ -97,7 +101,10 @@ public final class TaskEditor extends JPanel {
         save.setToolTipText("Keep this text as the task's prompt");
         save.addActionListener(event -> keep());
         discard.setToolTipText("Show the prompt as it is kept, dropping what was typed");
-        discard.addActionListener(event -> show(shown));
+        discard.addActionListener(event -> {
+            drafts.remove(shown);
+            show(shown);
+        });
         reset.setToolTipText("Go back to OntoBoard's own prompt for this task");
         reset.addActionListener(event -> backToShipped());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
@@ -113,9 +120,41 @@ public final class TaskEditor extends JPanel {
         show(TaskPrompts.ids().get(0));
     }
 
-    /** Shows the chosen task's prompt again, as it is kept: another ontology may be active. */
+    /**
+     * Shows the chosen task's prompt again, as it is kept: another ontology may be active. Text
+     * typed and not saved stays on screen (E1, I3): Save keeps it, Discard drops it.
+     */
     public void reload() {
+        if (typed()) {
+            placeholders.setText(placeholderLine(shown));
+            lines();
+            where.setText(where.getText() + NOT_SAVED);
+            return;
+        }
         show(shown);
+    }
+
+    /** What the line under the text adds while typed text is not saved. */
+    private static final String NOT_SAVED =
+            " What you typed is not saved: Save keeps it, Discard drops it.";
+
+    /** Whether the text shown is not what is kept: typed, and not saved. */
+    private boolean typed() {
+        return shown != null && !text.getText().equals(loaded);
+    }
+
+    /** Another task: what was typed for this one waits until it is shown again (E1, I3). */
+    private void pick(String id) {
+        if (typed()) {
+            drafts.put(shown, text.getText());
+        }
+        show(id);
+        String draft = drafts.remove(id);
+        if (draft != null) {
+            text.setText(draft);
+            text.setCaretPosition(0);
+            where.setText(where.getText() + NOT_SAVED);
+        }
     }
 
     private void show(String id) {
@@ -123,7 +162,8 @@ public final class TaskEditor extends JPanel {
         if (!id.equals(tasks.getSelectedItem())) {
             tasks.setSelectedItem(id);
         }
-        text.setText(library.get().text(id));
+        loaded = library.get().text(id);
+        text.setText(loaded);
         text.setCaretPosition(0);
         placeholders.setText(placeholderLine(id));
         lines();
@@ -136,6 +176,8 @@ public final class TaskEditor extends JPanel {
             warnings.setText("Not saved: " + notKept.getMessage());
             return;
         }
+        loaded = text.getText();
+        drafts.remove(shown);
         lines();
     }
 
@@ -150,6 +192,7 @@ public final class TaskEditor extends JPanel {
             warnings.setText("Not reset: " + notReset.getMessage());
             return;
         }
+        drafts.remove(shown);
         show(shown);
     }
 
@@ -181,7 +224,7 @@ public final class TaskEditor extends JPanel {
     }
 
     void choose(String id) {
-        show(id);
+        pick(id);
     }
 
     JTextArea text() {
@@ -198,6 +241,10 @@ public final class TaskEditor extends JPanel {
 
     JButton save() {
         return save;
+    }
+
+    JButton discard() {
+        return discard;
     }
 
     JButton reset() {
