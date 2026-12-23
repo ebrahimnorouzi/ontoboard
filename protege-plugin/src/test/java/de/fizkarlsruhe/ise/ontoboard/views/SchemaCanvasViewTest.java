@@ -93,6 +93,37 @@ class SchemaCanvasViewTest {
                 "a warning about a file outranks a hint about the mouse");
     }
 
+    /**
+     * The shortcuts fit the screen (1.159.0, N11): the wheel's rows made a list that already
+     * reached below a 720-pixel screen taller still, and its OK below with it (probe host n11).
+     */
+    @Test
+    void theShortcutsFitTheScreen() {
+        java.awt.Component shown = SchemaCanvasView.shortcutsShown();
+        int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolled();
+        assertTrue(shown.getPreferredSize().height <= ceiling,
+                "the shortcuts are " + shown.getPreferredSize().height + " tall, the screen allows " + ceiling);
+    }
+
+    /**
+     * The first-run hint says how to zoom with the device in hand (1.159.0, N11): on a trackpad
+     * or a Magic Mouse two fingers move the board and a pinch or Cmd + scroll zooms; a wheel
+     * zooms.
+     */
+    @Test
+    void theFirstRunHintSaysHowToZoomWithTheDeviceInHand() {
+        String mac = SchemaCanvasView.firstRunHint(true, true);
+        assertTrue(mac.contains("two fingers to move the board"), mac);
+        assertTrue(mac.contains("pinch or Cmd + scroll to zoom"), mac);
+        assertFalse(mac.contains("wheel to zoom"), mac);
+        String touchpad = SchemaCanvasView.firstRunHint(true, false);
+        assertTrue(touchpad.contains("pinch or Ctrl + scroll to zoom"), touchpad);
+
+        String wheel = SchemaCanvasView.firstRunHint(false, false);
+        assertTrue(wheel.contains("wheel to zoom"), wheel);
+        assertTrue(wheel.contains("Press ? on the board for every shortcut."), wheel);
+    }
+
     private static CanvasLayout layoutWithSomethingInEveryPerOntologyCollection() {
         CanvasLayout layout = new CanvasLayout();
         layout.ontologyIri = "http://example.org/previous#";

@@ -78,6 +78,10 @@ public final class BoardSettingsPanel extends JPanel {
     private final Map<String, Object> controls = new HashMap<String, Object>();
     private boolean showing;
 
+    /** The person's pointing device, and the list it is chosen in (1.159.0, N11). */
+    private WheelGesture.Device pointingDevice = WheelGesture.Device.AUTO;
+    private final JComboBox<String> deviceList = deviceList();
+
     private final JRadioButton mine = new JRadioButton("All my ontologies");
     private final JRadioButton theProject = new JRadioButton("This project (shared through git)");
     /** The namespaces on the board: each one's name here, its outline and its chosen fill. */
@@ -207,6 +211,20 @@ public final class BoardSettingsPanel extends JPanel {
     /** What the project's look changes of the defaults, as edited. */
     public Map<String, String> projectChanges() {
         return new LinkedHashMap<String, String>(project);
+    }
+
+    /** Shows the person's pointing device, as the preferences have it. */
+    public void showPointingDevice(WheelGesture.Device device) {
+        pointingDevice = device == null ? WheelGesture.Device.AUTO : device;
+        deviceList.setSelectedIndex(pointingDevice.ordinal());
+    }
+
+    /**
+     * The person's pointing device, as chosen (1.159.0, N11): theirs alone, whichever look is
+     * edited - never in the project's file, which everybody who opens the project shares.
+     */
+    public WheelGesture.Device pointingDevice() {
+        return pointingDevice;
     }
 
     /** Whether the project's look is the one being edited. */
@@ -449,11 +467,32 @@ public final class BoardSettingsPanel extends JPanel {
                 Arrays.asList("rows and arrows (UML-like)", "boxes of their own"), Arrays.asList("rows", "boxes")),
                 "A data property a row in its class's box and an object property its arrows, or "
                         + "every property a box.");
+        heading(form, at, "Your pointing device", "", "", "");
+        settingBelow(form, at, "The wheel, or two fingers", deviceList,
+                "<html>Yours alone, whichever look is edited: kept in Protégé's preferences.<br>"
+                        + "On any device a pinch, or Cmd + scroll (Ctrl + scroll), zooms,<br>"
+                        + "and Shift + scroll moves the board sideways.</html>");
         // What is left of the column takes the slack, so the rows stay at the top.
         at.gridx = 0;
         at.weighty = 1;
         form.add(new JLabel(""), at);
         return form;
+    }
+
+    /** Auto, Mouse and Trackpad, in that order: a choice is the person's at once. */
+    private JComboBox<String> deviceList() {
+        List<String> labels = new ArrayList<String>();
+        for (WheelGesture.Device device : WheelGesture.Device.values()) {
+            labels.add(device.getLabel());
+        }
+        final JComboBox<String> list = new JComboBox<String>(labels.toArray(new String[0]));
+        list.addActionListener(a -> {
+            int chosen = list.getSelectedIndex();
+            if (chosen >= 0) {
+                pointingDevice = WheelGesture.Device.values()[chosen];
+            }
+        });
+        return list;
     }
 
     /**

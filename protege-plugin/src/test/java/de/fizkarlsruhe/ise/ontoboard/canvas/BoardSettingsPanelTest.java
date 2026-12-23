@@ -332,4 +332,62 @@ class BoardSettingsPanelTest {
         double scale = panel.previewGraph().getView().getScale();
         assertTrue(scale >= 0.5, "drawn at " + scale);
     }
+
+    /** The list of pointing devices on the form: the one whose first choice is Auto's. */
+    private static javax.swing.JComboBox<?> pointingDeviceList(java.awt.Container in) {
+        for (java.awt.Component child : in.getComponents()) {
+            if (child instanceof javax.swing.JComboBox) {
+                javax.swing.JComboBox<?> list = (javax.swing.JComboBox<?>) child;
+                if (list.getItemCount() > 0
+                        && WheelGesture.Device.AUTO.getLabel().equals(list.getItemAt(0))) {
+                    return list;
+                }
+            }
+            if (child instanceof java.awt.Container) {
+                javax.swing.JComboBox<?> found = pointingDeviceList((java.awt.Container) child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The pointing device (1.159.0, N11) is on the form, with Auto, Mouse and Trackpad, and shows
+     * the one the person chose.
+     */
+    @Test
+    void theFormOffersAutoMouseAndTrackpad() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        panel.showPointingDevice(WheelGesture.Device.MOUSE);
+
+        javax.swing.JComboBox<?> list = pointingDeviceList(panel);
+
+        assertTrue(list != null, "no list of pointing devices on the form");
+        assertEquals(3, list.getItemCount());
+        assertEquals(WheelGesture.Device.MOUSE.getLabel(), list.getSelectedItem());
+        assertEquals(WheelGesture.Device.TRACKPAD.getLabel(), list.getItemAt(2));
+    }
+
+    /**
+     * The device is the person's alone, whichever look is edited: never in the project's file,
+     * which everybody who opens the project shares, and not part of the person's look either.
+     */
+    @Test
+    void thePointingDeviceIsThePersonsWhicheverLookIsEdited() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        panel.showPointingDevice(WheelGesture.Device.AUTO);
+        panel.setForProject(true);
+
+        pointingDeviceList(panel).setSelectedIndex(WheelGesture.Device.TRACKPAD.ordinal());
+        panel.setForProject(false);
+
+        assertEquals(WheelGesture.Device.TRACKPAD, panel.pointingDevice(),
+                "kept through the switch of the look edited");
+        assertEquals(Collections.emptyMap(), panel.projectChanges(), "nothing in the project's file");
+        assertEquals(Collections.emptyMap(), panel.personChanges(), "nor in the person's look");
+    }
 }

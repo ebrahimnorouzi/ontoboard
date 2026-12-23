@@ -28,6 +28,8 @@ import de.fizkarlsruhe.ise.ontoboard.canvas.SchemaGraph;
 import de.fizkarlsruhe.ise.ontoboard.canvas.SelectionBridge;
 import de.fizkarlsruhe.ise.ontoboard.canvas.NoteToEditorNote;
 import de.fizkarlsruhe.ise.ontoboard.canvas.StartPanel;
+import de.fizkarlsruhe.ise.ontoboard.canvas.BoardScroll;
+import de.fizkarlsruhe.ise.ontoboard.canvas.WheelGesture;
 import de.fizkarlsruhe.ise.ontoboard.collab.BoardId;
 import de.fizkarlsruhe.ise.ontoboard.collab.CollabDialog;
 import de.fizkarlsruhe.ise.ontoboard.collab.CollabSession;
@@ -168,6 +170,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * sidecar, over it; whether properties are rows or boxes is one of its settings.
      */
     static final String LOOK_PREFERENCE = "ontoboard.board.look";
+
+    /**
+     * Where a person's pointing device is kept (1.159.0, N11): Auto, Mouse or Trackpad, by its
+     * name - see {@link WheelGesture.Device}. Theirs alone, whichever look is edited.
+     */
+    static final String POINTER_PREFERENCE = "ontoboard.board.pointer";
+
+    /** The pointing device, read once from the preferences and kept in step by Board settings. */
+    private static volatile WheelGesture.Device pointingDevice;
 
     /** Whether a UML-like board draws, as boxes, the open ontology's own properties it shows nowhere else. */
     static final String SHOW_UNUSED_PROPERTIES = "ontoboard.canvas.show.unusedProperties";
@@ -575,8 +586,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class);
         if (firstRunHintFits(prefs.getBoolean("ontoboard.hintsSeen", false),
                 boardStatus == null ? null : boardStatus.getText())) {
-            setStatus("Drag to move the board, Shift-drag to select a region, wheel to zoom, "
-                    + "double-click for a new class. Press ? on the board for every shortcut.");
+            // The device in hand: one chosen in Board settings, and before that a Mac's trackpad.
+            WheelGesture.Device device = pointingDevice();
+            boolean mac = System.getProperty("os.name", "").startsWith("Mac");
+            setStatus(firstRunHint(device == WheelGesture.Device.TRACKPAD
+                    || (device == WheelGesture.Device.AUTO && mac), mac));
             prefs.putBoolean("ontoboard.hintsSeen", true);
         }
         // And the overview starts open only on a board big enough to need one.
@@ -3116,22 +3130,44 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     }
 
     /**
-     * Zooms on the mouse wheel.
+     * The wheel and two fingers (1.159.0, N11): a mouse's wheel zooms about the pointer, two
+     * fingers on a trackpad or a Magic Mouse move the board, and a pinch, Cmd + scroll or
+     * Ctrl + scroll zooms on any device - {@link WheelGesture} reads which is which.
      *
-     * <p>mxGraph zooms on Ctrl+wheel and leaves a plain wheel to scroll. On a diagram the
-     * expectation is the opposite way round, so wheel scrolling is switched off on the scroll pane
-     * and the wheel is bound to zoom. Scrolling is still reachable by dragging the canvas, which is
-     * now the primary gesture anyway.
+     * <p>mxGraph zooms on Ctrl+wheel and leaves a plain wheel to scroll; until 1.159.0 every wheel
+     * event zoomed one step, so on a Mac each small step of a two-finger scroll zoomed the board in
+     * or out (the user's report). Wheel scrolling stays off on the scroll pane, because a wheel
+     * still zooms; the board's moves are made here, as far as the fingers went.
      */
     private void installWheelZoom() {
         graphComponent.setWheelScrollingEnabled(false);
-        graphComponent.addMouseWheelListener(new java.awt.event.MouseWheelListener() {
-            @Override
-            public void mouseWheelMoved(java.awt.event.MouseWheelEvent event) {
-                zoomAt(event.getWheelRotation() < 0, event);
-                event.consume();
-            }
-        });
+        graphComponent.addMouseWheelListener(WheelGesture.listener(WheelGesture.forThisComputer(),
+                SchemaCanvasView::pointingDevice, this::zoomBy, this::moveBoardBy));
+    }
+
+    /** Zooms by {@code factor} about the pointer: a wheel's notch, a pinch's or a scroll's share. */
+    private void zoomBy(double factor, java.awt.event.MouseEvent event) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        zoomAround(CanvasZoom.clamp(graph.getView().getScale() * factor),
+                javax.swing.SwingUtilities.convertPoint(
+                        (java.awt.Component) event.getSource(), event.getPoint(), port));
+    }
+
+    /** Where the view goes when steps come faster than Swing settles them; see BoardScroll. */
+    private final BoardScroll boardScroll = new BoardScroll();
+
+    /**
+     * Moves the board by {@code dx}, {@code dy} pixels - two fingers on a trackpad - as far as the
+     * room a drag has (see {@link CanvasPan}).
+     */
+    private void moveBoardBy(double dx, double dy) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        java.awt.Dimension size = graphComponent.getGraphControl().getPreferredSize();
+        java.awt.Point to = boardScroll.move(port.getViewPosition(), dx, dy,
+                Math.max(0, size.width - port.getWidth()), Math.max(0, size.height - port.getHeight()));
+        if (to != null) {
+            port.setViewPosition(to);
+        }
     }
 
     /**
@@ -3229,27 +3265,39 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             return;
         }
         final javax.swing.JViewport port = graphComponent.getViewport();
-        final java.awt.Point origin = port.getViewPosition();
-        final double ratio = target / scale;
-
-        graphComponent.zoomTo(target, false);
-        // zoomTo calls scaleAndTranslate(newScale, 0, 0) whenever page view is off, which it
-        // is - so it throws the board's translate away and the content above the origin goes
-        // out of reach again. Measured: (-250,-175) became (0,0) on one zoom.
-        giveTheBoardRoomToPan(false);
-        // After the component has finished: zoomTo defers its own scrollbar maintenance to an
-        // invokeLater, so a scroll position set synchronously here would simply be overwritten.
-        javax.swing.SwingUtilities.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                java.awt.Dimension size = graphComponent.getGraphControl().getPreferredSize();
-                int x = (int) Math.round((origin.x + inPort.x) * ratio) - inPort.x;
-                int y = (int) Math.round((origin.y + inPort.y) * ratio) - inPort.y;
-                x = Math.max(0, Math.min(x, Math.max(0, size.width - port.getWidth())));
-                y = Math.max(0, Math.min(y, Math.max(0, size.height - port.getHeight())));
-                port.setViewPosition(new java.awt.Point(x, y));
-            }
-        });
+        // From the last zoom's plan while its position waits to be set (1.159.0, N11): a pinch
+        // or Cmd + scroll zooms dozens of times a second. See BoardScroll.
+        boardScroll.zoom(port.getViewPosition(), inPort, target / scale);
+        double wasX = graph.getView().getTranslate().getX();
+        double wasY = graph.getView().getTranslate().getY();
+        try {
+            graphComponent.zoomTo(target, false);
+            // zoomTo calls scaleAndTranslate(newScale, 0, 0) whenever page view is off, which it
+            // is - so it throws the board's translate away and the content above the origin goes
+            // out of reach again. Measured: (-250,-175) became (0,0) on one zoom.
+            giveTheBoardRoomToPan(false);
+            // And the drawing moves with a translate that changed: its margin is in pixels, so in
+            // board units it is another at another scale. Measured in the N11 hand check, pizza at
+            // 100 %: the point under the pointer slid 8 pixels on one notch, 20 board units on three.
+            boardScroll.move(port.getViewPosition(),
+                    (graph.getView().getTranslate().getX() - wasX) * target,
+                    (graph.getView().getTranslate().getY() - wasY) * target, 0, 0);
+        } finally {
+            // After the component has finished: zoomTo defers its own scrollbar maintenance to an
+            // invokeLater, so a scroll position set synchronously here would simply be
+            // overwritten. Always, so that no plan waits for ever and swallows the moves.
+            javax.swing.SwingUtilities.invokeLater(new Runnable() {
+                @Override
+                public void run() {
+                    java.awt.Dimension size = graphComponent.getGraphControl().getPreferredSize();
+                    java.awt.Point to = boardScroll.settle(Math.max(0, size.width - port.getWidth()),
+                            Math.max(0, size.height - port.getHeight()));
+                    if (to != null) {
+                        port.setViewPosition(to);
+                    }
+                }
+            });
+        }
     }
 
     /**
@@ -3392,6 +3440,20 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         return !alreadySeen && (boardMessage == null || boardMessage.trim().isEmpty());
     }
 
+    /**
+     * The first-run hint, for the device in hand (1.159.0, N11): on a trackpad or a Magic Mouse
+     * two fingers move the board and a pinch or Cmd + scroll (Ctrl + scroll) zooms; a wheel zooms.
+     */
+    static String firstRunHint(boolean touch, boolean mac) {
+        if (touch) {
+            return "Drag or use two fingers to move the board, Shift-drag to select a region, pinch or "
+                    + (mac ? "Cmd" : "Ctrl") + " + scroll to zoom, double-click for a new class. "
+                    + "Press ? on the board for every shortcut.";
+        }
+        return "Drag to move the board, Shift-drag to select a region, wheel to zoom, "
+                + "double-click for a new class. Press ? on the board for every shortcut.";
+    }
+
     /** The space-bar action, in both directions, with the cursor to match. */
     /**
      * Switches what a plain drag does, remembers it, and says so.
@@ -3476,8 +3538,17 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** The shortcut list, which is what makes the inverted pan gesture defensible. */
     private void showShortcuts() {
-        JOptionPane.showMessageDialog(this, new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel(),
-                "Canvas shortcuts", JOptionPane.PLAIN_MESSAGE);
+        JOptionPane.showMessageDialog(this, shortcutsShown(), "Canvas shortcuts",
+                JOptionPane.PLAIN_MESSAGE);
+    }
+
+    /**
+     * What the shortcuts dialog shows: the list, scrolled when it is taller than the screen allows
+     * - with the wheel's three rows (1.159.0) its OK was below a 720-pixel screen.
+     */
+    static java.awt.Component shortcutsShown() {
+        return de.fizkarlsruhe.ise.ontoboard.menu.TallForm.scrolledIfTall(
+                new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel());
     }
 
     /**
@@ -6396,6 +6467,17 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
     }
 
+    /** The person's pointing device, as Board settings last kept it; Auto until then. */
+    static WheelGesture.Device pointingDevice() {
+        WheelGesture.Device known = pointingDevice;
+        if (known == null) {
+            known = WheelGesture.Device.named(java.util.prefs.Preferences
+                    .userNodeForPackage(SchemaCanvasView.class).get(POINTER_PREFERENCE, ""));
+            pointingDevice = known;
+        }
+        return known;
+    }
+
     /** A person's own board look: what it changes of the defaults, from Protégé's preferences. */
     static java.util.Map<String, String> personLook() {
         return BoardLook.parse(java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class)
@@ -6459,6 +6541,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 new de.fizkarlsruhe.ise.ontoboard.canvas.BoardSettingsPanel(personLook(), project,
                         layoutFile != null, names, outlines, layout.prefixFills);
         panel.previewTheBoard(boardPreview());
+        panel.showPointingDevice(pointingDevice());
         // OK and Cancel above the taskbar on a short screen (Tasks 51 and 52's hand checks): the
         // panel is held to the usable height of the screen the board is on, and the dialog is
         // placed inside it - centred on the board, Java kept it inside the whole screen only.
@@ -6486,6 +6569,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
         java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class).put(LOOK_PREFERENCE,
                 BoardLook.format(panel.personChanges()));
+        // The pointing device is the person's, whichever look was edited (1.159.0, N11).
+        pointingDevice = panel.pointingDevice();
+        java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class).put(POINTER_PREFERENCE,
+                pointingDevice.name());
         java.util.Map<String, String> changed = panel.projectChanges();
         boolean lookChanged = !changed.equals(project);
         boolean recoloured = !panel.namespaceOutlines().equals(outlines)

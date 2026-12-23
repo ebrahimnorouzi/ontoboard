@@ -92,6 +92,28 @@ class ShortcutsPanelTest {
                 "the keys that switch the mode have to say what the mode changes: " + mode);
     }
 
+    /**
+     * The wheel's rows say what a mouse and a trackpad do (1.159.0, N11): a mouse's wheel zooms,
+     * two fingers on a trackpad move the board, a pinch or Cmd/Ctrl and the wheel zooms on any
+     * device, Shift and the wheel moves the board sideways, and Board settings says which device.
+     */
+    @Test
+    void theWheelsRowsSayWhatAMouseAndATrackpadDo() {
+        java.util.Map<String, String> meaning = new java.util.HashMap<String, String>();
+        for (String[] row : ShortcutsPanel.rows()) {
+            meaning.put(row[0], row[1]);
+        }
+        String wheel = meaning.get("Wheel");
+        assertTrue(wheel != null && wheel.contains("trackpad") && wheel.contains("Board settings"),
+                "Wheel: " + wheel);
+        // A short key: the widest key cap sets the width of the whole first column.
+        String zoom = meaning.get("Ctrl/Cmd+wheel");
+        assertTrue(zoom != null && zoom.contains("any device") && zoom.contains("pinch"),
+                "the zoom on any device: " + zoom);
+        String sideways = meaning.get("Shift+wheel");
+        assertTrue(sideways != null && sideways.contains("sideways"), "Shift+wheel: " + sideways);
+    }
+
     /** No key means two different things, which is the easiest way for this list to go wrong. */
     @Test
     void noKeyIsListedTwice() {
