@@ -1484,6 +1484,38 @@ class AssistantPanelTest {
     }
 
     /**
+     * C3 (1.159.0): a reuse card shows the term, where OntoBoard found it and the method, and
+     * its Accept says it opens Import terms, whose files stay in the project.
+     */
+    @Test
+    void aReuseCardSaysWhatAcceptOpens() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                                "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            ProposalCard card = panel.cards().get(0);
+            return new String[] {card.text(), String.valueOf(card.acceptButton()
+                    .getToolTipText())};
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(seen[0].contains("pizza topping"), seen[0]),
+                () -> assertTrue(seen[0].contains("<http://example.org/kitchen#pizza_topping>"),
+                        seen[0]),
+                () -> assertTrue(seen[0].contains("https://example.org/kitchen.owl"), seen[0]),
+                () -> assertTrue(seen[0].contains("MIREOT"), seen[0]),
+                () -> assertTrue(seen[1].contains("Import terms"), seen[1]),
+                () -> assertTrue(seen[1].contains("files"), seen[1]));
+    }
+
+    /**
      * More offers the project's competency questions (1.159.0, C4): which the ontology cannot
      * answer yet, asked with their states.
      */

@@ -23,6 +23,29 @@ class ImportTermsActionTest {
      * anything is written.
      */
     @Test
+    void aReuseCardsMethodIsTheFormsFirstChoice() {
+        // In an ODK project the form offers ODK's kinds (1.159.0, C3): the nearest, and ODK's
+        // default for MIREOT, which ODK has no kind for.
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT)),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_TOP,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.TOP)),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_STAR,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.STAR)),
+                () -> assertEquals(
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.ONLY_THESE,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.SUBSET)),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.MIREOT)));
+    }
+
+    @Test
     void filterWithoutBaseIrisIsRefusedWithOdksReason() {
         for (de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind kind : new de.fizkarlsruhe.ise
                 .ontoboard.odk.ImportProducts.Kind[] {

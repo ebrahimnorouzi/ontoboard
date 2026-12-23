@@ -392,4 +392,39 @@ class DecisionTableTest {
                 () -> assertEquals("src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq",
                         row.get("now")));
     }
+
+    /** An answer with a reuse card, checked against one candidate (1.159.0, C3). */
+    private Turn reused() {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT\n```";
+        Turn turn = new Turn("Which terms could be reused?", Arrays.asList("Terms to reuse"),
+                "Ollama", "ollama qwen2.5:7b");
+        turn.append(reply);
+        turn.finish(new Reply(reply, 1840, 96, "stop", 4200));
+        turn.setProposals(new ProposalValidator(pizza).withCandidates(Arrays.asList(
+                new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED)))
+                .validateAll(ProposalBlock.parse(reply)));
+        return turn;
+    }
+
+    /**
+     * C3 (1.159.0): a reuse card's row names the term, its source and method, and adds its
+     * declaration: still in effect while the imports bring the term.
+     */
+    @Test
+    void aReuseCardsRow() {
+        Map<String, String> row = DecisionTable.rows(Arrays.asList(reused()), proposal -> null)
+                .get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Reuse a term", row.get("kind")),
+                () -> assertEquals("pizza topping", row.get("term")),
+                () -> assertEquals("http://example.org/kitchen#pizza_topping", row.get("iri")),
+                () -> assertEquals("https://example.org/kitchen.owl, MIREOT", row.get("now")),
+                () -> assertTrue(String.valueOf(row.get("adds")).contains(
+                        "Declaration(Class(<http://example.org/kitchen#pizza_topping>))"),
+                        String.valueOf(row.get("adds"))));
+    }
 }

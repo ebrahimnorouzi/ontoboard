@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.ui;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -201,8 +202,14 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         problem.setVisible(status == Proposal.Status.INVALID);
         boolean open = status == Proposal.Status.OFFERED;
         boolean test = next.getAction() == Proposal.Action.ADD_TEST;
+        boolean reuse = next.getAction() == Proposal.Action.REUSE;
         accept.setToolTipText(test ? "Write the test into the project, as a file: undone with"
                 + " this card's Undo, not Edit > Undo."
+                : reuse && next.getReuse().isImportedAlready()
+                        ? "Use it as it is: the project imports it already."
+                : reuse ? "Open Import terms with this term, its source and method filled in;"
+                        + " you press Import there. It says what it wrote, and its files stay"
+                        + " in the project."
                 : "Apply it to the ontology: one change, undone with Edit > Undo.");
         undo.setVisible(test && status == Proposal.Status.ACCEPTED);
         accept.setVisible(open);
@@ -286,6 +293,19 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                             + " the imports:\n", added);
                     document.insertString(document.getLength(),
                             nonNull(next.getTest().getText()).trim(), old(old));
+                }
+            } else if (next.getAction() == Proposal.Action.REUSE) {
+                // C3 (1.159.0): the term, where OntoBoard found it, and how it is brought in.
+                ReuseCandidates.Candidate found = next.getReuse().getCandidate();
+                if (found != null) {
+                    document.insertString(0, found.getLabel() + "  <" + found.getIri() + ">\n",
+                            added);
+                    document.insertString(document.getLength(), found.getWhere().getWords()
+                            + ": " + found.getSource() + (next.getReuse().isImportedAlready()
+                                    ? "" : "\nImport terms brings it with "
+                                            + next.getReuse().getMethod().getDisplayName())
+                            + (found.getDefinition() == null ? ""
+                                    : "\n" + found.getDefinition()), old(old));
                 }
             } else if (next.getAction() == Proposal.Action.REPLACE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()) + "\n", old);

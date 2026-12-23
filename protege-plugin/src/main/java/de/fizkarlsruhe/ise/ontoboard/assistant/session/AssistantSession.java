@@ -97,6 +97,54 @@ public final class AssistantSession {
         this.testWriter = testWriter;
     }
 
+    /** What opens Import terms for an accepted reuse card (1.159.0, C3); none in a test. */
+    private ImportRunner importRunner;
+
+    public void setImportRunner(ImportRunner importRunner) {
+        this.importRunner = importRunner;
+    }
+
+    /**
+     * Accepts a reuse card (1.159.0, C3): checked again, then Import terms opened with its term,
+     * source and method, where the person presses Import. The card is accepted once they do; a
+     * form closed leaves it open. A term the project imports already is used as it is: nothing
+     * is opened.
+     */
+    private void acceptReuse(Turn turn, Proposal now) {
+        Proposal ready = ProposalValidator.validate(access.ontology(), now);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            update(turn, ready);
+            return;
+        }
+        ReuseCandidates.Candidate candidate = ready.getReuse().getCandidate();
+        if (ready.getReuse().isImportedAlready()) {
+            update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+            notice("\"" + candidate.getLabel() + "\" is imported already, from "
+                    + candidate.getSource() + ": it is used as it is, with no import.");
+            return;
+        }
+        if (importRunner == null) {
+            notice("This view cannot open Import terms; nothing was imported.");
+            return;
+        }
+        boolean pressed;
+        try {
+            pressed = importRunner.open(candidate, ready.getReuse().getMethod());
+        } catch (RuntimeException failed) {
+            notice("Import terms could not be opened: " + failed.getMessage());
+            return;
+        }
+        if (!pressed) {
+            notice("Import terms did not import \"" + candidate.getLabel() + "\": the card"
+                    + " stays open.");
+            return;
+        }
+        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        notice("Import terms imports \"" + candidate.getLabel() + "\" from "
+                + candidate.getSource() + " and says what it wrote; its files stay in the"
+                + " project.");
+    }
+
     /**
      * A test card's Undo (1.159.0, C4): its file removed, if it is as the card wrote it.
      *
@@ -892,6 +940,10 @@ public final class AssistantSession {
         Turn turn = proposalTurns.get(now.getId());
         if (now.getAction() == Proposal.Action.ADD_TEST) {
             acceptTest(turn, now);
+            return;
+        }
+        if (now.getAction() == Proposal.Action.REUSE) {
+            acceptReuse(turn, now);
             return;
         }
         OWLOntology ontology = access.ontology();

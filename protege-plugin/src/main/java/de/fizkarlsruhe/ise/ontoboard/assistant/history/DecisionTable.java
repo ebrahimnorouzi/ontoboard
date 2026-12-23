@@ -71,11 +71,14 @@ public final class DecisionTable {
                 row.put("question", turn.getMessage().trim());
                 row.put("context", context(turn));
                 row.put("kind", proposal.kind());
-                // A test card is about its question (1.159.0, C4).
+                // A test card is about its question (1.159.0, C4), a reuse card its term (C3).
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate reused =
+                        proposal.getReuse().getCandidate();
                 row.put("term", proposal.getAction() == Proposal.Action.ADD_TEST
                         ? nonNull(proposal.getTest().getQuestion())
-                        : nonNull(proposal.getSubject()));
-                row.put("iri", proposal.getSubjectIri() == null ? ""
+                        : reused != null ? reused.getLabel() : nonNull(proposal.getSubject()));
+                row.put("iri", reused != null ? reused.getIri()
+                        : proposal.getSubjectIri() == null ? ""
                         : proposal.getSubjectIri().toString());
                 row.put("was", was(proposal));
                 row.put("now", now(proposal));
@@ -295,6 +298,12 @@ public final class DecisionTable {
         }
         if (action == Proposal.Action.ADD_TEST) {
             return nonNull(proposal.getTest().getFile());
+        }
+        if (action == Proposal.Action.REUSE && proposal.getReuse().getCandidate() != null) {
+            return proposal.getReuse().isImportedAlready() ? "used as it is, imported from "
+                    + proposal.getReuse().getCandidate().getSource()
+                    : proposal.getReuse().getCandidate().getSource() + ", "
+                            + proposal.getReuse().getMethod().getLabel();
         }
         return "";
     }

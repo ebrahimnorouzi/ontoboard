@@ -1442,4 +1442,89 @@ class AssistantSessionProposalsTest {
                         "the reuse card is left to its own Accept"),
                 () -> assertTrue(said.contains("Import terms"), "the card says why: " + said));
     }
+
+    /** A stand-in for Import terms: what it was opened with (1.159.0, C3). */
+    private final List<String> opened = new ArrayList<String>();
+
+    /** @param pressed whether the person presses Import in the form */
+    private void importsWith(boolean pressed) {
+        session.setImportRunner((candidate, method) -> {
+            opened.add(candidate.getIri() + " " + method);
+            return pressed;
+        });
+    }
+
+    private static de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem candidatesChip() {
+        return de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(
+                Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                        "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                        "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED),
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .Candidate("cheese topping",
+                                "http://example.org/foods#cheese_topping", "Class", null,
+                                "imports/foods_import.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Where.IMPORTED)));
+    }
+
+    /**
+     * C3 (1.159.0): accepting a reuse card opens Import terms with its term, source and method;
+     * the card is accepted once Import is pressed there, and stays open while it is not.
+     */
+    @Test
+    void acceptingAReuseCardOpensImportTerms() {
+        importsWith(false);
+        session.addContext(candidatesChip());
+        Proposal card = answerWith(block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT"));
+        session.accept(card);
+        Proposal closed = session.turns().get(0).getProposals().get(0);
+        String saidClosed = lastNotice();
+        importsWith(true);
+        session.accept(closed);
+        Proposal accepted = session.turns().get(0).getProposals().get(0);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Arrays.asList(
+                        "http://example.org/kitchen#pizza_topping MIREOT",
+                        "http://example.org/kitchen#pizza_topping MIREOT"), opened),
+                () -> assertEquals(Proposal.Status.OFFERED, closed.getStatus(),
+                        "not imported: still open"),
+                () -> assertTrue(saidClosed.contains("stays open"), saidClosed),
+                () -> assertEquals(Proposal.Status.ACCEPTED, accepted.getStatus()),
+                () -> assertTrue(accepted.getDecided() > 0, "when it was decided"),
+                () -> assertTrue(said.contains("Import terms"), said),
+                () -> assertTrue(applied.isEmpty(), "the card itself applies nothing"));
+    }
+
+    /** C3 (1.159.0): a term the project imports already is used as it is: nothing is opened. */
+    @Test
+    void aTermImportedAlreadyIsUsedAsItIs() {
+        importsWith(true);
+        session.addContext(candidatesChip());
+        Proposal card = answerWith(block("action: reuse\n"
+                + "term: http://example.org/foods#cheese_topping"));
+        session.accept(card);
+        Proposal now = session.turns().get(0).getProposals().get(0);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(opened.isEmpty(), "Import terms is not opened: " + opened),
+                () -> assertEquals(Proposal.Status.ACCEPTED, now.getStatus()),
+                () -> assertTrue(said.contains("as it is"), said));
+    }
+
+    /** C3 (1.159.0): a view that cannot open Import terms says so, and the card stays open. */
+    @Test
+    void withoutImportTermsAReuseCardStaysOpen() {
+        session.addContext(candidatesChip());
+        Proposal card = answerWith(block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping"));
+        session.accept(card);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED,
+                        session.turns().get(0).getProposals().get(0).getStatus()),
+                () -> assertTrue(said.contains("cannot open Import terms"), said));
+    }
 }

@@ -105,6 +105,9 @@ public final class ProposalChanges {
         if (action != null && action.isNewTerm()) {
             return newTerm(proposal, factory);
         }
+        if (action == Proposal.Action.REUSE) {
+            return reused(proposal, factory);
+        }
         if (action == Proposal.Action.ADD_AXIOM || action == Proposal.Action.REPLACE_AXIOM) {
             return proposal.getNewAxiom() == null ? Collections.<OWLAxiom>emptyList()
                     : Collections.singletonList(proposal.getNewAxiom().getAxiomWithoutAnnotations());
@@ -119,6 +122,26 @@ public final class ProposalChanges {
         return Collections.<OWLAxiom>singletonList(factory.getOWLAnnotationAssertionAxiom(
                 factory.getOWLAnnotationProperty(proposal.getPropertyIri()),
                 proposal.getSubjectIri(), value));
+    }
+
+    /**
+     * A term to reuse (1.159.0, C3): its declaration, which the import brings - in effect while
+     * the imports closure declares it. Never applied by the card: Import terms brings it.
+     */
+    private static List<OWLAxiom> reused(Proposal proposal, OWLDataFactory factory) {
+        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate found =
+                proposal.getReuse().getCandidate();
+        if (found == null) {
+            return Collections.emptyList();
+        }
+        IRI iri = IRI.create(found.getIri());
+        String kind = found.getKind() == null ? "" : found.getKind();
+        OWLEntity entity = kind.startsWith("Object") ? factory.getOWLObjectProperty(iri)
+                : kind.startsWith("Data") ? factory.getOWLDataProperty(iri)
+                : kind.startsWith("Annotation") ? factory.getOWLAnnotationProperty(iri)
+                : kind.startsWith("Individual") ? factory.getOWLNamedIndividual(iri)
+                : factory.getOWLClass(iri);
+        return Collections.<OWLAxiom>singletonList(factory.getOWLDeclarationAxiom(entity));
     }
 
     /**

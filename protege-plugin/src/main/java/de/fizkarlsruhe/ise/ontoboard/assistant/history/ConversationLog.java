@@ -265,6 +265,17 @@ public final class ConversationLog {
                 if (proposal.getTest().getFile() != null) {
                     out.append("  - writes: ").append(proposal.getTest().getFile()).append('\n');
                 }
+            } else if (proposal.getAction() == Proposal.Action.REUSE) {
+                // C3 (1.159.0): a reuse card brings a term from its source; it has no value.
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate found =
+                        proposal.getReuse().getCandidate();
+                if (found != null) {
+                    out.append("  - reuses: ").append(found.getIri()).append(", from ")
+                            .append(found.getSource()).append(", ")
+                            .append(proposal.getReuse().isImportedAlready() ? "used as it is"
+                                    : proposal.getReuse().getMethod().getLabel())
+                            .append('\n');
+                }
             } else {
                 out.append("  - now: ").append(proposal.getValueText()).append('\n');
             }

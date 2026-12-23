@@ -429,7 +429,8 @@ public class ImportTermsAction extends OntoBoardAction {
 
     @Override
     protected boolean configure() {
-        return chosenWithTheForm() && savedWhereTheFilesFollow();
+        configured = chosenWithTheForm() && savedWhereTheFilesFollow();
+        return configured;
     }
 
     /**
@@ -491,8 +492,8 @@ public class ImportTermsAction extends OntoBoardAction {
         values.put(OPTION_SOURCE, seededSource);
         values.put(OPTION_TERMS, seededTerms);
         values.put(OPTION_TERM_FILE, "");
-        values.put(OPTION_METHOD, TermExtract.DEFAULT_METHOD.getDisplayName());
-        values.put(OPTION_KIND, kindLabel(ImportProducts.Kind.MODULE));
+        values.put(OPTION_METHOD, seededMethod.getDisplayName());
+        values.put(OPTION_KIND, kindLabel(kindFor(seededMethod)));
         values.put(OPTION_OUTCOME, Outcome.SAVE_AND_IMPORT.label);
         values.put(OPTION_MODULE_FILE, "");
         values.put(OPTION_INDIVIDUALS, "include");
@@ -647,6 +648,50 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         return problems;
     }
+
+    /**
+     * The ODK kind a reuse card's method opens the form at (1.159.0, C3): the nearest, and ODK's
+     * default for MIREOT, which ODK has no kind for. The person may choose another there.
+     */
+    static ImportProducts.Kind kindFor(TermExtract.Method method) {
+        if (method == TermExtract.Method.TOP) {
+            return ImportProducts.Kind.SLME_TOP;
+        }
+        if (method == TermExtract.Method.STAR) {
+            return ImportProducts.Kind.SLME_STAR;
+        }
+        if (method == TermExtract.Method.SUBSET) {
+            return ImportProducts.Kind.ONLY_THESE;
+        }
+        return ImportProducts.Kind.MODULE;
+    }
+
+    /**
+     * Import terms opened by the assistant's reuse card (1.159.0, C3): the source and the term
+     * filled in, the method the form's first choice. The person presses Import there.
+     *
+     * @return whether the form was submitted: false when it was closed, or did not open
+     */
+    public static boolean openForReuse(org.protege.editor.owl.OWLEditorKit kit, String source,
+            String term, TermExtract.Method method) {
+        ImportTermsAction importer = new ImportTermsAction();
+        importer.setEditorKit(kit);
+        try {
+            importer.initialise();
+        } catch (Exception cannot) {
+            throw new IllegalStateException(cannot);
+        }
+        importer.seedWith(source, term);
+        importer.seededMethod = method == null ? TermExtract.DEFAULT_METHOD : method;
+        importer.actionPerformed(null);
+        return importer.configured;
+    }
+
+    /** A reuse card's method, the form's first choice (1.159.0, C3). */
+    private volatile TermExtract.Method seededMethod = TermExtract.DEFAULT_METHOD;
+
+    /** Whether the form was submitted, for {@link #openForReuse}. */
+    private volatile boolean configured = false;
 
     /** A kind of module as the form offers it: in plain words, ODK's name in brackets. */
     static String kindLabel(ImportProducts.Kind kind) {
