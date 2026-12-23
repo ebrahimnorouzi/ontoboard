@@ -11,6 +11,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.SheetRowsChip;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.AssistantSession;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.OntologyAccess;
@@ -339,6 +340,27 @@ class SheetCardTest {
 
         assertTrue(found.containsKey("pizzas") && found.get("pizzas") >= 1, found.toString());
         assertFalse(found.containsKey("toppings"), found.toString());
+    }
+
+    /**
+     * E1 (I1): the chip the assistant read identifies its rows. A row put in above one since
+     * moves it down, and the card changes it there, not the row that took its number.
+     */
+    @Test
+    void aCardFollowsTheRowTheChipSentWhenARowGoesInAboveIt() {
+        session.addContext(SheetRowsChip.of(open, "pizzas", Arrays.asList(4),
+                Collections.<String>emptyList()));
+        Proposal card = card(block(MUSHROOM));
+        assertEquals(Proposal.Status.OFFERED, card.getStatus(), card.getProblem());
+        book.insertRow("pizzas", 3);
+        book.setCell("pizzas", 4, 4, "nothing called this");
+
+        session.accept(card);
+
+        assertEquals(Proposal.Status.ACCEPTED, now(card).getStatus(), now(card).getProblem());
+        assertEquals("mushroom", book.cell("pizzas", 5, 4), "odd pizza, the row it read");
+        assertEquals("nothing called this", book.cell("pizzas", 4, 4),
+                "the row put in above it");
     }
 
     private static String block(String body) {

@@ -175,6 +175,126 @@ class SheetEditingTest {
         assertFalse(book.isUnsaved());
     }
 
+    /** A sheet whose Definition column is text, so that no name in it is checked. */
+    private void dishes() throws Exception {
+        write("dishes.tsv", "ID\tLabel\tDefinition\n"
+                + "ID\tLABEL\tA IAO:0000115\n"
+                + "ex:plain\tplain\t\n"
+                + "ex:olive\tolive\t\n"
+                + "ex:garlic\tgarlic\t\n");
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+    }
+
+    /**
+     * E1 (I1): a row put in above the row the assistant read moves it down. The card changes the
+     * row it read, where it is now, never the row that took its number.
+     */
+    @Test
+    void aCardFollowsTheRowTheAssistantReadWhenARowGoesInAboveIt() throws Exception {
+        dishes();
+        Object olive = editing.rowToken("dishes", 4);
+        book.insertRow("dishes", 3);
+        book.setCell("dishes", 4, 2, "new one");
+
+        String made = editing.applyAll(Collections.singletonList(SheetChange.set("dishes", 4,
+                "Definition", "", "A pizza with olives.").readAs(olive)));
+
+        assertNull(made, made);
+        assertEquals("A pizza with olives.", book.cell("dishes", 5, 3),
+                "the olive row, row 5 now");
+        assertEquals("", book.cell("dishes", 4, 3), "the row put in above it is left alone");
+        assertTrue(editing.lastChange().contains("row 5"), editing.lastChange());
+    }
+
+    /** E1 (I1): a row deleted since, or a sheet read again from its file, is not guessed at. */
+    @Test
+    void aCardWhoseRowIsGoneIsRefused() throws Exception {
+        dishes();
+        Object olive = editing.rowToken("dishes", 4);
+        book.deleteRow("dishes", 4);
+
+        String deleted = editing.applyAll(Collections.singletonList(SheetChange.set("dishes", 4,
+                "Definition", "", "A pizza with olives.").readAs(olive)));
+        Object plain = editing.rowToken("dishes", 3);
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+        String readAgain = editing.applyAll(Collections.singletonList(SheetChange.set("dishes",
+                3, "Definition", "", "A pizza with nothing on it.").readAs(plain)));
+
+        assertNotNull(deleted, "refused");
+        assertTrue(deleted.contains("no longer"), deleted);
+        assertNotNull(readAgain, "refused");
+        assertTrue(readAgain.contains("no longer"), readAgain);
+        assertEquals("", book.cell("dishes", 3, 3));
+        assertEquals("", book.cell("dishes", 4, 3));
+    }
+
+    /**
+     * E1 (I2): the assistant read a cell as the chip showed it - on one line, without the spaces
+     * around it, a quoted cell as the card writes it - and the card's "was" is compared so.
+     */
+    @Test
+    void aCellIsComparedAsTheChipShowedIt() throws Exception {
+        dishes();
+        book.setCell("dishes", 3, 3, "  a plain pizza  ");
+        book.setCell("dishes", 4, 3, "\"olive\"");
+        book.setCell("dishes", 5, 3, "garlic\nand oil");
+
+        String made = editing.applyAll(Arrays.asList(
+                SheetChange.set("dishes", 3, "Definition", "a plain pizza",
+                        "A pizza with nothing on it."),
+                SheetChange.set("dishes", 4, "Definition", "olive", "A pizza with olives."),
+                SheetChange.set("dishes", 5, "Definition", "garlic and oil",
+                        "A pizza with garlic and oil.")));
+
+        assertNull(made, made);
+        assertEquals("A pizza with nothing on it.", book.cell("dishes", 3, 3));
+        assertEquals("A pizza with olives.", book.cell("dishes", 4, 3));
+        assertEquals("A pizza with garlic and oil.", book.cell("dishes", 5, 3));
+    }
+
+    /** E1 (I2): a cell longer than the chip showed was never read whole: a card leaves it. */
+    @Test
+    void aCellLongerThanTheChipShowedIsNotChanged() throws Exception {
+        dishes();
+        String full = String.join("", Collections.nCopies(60, "0123456789"));
+        book.setCell("dishes", 3, 3, full);
+
+        String asShown = editing.applyAll(Collections.singletonList(SheetChange.set("dishes", 3,
+                "Definition", full.substring(0, 497) + "...", "Short.")));
+        String whole = editing.applyAll(Collections.singletonList(SheetChange.set("dishes", 3,
+                "Definition", full, "Short.")));
+
+        assertNotNull(asShown, "refused");
+        assertTrue(asShown.contains("longer"), asShown);
+        assertNotNull(whole, "refused");
+        assertTrue(whole.contains("longer"), whole);
+        assertEquals(full, book.cell("dishes", 3, 3));
+    }
+
+    /** E1 (M6): two columns with one heading - the card cannot say which, so neither. */
+    @Test
+    void aHeadingTwoColumnsShareIsRefused() throws Exception {
+        write("kinds.tsv", "ID\tLabel\tParent\tParent\n"
+                + "ID\tLABEL\tSC %\tSC %\n"
+                + "ex:veggie\tveggie\t\t\n");
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+
+        String set = editing.applyAll(Collections.singletonList(SheetChange.set("kinds", 3,
+                "Parent", "", "ex:Pizza")));
+        String added = editing.applyAll(Collections.singletonList(SheetChange.addRow("kinds",
+                Collections.singletonMap("Parent", "ex:Pizza"))));
+
+        assertNotNull(set, "refused");
+        assertTrue(set.contains("Two columns"), set);
+        assertNotNull(added, "refused");
+        assertTrue(added.contains("Two columns"), added);
+        assertEquals("", book.cell("kinds", 3, 3));
+        assertEquals(3, book.get("kinds").getLastRow());
+    }
+
     private void refused(SheetChange change, String naming) {
         String why = change.apply(editing);
         assertNotNull(why, "refused: " + naming);
