@@ -25,7 +25,7 @@ import java.util.Set;
  *
  * <p>An identifier never comes from the assistant (S5): a cell in the ID column is refused, and an
  * added row is given its identifier as Generate IRIs... would give it one. A name the change
- * writes must name something the sheets or the ontology have, as the check reads the sheet.
+ * writes must name one thing the sheets or the ontology have, as the check reads the sheet.
  */
 final class SheetBookEditing implements SheetEditing {
 
@@ -305,8 +305,9 @@ final class SheetBookEditing implements SheetEditing {
     }
 
     /**
-     * A name the change writes that names nothing: the sheet checked as it would be after the
-     * change, on a copy, in the cells the change writes alone; null for none.
+     * A name the change writes that names nothing, or more than one thing (S7): the sheet checked
+     * as it would be after the change, on a copy, in the cells the change writes alone; null for
+     * none. A card never writes a cell the editor would mark so.
      */
     private String nameRefusal(SheetChange change) {
         SheetBook book = editor.book();
@@ -332,10 +333,14 @@ final class SheetBookEditing implements SheetEditing {
             columns.add(column);
         }
         for (SheetAudit.Finding finding : SheetAudit.of(sheet, copy, book.index())) {
-            if (finding.getKind() == SheetAudit.Kind.UNRESOLVED_REFERENCE
-                    && finding.getRow() == row && columns.contains(finding.getColumn())) {
+            boolean named = finding.getKind() == SheetAudit.Kind.UNRESOLVED_REFERENCE
+                    || finding.getKind() == SheetAudit.Kind.AMBIGUOUS_NAME;
+            if (named && finding.getRow() == row && columns.contains(finding.getColumn())) {
+                String cell = finding.getCell() == null ? "" : finding.getCell().trim();
+                String said = finding.getMessage().contains(cell) ? finding.getMessage()
+                        : "\"" + cell + "\": " + finding.getMessage();
                 return finding.getHeading() + " in " + (change.addsARow() ? "the new row"
-                        : "row " + row) + " of " + sheet + ": " + finding.getMessage();
+                        : "row " + row) + " of " + sheet + ": " + said;
             }
         }
         return null;

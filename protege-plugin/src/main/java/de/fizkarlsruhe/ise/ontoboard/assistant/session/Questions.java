@@ -83,6 +83,18 @@ public final class Questions {
     }
 
     /**
+     * "Ask the assistant for a fix" on a marked cell OntoBoard cannot fix itself (1.159.0, S7):
+     * set-cell cards for the findings of the rows a chip.
+     */
+    public static String cleanSheet() {
+        return cleanSheet(TaskLibrary.shipped());
+    }
+
+    public static String cleanSheet(TaskLibrary prompts) {
+        return prompts.ask("clean-sheet");
+    }
+
+    /**
      * "Suggest a definition": genus-differentia, the genus being the asserted parent, as a
      * proposal the person accepts.
      *

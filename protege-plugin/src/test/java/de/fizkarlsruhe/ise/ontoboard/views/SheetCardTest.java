@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.views;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.session.OntologyAccess;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SessionListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -288,6 +290,46 @@ class SheetCardTest {
 
         book.undo();
         assertEquals(4, book.get("pizzas").getLastRow(), "both rows: one Undo");
+    }
+
+    /**
+     * S7 (1.159.0, C5): a clean answer for a name two terms share - the cell set to the one term's
+     * identifier, its finding gone once accepted. A card that writes the shared name into another
+     * cell is refused: it would make the finding it should answer.
+     */
+    @Test
+    void aNameTwoTermsShareIsCleanedByTheOnesIdentifier() throws Exception {
+        write("toppings.tsv", "ID\tLabel\tKind\n"
+                + "ID\tLABEL\tTYPE\n"
+                + "ex:topping_001\ttomato\tex:Topping\n"
+                + "ex:topping_002\tmushroom\tex:Topping\n"
+                + "ex:topping_003\ttomato\tex:Topping\n");
+        book = SheetBook.open(folder).against(pizzeria, "the open ontology");
+        assertTrue(ambiguousAt(3), "the finding answered: " + book.audit("pizzas"));
+
+        List<Proposal> cards = answer(block("action: set-cell\nsheet: pizzas\nrow: 3\n"
+                + "heading: Toppings\nwas: tomato\nvalue: ex:topping_001\n"
+                + "reason: Two toppings are called tomato; this row means ex:topping_001.")
+                + block(MUSHROOM.replace("value: mushroom", "value: tomato")));
+        assertEquals(Proposal.Status.OFFERED, cards.get(0).getStatus(), cards.get(0).getProblem());
+        assertEquals(Proposal.Status.INVALID, cards.get(1).getStatus(),
+                "the shared name, written into row 4");
+        assertTrue(cards.get(1).getProblem().contains("tomato"), cards.get(1).getProblem());
+
+        session.accept(cards.get(0));
+        assertEquals(Proposal.Status.ACCEPTED, now(cards.get(0)).getStatus(),
+                now(cards.get(0)).getProblem());
+        assertEquals("ex:topping_001", book.cell("pizzas", 3, 4));
+        assertFalse(ambiguousAt(3), "answered: " + book.audit("pizzas"));
+    }
+
+    private boolean ambiguousAt(int row) {
+        for (SheetAudit.Finding finding : book.audit("pizzas")) {
+            if (finding.getKind() == SheetAudit.Kind.AMBIGUOUS_NAME && finding.getRow() == row) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String block(String body) {

@@ -64,7 +64,7 @@ public interface SheetEditing {
     /**
      * Whether a change could be made now, as {@link #applyAll} checks it (S5): the sheet, row and
      * heading there, the cell still holding what the assistant read, no identifier from the
-     * assistant, every name it writes one the sheets or the ontology have.
+     * assistant, every name it writes naming one thing the sheets or the ontology have.
      *
      * @return null when it could; otherwise why not, for the person to read
      */

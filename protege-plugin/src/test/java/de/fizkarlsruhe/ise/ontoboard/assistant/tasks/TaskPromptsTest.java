@@ -121,7 +121,7 @@ class TaskPromptsTest {
                         id + " uses {" + name + "}"));
             }
         }
-        assertEquals(13, TaskPrompts.ids().size(), "the thirteen tasks: " + TaskPrompts.ids());
+        assertEquals(14, TaskPrompts.ids().size(), "the fourteen tasks: " + TaskPrompts.ids());
         assertAll(checks);
     }
 
@@ -176,7 +176,7 @@ class TaskPromptsTest {
      */
     private static final java.util.Set<String> SINCE_1158 = new java.util.HashSet<String>(
             java.util.Arrays.asList("explain-questions", "suggest-reuse", "explain-findings",
-                    "fill-sheet"));
+                    "fill-sheet", "clean-sheet"));
 
     /**
      * A sheet's findings (1.159.0, S4) are asked about with their own prompt: what is wrong in
@@ -208,6 +208,26 @@ class TaskPromptsTest {
                 () -> assertTrue(asked != null && asked.contains("Never write an identifier"),
                         "no identifier"));
         assertEquals("Propose rows for a sheet", TaskPrompts.name("fill-sheet"));
+    }
+
+    /**
+     * Fixes for a sheet's findings (1.159.0, S7): those OntoBoard cannot make itself, as set-cell
+     * cards with what the cell holds now, each saying the finding it answers.
+     */
+    @Test
+    void theCleanTaskAnswersFindings() {
+        String asked = TaskPrompts.shipped("clean-sheet");
+        assertAll(
+                () -> assertTrue(asked != null && asked.contains("set-cell"),
+                        String.valueOf(asked)),
+                () -> assertTrue(asked != null && asked.contains("cannot fix by itself"),
+                        "the findings SheetFix leaves"),
+                () -> assertTrue(asked != null && asked.contains("\"was:\""), "the cell as it is"),
+                () -> assertTrue(asked != null && asked.contains("the finding it answers"),
+                        "each says which"),
+                () -> assertTrue(asked != null && asked.contains("never change a cell of the ID"),
+                        "no identifier"));
+        assertEquals("Propose fixes for a sheet's findings", TaskPrompts.name("clean-sheet"));
     }
 
     /**

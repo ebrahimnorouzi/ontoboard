@@ -1851,6 +1851,15 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                                     java.util.Collections.singletonList(sheetRow));
                         }
                     }));
+                    // S7 (1.159.0, C5): a fix asked for, where OntoBoard has none of its own.
+                    if (!finding.isFixable()) {
+                        menu.add(item("Ask the assistant for a fix", new ActionListener() {
+                            @Override
+                            public void actionPerformed(ActionEvent event) {
+                                askForAFix(asking, sheetName, sheetRow);
+                            }
+                        }));
+                    }
                 }
             }
             // S6 (1.159.0, C5): rows like this one - or like the rows chosen, when it is among
@@ -2067,6 +2076,18 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 ResultContext.knownKeys())), Questions.fillSheet(asking.prompts()));
         say("Asked the assistant for rows like " + (rows.size() == 1 ? "row " + sheetRow
                 : Counted.of(rows.size(), "row", "rows")) + " of " + sheet
+                + ": its cards come in its column.");
+    }
+
+    /**
+     * Asks the assistant for fixes for the findings of a row that OntoBoard cannot fix itself
+     * (S7): the row a chip, asked with the clean prompt.
+     */
+    private void askForAFix(ResultDialog.Asking asking, String sheet, int sheetRow) {
+        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet,
+                java.util.Collections.singletonList(sheetRow), ResultContext.knownKeys())),
+                Questions.cleanSheet(asking.prompts()));
+        say("Asked the assistant for a fix for row " + sheetRow + " of " + sheet
                 + ": its cards come in its column.");
     }
 
