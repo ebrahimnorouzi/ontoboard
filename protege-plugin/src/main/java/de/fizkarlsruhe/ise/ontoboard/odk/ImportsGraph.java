@@ -288,10 +288,33 @@ public final class ImportsGraph {
         return last.isEmpty() ? text : last;
     }
 
-    /** An ontology's IRI, or a stand-in for an anonymous one so it can still be a node. */
+    /**
+     * An ontology's IRI; for an anonymous one, where it was loaded from (1.159.0, N7) - PMDco's
+     * edit file is pmdco-edit, not a stand-in, and an anonymous module's own imports are drawn
+     * from the box its import made - else a stand-in, so it can still be a node.
+     */
     private static IRI iriOf(OWLOntology ontology) {
         com.google.common.base.Optional<IRI> iri = ontology.getOntologyID().getOntologyIRI();
-        return iri.isPresent() ? iri.get()
+        if (iri.isPresent()) {
+            return iri.get();
+        }
+        IRI document = documentOf(ontology);
+        return document != null ? document
                 : IRI.create("urn:ontoboard:anonymous:" + System.identityHashCode(ontology));
+    }
+
+    /**
+     * Where an ontology was loaded from; null for one made in memory, which OWL API names
+     * {@code owlapi:ontology<n>} itself - no place at all.
+     */
+    private static IRI documentOf(OWLOntology ontology) {
+        try {
+            OWLOntologyManager manager = ontology.getOWLOntologyManager();
+            IRI document = manager == null ? null : manager.getOntologyDocumentIRI(ontology);
+            return document == null || document.toString().startsWith("owlapi:") ? null
+                    : document;
+        } catch (RuntimeException notManaged) {
+            return null;
+        }
     }
 }
