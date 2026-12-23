@@ -258,6 +258,11 @@ public final class MakeRun {
      * set up.
      */
     public static String whyNotRunnable(File editFile, ProcessRunner.Runner runner) {
+        return whyNotRunnable(editFile, runner, isWindows());
+    }
+
+    /** {@link #whyNotRunnable(File, ProcessRunner.Runner)}, on Windows or not. */
+    static String whyNotRunnable(File editFile, ProcessRunner.Runner runner, boolean windows) {
         File directory = workingDirectory(editFile);
         if (directory == null || !directory.isDirectory()) {
             return "This ontology has not been saved, so there is no project directory to build "
@@ -276,8 +281,8 @@ public final class MakeRun {
         }
         return toolingAdvice(odkRunner(directory) != null,
                 ProcessRunner.isAvailable(runner, "docker", "--version"),
-                ProcessRunner.isAvailable(runner, "sh", "--version"),
-                isWindows());
+                ProcessRunner.isShellAvailable(runner),
+                windows);
     }
 
     /**
