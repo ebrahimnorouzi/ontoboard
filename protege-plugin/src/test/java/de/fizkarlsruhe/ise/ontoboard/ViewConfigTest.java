@@ -141,7 +141,7 @@ class ViewConfigTest {
      *
      * <p>So the sheet editor moved to its own workspace tab, which is the mechanism that gives
      * each of them the window. This pins the OntoBoard tab against somebody stacking it back
-     * in, and {@link #theSheetEditorHasItsOwnConfigAndHasTheWholeOfIt} pins the other side.
+     * in, and {@link #theSheetsTabHoldsTheEditorAndBesideItTheAssistant} pins the other side.
      */
     @Test
     void theCanvasHasTheMiddleColumnToItselfAndTheSheetEditorIsElsewhere() throws Exception {
@@ -171,16 +171,33 @@ class ViewConfigTest {
     }
 
     /**
-     * One view, the whole tab. Space is the only reason this tab exists, so anything else placed
-     * in it is taking back what it was made for.
+     * The sheet editor, and beside it the assistant's column (C5, 1.159.0): two columns, each a
+     * CNode of its own - one CNode with two of our views builds the first and drops the second -
+     * the editor the wider by far. Space is still the reason this tab exists: the column is the
+     * one view in it that may be closed for good (see {@code ShippedLayout.viewsRequiredBy}).
      */
     @Test
-    void theSheetEditorHasItsOwnConfigAndHasTheWholeOfIt() throws Exception {
-        List<String> ids = pluginIdsIn(sheetsLayoutRoot());
+    void theSheetsTabHoldsTheEditorAndBesideItTheAssistant() throws Exception {
+        Element split = onlyChild(sheetsLayoutRoot());
+        assertEquals("VSNode", split.getTagName(), "side by side, not stacked");
+        List<Element> columns = children(split);
+        assertEquals(2, columns.size(), "the editor, then the assistant: " + columns.size());
+        for (Element column : columns) {
+            assertEquals("CNode", column.getTagName(), "each view in a CNode of its own");
+        }
+        List<String> left = pluginIdsIn(columns.get(0));
+        assertEquals(1, left.size(), left.toString());
+        assertTrue(left.get(0).endsWith(".SheetEditorView"), left.get(0));
+        List<String> right = pluginIdsIn(columns.get(1));
+        assertEquals(1, right.size(), right.toString());
+        assertTrue(right.get(0).endsWith(ASSISTANT_SUFFIX), right.get(0));
 
-        assertEquals(1, ids.size(), "the sheets tab holds the sheet editor and nothing else: "
-                + ids);
-        assertTrue(ids.get(0).endsWith(".SheetEditorView"), ids.get(0));
+        String[] splits = split.getAttribute("splits").trim().split("\\s+");
+        assertEquals(2, splits.length, "one split fraction per column");
+        double editor = Double.parseDouble(splits[0]);
+        double assistant = Double.parseDouble(splits[1]);
+        assertTrue(editor >= 0.7, "the editor keeps most of the tab: " + editor);
+        assertEquals(1.0, editor + assistant, 0.001, "the fractions should cover the tab");
     }
 
     /**

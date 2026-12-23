@@ -2,9 +2,16 @@
 <!--
   Layout of the OntoBoard Sheets tab.
 
-  One view, the whole window. That is the point of the tab: the sheet editor spent five releases
-  under the canvas at 45% of a 72%-wide column, which on the twenty-six-sheet knowledge graph it
-  was built against showed three or four of twenty-six columns and wrapped its own toolbar.
+  The sheet editor, with most of the window. That is the point of the tab: the sheet editor spent
+  five releases under the canvas at 45% of a 72%-wide column, which on the twenty-six-sheet
+  knowledge graph it was built against showed three or four of twenty-six columns and wrapped its
+  own toolbar.
+
+  Beside it, the assistant's column (C5, 1.159.0), the same conversation as the OntoBoard tab's:
+  it fills and cleans rows and explains the sheets' findings, each change a card the editor
+  applies. Each view in a CNode of its own - one CNode with two of our views builds the first and
+  drops the second. It is the one view here that may be closed for good: ShippedLayout requires
+  the editor alone in this tab, so closing the column gives the width back and keeps it.
 
   THE ROOT MUST BE A SPLITTER, even for one view. A bare <CNode> here parses - the SAX handler
   ignores what it does not recognise - and then throws while the tab is being built. Protege
@@ -15,17 +22,21 @@
   viewconfig-explanationtab.xml in protege-editor-owl - is a VSNode with a single splits value
   and one CNode inside, which is exactly the shape below.
 
-  Deliberately no entity column beside it. A spreadsheet is wide - the identifier column alone
-  is 320px because the MatWerk identifiers are 46 characters - and the views that would go there
-  are one click away in the OntoBoard tab and in Protege's own Entities tab. Space is the whole
-  reason this tab exists; spending a fifth of it on a tree would be giving back what it was made
-  for.
+  Deliberately no entity column. A spreadsheet is wide - the identifier column alone is 320px
+  because the MatWerk identifiers are 46 characters - and the views that would go there are one
+  click away in the OntoBoard tab and in Protege's own Entities tab. Space is the whole reason
+  this tab exists; spending a fifth of it on a tree would be giving back what it was made for.
 -->
 <layout>
-    <VSNode splits="1.0">
+    <VSNode splits="0.72 0.28">
         <CNode>
             <Component label="Sheets">
                 <Property id="pluginId" value="${project.artifactId}.SheetEditorView"/>
+            </Component>
+        </CNode>
+        <CNode>
+            <Component label="Assistant">
+                <Property id="pluginId" value="${project.artifactId}.AssistantView"/>
             </Component>
         </CNode>
     </VSNode>

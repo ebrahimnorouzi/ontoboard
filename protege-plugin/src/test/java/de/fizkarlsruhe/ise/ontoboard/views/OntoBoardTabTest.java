@@ -128,8 +128,22 @@ class OntoBoardTabTest {
     void eachLayoutAsksForExactlyTheViewItPlaces() throws Exception {
         assertEquals(java.util.Arrays.asList("SchemaCanvasView", "AssistantView"),
                 ShippedLayout.viewsNamedIn(OntoBoardTab.CONFIG));
-        assertEquals(java.util.Collections.singletonList("SheetEditorView"),
+        assertEquals(java.util.Arrays.asList("SheetEditorView", "AssistantView"),
                 ShippedLayout.viewsNamedIn(SheetsTab.CONFIG));
+    }
+
+    /**
+     * The OntoBoard tab requires both its views: closing the assistant brings it back on the next
+     * launch, the maintainer's "always there". The Sheets tab requires its editor alone (C5,
+     * 1.159.0): its assistant column may be closed and stays closed - the width is what the tab
+     * is for.
+     */
+    @Test
+    void theSheetsTabRequiresItsEditorAlone() throws Exception {
+        assertEquals(java.util.Arrays.asList("SchemaCanvasView", "AssistantView"),
+                ShippedLayout.viewsRequiredBy(OntoBoardTab.CONFIG));
+        assertEquals(java.util.Collections.singletonList("SheetEditorView"),
+                ShippedLayout.viewsRequiredBy(SheetsTab.CONFIG));
     }
 
     /** A config that is not there asks for nothing rather than throwing on startup. */

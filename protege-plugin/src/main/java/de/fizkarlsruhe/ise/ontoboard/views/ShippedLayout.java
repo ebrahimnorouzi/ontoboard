@@ -112,7 +112,7 @@ public final class ShippedLayout {
     static boolean everyViewTheLayoutAsksForIsPresent(java.awt.Container tab,
             String configResource) {
         try {
-            int wanted = ourViewsNamedIn(configResource).size();
+            int wanted = viewsRequiredBy(configResource).size();
             return wanted == 0 || ourViewsIn(tab) >= wanted;
         } catch (Exception | LinkageError cannotTell) {
             return true;
@@ -129,6 +129,28 @@ public final class ShippedLayout {
      */
     public static List<String> viewsNamedIn(String configResource) throws Exception {
         return ourViewsNamedIn(configResource);
+    }
+
+    /**
+     * The views of ours a layout places that the person may close for good, by layout: the
+     * Sheets tab's assistant column (C5, 1.159.0). The width is what that tab is for, so closing
+     * the column gives it back and keeps it; the OntoBoard tab's column is "always there".
+     */
+    private static final java.util.Map<String, List<String>> MAY_BE_CLOSED =
+            java.util.Collections.singletonMap("/viewconfig-sheetstab.xml",
+                    java.util.Collections.singletonList("AssistantView"));
+
+    /**
+     * The views of ours a layout requires: those it places, but for any it lets the person close
+     * for good. A tab missing one of these takes its shipped layout again on the next launch.
+     */
+    public static List<String> viewsRequiredBy(String configResource) throws Exception {
+        List<String> required = new ArrayList<String>(ourViewsNamedIn(configResource));
+        List<String> optional = MAY_BE_CLOSED.get(configResource);
+        if (optional != null) {
+            required.removeAll(optional);
+        }
+        return required;
     }
 
     static List<String> ourViewsNamedIn(String configResource) throws Exception {
