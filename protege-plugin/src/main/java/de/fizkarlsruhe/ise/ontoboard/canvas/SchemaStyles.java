@@ -207,6 +207,13 @@ public final class SchemaStyles {
     /** Cards (1.159.0): a line label's chip with round ends, painted by the board's canvas. */
     public static final String ROUND_CHIP = "obRoundChip";
 
+    /**
+     * The selection's blue (1.159.0, the look phase), in both styles: a selected box's outline, a
+     * selected line, the handles' ring and the rubber band. Not the blue of a class's outline
+     * ({@code #2D6FBF}), so a selected class is told from the others; 4.83:1 on the canvas.
+     */
+    public static final String SELECTION = "#3D5AFE";
+
     private static final String FONT = resolveFont();
     private static final String INK = "#1A1D21";
     private static final String EDGE_INK = "#4A5560";
@@ -310,6 +317,7 @@ public final class SchemaStyles {
         // One global corner radius for every orthogonal bend. Read only by the two canvases and by
         // mxConstants itself - never by a vertex shape, which rounds via STYLE_ARCSIZE.
         mxConstants.LINE_ARCSIZE = 20;
+        installSelection();
 
         mxStylesheet sheet = graph.getStylesheet();
 
@@ -493,6 +501,33 @@ public final class SchemaStyles {
         if (BoardLook.cards(look)) {
             paintAsCards(sheet, look);
         }
+    }
+
+    /**
+     * The selection (1.159.0, the look phase): a solid blue outline round a selected box, a
+     * selected line drawn over in blue, white handles ringed in blue and a faint blue rubber band.
+     * The same in both styles: they are interaction rather than drawing, and JGraphX keeps them in
+     * shared statics (see {@link #install}). JGraphX's own were a dashed green outline, 1.37:1 on
+     * white, green handles ringed in black and a band whose edge is 2.94:1.
+     *
+     * <p>A handle that moves a line's label stays yellow, now ringed in blue: it moves the label,
+     * not the line. One for an end that cannot move stays red. {@code mxRubberband} copies its two
+     * colours when it is made, which the board does after it has installed its styles.
+     */
+    private static void installSelection() {
+        Color selection = Color.decode(SELECTION);
+        com.mxgraph.swing.util.mxSwingConstants.VERTEX_SELECTION_COLOR = selection;
+        com.mxgraph.swing.util.mxSwingConstants.EDGE_SELECTION_COLOR = selection;
+        com.mxgraph.swing.util.mxSwingConstants.VERTEX_SELECTION_STROKE =
+                new java.awt.BasicStroke(2f);
+        com.mxgraph.swing.util.mxSwingConstants.EDGE_SELECTION_STROKE = new java.awt.BasicStroke(2f,
+                java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND);
+        com.mxgraph.swing.util.mxSwingConstants.HANDLE_FILLCOLOR = Color.WHITE;
+        com.mxgraph.swing.util.mxSwingConstants.CONNECT_HANDLE_FILLCOLOR = Color.WHITE;
+        com.mxgraph.swing.util.mxSwingConstants.HANDLE_BORDERCOLOR = selection;
+        com.mxgraph.swing.util.mxSwingConstants.RUBBERBAND_BORDERCOLOR = selection;
+        com.mxgraph.swing.util.mxSwingConstants.RUBBERBAND_FILLCOLOR = new Color(selection.getRed(),
+                selection.getGreen(), selection.getBlue(), 0x1F);
     }
 
     /** The hairline round a line's label in Cards: lighter than Classic's {@code #C9D2DC}. */

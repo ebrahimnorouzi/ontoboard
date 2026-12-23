@@ -5,11 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mxgraph.model.mxGraphModel;
+import com.mxgraph.swing.handler.mxCellHandler;
+import com.mxgraph.swing.handler.mxRubberband;
 import com.mxgraph.util.mxCellRenderer;
+import com.mxgraph.util.mxConstants;
 import com.mxgraph.util.mxEvent;
 import com.mxgraph.util.mxRectangle;
 import com.mxgraph.view.mxStylesheet;
 import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -18,6 +24,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * The board's own canvas (1.159.0, the look phase), in pixels: a box on Cards lifts off the board
@@ -226,5 +233,96 @@ class BoardCanvasTest {
     void theBoardIsPaintedByItsCanvas() {
         assertTrue(new CollaborativeGraphComponent(new SchemaGraph()).getCanvas()
                 instanceof BoardCanvas);
+    }
+
+    /** Two classes side by side in {@code style}, joined by a property line with a label. */
+    private static SchemaGraph joined(String style) {
+        SchemaGraph graph = new SchemaGraph();
+        graph.useLook(BoardLook.defaults().with(BoardLook.STYLE, style));
+        Object parent = graph.getDefaultParent();
+        Object a = graph.insertVertex(parent, "http://example.org/a", "a", 20, 160, 100, 40,
+                SchemaStyles.CLASS);
+        Object b = graph.insertVertex(parent, "http://example.org/b", "b", 280, 160, 100, 40,
+                SchemaStyles.CLASS);
+        graph.insertEdge(parent, "http://example.org/p", "has part", a, b,
+                SchemaStyles.OBJECT_PROPERTY);
+        return graph;
+    }
+
+    /** Where the board draws the chip of the line {@link #joined} draws: its label's bounds. */
+    private static Rectangle chipOf(SchemaGraph graph) {
+        Object line = ((mxGraphModel) graph.getModel()).getCell("http://example.org/p");
+        return graph.getView().getState(line).getLabelBounds().getRectangle();
+    }
+
+    /**
+     * On Cards a line's label sits on a rounded chip: the corner of its bounds is the canvas,
+     * where Classic's square chip covers it. The middle of the chip's top edge is drawn in both,
+     * so the corner looked at is the chip's.
+     */
+    @Test
+    void aLineLabelSitsOnARoundChip() {
+        SchemaGraph cards = joined("cards");
+        SchemaGraph classic = joined("classic");
+        BufferedImage round = drawn(cards);
+        BufferedImage square = drawn(classic);
+        Rectangle chip = chipOf(cards);
+        assertAll(
+                () -> assertEquals(chip, chipOf(classic), "one chip, in the same place in both"),
+                () -> assertTrue(chip.height > 0 && chip.width > chip.height,
+                        "a label's chip: " + chip),
+                () -> assertTrue((round.getRGB(chip.x + chip.width / 2, chip.y) & 0xFFFFFF)
+                        != CANVAS, "the chip's top edge is drawn on Cards"),
+                () -> assertEquals(hex(CANVAS), hex(round.getRGB(chip.x, chip.y)),
+                        "Cards: the chip's corner is the canvas"),
+                () -> assertTrue((square.getRGB(chip.x, chip.y) & 0xFFFFFF) != CANVAS,
+                        "Classic: the square chip covers its corner"));
+    }
+
+    /**
+     * A selected box has a solid blue outline and white handles ringed in blue, in both styles,
+     * and the rubber band is that blue, faint. JGraphX's: a dashed green outline, green handles
+     * ringed in black, a light blue band.
+     */
+    @Test
+    void theSelectionIsSolidBlue() {
+        String blue = hex(Color.decode(SchemaStyles.SELECTION).getRGB());
+        int half = mxConstants.HANDLE_SIZE / 2;
+        List<Executable> checks = new ArrayList<Executable>();
+        for (String style : new String[] {"cards", "classic"}) {
+            SchemaGraph graph = board(style, SchemaStyles.CLASS, 160, 60);
+            Object box = graph.getModel().getChildAt(graph.getDefaultParent(), 0);
+            CollaborativeGraphComponent board = new CollaborativeGraphComponent(graph);
+            graph.setSelectionCell(box);
+            board.getSelectionCellsHandler().refresh();
+            mxCellHandler handler = board.getSelectionCellsHandler().getHandler(box);
+            BufferedImage image = new BufferedImage(400, 400, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = image.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, 400, 400);
+            handler.paint(g);
+            g.dispose();
+            Rectangle at = graph.getView().getState(box).getRectangle();
+            // The top edge from the corner's handle to the middle's: every pixel the outline's.
+            Set<String> edge = new LinkedHashSet<String>();
+            for (int x = at.x + half + 2; x <= at.x + at.width / 2 - half - 2; x++) {
+                edge.add(hex(image.getRGB(x, at.y)));
+            }
+            mxRubberband band = new mxRubberband(board);
+            checks.add(() -> assertEquals("[" + blue + "]", edge.toString(),
+                    style + ": the outline is solid blue"));
+            checks.add(() -> assertEquals("FFFFFF", hex(image.getRGB(at.x, at.y)),
+                    style + ": a handle is white"));
+            checks.add(() -> assertEquals(blue, hex(image.getRGB(at.x - half, at.y - half)),
+                    style + ": ringed in blue"));
+            checks.add(() -> assertEquals(blue, hex(band.getBorderColor().getRGB()),
+                    style + ": the rubber band's edge"));
+            checks.add(() -> assertEquals(blue, hex(band.getFillColor().getRGB()),
+                    style + ": and its fill"));
+            checks.add(() -> assertTrue(band.getFillColor().getAlpha() > 0
+                    && band.getFillColor().getAlpha() <= 0x33,
+                    style + ": faint: " + band.getFillColor().getAlpha()));
+        }
+        assertAll(checks);
     }
 }

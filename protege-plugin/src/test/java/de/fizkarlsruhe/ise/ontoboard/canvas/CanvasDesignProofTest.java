@@ -1,20 +1,26 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mxgraph.swing.util.mxSwingConstants;
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasEdge;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
 import de.fizkarlsruhe.ise.ontoboard.model.NodeKind;
 import de.fizkarlsruhe.ise.ontoboard.model.Projection;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * Renders the canvas to a PNG so its appearance can be looked at.
@@ -65,9 +71,10 @@ class CanvasDesignProofTest {
      * Prot&eacute;g&eacute;.
      */
     private static void render(SchemaGraph graph, File target, double scale) throws Exception {
+        // Through the board's own canvas (1.159.0), which paints Cards' shadows and chips.
         BufferedImage image = com.mxgraph.util.mxCellRenderer.createBufferedImage(
                 graph, null, scale, java.awt.Color.decode(SchemaStyles.CANVAS_BACKGROUND),
-                true, null);
+                true, null, new BoardCanvas());
         assertTrue(image != null, "nothing rendered - the graph has no bounds");
         ImageIO.write(image, "PNG", target);
     }
@@ -352,6 +359,32 @@ class CanvasDesignProofTest {
         assertTrue(png.isFile() && png.length() > 2048, png.getAbsolutePath()
                 + " (" + png.length() + " bytes)");
         assertTrue(distinctColours(ImageIO.read(png)) > 4, "the empty state rendered blank");
+    }
+
+    /**
+     * The selection is seen on the canvas and on a white box (1.159.0, the look phase): a selected
+     * box's outline, a selected line, the handles' ring and the rubber band's edge pass WCAG's 3:1
+     * for graphics against both. JGraphX's green is 1.37:1 on white, its band's edge 2.94:1.
+     */
+    @Test
+    void theSelectionPassesThreeToOne() {
+        new SchemaGraph(); // installs the board's styles, and the selection's colours with them
+        Color canvas = Color.decode(SchemaStyles.CANVAS_BACKGROUND);
+        Map<String, Color> seen = new LinkedHashMap<String, Color>();
+        seen.put("a selected box's outline", mxSwingConstants.VERTEX_SELECTION_COLOR);
+        seen.put("a selected line", mxSwingConstants.EDGE_SELECTION_COLOR);
+        seen.put("a handle's ring", mxSwingConstants.HANDLE_BORDERCOLOR);
+        seen.put("the rubber band's edge", mxSwingConstants.RUBBERBAND_BORDERCOLOR);
+        List<Executable> checks = new ArrayList<Executable>();
+        for (Map.Entry<String, Color> drawn : seen.entrySet()) {
+            double onCanvas = Wcag.contrast(drawn.getValue(), canvas);
+            double onWhite = Wcag.contrast(drawn.getValue(), Color.WHITE);
+            checks.add(() -> assertTrue(onCanvas >= 3, drawn.getKey() + " on the canvas: "
+                    + String.format(java.util.Locale.ROOT, "%.2f", onCanvas)));
+            checks.add(() -> assertTrue(onWhite >= 3, drawn.getKey() + " on white: "
+                    + String.format(java.util.Locale.ROOT, "%.2f", onWhite)));
+        }
+        assertAll(checks);
     }
 }
 

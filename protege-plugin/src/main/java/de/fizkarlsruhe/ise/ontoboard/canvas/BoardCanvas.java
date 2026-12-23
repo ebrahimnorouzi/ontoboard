@@ -53,11 +53,65 @@ public final class BoardCanvas extends mxInteractiveCanvas {
     /** The shadow's colour: the ink of JGraphX's own shadow on the board, a deep slate. */
     private static final Color SHADE = new Color(0x0F, 0x17, 0x2A);
 
+    /**
+     * A rounded chip's corner at 100%, the boxes' own: a label of one line, lower than twice this,
+     * gets round ends.
+     */
+    static final double CHIP_CORNER = 10;
+
+    /** The style of the label being drawn, for {@link #paintRectangle}, which is not given it. */
+    private Map<String, Object> labelStyle;
+
     public BoardCanvas() {
     }
 
     public BoardCanvas(ImageObserver observer) {
         super(observer);
+    }
+
+    /**
+     * Notes the label's style while JGraphX draws it: its chip is painted by
+     * {@link #paintRectangle}, which is given the chip's bounds and colours only.
+     */
+    @Override
+    public Object drawLabel(String text, mxCellState state, boolean html) {
+        Map<String, Object> outer = labelStyle;
+        labelStyle = state.getStyle();
+        try {
+            return super.drawLabel(text, state, html);
+        } finally {
+            labelStyle = outer;
+        }
+    }
+
+    /**
+     * A label's chip: rounded where the label's style asks ({@link SchemaStyles#ROUND_CHIP}, the
+     * style Cards), with round ends for a label of one line and the boxes' corner for a taller one;
+     * square, as JGraphX paints it, otherwise.
+     */
+    @Override
+    public void paintRectangle(Rectangle bounds, Color background, Color border) {
+        if (g == null || labelStyle == null
+                || !mxUtils.isTrue(labelStyle, SchemaStyles.ROUND_CHIP, false)) {
+            super.paintRectangle(bounds, background, border);
+            return;
+        }
+        double arc = Math.min(bounds.height, 2 * CHIP_CORNER * scale);
+        Shape chip = new RoundRectangle2D.Double(bounds.x, bounds.y, bounds.width, bounds.height,
+                arc, arc);
+        Object smooth = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        if (background != null) {
+            g.setColor(background);
+            g.fill(chip);
+        }
+        if (border != null) {
+            g.setColor(border);
+            g.draw(chip);
+        }
+        if (smooth != null) {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, smooth);
+        }
     }
 
     /**
