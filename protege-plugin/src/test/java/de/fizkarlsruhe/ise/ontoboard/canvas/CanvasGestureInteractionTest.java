@@ -268,7 +268,9 @@ class CanvasGestureInteractionTest {
     /**
      * Task 19: an answer of the assistant puts a bar above the board and may scroll it. Either
      * moves the board under a drag, which then ends somewhere else: they wait for the release, and
-     * run in the order they came.
+     * run in the order they came. While the button is down the test looks as the timer does,
+     * itself, rather than sleep 700 ms and hope the timer had looked meanwhile (1.159.0, Task 2's
+     * sweep).
      */
     @Test
     void whatWouldMoveTheBoardWaitsForTheRelease() throws Exception {
@@ -282,8 +284,8 @@ class CanvasGestureInteractionTest {
             send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
             component.whenFree(() -> ran.add("the bar"));
             component.whenFree(() -> ran.add("into view"));
+            component.runWhatWaited();
         });
-        Thread.sleep(700);
         assertEquals(Collections.<String>emptyList(), ran, "a button is down");
 
         SwingUtilities.invokeAndWait(() -> send(MouseEvent.MOUSE_RELEASED, on.x, on.y, 0));

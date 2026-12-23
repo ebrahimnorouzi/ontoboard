@@ -69,6 +69,13 @@ final class OdkCurl implements RecipeShell.Tool {
     /** Before a server is asked again: curl waits a second, and twice as long each time. */
     static long firstPauseMillis = 1000;
 
+    /**
+     * For a test: run as the wait before a server is asked again begins, so a test can stop the
+     * run once the wait is under way rather than at a guessed moment (1.159.0, Task 2's sweep).
+     * Null otherwise.
+     */
+    static volatile Runnable whenWaiting;
+
     /** Where curl reads its proxy from: the environment. Another one in tests. */
     static Function<String, String> environment = new Function<String, String>() {
         @Override
@@ -238,6 +245,10 @@ final class OdkCurl implements RecipeShell.Tool {
 
     /** Waits before a server is asked again; false when the run was stopped meanwhile. */
     private boolean waited(long millis) {
+        Runnable hook = whenWaiting;
+        if (hook != null) {
+            hook.run();
+        }
         long until = System.currentTimeMillis() + millis;
         try {
             while (!isStopped()) {

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -146,16 +147,24 @@ class OllamaClientTest {
         assertEquals(ModelCallException.Kind.UNAUTHORIZED, failure.getKind());
     }
 
-    /** Review focus 1: a model that stalls mid-answer must let go when Stop is pressed. */
+    /**
+     * Review focus 1: a model that stalls mid-answer must let go when Stop is pressed. Stop is
+     * pressed once the half answer has reached the listener, not after a guessed half second: a
+     * call that had not heard it by then was stopped before the stall (1.159.0, Task 2's sweep).
+     */
     @Test
     void stopDuringAStalledStreamReturnsWithinThreeSeconds() throws Exception {
         server.stall("/api/chat", NDJSON, line("Half an answer"));
         OllamaClient client = new OllamaClient(connection, "");
         List<String> heard = Collections.synchronizedList(new ArrayList<String>());
+        CountDownLatch halfHeard = new CountDownLatch(1);
         ExecutorService running = Executors.newSingleThreadExecutor();
         try {
-            Future<Reply> answering = running.submit(() -> client.chat(request(), heard::add));
-            Thread.sleep(500);
+            Future<Reply> answering = running.submit(() -> client.chat(request(), delta -> {
+                heard.add(delta);
+                halfHeard.countDown();
+            }));
+            assertTrue(halfHeard.await(10, TimeUnit.SECONDS), "the half answer never came");
             long stopped = System.nanoTime();
 
             client.stop();

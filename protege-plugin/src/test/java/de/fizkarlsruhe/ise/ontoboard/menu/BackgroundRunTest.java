@@ -195,13 +195,17 @@ class BackgroundRunTest {
     /**
      * A run kept behind can be stopped: the window that held Stop is gone, and Build and Release
      * wait until the run ends - a run that hung held them until Protege was closed (the 1.155.0
-     * review's I5). Stopped, it is given as stopped, and is not running behind any more.
+     * review's I5). Stopped, it is given as stopped, and is not running behind any more. What
+     * the run makes after the stop is looked at once its done() has run to its end, not as soon
+     * as the work saw the stop - done() comes after that, and was not looked at (1.159.0, Task
+     * 2's sweep).
      */
     @Test
     void aRunKeptBehindCanBeStopped() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Swing needs a display");
         final CountDownLatch go = new CountDownLatch(1);
         final CountDownLatch finished = new CountDownLatch(1);
+        final CountDownLatch ended = new CountDownLatch(1);
         final java.util.concurrent.atomic.AtomicReference<OperationResult> given =
                 new java.util.concurrent.atomic.AtomicReference<OperationResult>();
         final java.util.concurrent.atomic.AtomicBoolean sawItStopped =
@@ -233,15 +237,21 @@ class BackgroundRunTest {
             assertTrue(given.get().getSummary().startsWith("Stopped after"),
                     given.get().getSummary());
             assertFalse(BackgroundRun.runningBehind().contains("Build"));
+            BackgroundRun.beforeDone = what -> {
+                if ("Build".equals(what)) {
+                    ended.countDown();
+                }
+            };
             go.countDown();
-            for (int tries = 0; tries < 100 && !sawItStopped.get(); tries++) {
-                Thread.sleep(20);
-            }
+            assertTrue(ended.await(10, TimeUnit.SECONDS), "the run did not end");
+            // done() runs on the event thread: once this has run there, done() has run through.
+            SwingUtilities.invokeAndWait(() -> { });
             assertTrue(sawItStopped.get(), "the work was not told it was stopped");
             assertTrue(told.isEmpty(), "a stopped run is not announced as done: " + told);
             assertFalse(BackgroundRun.stopBehind("Build"), "stopped twice");
         } finally {
             BackgroundRun.whenDoneBehind = done;
+            BackgroundRun.beforeDone = null;
             go.countDown();
         }
     }

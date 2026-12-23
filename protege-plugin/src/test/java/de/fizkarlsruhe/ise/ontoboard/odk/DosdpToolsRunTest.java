@@ -166,21 +166,36 @@ class DosdpToolsRunTest {
         assertEquals(3, status, said.toString());
     }
 
+    /**
+     * A stop ends the program: its process has ended once the line has returned - asked of the
+     * process, where a file that did not grow for 600 ms could also be a program that was not
+     * given the processor meanwhile (1.159.0, Task 2's sweep).
+     */
     @Test
     void stoppingEndsTheChildProcess() throws Exception {
         File folder = makeFolder();
         final File alive = new File(folder, "alive");
         List<String> said = new ArrayList<String>();
+        DosdpToolsRun dosdp = tool(installed(), alive::exists);
+        java.util.concurrent.atomic.AtomicReference<Process> child =
+                new java.util.concurrent.atomic.AtomicReference<Process>();
+        dosdp.whenStarted = child::set;
         long started = System.nanoTime();
+        try {
+            int status = RecipeShell.parse("dosdp-tools query --keep-going")
+                    .run(tools(dosdp), folder, said);
 
-        int status = RecipeShell.parse("dosdp-tools query --keep-going")
-                .run(tools(tool(installed(), alive::exists)), folder, said);
-
-        assertEquals(130, status, said.toString());
-        assertTrue(System.nanoTime() - started < 30_000_000_000L, "the stop was not waited on");
-        long length = alive.length();
-        Thread.sleep(600);
-        assertEquals(length, alive.length(), "the program still runs after the stop");
+            assertEquals(130, status, said.toString());
+            assertTrue(System.nanoTime() - started < 30_000_000_000L,
+                    "the stop was not waited on");
+            assertNotNull(child.get(), "the program was not started");
+            assertTrue(child.get().waitFor(10, java.util.concurrent.TimeUnit.SECONDS),
+                    "the program still runs after the stop");
+        } finally {
+            if (child.get() != null) {
+                child.get().destroyForcibly();
+            }
+        }
     }
 
     /** No subcommand of 0.19.3 runs on Java 8: its Jena is compiled for 11 (measured). */

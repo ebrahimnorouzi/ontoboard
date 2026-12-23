@@ -418,15 +418,18 @@ class TermMinterTest {
     /**
      * The wait the person sees: a dialog, up while the reading lasts and gone after it, every
      * word of it shown - plain labels, one a line as in BackgroundRun's window, each at least as
-     * wide as its text.
+     * wide as its text. The reading lasts until the dialog has been looked at, not a second and a
+     * half: a busy event thread, or a watcher that came late, missed a dialog that was up for
+     * little more than a second (1.159.0, Task 2's sweep).
      */
     @Test
     void theWaitIsADialogThePersonCanSee() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
                 "Swing needs a display");
+        java.util.concurrent.CountDownLatch looked = new java.util.concurrent.CountDownLatch(1);
         Thread reading = new Thread(() -> {
             try {
-                Thread.sleep(1500);
+                looked.await(20, java.util.concurrent.TimeUnit.SECONDS);
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             }
@@ -436,26 +439,32 @@ class TermMinterTest {
         javax.swing.JDialog[] seen = new javax.swing.JDialog[1];
         java.util.List<String> cut = new java.util.ArrayList<String>();
         Thread watching = new Thread(() -> {
-            for (int look = 0; look < 30 && seen[0] == null; look++) {
-                for (java.awt.Window window : java.awt.Window.getWindows()) {
-                    if (window instanceof javax.swing.JDialog && window.isShowing()
-                            && ((javax.swing.JDialog) window).getTitle().contains("releases")) {
-                        seen[0] = (javax.swing.JDialog) window;
+            try {
+                for (int look = 0; look < 200 && seen[0] == null; look++) {
+                    for (java.awt.Window window : java.awt.Window.getWindows()) {
+                        if (window instanceof javax.swing.JDialog && window.isShowing()
+                                && ((javax.swing.JDialog) window).getTitle()
+                                        .contains("releases")) {
+                            seen[0] = (javax.swing.JDialog) window;
+                        }
+                    }
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException stopped) {
+                        return;
                     }
                 }
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException stopped) {
-                    return;
+                if (seen[0] != null) {
+                    try {
+                        javax.swing.SwingUtilities.invokeAndWait(
+                                () -> cut.addAll(labelsCutShort(seen[0].getContentPane())));
+                    } catch (Exception failed) {
+                        cut.add("could not look: " + failed);
+                    }
                 }
-            }
-            if (seen[0] != null) {
-                try {
-                    javax.swing.SwingUtilities.invokeAndWait(
-                            () -> cut.addAll(labelsCutShort(seen[0].getContentPane())));
-                } catch (Exception failed) {
-                    cut.add("could not look: " + failed);
-                }
+            } finally {
+                // Looked at, or given up on: the reading ends, and the dialog with it.
+                looked.countDown();
             }
         });
         watching.start();

@@ -99,6 +99,14 @@ public final class BackgroundRun {
      */
     static Consumer<String> whenAskingBehind = BackgroundRun::tellTheDesktop;
 
+    /**
+     * For a test: told the run's name on the event thread as its worker's {@code done()} starts,
+     * before it looks at whether the result was given already. Waited for, it shows done() ran,
+     * where a test that looked before it did checked nothing (1.159.0, Task 2's sweep). Null
+     * otherwise.
+     */
+    static volatile Consumer<String> beforeDone;
+
     /** On the worker thread: the run's name, and whether it has been kept behind. */
     private static final ThreadLocal<String> NAME = new ThreadLocal<String>();
     private static final ThreadLocal<AtomicBoolean> KEPT_BEHIND = new ThreadLocal<AtomicBoolean>();
@@ -228,6 +236,10 @@ public final class BackgroundRun {
 
             @Override
             protected void done() {
+                Consumer<String> starting = beforeDone;
+                if (starting != null) {
+                    starting.accept(what);
+                }
                 dialog.dispose();
                 if (!delivered.compareAndSet(false, true)) {
                     // The user already stopped waiting and has their answer. Whatever this

@@ -92,7 +92,12 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
         }
     }
 
-    private void runWhatWaited() {
+    /**
+     * For a test: package-private, so that a test can look while a button is down rather than
+     * sleep and hope the timer looked meanwhile (1.159.0, Task 2's sweep). Runs what waited,
+     * unless somebody has the board in hand; the timer calls it every 150 ms.
+     */
+    void runWhatWaited() {
         if (looking == null || isInUse()) {
             return;
         }

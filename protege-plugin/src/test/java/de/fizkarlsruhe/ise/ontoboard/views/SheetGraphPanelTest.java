@@ -229,6 +229,11 @@ class SheetGraphPanelTest {
         });
     }
 
+    /**
+     * A build that finishes after a newer one was asked for is dropped. Looked at once the drop
+     * has happened, not 300 ms after the older build returned: its result could reach the event
+     * thread later than that, and the drop then went untested (1.159.0, Task 2's sweep).
+     */
     @Test
     void aNewerRequestDropsAnOlderResult() throws Exception {
         Map<String, List<List<String>>> older = sheets();
@@ -237,7 +242,7 @@ class SheetGraphPanelTest {
         SheetGraph olderGraph = built(older);
         SheetGraph newerGraph = built(sheets());
         CountDownLatch release = new CountDownLatch(1);
-        CountDownLatch olderReturned = new CountDownLatch(1);
+        CountDownLatch dropped = new CountDownLatch(1);
         AtomicInteger asked = new AtomicInteger();
         SheetGraphPanel panel = shown(() -> {
             if (asked.incrementAndGet() == 1) {
@@ -246,20 +251,19 @@ class SheetGraphPanelTest {
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
                 }
-                olderReturned.countDown();
                 return olderGraph;
             }
             return newerGraph;
         }, new ArrayList<SheetGraph.SheetRow>());
 
         onTheEventThread(() -> {
+            panel.whenDropped(dropped::countDown);
             panel.redraw();
             return null;
         });
         drawn(panel);
         release.countDown();
-        assertTrue(olderReturned.await(60, TimeUnit.SECONDS));
-        Thread.sleep(300);
+        assertTrue(dropped.await(60, TimeUnit.SECONDS), "the older result was not dropped");
 
         onTheEventThread(() -> {
             assertNull(panel.graph().getCellForId(EX + "stale"),

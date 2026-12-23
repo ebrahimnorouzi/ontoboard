@@ -84,6 +84,7 @@ public final class SheetGraphPanel extends JPanel {
     private int generation;
     private boolean choosing;
     private transient Runnable whenDrawn;
+    private transient Runnable whenDropped;
 
     /**
      * @param build the scratch build of the sheets as the editor holds them; run off the event
@@ -167,6 +168,9 @@ public final class SheetGraphPanel extends JPanel {
             protected void done() {
                 if (mine != generation) {
                     // A newer request was made while this one built: its result is dropped.
+                    if (whenDropped != null) {
+                        whenDropped.run();
+                    }
                     return;
                 }
                 SheetGraph built;
@@ -389,6 +393,15 @@ public final class SheetGraphPanel extends JPanel {
     /** Runs after each drawing. */
     void whenDrawn(Runnable then) {
         whenDrawn = then;
+    }
+
+    /**
+     * For a test: runs when a build's result is dropped because a newer one was asked for while
+     * it built. Waited for, it shows the drop happened, where a sleep could end before the older
+     * build's result came back (1.159.0, Task 2's sweep).
+     */
+    void whenDropped(Runnable then) {
+        whenDropped = then;
     }
 
     SchemaGraph graph() {
