@@ -578,6 +578,32 @@ class OdkUpdateFormTest {
         assertTrue(log.contains("Close the project and open it again"), log);
     }
 
+    /**
+     * N5 (1.159.0): turning DOSDP patterns on adds an import of the patterns' definitions, and
+     * ODK's placeholder for them calls itself by another IRI, in ODK's own spelling - so Protégé's
+     * reload cannot find what the edit file imports. That is said, with both IRIs. The placeholder
+     * holds no axiom, and the update called it empty, which is not why.
+     */
+    @Test
+    void turningDosdpOnSaysTheImportsIrisNotEmpty() throws IOException {
+        UpdateCases.write(UpdateCases.before("egg-changed"), root);
+        Files.write(new File(root, "src/ontology/eggboil-odk.yaml").toPath(),
+                "use_dosdps: TRUE\n".getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+        String imported = "https://example.org/eggboil/eggboil/patterns/definitions.owl";
+        Open open = new Open(false, "Could not load imported ontology: <" + imported + ">");
+
+        OperationResult result = OdkUpdateForm.run("Update project files", root, true, itself(),
+                noContainer(), open);
+
+        String log = String.join("\n", result.getLog());
+        assertTrue(log.contains("src/patterns/definitions.owl calls itself"
+                + " <http://purl.obolibary.org/obo/eggboil/definitions.owl>, and the edit file"
+                + " imports <" + imported + ">, so Protégé's reload cannot find it."), log);
+        assertTrue(log.contains("Close the project and open it again. Do not save first, or the"
+                + " import is taken out of the edit file."), log);
+        assertFalse(log.contains("empty"), log);
+    }
+
     // ------------------------------------------------------------------ the imports it would take out
 
     private static final String WHOLE = "https://example.invalid/whole.owl";
