@@ -14,6 +14,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
@@ -50,6 +51,12 @@ import org.semanticweb.owlapi.model.IRI;
 public final class AssistantPanel extends JPanel implements SessionListener {
 
     private static final long serialVersionUID = 1L;
+
+    /** How many lines of a notice show before it scrolls (E4, 1.159.0). */
+    static final int NOTICE_LINES = 3;
+
+    /** How many lines high the conversation stays when the column is short (E4, 1.159.0). */
+    static final int CONVERSATION_LINES = 6;
 
     /** The annotation lines a model may reword: what a {@code set} proposal can replace. */
     private static final List<String> REWORDABLE = Arrays.asList("label", "definition",
@@ -179,6 +186,8 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     private final JLabel title = new JLabel(" ");
     private final JTextArea info = new JTextArea(" ");
     private final JTextArea notice = new JTextArea();
+    /** The notice's box: three lines at most, a longer notice scrolls (E4, 1.159.0). */
+    private final NoticeBox noticeBox = new NoticeBox();
     private final JButton suggestDefinition = new JButton("Suggest a definition");
     private final JButton writeAsOwl = new JButton("Write as OWL…");
     /** Asks the person for the sentence; a dialog, replaced in tests. */
@@ -291,12 +300,35 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         add(header(), BorderLayout.NORTH);
         JScrollPane linesScroll = new JScrollPane(lines);
         linesScroll.setBorder(BorderFactory.createEmptyBorder());
-        JScrollPane conversationScroll = new JScrollPane(conversation);
+        // E4 (1.159.0): in a short column the conversation - where answers and cards come -
+        // keeps room for a card; the term lines give theirs up first.
+        linesScroll.setMinimumSize(new Dimension(0, 0));
+        JScrollPane conversationScroll = new JScrollPane(conversation) {
+            @Override
+            public Dimension getMinimumSize() {
+                Dimension least = super.getMinimumSize();
+                return new Dimension(least.width, Math.max(least.height,
+                        CONVERSATION_LINES * getFontMetrics(getFont()).getHeight()));
+            }
+        };
         conversationScroll.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0,
                 Bubble.blend(Color.GRAY, Bubble.background(), 0.35)));
         conversationScroll.getVerticalScrollBar().setUnitIncrement(18);
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, linesScroll,
-                conversationScroll);
+                conversationScroll) {
+            @Override
+            public void doLayout() {
+                super.doLayout();
+                // Also when the column is too short for both, where Swing's own sharing leaves
+                // the conversation nothing: it keeps its least height, the lines what is left.
+                Insets insets = getInsets();
+                int room = getHeight() - insets.top - insets.bottom - getDividerSize();
+                int wanted = Math.min(conversationScroll.getMinimumSize().height, room);
+                if (room > 0 && conversationScroll.getHeight() < wanted) {
+                    setDividerLocation(insets.top + room - wanted);
+                }
+            }
+        };
         split.setResizeWeight(0.3);
         split.setBorder(BorderFactory.createEmptyBorder());
         add(split, BorderLayout.CENTER);
@@ -351,11 +383,12 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         notice.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
         notice.setAlignmentX(LEFT_ALIGNMENT);
         notice.setVisible(false);
+        noticeBox.setVisible(false);
 
         header.add(title);
         header.add(info);
         header.add(left(suggestDefinition, writeAsOwl, problem, whyUnsatisfiable));
-        header.add(notice);
+        header.add(noticeBox);
         return header;
     }
 
@@ -667,8 +700,36 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     private void showNotice(String message) {
         boolean shown = message != null && !message.trim().isEmpty();
         notice.setText(shown ? message : "");
+        notice.setCaretPosition(0);
         notice.setVisible(shown);
+        noticeBox.setVisible(shown);
         revalidate();
+    }
+
+    /**
+     * The notice in a box at most {@link #NOTICE_LINES} lines high (E4, 1.159.0): a longer notice
+     * scrolls, all of it kept, so a sheet change's six lines never take the conversation's room.
+     */
+    private final class NoticeBox extends JScrollPane implements StackLayout.Measured {
+
+        NoticeBox() {
+            super(notice, VERTICAL_SCROLLBAR_AS_NEEDED, HORIZONTAL_SCROLLBAR_NEVER);
+            setBorder(BorderFactory.createEmptyBorder());
+            setOpaque(false);
+            getViewport().setOpaque(false);
+            setAlignmentX(LEFT_ALIGNMENT);
+        }
+
+        @Override
+        public int heightAt(int width) {
+            Insets insets = notice.getInsets();
+            int most = NOTICE_LINES * notice.getFontMetrics(notice.getFont()).getHeight()
+                    + insets.top + insets.bottom;
+            // Measured at the width it gets, and taller than its border: a text area no taller
+            // than its border keeps the width it last wrapped at - none, the first time.
+            notice.setSize(width, Math.max(notice.getHeight(), most + 1));
+            return Math.min(notice.getPreferredSize().height, most);
+        }
     }
 
     /** For tests: the sentence "Write as OWL…" would ask for. */
