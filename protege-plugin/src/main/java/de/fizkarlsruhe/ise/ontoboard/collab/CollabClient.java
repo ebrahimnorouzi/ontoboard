@@ -140,6 +140,8 @@ public final class CollabClient implements CollabTransport {
     /** What this user is editing, asked on every beat so the hold expires here. */
     private final EditingClaim claim = new EditingClaim();
     private int droppedWhileOffline;
+    /** Sockets made so far; read only by {@link #socketsOpened}. */
+    private int socketsOpened;
 
     public CollabClient(CollabSettings settings, Executor dispatcher, Listener listener) {
         this(settings, dispatcher, listener, BASE_BACKOFF_MILLIS, MAX_BACKOFF_MILLIS,
@@ -248,6 +250,29 @@ public final class CollabClient implements CollabTransport {
     public int getPendingCount() {
         synchronized (lock) {
             return pending.size();
+        }
+    }
+
+    /**
+     * For a test: how many sockets this client has made, counted as each is made, before it
+     * connects. Asked straight after a second start(), it says whether that start made another;
+     * the server's count, which comes later, could not (1.159.0, Task 2's sweep).
+     */
+    int socketsOpened() {
+        synchronized (lock) {
+            return socketsOpened;
+        }
+    }
+
+    /**
+     * For a test: whether this client would still connect again - started, not refused, and with
+     * a scheduler to retry on. After a refusal or a stop it is false at once, where waiting for a
+     * retry not to come raced with the backoff (1.159.0, Task 2's sweep).
+     */
+    boolean retrying() {
+        synchronized (lock) {
+            return running && refusedReason == null && scheduler != null
+                    && !scheduler.isShutdown();
         }
     }
 
@@ -374,6 +399,7 @@ public final class CollabClient implements CollabTransport {
                 return;
             }
             socket = created;
+            socketsOpened++;
         }
         created.connect();
     }

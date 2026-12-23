@@ -1,0 +1,192 @@
+package de.fizkarlsruhe.ise.ontoboard.menu;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import javax.swing.SwingUtilities;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * C6 (1.159.0), N1: the state is worked out off the event thread and kept until something it
+ * reads changes - the ontology, the edit file, git's index or HEAD.
+ */
+class ProjectStateCacheTest {
+
+    @TempDir
+    File root;
+
+    private static ProjectState state() {
+        return ProjectState.builder(new Guide.Facts()).make();
+    }
+
+    @Test
+    void theSameKeyIsWorkedOutOnce() {
+        ProjectStateCache cache = new ProjectStateCache(Runnable::run, Runnable::run);
+        AtomicInteger runs = new AtomicInteger();
+        Supplier<ProjectState> source = () -> {
+            runs.incrementAndGet();
+            return state();
+        };
+        List<ProjectState> told = new ArrayList<ProjectState>();
+
+        cache.get(Arrays.asList("a", 1L), source, told::add);
+        cache.get(Arrays.asList("a", 1L), source, told::add);
+        cache.get(Arrays.asList("a", 2L), source, told::add);
+
+        assertEquals(2, runs.get());
+        assertEquals(3, told.size());
+        assertSame(told.get(0), told.get(1));
+    }
+
+    @Test
+    void theKeyChangesWithTheEditFileAndGit() throws IOException {
+        File edit = new File(root, "src/ontology/pizza-edit.owl");
+        edit.getParentFile().mkdirs();
+        Files.write(edit.toPath(), "x".getBytes("UTF-8"));
+        File git = new File(root, ".git");
+        git.mkdirs();
+        File index = new File(git, "index");
+        Files.write(index.toPath(), "i".getBytes("UTF-8"));
+        Files.write(new File(git, "HEAD").toPath(), "ref: refs/heads/main\n".getBytes("UTF-8"));
+
+        Object first = ProjectStateCache.keyOf(edit, 7L);
+        Object same = ProjectStateCache.keyOf(edit, 7L);
+        Object edited = ProjectStateCache.keyOf(edit, 8L);
+        assertTrue(index.setLastModified(index.lastModified() + 5000L));
+        Object staged = ProjectStateCache.keyOf(edit, 7L);
+        assertTrue(edit.setLastModified(edit.lastModified() + 5000L));
+        Object saved = ProjectStateCache.keyOf(edit, 7L);
+
+        assertEquals(first, same);
+        assertTrue(!first.equals(edited), "an edit");
+        assertTrue(!first.equals(staged), "git's index");
+        assertTrue(!staged.equals(saved), "the edit file");
+    }
+
+    /**
+     * N6 (found with Claude in a probe): a test written by Write a test from a question..., the
+     * requirements, or an import module change what the questions and the guide read, with no
+     * edit to the ontology and no commit - so they change the key.
+     */
+    @Test
+    void aTestARequirementOrAnImportWrittenChangesTheKey() throws IOException {
+        File edit = new File(root, "src/ontology/pizza-edit.owl");
+        edit.getParentFile().mkdirs();
+        Files.write(edit.toPath(), "x".getBytes("UTF-8"));
+
+        Object before = ProjectStateCache.keyOf(edit, 7L);
+        File sparql = new File(root, "src/sparql");
+        sparql.mkdirs();
+        File test = new File(sparql, "cq3_which_pizzas_are_spicy.rq");
+        Files.write(test.toPath(), "# Which pizzas are spicy?\n".getBytes("UTF-8"));
+        Object tested = ProjectStateCache.keyOf(edit, 7L);
+        File requirements = new File(root, "docs/xd/requirements.md");
+        requirements.getParentFile().mkdirs();
+        Files.write(requirements.toPath(), "| CQ | Question |\n".getBytes("UTF-8"));
+        Object asked = ProjectStateCache.keyOf(edit, 7L);
+        File imports = new File(root, "src/ontology/imports");
+        imports.mkdirs();
+        Files.write(new File(imports, "bfo_import.owl").toPath(), "<x/>".getBytes("UTF-8"));
+        Object imported = ProjectStateCache.keyOf(edit, 7L);
+        assertTrue(test.setLastModified(test.lastModified() + 5000L));
+        Object rewritten = ProjectStateCache.keyOf(edit, 7L);
+
+        assertTrue(!before.equals(tested), "a test written");
+        assertTrue(!tested.equals(asked), "the requirements");
+        assertTrue(!asked.equals(imported), "an import module");
+        assertTrue(!imported.equals(rewritten), "a test rewritten");
+        assertEquals(rewritten, ProjectStateCache.keyOf(edit, 7L), "nothing more changed");
+    }
+
+    /** In a worktree, .git is a file that names the folder git keeps the index in. */
+    @Test
+    void aWorktreesIndexIsReadWhereItsGitFileSays() throws IOException {
+        File kept = new File(root, "main/.git/worktrees/w");
+        kept.mkdirs();
+        File index = new File(kept, "index");
+        Files.write(index.toPath(), "i".getBytes("UTF-8"));
+        File edit = new File(root, "w/src/ontology/pizza-edit.owl");
+        edit.getParentFile().mkdirs();
+        Files.write(edit.toPath(), "x".getBytes("UTF-8"));
+        Files.write(new File(root, "w/.git").toPath(), ("gitdir: " + kept.getAbsolutePath()
+                + "\n").getBytes("UTF-8"));
+
+        Object before = ProjectStateCache.keyOf(edit, 1L);
+        assertTrue(index.setLastModified(index.lastModified() + 5000L));
+        Object after = ProjectStateCache.keyOf(edit, 1L);
+
+        assertTrue(!before.equals(after), "the worktree's index");
+    }
+
+    /** The event thread asks and goes on; the answer comes back on it. */
+    @Test
+    void aSlowSourceKeepsTheEventThreadFree() throws Exception {
+        ProjectStateCache cache = ProjectStateCache.offTheEventThread();
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch answered = new CountDownLatch(1);
+        AtomicLong took = new AtomicLong(-1);
+        AtomicReference<Boolean> onEventThread = new AtomicReference<Boolean>();
+        AtomicReference<ProjectState> told = new AtomicReference<ProjectState>();
+        Supplier<ProjectState> slow = () -> {
+            try {
+                release.await(3, TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+            return state();
+        };
+
+        SwingUtilities.invokeAndWait(() -> {
+            long started = System.nanoTime();
+            cache.get("key", slow, now -> {
+                onEventThread.set(SwingUtilities.isEventDispatchThread());
+                told.set(now);
+                answered.countDown();
+            });
+            took.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+        });
+        release.countDown();
+
+        assertTrue(answered.await(10, TimeUnit.SECONDS), "the answer came");
+        assertTrue(took.get() < 1000, "the event thread waited " + took.get() + " ms");
+        assertNotNull(told.get());
+        assertEquals(Boolean.TRUE, onEventThread.get());
+    }
+
+    /** A state worked out for a key that has changed meanwhile is not kept as the new one's. */
+    @Test
+    void aStateForAKeyNoLongerAskedIsNotKept() {
+        List<Runnable> queued = new ArrayList<Runnable>();
+        ProjectStateCache cache = new ProjectStateCache(queued::add, Runnable::run);
+        AtomicInteger runs = new AtomicInteger();
+        Supplier<ProjectState> source = () -> {
+            runs.incrementAndGet();
+            return state();
+        };
+        List<ProjectState> told = new ArrayList<ProjectState>();
+
+        cache.get("old", source, told::add);
+        cache.get("new", source, told::add);
+        queued.get(0).run();
+        cache.get("new", source, told::add);
+
+        assertEquals(1, runs.get(), "only the old one has run");
+        assertEquals(1, told.size(), "the old asker is told");
+        assertEquals(2, queued.size(), "the new key waits for its own run");
+    }
+}

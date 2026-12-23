@@ -606,6 +606,37 @@ class TemplateRoundTripTest {
         assertFalse(mentions("PB_0000401"), "read, not built into the graph");
     }
 
+    /**
+     * S8 (1.159.0; 1.157.0's minor): a deleted sheet's axioms were previewed as its record kept
+     * them - 1,560 rows of 10_many_pizzas, each term's axioms apart. They come term by term, the
+     * identifiers' numbers in order, and within a term as each reads.
+     */
+    @Test
+    void aDeletedSheetsAxiomsArePreviewedTermByTerm() {
+        List<TemplateAction.Change> removals = new ArrayList<TemplateAction.Change>();
+        String[][] kept = {{"PB_10", "Zed"}, {"PB_2", "Alice"}, {"PB_10", null}, {"PB_9", "Mia"},
+            {"PB_2", null}, {"PB_9", null}};
+        for (String[] each : kept) {
+            removals.add(new TemplateAction.Change(BAKERS, 0,
+                    each[1] == null ? isA("Baker", each[0]) : label(each[0], each[1])));
+        }
+        TemplateAction.Plan plan = new TemplateAction.Plan(new ArrayList<TemplateAction.Change>(),
+                removals, new ArrayList<TemplateAction.Change>(),
+                new ArrayList<OWLOntologyChange>(), BuildRecord.none(),
+                Collections.singleton(BAKERS));
+
+        List<String> previewed = new ArrayList<String>();
+        for (String[] row : TemplateAction.previewRows(plan, Object::toString)) {
+            assertEquals(TemplateAction.TAKES_AWAY_GONE, row[0]);
+            previewed.add(row[2]);
+        }
+
+        assertEquals(Arrays.asList(label("PB_2", "Alice").toString(),
+                isA("Baker", "PB_2").toString(), label("PB_9", "Mia").toString(),
+                isA("Baker", "PB_9").toString(), label("PB_10", "Zed").toString(),
+                isA("Baker", "PB_10").toString()), previewed);
+    }
+
     /** The preview's first column is as wide as its longest heading, the gone sheet's (N56). */
     @Test
     void thePreviewsFirstColumnFitsItsLongestHeading() {

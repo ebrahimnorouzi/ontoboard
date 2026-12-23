@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -589,24 +590,31 @@ class OdkCurlTest {
         assertTrue(took < 1500, "did not wait to ask again: " + took + " ms");
     }
 
-    /** A stop asked for while it waits to ask again ends the wait. */
+    /**
+     * A stop asked for while it waits to ask again ends the wait. The stop comes at the wait's
+     * second look, once it has begun to wait, not 300 ms after the answer: a run that came to the
+     * wait later than that saw the stop at its first look and never waited (1.159.0, Task 2's
+     * sweep). The wait is 20 s, so a wait that is not ended shows in the time.
+     */
     @Test
     void aStopEndsTheWaitBeforeAskingAgain() {
-        OdkCurl.firstPauseMillis = 4000;
+        OdkCurl.firstPauseMillis = 20_000;
+        AtomicBoolean waiting = new AtomicBoolean();
+        AtomicInteger looks = new AtomicInteger();
+        OdkCurl.whenWaiting = () -> waiting.set(true);
+        try {
+            int status = run("curl -L " + base + "/always-busy --create-dirs -o tmp/a.owl "
+                    + "--retry 4 --max-time 200",
+                    () -> waiting.get() && looks.incrementAndGet() > 1);
 
-        int status = run("curl -L " + base + "/always-busy --create-dirs -o tmp/a.owl "
-                + "--retry 4 --max-time 200", () -> {
-                    // Not yet when the server has just answered; 300 ms into the wait.
-                    if (askedAt.get() == 0) {
-                        return false;
-                    }
-                    return System.currentTimeMillis() - askedAt.get() > 300;
-                });
-
-        long took = System.currentTimeMillis() - askedAt.get();
-        assertNotEquals(0, status);
-        assertEquals(1, Collections.frequency(asked, "/always-busy"), asked.toString());
-        assertTrue(took < 2500, "the wait of 4 s was ended: " + took + " ms");
+            long took = System.currentTimeMillis() - askedAt.get();
+            assertNotEquals(0, status);
+            assertEquals(1, Collections.frequency(asked, "/always-busy"), asked.toString());
+            assertTrue(looks.get() >= 2, "the wait looked at the stop " + looks.get() + " times");
+            assertTrue(took < 10_000, "the wait of 20 s was ended: " + took + " ms");
+        } finally {
+            OdkCurl.whenWaiting = null;
+        }
     }
 
     @Test

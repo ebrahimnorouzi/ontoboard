@@ -144,10 +144,15 @@ class ModuleCheckTest {
         assertTrue(result.newEquivalences().isEmpty(), result.newEquivalences().toString());
     }
 
+    /**
+     * By a reasoner that cannot finish within the limit (1.159.0, N1's sibling, found in Phase
+     * A): HermiT with 0 ms - 1 ms a run - lost only if this thread was held up between asking and
+     * waiting while HermiT answered; a race all the same, as the release check's was.
+     */
     @Test
     void aTimeLimitIsKept() throws Exception {
         ModuleCheck.Result result = ModuleCheck.of(ontology("with", edit(), unitModule(true)),
-                ontology("without", edit(), none()), new ReasonerFactory(), 0);
+                ontology("without", edit(), none()), SlowReasoner.factory(), 300);
 
         assertTrue(result.timedOut());
         assertTrue(result.newEquivalences().isEmpty(), "nothing is claimed without an answer");

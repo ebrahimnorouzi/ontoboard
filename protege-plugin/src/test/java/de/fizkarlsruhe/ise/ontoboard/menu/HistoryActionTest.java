@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import de.fizkarlsruhe.ise.ontoboard.tools.Download;
 import java.awt.GraphicsEnvironment;
 import java.awt.Window;
@@ -21,8 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.JDialog;
@@ -160,6 +163,51 @@ class HistoryActionTest {
     }
 
     /**
+     * A status as long as PMDco's when HermiT did not finish is read whole (1.159.0, Task 3): on
+     * a label it was cut at the window's edge - "... HermiT did not finish within 180 seconds.
+     * Choose one to see what ..." - and what came after was lost. It wraps, beside "Compare
+     * without reasoning" too.
+     */
+    @Test
+    void aLongStatusIsReadWhole(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false);
+        JDialog dialog = onTheEventThread(() -> history.showFor(null, null, "demo",
+                editFile(project), project, null));
+        try {
+            until(() -> !history.statusText().startsWith("Looking for releases"),
+                    "the history read");
+            onTheEventThread(() -> {
+                javax.swing.JComponent line = history.statusLine();
+                assertTrue(line instanceof javax.swing.text.JTextComponent,
+                        "a status line that wraps: " + line.getClass().getSimpleName());
+                javax.swing.text.JTextComponent text = (javax.swing.text.JTextComponent) line;
+                text.setText("23 releases, newest first, and the working copy above them - the "
+                        + "working copy compared without reasoning: HermiT did not finish "
+                        + "within 3 minutes - HermiT did not stop when asked, and runs on in the "
+                        + "background until it ends. Choose one to see what changed in it.");
+                for (boolean beside : new boolean[] {false, true}) {
+                    history.stopReasoning().setVisible(beside);
+                    dialog.validate();
+                    java.awt.Rectangle end = text.modelToView(text.getDocument().getLength());
+                    assertTrue(end != null && end.x <= text.getWidth()
+                            && end.y + end.height <= text.getHeight(),
+                            "its end, " + end + ", within the line, " + text.getSize()
+                                    + (beside ? ", beside Compare without reasoning" : ""));
+                }
+                return null;
+            });
+        } finally {
+            onTheEventThread(() -> {
+                dialog.dispose();
+                return null;
+            });
+        }
+    }
+
+    /**
      * The version tags that hold no release are named (N2, 1.158.0), where History said nothing:
      * on PMDco 14 of its 24 tags. The line names the first five, its tooltip every one.
      */
@@ -224,6 +272,123 @@ class HistoryActionTest {
     }
 
     /**
+     * N10 (1.159.0), the user's report: PMDco cloned into a folder that belongs to another
+     * account - made by a Protege run as administrator - where git refuses to work ("dubious
+     * ownership"). History said "No releases yet" and that Release... makes one, of a project
+     * with 23 releases; where it looked, what git said and what to do were nowhere.
+     */
+    @Test
+    void noReleasesSaysWhereItLookedAndWhatGitSaid(@TempDir File project, @TempDir File cache)
+            throws Exception {
+        onGitHub(project);
+        String at = project.getAbsolutePath().replace('\\', '/');
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> ReleaseHistory.listing(root, id, refused(at), cache);
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> !history.statusText().startsWith("Looking for releases"),
+                    "what was found said");
+            onTheEventThread(() -> {
+                assertEquals("No releases of demo are listed: git refused to work in "
+                        + project.getAbsolutePath() + ", so its tags could not be read.",
+                        history.statusText());
+                String below = history.leftOutText();
+                assertTrue(below.contains("dubious ownership"), below);
+                assertTrue(below.contains("belongs to another account"), below);
+                assertTrue(below.contains("git config --global --add safe.directory " + at),
+                        below);
+                return null;
+            });
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /** Nothing released yet: the status says where it looked (N10, 1.159.0). */
+    @Test
+    void noReleasesYetSaysWhereItLooked(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false);
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> !history.statusText().startsWith("Looking for releases"),
+                    "what was found said");
+            assertEquals("No releases of demo yet in " + project.getAbsolutePath()
+                    + ". A release is a git tag such as v1.0.0 that holds demo.owl, or a copy "
+                    + "under releases/. Build and release > Release... makes one, and it will "
+                    + "be listed here.", onTheEventThread(history::statusText));
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /**
+     * Releases kept as folders are listed where git refuses to work, and beneath them git's
+     * reason and its fix are said, as the tags are not looked at (N10, 1.159.0).
+     */
+    @Test
+    void whereFoldersAreListedGitsRefusalIsSaidBeneath(@TempDir File project,
+            @TempDir File cache) throws Exception {
+        onGitHub(project);
+        release(project, "1.0.0", "A");
+        String at = project.getAbsolutePath().replace('\\', '/');
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> ReleaseHistory.listing(root, id, refused(at), cache);
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> history.statusText().contains("newest first"), "its release read");
+            onTheEventThread(() -> {
+                String below = history.leftOutText();
+                assertTrue(below.startsWith("Releases kept only as git tags are not listed: git "
+                        + "refused to work in " + project.getAbsolutePath()), below);
+                assertTrue(below.contains("git config --global --add safe.directory " + at),
+                        below);
+                return null;
+            });
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /**
+     * N10 (1.159.0): PMDco's 23 releases on GitHub carry no files, and "Fetch the whole history
+     * from GitHub..." answered that it "has 0 releases with pmdco's file, and History shows every
+     * one" - as if History had them all, while it showed none.
+     */
+    @Test
+    void aRepositoryWhoseReleasesCarryNoFilesIsSaidSo(@TempDir File project) throws Exception {
+        onGitHub(project);
+        release(project, "1.0.0", "A");
+        HistoryAction history = new HistoryAction();
+        history.gitHub = () -> url -> {
+            byte[] releases = ("[{\"tag_name\": \"v1.1.0\", \"draft\": false, \"assets\": []},"
+                    + " {\"tag_name\": \"v1.0.0\", \"draft\": false, \"assets\": [{"
+                    + "\"name\": \"demo-base.owl\", \"size\": 30, \"browser_download_url\": "
+                    + "\"https://github.com/o/demo/releases/download/v1.0.0/demo-base.owl\"}]}]")
+                    .getBytes(StandardCharsets.UTF_8);
+            return new Download.Opened(new ByteArrayInputStream(releases), releases.length);
+        };
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> history.statusText().contains("newest first"), "its release read");
+            onTheEventThread(() -> {
+                history.fetch().doClick();
+                return null;
+            });
+            until(() -> history.statusText().startsWith("github.com/o/demo has"),
+                    "github.com's answer said");
+            assertEquals("github.com/o/demo has 2 releases, none with demo.owl attached, so "
+                    + "there is nothing to download. History reads the releases from the "
+                    + "project's git tags and releases/.",
+                    onTheEventThread(history::statusText));
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /**
      * The 1.158.0 review: the X only hid the window, so nothing it did ended: on PMDco the
      * reasoner went on for its three minutes behind a window nobody saw.
      */
@@ -253,7 +418,9 @@ class HistoryActionTest {
         CountDownLatch second = new CountDownLatch(1);
         CountDownLatch goOn = new CountDownLatch(1);
         List<String> after = Collections.synchronizedList(new ArrayList<String>());
+        BlockingQueue<String> settled = new LinkedBlockingQueue<String>();
         HistoryAction history = new HistoryAction();
+        history.settled = settled::add;
         history.loader = entry -> {
             if ("1.1.0".equals(entry.version())) {
                 second.countDown();
@@ -272,8 +439,12 @@ class HistoryActionTest {
             assertTrue(second.await(20, TimeUnit.SECONDS), "the second release is being read");
             pressX(dialog);
             goOn.countDown();
-            Thread.sleep(1500);
+            // Once the reading is done (1.159.0, Task 2's sweep): a release read after the close
+            // was read before that; a reasoning started for the closed window would show its stop.
+            assertTrue(settled(settled, "releases", 1), "the reading done");
             assertEquals(Collections.<String>emptyList(), new ArrayList<String>(after));
+            assertFalse(onTheEventThread(() -> history.stopReasoning().isVisible()),
+                    "a reasoning started for a window that is closed");
         } finally {
             goOn.countDown();
             disposed(dialog);
@@ -332,7 +503,9 @@ class HistoryActionTest {
         CountDownLatch ended = new CountDownLatch(1);
         HistoryAction.WorkingCopyReader slow = untilStopped(reasoning, ended);
         AtomicBoolean again = new AtomicBoolean();
+        BlockingQueue<String> settled = new LinkedBlockingQueue<String>();
         HistoryAction history = new HistoryAction();
+        history.settled = settled::add;
         history.workingCopyReader = (copy, file, newest, stop) -> again.compareAndSet(false, true)
                 ? slow.read(copy, file, newest, stop)
                 : ReleaseHistory.workingCopyVersion(copy, file, newest, stop);
@@ -345,7 +518,9 @@ class HistoryActionTest {
             });
             assertTrue(ended.await(5, TimeUnit.SECONDS), "the reasoning before is stopped");
             until(() -> history.statusText().contains("newest first"), "the history read again");
-            Thread.sleep(1000);
+            // Both reasonings done, the one before too (1.159.0, Task 2's sweep): what it would
+            // have shown has had its chance to come in.
+            assertTrue(settled(settled, "reasoning", 2), "both reasonings done");
             assertEquals(Arrays.asList(ReleaseHistory.WORKING_COPY, "1.0.0"),
                     onTheEventThread(() -> names(history)));
             assertFalse(onTheEventThread(() -> history.stopReasoning().isShowing()),
@@ -386,7 +561,9 @@ class HistoryActionTest {
         release(project, "1.0.0", "A");
         CountDownLatch asked = new CountDownLatch(1);
         CountDownLatch answer = new CountDownLatch(1);
+        BlockingQueue<String> settled = new LinkedBlockingQueue<String>();
         HistoryAction history = new HistoryAction();
+        history.settled = settled::add;
         history.gitHub = () -> url -> {
             asked.countDown();
             waitOn(answer);
@@ -406,14 +583,18 @@ class HistoryActionTest {
             assertTrue(asked.await(20, TimeUnit.SECONDS), "github.com is asked");
             pressX(dialog);
             answer.countDown();
+            // Until the answer's worker is done, or a question shows (1.159.0, Task 2's sweep): a
+            // question asked in its place would hold that worker until it is answered.
             Window question = null;
-            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while (question == null && System.nanoTime() < end) {
-                Thread.sleep(25);
+            boolean done = false;
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!done && question == null && System.nanoTime() < end) {
+                done = "github".equals(settled.poll(25, TimeUnit.MILLISECONDS));
                 question = onTheEventThread(() -> showing("Fetch the history from GitHub"));
             }
             disposed(question);
             assertNull(question, "a question about a window that is closed");
+            assertTrue(done, "github.com's answer taken");
         } finally {
             answer.countDown();
             disposed(dialog);
@@ -440,6 +621,27 @@ class HistoryActionTest {
             throws Exception {
         return onTheEventThread(() -> history.showFor(null, null, "demo", editFile(project),
                 project, copy));
+    }
+
+    /**
+     * Whether {@code what} is told {@code times} times within 20 seconds, by {@link
+     * HistoryAction#settled}; what else is told is passed over.
+     */
+    private static boolean settled(BlockingQueue<String> told, String what, int times)
+            throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        int seen = 0;
+        while (seen < times) {
+            long left = end - System.nanoTime();
+            String next = left > 0 ? told.poll(left, TimeUnit.NANOSECONDS) : null;
+            if (next == null) {
+                return false;
+            }
+            if (what.equals(next)) {
+                seen++;
+            }
+        }
+        return true;
     }
 
     /** The window's X, as the window system presses it; the closing has been heard on return. */
@@ -477,6 +679,19 @@ class HistoryActionTest {
             names.add(String.valueOf(history.table().getValueAt(row, 0)));
         }
         return names;
+    }
+
+    /** git as it answers in a folder that belongs to another account (N10, 1.159.0). */
+    private static ProcessRunner.Runner refused(String at) {
+        return (folder, command, minutes, sink) -> new ProcessRunner.Outcome(128, Arrays.asList(
+                "fatal: detected dubious ownership in repository at '" + at + "'",
+                "'" + at + "' is owned by:",
+                "\t'S-1-5-32-544'",
+                "but the current user is:",
+                "\t'S-1-5-21-1111111111-2222222222-3333333333-1001'",
+                "To add an exception for this directory, call:",
+                "",
+                "\tgit config --global --add safe.directory " + at), false);
     }
 
     /** The project's origin is on github.com, as its repository's configuration says. */

@@ -477,6 +477,47 @@ class FindTermsWindowTest {
     }
 
     /** The window, shown in a frame at its opening size, with the source loaded. */
+    /** C3 (1.159.0): Ask the assistant asks about the words typed, once a source is shown. */
+    @Test
+    void askTheAssistantAsksWithTheWordsTyped() throws Exception {
+        List<String> asked = new ArrayList<String>();
+        shown(nfdicore, index, trees, new NoActions() {
+            @Override
+            public boolean canAsk() {
+                return true;
+            }
+
+            @Override
+            public void ask(String words) {
+                asked.add(words);
+            }
+        });
+        boolean[] before = onTheEventThread(() -> new boolean[] {
+            window.askButton().isVisible(), window.askButton().isEnabled()});
+        onTheEventThread(() -> {
+            window.search().setText("process");
+            return null;
+        });
+        waitForTheSearch();
+        boolean enabled = onTheEventThread(() -> window.askButton().isEnabled());
+        onTheEventThread(() -> {
+            window.askButton().doClick();
+            return null;
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(before[0], "offered"),
+                () -> assertFalse(before[1], "nothing typed: nothing to ask about"),
+                () -> assertTrue(enabled, "words typed"),
+                () -> assertEquals(Collections.singletonList("process"), asked));
+    }
+
+    /** C3 (1.159.0): with no assistant to ask, Find terms offers none. */
+    @Test
+    void withNobodyToAskThereIsNoAskButton() throws Exception {
+        shown(nfdicore, index, trees);
+        assertFalse(onTheEventThread(() -> window.askButton().isVisible()));
+    }
+
     private void shown(OWLOntology ontology, TermSearch search,
             Map<SourceHierarchy.Kind, SourceHierarchy> hierarchies) throws Exception {
         shown(ontology, search, hierarchies, new NoActions());

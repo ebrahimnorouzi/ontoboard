@@ -28,6 +28,8 @@ import de.fizkarlsruhe.ise.ontoboard.canvas.SchemaGraph;
 import de.fizkarlsruhe.ise.ontoboard.canvas.SelectionBridge;
 import de.fizkarlsruhe.ise.ontoboard.canvas.NoteToEditorNote;
 import de.fizkarlsruhe.ise.ontoboard.canvas.StartPanel;
+import de.fizkarlsruhe.ise.ontoboard.canvas.BoardScroll;
+import de.fizkarlsruhe.ise.ontoboard.canvas.WheelGesture;
 import de.fizkarlsruhe.ise.ontoboard.collab.BoardId;
 import de.fizkarlsruhe.ise.ontoboard.collab.CollabDialog;
 import de.fizkarlsruhe.ise.ontoboard.collab.CollabSession;
@@ -169,6 +171,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     static final String LOOK_PREFERENCE = "ontoboard.board.look";
 
+    /**
+     * Where a person's pointing device is kept (1.159.0, N11): Auto, Mouse or Trackpad, by its
+     * name - see {@link WheelGesture.Device}. Theirs alone, whichever look is edited.
+     */
+    static final String POINTER_PREFERENCE = "ontoboard.board.pointer";
+
+    /** The pointing device, read once from the preferences and kept in step by Board settings. */
+    private static volatile WheelGesture.Device pointingDevice;
+
     /** Whether a UML-like board draws, as boxes, the open ontology's own properties it shows nowhere else. */
     static final String SHOW_UNUSED_PROPERTIES = "ontoboard.canvas.show.unusedProperties";
 
@@ -226,24 +237,61 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * is saved: a proposed class has no IRI until it is accepted. Once accepted, the boxes of its
      * changes stay where it drew them, members of the board, and the board is saved (N11).
      */
-    private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon,
-            places -> {
-                OWLOntology active = getOWLModelManager().getActiveOntology();
-                CanvasLayout before = layout.copy();
-                boolean changed = ProposalOnTheBoard.keepWhereDrawn(active, graph, layout, places,
-                        () -> broughtAlongBy(active));
-                if (isolated != null) {
-                    // Show only this: what was accepted is shown with what it was shown beside.
-                    isolated.addAll(places.values());
-                }
-                if (changed) {
-                    // Board history, as for anything else put on the board: Ctrl+Z here takes the
-                    // boxes off again, and an older Ctrl+Z does not bring back a board without
-                    // them. None for a definition accepted, which leaves the board as it was.
-                    rememberBoard("keeping the accepted changes on the board", before);
-                    saveLayoutTo(layoutFile);
-                }
-            });
+    private final BoardAssistantLink link = new BoardAssistantLink(new LinkHost());
+    private final ProposalOnTheBoard proposalOnTheBoard = link.proposal();
+
+    /** What the board's side of the assistant needs of the view (F13, N6, 1.159.0). */
+    private final class LinkHost implements BoardAssistantLink.Host {
+        @Override
+        public OWLOntology activeOntology() {
+            return getOWLModelManager().getActiveOntology();
+        }
+
+        @Override
+        public SchemaGraph graph() {
+            return graph;
+        }
+
+        @Override
+        public CanvasLayout layout() {
+            return layout;
+        }
+
+        @Override
+        public java.util.Collection<String> broughtAlongBy(OWLOntology ontology) {
+            return SchemaCanvasView.this.broughtAlongBy(ontology);
+        }
+
+        @Override
+        public void redrawSoon() {
+            refreshSoon();
+        }
+
+        @Override
+        public void whenFree(Runnable then) {
+            ((CollaborativeGraphComponent) graphComponent).whenFree(then);
+        }
+
+        @Override
+        public void remember(String what, CanvasLayout before) {
+            rememberBoard(what, before);
+        }
+
+        @Override
+        public void save() {
+            saveLayoutTo(layoutFile);
+        }
+
+        @Override
+        public java.util.Set<String> isolated() {
+            return isolated;
+        }
+
+        @Override
+        public void membersChanged() {
+            sayTheCountAgain();
+        }
+    }
 
     /** How the window's assistant reaches this board while the view is open (N10). */
     private de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board assistantBoard;
@@ -349,7 +397,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * switched ontology". Whichever wrote last won, permanently. So arranging the board erased the
      * only warning that a colleague would never see your edit, and nothing brought it back.
      */
-    private javax.swing.JLabel boardStatus;
+    private de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine boardStatus;
 
     /**
      * How many of this user's edits were never shared, in a place nothing else writes.
@@ -457,22 +505,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         cards = new CardLayout();
         centre = new JPanel(cards);
         centre.add(buildBoardLayers(), "canvas");
-        // The window's assistant draws an answer's changes on this board (N10, 1.158.0); its
-        // session's listeners may call from elsewhere, so the board changes on its own thread. The
-        // bar above the board comes and goes with them, so not under a drag (Task 19).
-        assistantBoard = new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board() {
-            @Override
-            public void preview(de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardProposal proposal) {
-                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
-                        () -> proposalOnTheBoard.show(proposal)));
-            }
-
-            @Override
-            public void endPreview() {
-                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
-                        proposalOnTheBoard::hide));
-            }
-        };
+        // The window's assistant draws an answer's changes on this board (N10, 1.158.0): see
+        // BoardAssistantLink.
+        assistantBoard = link.board();
         de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(getOWLEditorKit(),
                 assistantBoard);
         centre.add(new StartPanel(this::openTheGuide,
@@ -575,8 +610,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class);
         if (firstRunHintFits(prefs.getBoolean("ontoboard.hintsSeen", false),
                 boardStatus == null ? null : boardStatus.getText())) {
-            setStatus("Drag to move the board, Shift-drag to select a region, wheel to zoom, "
-                    + "double-click for a new class. Press ? on the board for every shortcut.");
+            // The device in hand: one chosen in Board settings, and before that a Mac's trackpad.
+            WheelGesture.Device device = pointingDevice();
+            boolean mac = System.getProperty("os.name", "").startsWith("Mac");
+            setStatus(firstRunHint(device == WheelGesture.Device.TRACKPAD
+                    || (device == WheelGesture.Device.AUTO && mac), mac));
             prefs.putBoolean("ontoboard.hintsSeen", true);
         }
         // And the overview starts open only on a board big enough to need one.
@@ -1944,17 +1982,23 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // runs before the first paint, so the board is draggable immediately instead of
                 // becoming draggable after the first resize.
                 giveTheBoardRoomToPan();
-                Dimension zoom = zoomCluster.getPreferredSize();
-                Dimension map = minimapPanel.getPreferredSize();
+                // The two cards are placed by their faces, what is seen of them; their bounds
+                // take in the shadow round the face as well (1.159.0, the look phase).
+                Dimension zoom = de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.faceOf(
+                        zoomCluster.getPreferredSize());
+                Dimension map = de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.faceOf(
+                        minimapPanel.getPreferredSize());
                 int right = getWidth() - margin;
                 int bottom = getHeight() - margin;
-                zoomCluster.setBounds(right - zoom.width, bottom - zoom.height,
-                        zoom.width, zoom.height);
-                minimapPanel.setBounds(overviewBounds(getWidth(), getHeight(), zoom, map));
+                zoomCluster.setBounds(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                        new java.awt.Rectangle(right - zoom.width, bottom - zoom.height,
+                                zoom.width, zoom.height)));
+                minimapPanel.setBounds(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                        overviewBounds(getWidth(), getHeight(), zoom, map)));
                 // The properties down the right edge, above the zoom: the overview steps aside
                 // while they are open (1.155.0) - beside it they were 200px tall at 1024x768.
                 int panelBottom = bottom - zoom.height - 8
-                        - (minimapPanel.isVisible() ? map.height + 8 : 0);
+                        - (minimapPanel.isVisible() ? map.height + OVERVIEW_GAP : 0);
                 propertiesPanel.setBounds(right - propertiesPanel.getPreferredSize().width,
                         top + margin, propertiesPanel.getPreferredSize().width,
                         Math.max(120, panelBottom - margin - top));
@@ -1973,19 +2017,27 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         return layers;
     }
 
-    /** The Overview's size: its board outline, 200 x 140, under its title. */
+    /** The Overview's size - its card's face: its board outline, 200 x 140, under its title. */
     static final Dimension OVERVIEW_SIZE = new Dimension(200, 168);
 
     /**
-     * Where the Overview floats on a board this size: at the right edge, above the zoom cluster,
-     * 12px in from the edges and 8px above the zoom.
+     * How far above the zoom's card the Overview's stands: 12px, as its shadow reaches 11px below
+     * it and would otherwise fall on the zoom's (1.159.0).
+     */
+    static final int OVERVIEW_GAP =
+            de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.SHADOW.bottom + 1;
+
+    /**
+     * Where the Overview's face floats on a board this size, given the faces' sizes: at the right
+     * edge, above the zoom cluster, 12px in from the edges and {@link #OVERVIEW_GAP} above the
+     * zoom.
      */
     static java.awt.Rectangle overviewBounds(int width, int height, Dimension zoom,
             Dimension map) {
         int right = width - 12;
         int bottom = height - 12;
-        return new java.awt.Rectangle(right - map.width, bottom - zoom.height - 8 - map.height,
-                map.width, map.height);
+        return new java.awt.Rectangle(right - map.width,
+                bottom - zoom.height - OVERVIEW_GAP - map.height, map.width, map.height);
     }
 
     /**
@@ -2101,8 +2153,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         for (java.awt.Component floating : new java.awt.Component[] {minimapPanel,
             propertiesPanel}) {
             if (floating != null && floating.isVisible() && floating.getParent() != null) {
+                // A card covers the board with its face; its shadow is drawn round it.
+                java.awt.Rectangle seen = floating
+                        instanceof de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard
+                        ? de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.faceOf(
+                                floating.getBounds())
+                        : floating.getBounds();
                 covering.add(javax.swing.SwingUtilities.convertRectangle(floating.getParent(),
-                        floating.getBounds(), port));
+                        seen, port));
             }
         }
         return freeArea(view, covering, fit);
@@ -2196,11 +2254,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** Zoom out, the readout, zoom in, fit, and the key to everything else. */
     private JPanel buildZoomCluster() {
-        JPanel cluster = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 2, 3));
-        cluster.setOpaque(true);
-        cluster.setBackground(java.awt.Color.WHITE);
-        cluster.setBorder(javax.swing.BorderFactory.createLineBorder(
-                new java.awt.Color(0xD8, 0xDD, 0xE3)));
+        // A card that floats over the board (1.159.0, the look phase), its buttons flat.
+        JPanel cluster = new de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard(
+                new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 2, 3));
 
         // U+2212, the minus sign, which is present in Tahoma, Segoe UI and the logical Dialog
         // family - the three this plugin can end up drawing with.
@@ -2224,7 +2280,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 + "Ctrl+2 frames the selection.", this::fitToWindow));
         cluster.add(floatingButton(null, "?", "Every keyboard shortcut and mouse gesture",
                 this::showShortcuts));
-        return cluster;
+        return de.fizkarlsruhe.ise.ontoboard.canvas.FlatButtons.flatten(cluster);
     }
 
     /** The overview, with a header that collapses it. */
@@ -2235,12 +2291,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         minimapOutline.setAntiAlias(true);
         minimapOutline.setPreferredSize(new Dimension(200, 140));
 
-        final JPanel panel = new JPanel(new BorderLayout());
-        panel.setOpaque(true);
-        panel.setBackground(java.awt.Color.WHITE);
-        panel.setBorder(javax.swing.BorderFactory.createLineBorder(
-                new java.awt.Color(0xD8, 0xDD, 0xE3)));
-        panel.setPreferredSize(new Dimension(OVERVIEW_SIZE));
+        // A card that floats over the board (1.159.0, the look phase): OVERVIEW_SIZE is its face.
+        final JPanel panel = new de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard(
+                new BorderLayout());
+        panel.setPreferredSize(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                OVERVIEW_SIZE));
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
@@ -2253,8 +2308,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 () -> setMinimapOpen(!minimapOutline.isVisible(), panel)), BorderLayout.EAST);
 
         panel.add(header, BorderLayout.NORTH);
-        panel.add(minimapOutline, BorderLayout.CENTER);
-        return panel;
+        // A little in from the face's edges, so the outline's square corners stay inside its
+        // round ones.
+        JPanel inset = new JPanel(new BorderLayout());
+        inset.setOpaque(false);
+        inset.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 2, 2, 2));
+        inset.add(minimapOutline, BorderLayout.CENTER);
+        panel.add(inset, BorderLayout.CENTER);
+        return de.fizkarlsruhe.ise.ontoboard.canvas.FlatButtons.flatten(panel);
     }
 
     /**
@@ -2266,7 +2327,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private void setMinimapOpen(boolean open, JPanel panel) {
         minimapOutline.setVisible(open);
-        panel.setPreferredSize(open ? new Dimension(200, 168) : new Dimension(200, 24));
+        // Closed, the face keeps its header's 22 px inside the card's padding.
+        panel.setPreferredSize(de.fizkarlsruhe.ise.ontoboard.canvas.FloatingCard.around(
+                open ? OVERVIEW_SIZE : new Dimension(OVERVIEW_SIZE.width, 26)));
         panel.revalidate();
         if (panel.getParent() != null) {
             panel.getParent().doLayout();
@@ -2976,9 +3039,13 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     }
 
     /** Text and tooltip together, because a label whose text is cut off needs the tooltip. */
-    private static void say(javax.swing.JLabel label, String text, String tooltip) {
+    static void say(javax.swing.JComponent label, String text, String tooltip) {
+        if (label instanceof javax.swing.JLabel) {
+            ((javax.swing.JLabel) label).setText(text);
+        } else if (label instanceof javax.swing.text.JTextComponent) {
+            ((javax.swing.text.JTextComponent) label).setText(text);
+        }
         if (label != null) {
-            label.setText(text);
             label.setToolTipText(tooltip);
         }
     }
@@ -3116,22 +3183,44 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     }
 
     /**
-     * Zooms on the mouse wheel.
+     * The wheel and two fingers (1.159.0, N11): a mouse's wheel zooms about the pointer, two
+     * fingers on a trackpad or a Magic Mouse move the board, and a pinch, Cmd + scroll or
+     * Ctrl + scroll zooms on any device - {@link WheelGesture} reads which is which.
      *
-     * <p>mxGraph zooms on Ctrl+wheel and leaves a plain wheel to scroll. On a diagram the
-     * expectation is the opposite way round, so wheel scrolling is switched off on the scroll pane
-     * and the wheel is bound to zoom. Scrolling is still reachable by dragging the canvas, which is
-     * now the primary gesture anyway.
+     * <p>mxGraph zooms on Ctrl+wheel and leaves a plain wheel to scroll; until 1.159.0 every wheel
+     * event zoomed one step, so on a Mac each small step of a two-finger scroll zoomed the board in
+     * or out (the user's report). Wheel scrolling stays off on the scroll pane, because a wheel
+     * still zooms; the board's moves are made here, as far as the fingers went.
      */
     private void installWheelZoom() {
         graphComponent.setWheelScrollingEnabled(false);
-        graphComponent.addMouseWheelListener(new java.awt.event.MouseWheelListener() {
-            @Override
-            public void mouseWheelMoved(java.awt.event.MouseWheelEvent event) {
-                zoomAt(event.getWheelRotation() < 0, event);
-                event.consume();
-            }
-        });
+        graphComponent.addMouseWheelListener(WheelGesture.listener(WheelGesture.forThisComputer(),
+                SchemaCanvasView::pointingDevice, this::zoomBy, this::moveBoardBy));
+    }
+
+    /** Zooms by {@code factor} about the pointer: a wheel's notch, a pinch's or a scroll's share. */
+    private void zoomBy(double factor, java.awt.event.MouseEvent event) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        zoomAround(CanvasZoom.clamp(graph.getView().getScale() * factor),
+                javax.swing.SwingUtilities.convertPoint(
+                        (java.awt.Component) event.getSource(), event.getPoint(), port));
+    }
+
+    /** Where the view goes when steps come faster than Swing settles them; see BoardScroll. */
+    private final BoardScroll boardScroll = new BoardScroll();
+
+    /**
+     * Moves the board by {@code dx}, {@code dy} pixels - two fingers on a trackpad - as far as the
+     * room a drag has (see {@link CanvasPan}).
+     */
+    private void moveBoardBy(double dx, double dy) {
+        javax.swing.JViewport port = graphComponent.getViewport();
+        java.awt.Dimension size = graphComponent.getGraphControl().getPreferredSize();
+        java.awt.Point to = boardScroll.move(port.getViewPosition(), dx, dy,
+                Math.max(0, size.width - port.getWidth()), Math.max(0, size.height - port.getHeight()));
+        if (to != null) {
+            port.setViewPosition(to);
+        }
     }
 
     /**
@@ -3229,27 +3318,39 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             return;
         }
         final javax.swing.JViewport port = graphComponent.getViewport();
-        final java.awt.Point origin = port.getViewPosition();
-        final double ratio = target / scale;
-
-        graphComponent.zoomTo(target, false);
-        // zoomTo calls scaleAndTranslate(newScale, 0, 0) whenever page view is off, which it
-        // is - so it throws the board's translate away and the content above the origin goes
-        // out of reach again. Measured: (-250,-175) became (0,0) on one zoom.
-        giveTheBoardRoomToPan(false);
-        // After the component has finished: zoomTo defers its own scrollbar maintenance to an
-        // invokeLater, so a scroll position set synchronously here would simply be overwritten.
-        javax.swing.SwingUtilities.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                java.awt.Dimension size = graphComponent.getGraphControl().getPreferredSize();
-                int x = (int) Math.round((origin.x + inPort.x) * ratio) - inPort.x;
-                int y = (int) Math.round((origin.y + inPort.y) * ratio) - inPort.y;
-                x = Math.max(0, Math.min(x, Math.max(0, size.width - port.getWidth())));
-                y = Math.max(0, Math.min(y, Math.max(0, size.height - port.getHeight())));
-                port.setViewPosition(new java.awt.Point(x, y));
-            }
-        });
+        // From the last zoom's plan while its position waits to be set (1.159.0, N11): a pinch
+        // or Cmd + scroll zooms dozens of times a second. See BoardScroll.
+        boardScroll.zoom(port.getViewPosition(), inPort, target / scale);
+        double wasX = graph.getView().getTranslate().getX();
+        double wasY = graph.getView().getTranslate().getY();
+        try {
+            graphComponent.zoomTo(target, false);
+            // zoomTo calls scaleAndTranslate(newScale, 0, 0) whenever page view is off, which it
+            // is - so it throws the board's translate away and the content above the origin goes
+            // out of reach again. Measured: (-250,-175) became (0,0) on one zoom.
+            giveTheBoardRoomToPan(false);
+            // And the drawing moves with a translate that changed: its margin is in pixels, so in
+            // board units it is another at another scale. Measured in the N11 hand check, pizza at
+            // 100 %: the point under the pointer slid 8 pixels on one notch, 20 board units on three.
+            boardScroll.move(port.getViewPosition(),
+                    (graph.getView().getTranslate().getX() - wasX) * target,
+                    (graph.getView().getTranslate().getY() - wasY) * target, 0, 0);
+        } finally {
+            // After the component has finished: zoomTo defers its own scrollbar maintenance to an
+            // invokeLater, so a scroll position set synchronously here would simply be
+            // overwritten. Always, so that no plan waits for ever and swallows the moves.
+            javax.swing.SwingUtilities.invokeLater(new Runnable() {
+                @Override
+                public void run() {
+                    java.awt.Dimension size = graphComponent.getGraphControl().getPreferredSize();
+                    java.awt.Point to = boardScroll.settle(Math.max(0, size.width - port.getWidth()),
+                            Math.max(0, size.height - port.getHeight()));
+                    if (to != null) {
+                        port.setViewPosition(to);
+                    }
+                }
+            });
+        }
     }
 
     /**
@@ -3392,6 +3493,20 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         return !alreadySeen && (boardMessage == null || boardMessage.trim().isEmpty());
     }
 
+    /**
+     * The first-run hint, for the device in hand (1.159.0, N11): on a trackpad or a Magic Mouse
+     * two fingers move the board and a pinch or Cmd + scroll (Ctrl + scroll) zooms; a wheel zooms.
+     */
+    static String firstRunHint(boolean touch, boolean mac) {
+        if (touch) {
+            return "Drag or use two fingers to move the board, Shift-drag to select a region, pinch or "
+                    + (mac ? "Cmd" : "Ctrl") + " + scroll to zoom, double-click for a new class. "
+                    + "Press ? on the board for every shortcut.";
+        }
+        return "Drag to move the board, Shift-drag to select a region, wheel to zoom, "
+                + "double-click for a new class. Press ? on the board for every shortcut.";
+    }
+
     /** The space-bar action, in both directions, with the cursor to match. */
     /**
      * Switches what a plain drag does, remembers it, and says so.
@@ -3476,8 +3591,46 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** The shortcut list, which is what makes the inverted pan gesture defensible. */
     private void showShortcuts() {
-        JOptionPane.showMessageDialog(this, new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel(),
-                "Canvas shortcuts", JOptionPane.PLAIN_MESSAGE);
+        JOptionPane.showMessageDialog(this, shortcutsShown(), "Canvas shortcuts",
+                JOptionPane.PLAIN_MESSAGE);
+    }
+
+    /**
+     * What the shortcuts dialog shows: the list, scrolled when it is taller than the screen allows
+     * - with the wheel's three rows (1.159.0) its OK was below a 720-pixel screen.
+     */
+    static java.awt.Component shortcutsShown() {
+        Dimension usable;
+        try {
+            usable = java.awt.GraphicsEnvironment.isHeadless() ? new Dimension(1280, 680)
+                    : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                            .getMaximumWindowBounds().getSize();
+        } catch (RuntimeException cannotAsk) {
+            usable = new Dimension(1280, 680);
+        }
+        return shortcutsShownOn(usable);
+    }
+
+    /**
+     * The shortcuts as shown on a screen whose windows can be {@code usable} big (1.159.0): in
+     * two columns where their dialog fits its width, in one where not - a 1152 x 720 screen at
+     * 300% had two columns 1,263 px wide - and scrolled when taller than {@code TallForm}
+     * allows there.
+     */
+    static java.awt.Component shortcutsShownOn(Dimension usable) {
+        de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel panel =
+                new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel();
+        if (dialogWidth(panel) > usable.width) {
+            panel = new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel(1);
+        }
+        return de.fizkarlsruhe.ise.ontoboard.menu.TallForm.scrolledIfTallerThan(panel,
+                de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolledOn(usable.height));
+    }
+
+    /** How wide the message dialog showing {@code shown} is, a window's frame included. */
+    static int dialogWidth(javax.swing.JComponent shown) {
+        // A window's frame adds 8 px a side on Windows.
+        return new JOptionPane(shown, JOptionPane.PLAIN_MESSAGE).getPreferredSize().width + 16;
     }
 
     /**
@@ -4926,7 +5079,15 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         });
         bar.add(help);
         bar.add(buildOverflowButton());
-        return bar;
+        return flat(bar);
+    }
+
+    /**
+     * The toolbar's buttons, flat (1.159.0, the look phase): their words and icons on the bar,
+     * with a background under the pointer, while pressed and while a mode is on.
+     */
+    static JToolBar flat(JToolBar bar) {
+        return de.fizkarlsruhe.ise.ontoboard.canvas.FlatButtons.flatten(bar);
     }
 
     /**
@@ -5192,21 +5353,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 java.awt.Font.PLAIN, collabStatus.getFont().getSize() - 1f));
         collabStatus.setIconTextGap(6);
 
-        boardStatus = new javax.swing.JLabel(" ");
-        boardStatus.setFont(boardStatus.getFont().deriveFont(
-                java.awt.Font.PLAIN, boardStatus.getFont().getSize() - 1f));
-
-        JPanel statusBar = new JPanel(new BorderLayout(8, 0));
-        Color rule = javax.swing.UIManager.getColor("controlShadow");
-        statusBar.setBorder(javax.swing.BorderFactory.createCompoundBorder(
-                javax.swing.BorderFactory.createMatteBorder(1, 0, 0, 0,
-                        rule == null ? Color.GRAY : rule),
-                javax.swing.BorderFactory.createEmptyBorder(2, 8, 2, 4)));
-        // The session on the left at a fixed width, the board's own line in the middle taking
-        // whatever is left. Fixed, so a long session message does not push the board's line about.
-        collabStatus.setPreferredSize(new Dimension(220, collabStatus.getPreferredSize().height));
-        statusBar.add(collabStatus, BorderLayout.WEST);
-        statusBar.add(boardStatus, BorderLayout.CENTER);
+        boardStatus = (de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine) boardLine();
         // On the right, and invisible until there is something to say. A warning that outlives
         // every connection status needs somewhere no status writes over it.
         unshareableStatus = new javax.swing.JLabel("", new CanvasIcons.Dot(LIGHT_ATTENTION),
@@ -5215,11 +5362,36 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 java.awt.Font.PLAIN, unshareableStatus.getFont().getSize() - 1f));
         unshareableStatus.setIconTextGap(6);
         unshareableStatus.setVisible(false);
-        statusBar.add(unshareableStatus, BorderLayout.EAST);
         // The zoom controls moved onto the board itself in 1.68.0, where a drawing tool puts them
         // and where they are next to what they act on. Keeping a second copy here would also have
         // meant two buttons claiming to be the readout, with only whichever was built last actually
         // wired to the scale event.
+        return statusBar(collabStatus, boardStatus, unshareableStatus);
+    }
+
+    /**
+     * The board's own line in the status bar, where the board says what it did: read whole, on a
+     * second line if it must (1.159.0; 1.157.0's minor).
+     */
+    static javax.swing.JComponent boardLine() {
+        return new de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine();
+    }
+
+    /** The status bar: the session's line, the board's, and a warning that outlives them. */
+    static JPanel statusBar(javax.swing.JComponent session, javax.swing.JComponent board,
+            javax.swing.JComponent warning) {
+        JPanel statusBar = new JPanel(new BorderLayout(8, 0));
+        Color rule = javax.swing.UIManager.getColor("controlShadow");
+        statusBar.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createMatteBorder(1, 0, 0, 0,
+                        rule == null ? Color.GRAY : rule),
+                javax.swing.BorderFactory.createEmptyBorder(2, 8, 2, 4)));
+        // The session on the left at a fixed width, the board's own line in the middle taking
+        // whatever is left. Fixed, so a long session message does not push the board's line about.
+        session.setPreferredSize(new Dimension(220, session.getPreferredSize().height));
+        statusBar.add(session, BorderLayout.WEST);
+        statusBar.add(board, BorderLayout.CENTER);
+        statusBar.add(warning, BorderLayout.EAST);
         return statusBar;
     }
 
@@ -5261,7 +5433,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             arrangeEverything(ontology, true, false);
         } else {
             // Laid out without the assistant's preview, which is drawn again after (N10 review).
-            boolean previewing = proposalOnTheBoard.shown() != null;
+            boolean previewing = link.previewing();
             if (previewing) {
                 arranging = true;
                 try {
@@ -5547,7 +5719,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // ---- 1. what is under the cursor -------------------------------------------
                 // N11 (1.158.0): a box or line the assistant's proposal draws says its change
                 // first, and decides it as the change's card does.
-                for (JMenuItem proposed : proposalOnTheBoard.menuFor(iri)) {
+                for (JMenuItem proposed : link.menuFor(iri)) {
                     menu.add(proposed);
                 }
                 separate(menu);
@@ -5823,7 +5995,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         history.clear();
         expansions.clear();
         // An answer drawn on the board was about the ontology that was active (N10, 1.158.0).
-        proposalOnTheBoard.hide();
+        link.ontologySwitched();
         if (!fillTheBoardIfNew()) {
             refresh();
         }
@@ -5909,6 +6081,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         hideWhatFoldedClassesHeld(getOWLModelManager().getActiveOntology());
         boolean gained = includeNewTerms();
         boolean lost = dropGoneTerms();
+        if (gained || lost) {
+            sayTheCountAgain();
+        }
         // An import taken back takes its pattern's frame off, and counts as a loss: the sidecar
         // reload had already dropped its terms, so a self-arranging board saw nothing go (1.135.1).
         boolean takenAway = importTakenAway;
@@ -5982,7 +6157,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         // What search matches against. The ontology's terms for Find are not dropped here: the
         // change listener drops them when an edit changes them (TermsToFind, 1.135.1 review).
         rendered = projection;
-        autoArrangeIfUnpositioned();
+        if (autoArrangeIfUnpositioned()) {
+            // Drawn again, the answer over the board laid out, by the refresh it ran (N6, 1.159.0).
+            return;
+        }
         showAppropriateCard();
         // The content just changed, so what there is to pan over has too.
         giveTheBoardRoomToPan();
@@ -6071,15 +6249,6 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
     }
 
-    /** Runs this on Swing's thread: now when already on it, else as soon as it is free. */
-    private static void onTheEventThread(Runnable work) {
-        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
-            work.run();
-        } else {
-            javax.swing.SwingUtilities.invokeLater(work);
-        }
-    }
-
     /** A redraw for a change that may have happened anywhere: soon, and only if it is seen. */
     private void refreshSoon() {
         if (!isShowing() || refreshTimer == null) {
@@ -6132,11 +6301,59 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** "Showing all 660 terms" - or how many of how many, and how to see the others. */
     private void sayHowMuchIsShown(int total) {
-        setStatus(total <= EVERYTHING_LIMIT
+        setStatus(howMuchIsShown(total));
+    }
+
+    /** What {@link #sayHowMuchIsShown} says about a board of this many terms. */
+    static String howMuchIsShown(int total) {
+        return total <= EVERYTHING_LIMIT
                 ? "Showing all " + total + " terms. Select one to bring its relations forward;"
                         + " right-click to hide it."
                 : "Showing " + EVERYTHING_LIMIT + " of " + total + " terms - the ontology's own"
-                        + " first. Drag any other in from the entity trees on the left.");
+                        + " first. Drag any other in from the entity trees on the left.";
+    }
+
+    /**
+     * The status line once a board that shows everything has this many terms to show (N6,
+     * 1.159.0): the count said again while the line still says the count, and any other line as
+     * it is - what the board said since is newer. "Showing all 85 terms" stayed with 88 on the
+     * board, an answer's three classes accepted.
+     */
+    static String statusAfter(String status, int total) {
+        return saysHowMuchIsShown(status) ? howMuchIsShown(total) : status;
+    }
+
+    /** "Showing all 85 terms" or "Showing 1500 of 1612 terms", and its number. */
+    private static final java.util.regex.Pattern HOW_MUCH = java.util.regex.Pattern.compile(
+            "Showing (?:all (\\d{1,9})|\\d{1,9} of (\\d{1,9})) terms");
+
+    /** Whether the status line says what {@link #howMuchIsShown} says, of some number of terms. */
+    static boolean saysHowMuchIsShown(String status) {
+        java.util.regex.Matcher said = status == null ? null : HOW_MUCH.matcher(status);
+        if (said == null || !said.lookingAt()) {
+            return false;
+        }
+        String number = said.group(1) != null ? said.group(1) : said.group(2);
+        return status.equals(howMuchIsShown(Integer.parseInt(number)));
+    }
+
+    /**
+     * Says again how many terms a board that shows everything has, while the status line says the
+     * count it had (N6, 1.159.0): an answer's classes accepted, a class made, deleted or taken back
+     * with Edit &gt; Undo.
+     */
+    private void sayTheCountAgain() {
+        OWLOntology active = getOWLModelManager().getActiveOntology();
+        String now = boardStatus == null ? null : boardStatus.getText();
+        if (active == null || !Boolean.TRUE.equals(layout.showsEverything)
+                || !saysHowMuchIsShown(now)) {
+            return;
+        }
+        String next = statusAfter(now, OntologyProjection.termsToShow(active, layout.hidden,
+                broughtAlongBy(active)).size());
+        if (!next.equals(now)) {
+            setStatus(next);
+        }
     }
 
     /**
@@ -6396,6 +6613,17 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
     }
 
+    /** The person's pointing device, as Board settings last kept it; Auto until then. */
+    static WheelGesture.Device pointingDevice() {
+        WheelGesture.Device known = pointingDevice;
+        if (known == null) {
+            known = WheelGesture.Device.named(java.util.prefs.Preferences
+                    .userNodeForPackage(SchemaCanvasView.class).get(POINTER_PREFERENCE, ""));
+            pointingDevice = known;
+        }
+        return known;
+    }
+
     /** A person's own board look: what it changes of the defaults, from Protégé's preferences. */
     static java.util.Map<String, String> personLook() {
         return BoardLook.parse(java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class)
@@ -6459,6 +6687,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 new de.fizkarlsruhe.ise.ontoboard.canvas.BoardSettingsPanel(personLook(), project,
                         layoutFile != null, names, outlines, layout.prefixFills);
         panel.previewTheBoard(boardPreview());
+        panel.showPointingDevice(pointingDevice());
         // OK and Cancel above the taskbar on a short screen (Tasks 51 and 52's hand checks): the
         // panel is held to the usable height of the screen the board is on, and the dialog is
         // placed inside it - centred on the board, Java kept it inside the whole screen only.
@@ -6486,6 +6715,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
         java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class).put(LOOK_PREFERENCE,
                 BoardLook.format(panel.personChanges()));
+        // The pointing device is the person's, whichever look was edited (1.159.0, N11).
+        pointingDevice = panel.pointingDevice();
+        java.util.prefs.Preferences.userNodeForPackage(SchemaCanvasView.class).put(POINTER_PREFERENCE,
+                pointingDevice.name());
         java.util.Map<String, String> changed = panel.projectChanges();
         boolean lookChanged = !changed.equals(project);
         boolean recoloured = !panel.namespaceOutlines().equals(outlines)
@@ -6871,30 +7104,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     /**
      * Terms the ontology no longer has, off a board that shows everything: a class taken back with
      * Edit > Undo, or deleted in Protégé. The board then arranges itself as it does when one is
-     * added - a tester found a frame stayed at the size its undone subclasses had made it.
+     * added - a tester found a frame stayed at the size its undone subclasses had made it. See
+     * {@link CanvasMembership#dropGoneTerms}.
      */
     private boolean dropGoneTerms() {
-        OWLOntology ontology = getOWLModelManager().getActiveOntology();
-        if (ontology == null || !Boolean.TRUE.equals(layout.showsEverything)
-                || layout.onCanvas.isEmpty()) {
-            return false;
-        }
-        java.util.Set<String> declared = OntologyProjection.termIdentifiers(ontology,
-                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED);
-        java.util.List<String> gone = new java.util.ArrayList<String>();
-        for (String iri : membership.asSet()) {
-            if (!declared.contains(iri) && !SchemaGraph.isAnnotationId(iri)
-                    && !CanvasLayout.isDerived(iri)) {
-                gone.add(iri);
-            }
-        }
-        // Not membership.remove, which on this board also remembers a term as hidden: a class taken
-        // back with Undo and brought back with Redo then stayed off the board, found a tester.
-        for (String iri : gone) {
-            layout.onCanvas.remove(iri);
-            layout.nodes.remove(iri);
-        }
-        return !gone.isEmpty();
+        return membership.dropGoneTerms(getOWLModelManager().getActiveOntology());
     }
 
     /**
@@ -7276,10 +7490,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * Undo takes it back.
      */
     private void keepLabel(String line, double x, double y) {
-        Object cell = graph.getCellForId(line);
-        // A line of the assistant's preview, or one it strikes, keeps no place: its label is the
-        // preview's (N10, 1.158.0 review).
-        double[] ends = graph.isPreview(cell) ? null : graph.endsOf(cell);
+        double[] ends = endsToKeep(graph, layout, line);
         if (ends == null) {
             return;
         }
@@ -7288,6 +7499,34 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         saveLayoutTo(layoutFile);
         graph.routeEdges();
         graph.refresh();
+    }
+
+    /**
+     * The ends a label put on this line is kept with (see {@link #keepLabel}): null for a line of
+     * the assistant's preview, or one it strikes, which keeps no place - its label is the
+     * preview's (N10, 1.158.0 review). Kept apart from the view so a test can keep a label as the
+     * view does (N6, 1.159.0).
+     *
+     * <p>A box the preview changes is drawn bigger for now: the line's end there is kept with the
+     * size the board has for the box, the size it is drawn at once the preview goes (N6, 1.159.0).
+     * Kept with the bigger one, the label was dropped at the first capture after the preview.
+     */
+    static double[] endsToKeep(SchemaGraph graph, CanvasLayout layout, String line) {
+        Object cell = graph.getCellForId(line);
+        double[] ends = cell == null || graph.isPreview(cell) ? null : graph.endsOf(cell);
+        if (ends == null) {
+            return null;
+        }
+        for (int end = 0; end < 2; end++) {
+            Object box = graph.getModel().getTerminal(cell, end == 0);
+            CanvasLayout.NodeLayout stored = graph.isPreview(box)
+                    ? layout.nodes.get(graph.getIdForCell(box)) : null;
+            if (stored != null && stored.w > 0 && stored.h > 0) {
+                ends[end * 4 + 2] = stored.w;
+                ends[end * 4 + 3] = stored.h;
+            }
+        }
+        return ends;
     }
 
     /** Where a cell is now, as {@code {x, y, w, h}}, or null when it is not on the board. */
@@ -8764,18 +9003,27 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * looks broken. Only applied when the layout carries no geometry, so a user's own
      * arrangement is never silently rearranged.
      */
-    private void autoArrangeIfUnpositioned() {
+    private boolean autoArrangeIfUnpositioned() {
         if (arranging || !layout.nodes.isEmpty()) {
-            return;
+            return false;
         }
         if (membership.size() < 2) {
-            return;
+            return false;
         }
         // The outline since 1.131.0: the arrangement a board of the whole ontology is drawn in.
-        BoardLook look = effectiveLook();
-        // Routed once, by the refresh this is part of.
-        CanvasLayouts.apply(graph, arrangementOf(look), look, false);
-        capturePositions();
+        final BoardLook look = effectiveLook();
+        return link.layOutUnplaced(() -> {
+            arranging = true;
+            try {
+                refresh();
+            } finally {
+                arranging = false;
+            }
+        }, () -> {
+            // Routed once, by the refresh this is part of.
+            CanvasLayouts.apply(graph, arrangementOf(look), look, false);
+            capturePositions();
+        }, this::refresh);
     }
 
     /**

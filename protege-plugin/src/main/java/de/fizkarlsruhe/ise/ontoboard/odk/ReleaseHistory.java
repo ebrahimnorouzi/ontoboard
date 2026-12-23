@@ -357,6 +357,7 @@ public final class ReleaseHistory {
         private final List<String> tagsLeftOut;
         private final boolean iriUnknown;
         private final boolean gitUnanswered;
+        private final List<String> gitSaid;
 
         public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown) {
             this(releases, tagsLeftOut, iriUnknown, false);
@@ -364,10 +365,26 @@ public final class ReleaseHistory {
 
         public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown,
                 boolean gitUnanswered) {
+            this(releases, tagsLeftOut, iriUnknown, gitUnanswered,
+                    Collections.<String>emptyList());
+        }
+
+        public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown,
+                boolean gitUnanswered, List<String> gitSaid) {
             this.releases = Collections.unmodifiableList(new ArrayList<Entry>(releases));
             this.tagsLeftOut = Collections.unmodifiableList(new ArrayList<String>(tagsLeftOut));
             this.iriUnknown = iriUnknown;
             this.gitUnanswered = gitUnanswered;
+            this.gitSaid = Collections.unmodifiableList(new ArrayList<String>(gitSaid));
+        }
+
+        /**
+         * What git said where it could not be asked or did not answer: its own lines - in a
+         * folder that belongs to another account, its refusal and its fix - or why it could not
+         * be run. Empty where it answered, or said nothing (N10, 1.159.0).
+         */
+        public List<String> gitSaid() {
+            return gitSaid;
         }
 
         /**
@@ -477,7 +494,7 @@ public final class ReleaseHistory {
             }
         }
         return new Listing(releases, leftOut, answer.iriUnknown && !leftOut.isEmpty(),
-                answer.unanswered);
+                answer.unanswered, answer.gitSaid);
     }
 
     /** {@link #releasesOf(File, String)}, with the tags listed by {@code git}. */
@@ -974,7 +991,7 @@ public final class ReleaseHistory {
 
     /**
      * A stop that History's "Compare without reasoning" sets (N2, 1.158.0): the working copy's
-     * reasoning ends at once, its reasoners interrupted, and the copy is compared as it is. On
+     * reasoning ends at once, its reasoners asked to stop, and the copy is compared as it is. On
      * PMDco's closure HermiT used Release's whole 3-minute limit, with nothing to stop it. Closing
      * History sets one too, for the reading as well.
      */
@@ -998,14 +1015,26 @@ public final class ReleaseHistory {
     static AsReleased asReleased(OWLOntology workingCopy, String name,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis)
             throws OWLOntologyCreationException {
-        return asReleased(workingCopy, name, reasoner, limitMillis, null);
+        return asReleased(workingCopy, name, reasoner, limitMillis, (Stop) null);
     }
 
     /** The same, ended at once when {@code stop} is set; null for no stop. */
     static AsReleased asReleased(OWLOntology workingCopy, String name,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
             Stop stop) throws OWLOntologyCreationException {
-        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis, stop);
+        java.util.function.BooleanSupplier stopped = stop == null ? null : stop::isStopped;
+        return asReleased(workingCopy, name, reasoner, limitMillis, stopped);
+    }
+
+    /**
+     * The same, ended at once when {@code stopped} says so; null for no stop. The stop is looked
+     * at before the limit: a test's stop that waits until the reasoner reasons decides where the
+     * limit reaches it (1.159.0, Task 2's sweep).
+     */
+    static AsReleased asReleased(OWLOntology workingCopy, String name,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
+            java.util.function.BooleanSupplier stopped) throws OWLOntologyCreationException {
+        Reasoned done = reasonedWithin(workingCopy, reasoner, limitMillis, stopped);
         if (done.failure == null) {
             return new AsReleased(done.ontology, "the working copy reasoned with " + name
                     + ", as Release would");
@@ -1061,12 +1090,14 @@ public final class ReleaseHistory {
      * later (1.158.0's Review Focus 3); on an Error from it - a StackOverflowError, an
      * OutOfMemoryError, which failed the whole history - the working copy is compared without
      * reasoning, which the views say. Never the copy the worker was given: it may still be
-     * changing it. A {@code stop} set meanwhile ends it the same way at once (N2, 1.158.0).
+     * changing it. A stop meanwhile ends it the same way at once (N2, 1.158.0). Every reasoner it
+     * made is asked to stop and disposed of, and one made after the stop as it is made (1.159.0,
+     * N2): a stop reached only those made before it.
      */
     private static Reasoned reasonedWithin(final OWLOntology workingCopy,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoner, long limitMillis,
-            Stop stop) throws OWLOntologyCreationException {
-        final Interruptible watched = new Interruptible(reasoner);
+            java.util.function.BooleanSupplier stopped) throws OWLOntologyCreationException {
+        final StoppableReasoners watched = new StoppableReasoners(reasoner);
         java.util.concurrent.ExecutorService worker =
                 java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
                     Thread thread = new Thread(runnable, "OntoBoard history reasoning ("
@@ -1082,8 +1113,8 @@ public final class ReleaseHistory {
                 + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(limitMillis);
         try {
             while (true) {
-                if (stop != null && stop.isStopped()) {
-                    watched.interrupt();
+                if (stopped != null && stopped.getAsBoolean()) {
+                    watched.stop();
                     asked.cancel(true);
                     unreasoned.stopped = true;
                     unreasoned.failure = new java.util.concurrent.CancellationException("stopped");
@@ -1092,7 +1123,7 @@ public final class ReleaseHistory {
                 }
                 long left = deadline - System.nanoTime();
                 if (left <= 0) {
-                    watched.interrupt();
+                    watched.stop();
                     asked.cancel(true);
                     unreasoned.timedOut = true;
                     unreasoned.failure = new java.util.concurrent.TimeoutException();
@@ -1111,73 +1142,12 @@ public final class ReleaseHistory {
             unreasoned.failure = failed.getCause() == null ? failed : failed.getCause();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            watched.interrupt();
+            watched.stop();
             asked.cancel(true);
             unreasoned.failure = interrupted;
         }
         unreasoned.ontology = merged(workingCopy);
         return unreasoned;
-    }
-
-    /** The reasoner's factory, keeping each reasoner it makes, so that they can be stopped. */
-    private static final class Interruptible
-            implements org.semanticweb.owlapi.reasoner.OWLReasonerFactory {
-        private final org.semanticweb.owlapi.reasoner.OWLReasonerFactory made;
-        private final List<org.semanticweb.owlapi.reasoner.OWLReasoner> reasoners =
-                java.util.Collections.synchronizedList(
-                        new ArrayList<org.semanticweb.owlapi.reasoner.OWLReasoner>());
-
-        Interruptible(org.semanticweb.owlapi.reasoner.OWLReasonerFactory made) {
-            this.made = made;
-        }
-
-        private org.semanticweb.owlapi.reasoner.OWLReasoner kept(
-                org.semanticweb.owlapi.reasoner.OWLReasoner reasoner) {
-            reasoners.add(reasoner);
-            return reasoner;
-        }
-
-        /** Asks every reasoner made to stop; one that cannot is left on its daemon thread. */
-        void interrupt() {
-            synchronized (reasoners) {
-                for (org.semanticweb.owlapi.reasoner.OWLReasoner reasoner : reasoners) {
-                    try {
-                        reasoner.interrupt();
-                    } catch (RuntimeException | LinkageError cannot) {
-                        // Not every reasoner can be interrupted.
-                    }
-                }
-            }
-        }
-
-        @Override
-        public String getReasonerName() {
-            return made.getReasonerName();
-        }
-
-        @Override
-        public org.semanticweb.owlapi.reasoner.OWLReasoner createNonBufferingReasoner(
-                OWLOntology ontology) {
-            return kept(made.createNonBufferingReasoner(ontology));
-        }
-
-        @Override
-        public org.semanticweb.owlapi.reasoner.OWLReasoner createReasoner(OWLOntology ontology) {
-            return kept(made.createReasoner(ontology));
-        }
-
-        @Override
-        public org.semanticweb.owlapi.reasoner.OWLReasoner createNonBufferingReasoner(
-                OWLOntology ontology,
-                org.semanticweb.owlapi.reasoner.OWLReasonerConfiguration config) {
-            return kept(made.createNonBufferingReasoner(ontology, config));
-        }
-
-        @Override
-        public org.semanticweb.owlapi.reasoner.OWLReasoner createReasoner(OWLOntology ontology,
-                org.semanticweb.owlapi.reasoner.OWLReasonerConfiguration config) {
-            return kept(made.createReasoner(ontology, config));
-        }
     }
 
     private static Reasoned reasoned(OWLOntology workingCopy,

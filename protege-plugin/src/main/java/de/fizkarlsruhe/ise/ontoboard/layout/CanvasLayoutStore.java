@@ -37,6 +37,15 @@ public final class CanvasLayoutStore {
         if (layout.version != CanvasLayout.CURRENT_VERSION) {
             throw new UnsupportedLayoutVersionException(sidecar, layout.version);
         }
+        // N3 (1.159.0): a board before 1.159.0 kept a namespace colour - and a fill, once Board
+        // settings had listed one - under each class expression's id and each literal's. Dropped
+        // here, they are never written again.
+        if (layout.prefixColors != null) {
+            layout.prefixColors.keySet().removeIf(CanvasLayout::namesNoTerm);
+        }
+        if (layout.prefixFills != null) {
+            layout.prefixFills.keySet().removeIf(CanvasLayout::namesNoTerm);
+        }
         // A2 (1.156.0): a board's file without a look - as OntoBoard 1.154.0 writes it - takes the
         // look from the look file beside it. The board's file wins when it has one.
         if (layout.look == null || layout.look.isEmpty()) {

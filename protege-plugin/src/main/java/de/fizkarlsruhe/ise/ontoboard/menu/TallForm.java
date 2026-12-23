@@ -55,12 +55,20 @@ public final class TallForm {
             if (screen <= 0) {
                 return FALLBACK_HEIGHT;
             }
-            // Never below the fallback: on a very short display, scrolling everything into a
-            // 200px window would be worse than the clipping it replaces.
-            return Math.max(FALLBACK_HEIGHT, (int) (screen * SHARE_OF_SCREEN));
+            return tallestUnscrolledOn(screen);
         } catch (RuntimeException cannotAsk) {
             return FALLBACK_HEIGHT;
         }
+    }
+
+    /**
+     * The tallest a form may be before scrolling, where windows can be {@code windowHeight} high:
+     * a 1280 x 720 screen with Windows' taskbar gives 680 (1.159.0).
+     */
+    public static int tallestUnscrolledOn(int windowHeight) {
+        // Never below the fallback: on a very short display, scrolling everything into a
+        // 200px window would be worse than the clipping it replaces.
+        return Math.max(FALLBACK_HEIGHT, (int) (windowHeight * SHARE_OF_SCREEN));
     }
 
     /**
@@ -70,11 +78,15 @@ public final class TallForm {
      * beside their fields, which is harder to use than a narrow dialog.
      */
     public static Component scrolledIfTall(JComponent form) {
+        return scrolledIfTallerThan(form, tallestUnscrolled());
+    }
+
+    /** The form itself when it is no taller than {@code ceiling}, or the form in a scroll pane. */
+    public static Component scrolledIfTallerThan(JComponent form, int ceiling) {
         if (form == null) {
             return form;
         }
         Dimension wanted = form.getPreferredSize();
-        int ceiling = tallestUnscrolled();
         if (wanted.height <= ceiling) {
             return form;
         }

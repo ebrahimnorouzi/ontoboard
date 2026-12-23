@@ -82,6 +82,13 @@ final class DosdpToolsRun implements RecipeShell.Tool {
     private Java chosen;
 
     /**
+     * For a test: given the program's process as soon as it has started, so that a test can ask
+     * whether a stopped run's program is still alive rather than watch its output go quiet for a
+     * while (1.159.0, Task 2's sweep). Null otherwise.
+     */
+    Consumer<Process> whenStarted;
+
+    /**
      * @param home    where the release is installed ({@link DosdpTools#home()})
      * @param java    which Java starts it; asked once, when a call is first asked about
      * @param stopped whether the person has stopped the run; may be null
@@ -126,6 +133,10 @@ final class DosdpToolsRun implements RecipeShell.Tool {
                 call.arguments()));
         builder.directory(call.folder());
         final Process child = builder.start();
+        Consumer<Process> started = whenStarted;
+        if (started != null) {
+            started.accept(child);
+        }
         // It reads nothing; an open pipe would be one more thing for it to wait on.
         child.getOutputStream().close();
         Thread printed = pump(child.getInputStream(), call::say);

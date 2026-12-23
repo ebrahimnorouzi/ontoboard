@@ -8,7 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -274,6 +277,35 @@ class BundleConfigurationTest {
             }
         }
         throw new AssertionError("no top-level <version> in pom.xml");
+    }
+
+    /**
+     * The descriptor Protege's plugin installer reads (1.159.0, E3), served from main beside
+     * ontoboard.repository: Protege offers its {@code version} and installs its {@code download},
+     * so both name the pom's version, and so does the readme it shows.
+     */
+    @Test
+    void theInstallersDescriptorNamesThePomsVersion() throws Exception {
+        File folder = new File("update-info/protege-5");
+        Properties served = new Properties();
+        InputStream in = new FileInputStream(new File(folder, "update.properties"));
+        try {
+            served.load(in);
+        } finally {
+            in.close();
+        }
+        String readme = new String(Files.readAllBytes(new File(folder, "readme.html").toPath()),
+                StandardCharsets.UTF_8);
+        String version = pomVersion();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(version, served.getProperty("version"), "version="),
+                () -> assertEquals("https://github.com/ebrahimnorouzi/ontoboard/releases/download/v"
+                        + version + "/ontoboard-" + version + ".jar",
+                        served.getProperty("download"), "download="),
+                () -> assertTrue(readme.contains("<h2>OntoBoard " + version + "</h2>"),
+                        "readme.html's heading"),
+                () -> assertTrue(readme.contains("/releases/tag/v" + version + "\""),
+                        "readme.html's link to the release notes"));
     }
 
     private static Properties loadUpdateProperties() throws Exception {

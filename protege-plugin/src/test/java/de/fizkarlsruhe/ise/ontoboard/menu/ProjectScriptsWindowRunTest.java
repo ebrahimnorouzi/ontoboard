@@ -179,24 +179,30 @@ class ProjectScriptsWindowRunTest {
     }
 
     /**
-     * A flood that lasts: 2,000 lines at a time, a quarter of a second apart, so each batch
-     * reaches the output before the next. The output then cuts its own lines to the last 4,000;
-     * a flood between two flushes is cut before it gets there.
+     * A flood that lasts: 2,000 lines at a time, each batch in the output before the next comes.
+     * The output then cuts its own lines to the last 4,000; a flood between two flushes is cut
+     * before it gets there. The run waits until the output ends with the batch's last line, not
+     * a quarter of a second: on a slow event thread the batches met between two flushes, and the
+     * output's own cut went untested (1.159.0, Task 2's sweep).
      */
     @Test
     void aFloodThatLastsKeepsTheLastLinesToo() throws Exception {
+        AtomicReference<ProjectScriptsWindow> shown = new AtomicReference<ProjectScriptsWindow>();
         actions.running = (plan, output, stop) -> {
             for (int line = 1; line <= 10000; line++) {
                 output.line("line " + line);
                 if (line % 2000 == 0) {
-                    Thread.sleep(250);
+                    untilTheOutputEndsWith(shown.get(), "line " + line);
                 }
             }
             return new ProcessRunner.Outcome(0, Collections.<String>emptyList(), false);
         };
         ProjectScriptsWindow window = opened();
+        shown.set(window);
         click(window.runButton());
-        waitFor(() -> window.said().contains("exit code 0"), "the end of the run");
+        waitFor(() -> window.said().contains("exit code 0") || window.said().contains(" failed: "),
+                "the end of the run");
+        assertTrue(said(window).contains("exit code 0"), said(window));
         String[] lines = onTheEventThread(() -> window.output().getText()).split("\n");
         assertEquals(4001, lines.length);
         assertTrue(lines[0].contains("6,000 earlier lines are not shown"), lines[0]);
@@ -204,9 +210,16 @@ class ProjectScriptsWindowRunTest {
         assertEquals("line 10000", lines[4000]);
     }
 
+    /**
+     * The time while it runs, then the exit code and how long it took. The run lasts until the
+     * time has been seen, and a second more: a run of a fixed 1.1 seconds could end before a slow
+     * event thread had shown the time (1.159.0, Task 2's sweep).
+     */
     @Test
     void theStatusSaysTheExitCodeAndTheTime() throws Exception {
+        CountDownLatch seen = new CountDownLatch(1);
         actions.running = (plan, output, stop) -> {
+            assertTrue(seen.await(15, TimeUnit.SECONDS), "the time was not seen");
             Thread.sleep(1100);
             return new ProcessRunner.Outcome(3, Collections.singletonList("it broke"), false);
         };
@@ -214,6 +227,7 @@ class ProjectScriptsWindowRunTest {
         click(window.runButton());
         waitFor(() -> window.said().matches("Running hello\\.sh\\.\\.\\. \\d+:\\d\\d"),
                 "the time while it runs");
+        seen.countDown();
         waitFor(() -> window.said().contains("exit code 3"), "the end of the run");
         assertTrue(said(window).matches("hello\\.sh ended with exit code 3 after \\d+:\\d\\d\\."),
                 said(window));
@@ -265,20 +279,26 @@ class ProjectScriptsWindowRunTest {
         assertTrue(stopped.get().isCancelled(), "closing stopped it");
     }
 
+    /**
+     * run-command.sh is ODK's debugging shell, make's with ODK_DEBUG=yes and not a script to run
+     * on its own: Run is off, and a click on it starts nothing. Seen in the turn of the click - a
+     * run that starts says "Finding where to run" before the click returns - not looked for 200
+     * ms later, by when a late search might not have begun (1.159.0, Task 2's sweep).
+     */
     @Test
     void runCommandCannotBeRun() throws Exception {
         script("run-command.sh", "#!/bin/sh\nset -e\n\"$@\"\n");
         ProjectScriptsWindow window = opened();
-        onTheEventThread(() -> {
+        String said = onTheEventThread(() -> {
             window.list().setSelectedIndex(1);
             assertEquals("run-command.sh", window.list().getSelectedValue().getName());
             assertFalse(window.runButton().isEnabled());
             assertTrue(window.runButton().getToolTipText().contains("ODK_DEBUG=yes"),
                     window.runButton().getToolTipText());
             window.runButton().doClick();
-            return null;
+            return window.said();
         });
-        Thread.sleep(200);
+        assertFalse(said.contains("Finding where to run"), "the click started a run: " + said);
         assertTrue(actions.preparedOnTheEventThread.isEmpty(), "nothing was looked for");
     }
 
@@ -415,6 +435,21 @@ class ProjectScriptsWindowRunTest {
 
     private static String said(ProjectScriptsWindow window) throws Exception {
         return onTheEventThread(window::said);
+    }
+
+    /**
+     * From the run's thread: until the window's output ends with {@code last}, for at most 15
+     * seconds, after which the run fails and says why.
+     */
+    private static void untilTheOutputEndsWith(ProjectScriptsWindow window, String last)
+            throws Exception {
+        long until = System.currentTimeMillis() + 15000;
+        while (!onTheEventThread(() -> window.output().getText().endsWith(last + "\n"))) {
+            if (System.currentTimeMillis() > until) {
+                throw new IllegalStateException(last + " was not in the output after 15 s");
+            }
+            Thread.sleep(20);
+        }
     }
 
     /** Until the condition holds on the event thread, for at most 15 seconds. */

@@ -18,6 +18,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -148,18 +150,21 @@ class ReleaseHistoryTest {
         manager.addAxiom(copy, DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + "A"))));
         Set<Thread> before = reasoningThreads();
         ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        CountDownLatch entered = new CountDownLatch(1);
         java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
                 new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
         Thread asking = new Thread(() -> {
             try {
-                answered.set(ReleaseHistory.asReleased(copy, "HermiT", SlowReasoner.factory(),
-                        60_000, stop));
+                answered.set(ReleaseHistory.asReleased(copy, "HermiT",
+                        SlowReasoner.factory(entered), 60_000, stop));
             } catch (Exception failed) {
                 throw new IllegalStateException(failed);
             }
         });
         asking.start();
-        Thread.sleep(500);
+        // Stopped where it reasons (1.159.0, Task 2's sweep): half a second's wait stopped it,
+        // on a slow machine, while HermiT was still being made - which heeds no stop.
+        assertTrue(entered.await(20, TimeUnit.SECONDS), "HermiT reasons");
 
         long stopped = System.nanoTime();
         stop.stop();
@@ -191,27 +196,34 @@ class ReleaseHistoryTest {
         manager.addAxiom(copy, DF.getOWLDeclarationAxiom(DF.getOWLClass(IRI.create(DEMO + "A"))));
         Set<Thread> before = reasoningThreads();
         ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
         java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
                 new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
         Thread asking = new Thread(() -> {
             try {
-                answered.set(ReleaseHistory.asReleased(copy, "HermiT", SlowReasoner.deaf(3_000),
-                        60_000, stop));
+                answered.set(ReleaseHistory.asReleased(copy, "HermiT",
+                        SlowReasoner.deafUntil(entered, release), 60_000, stop));
             } catch (Exception failed) {
                 throw new IllegalStateException(failed);
             }
         });
         asking.start();
-        Thread.sleep(500);
+        try {
+            // Stopped where it reasons, and held there until History has answered (1.159.0, Task
+            // 2's sweep): a stop that came before the check had begun cancelled it unbegun, and a
+            // reasoner that had ended by itself was not one that ran on.
+            assertTrue(entered.await(20, TimeUnit.SECONDS), "HermiT reasons");
+            stop.stop();
+            asking.join(5_000);
 
-        long stopped = System.nanoTime();
-        stop.stop();
-        asking.join(5_000);
-
-        assertTrue(System.nanoTime() - stopped < 1_500_000_000L, "History is free at once");
-        assertEquals("the working copy compared without reasoning: stopped - HermiT did not stop "
-                + "when asked, and runs on in the background until it ends",
-                answered.get().said());
+            assertFalse(asking.isAlive(), "History is free at once, while the reasoner runs on");
+            assertEquals("the working copy compared without reasoning: stopped - HermiT did not "
+                    + "stop when asked, and runs on in the background until it ends",
+                    answered.get().said());
+        } finally {
+            release.countDown();
+        }
         long end = System.nanoTime() + 10_000_000_000L;
         Set<Thread> left = reasoningThreads();
         left.removeAll(before);
@@ -220,7 +232,43 @@ class ReleaseHistoryTest {
             left = reasoningThreads();
             left.removeAll(before);
         }
-        assertEquals(new java.util.HashSet<Thread>(), left, "it ended by itself");
+        assertEquals(new java.util.HashSet<Thread>(), left, "let go, it ended");
+    }
+
+    /**
+     * A reasoner made after the stop is asked to stop as it is made (1.159.0, N2): a stop reached
+     * only the reasoners made before it, and HermiT, still being made when "Compare without
+     * reasoning" was pressed, would reason on unasked once made.
+     */
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void aReasonerMadeAfterTheStopIsAskedToStopAsItIsMade() throws Exception {
+        OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
+        MadeLate late = new MadeLate();
+        ReleaseHistory.Stop stop = new ReleaseHistory.Stop();
+        java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased> answered =
+                new java.util.concurrent.atomic.AtomicReference<ReleaseHistory.AsReleased>();
+        Thread asking = new Thread(() -> {
+            try {
+                answered.set(ReleaseHistory.asReleased(working, "Late", late, 60_000, stop));
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+        asking.start();
+        try {
+            assertTrue(late.making.await(20, TimeUnit.SECONDS), "its reasoner being made");
+            stop.stop();
+            asking.join(20_000);
+            assertFalse(asking.isAlive(), "History is free while the reasoner is made");
+            assertEquals("the working copy compared without reasoning: stopped - Late did not "
+                    + "stop when asked, and runs on in the background until it ends",
+                    answered.get().said());
+        } finally {
+            late.made.countDown();
+        }
+        assertTrue(late.interrupted.await(20, TimeUnit.SECONDS),
+                "the reasoner made after the stop, asked to stop as it is made");
     }
 
     private static Set<Thread> reasoningThreads() {
@@ -819,7 +867,13 @@ class ReleaseHistoryTest {
         OWLOntology working = dogUnderAnimalOnlyThroughAnInverse();
         NeverFinishes slow = new NeverFinishes();
 
-        ReleaseHistory.AsReleased done = ReleaseHistory.asReleased(working, "Slow", slow, 2000);
+        // Its limit looked at once it reasons (1.159.0, Task 2's sweep): a check not begun within
+        // the limit was cancelled unbegun, and nothing was left to stop.
+        ReleaseHistory.AsReleased done = ReleaseHistory.asReleased(working, "Slow", slow, 2000,
+                () -> {
+                    awaitQuietly(slow.entered);
+                    return false;
+                });
 
         assertEquals("the working copy compared without reasoning: Slow did not finish within "
                 + "2 seconds", done.said());
@@ -846,9 +900,88 @@ class ReleaseHistoryTest {
         assertEquals(ReleaseHistory.merged(working).getAxioms(), done.ontology().getAxioms());
     }
 
+    /** Waits for {@code latch}, twenty seconds at most. */
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await(20, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * A reasoner that takes until the test lets it go to be made - deaf meanwhile, as HermiT is
+     * while it is made - and says when it is asked to stop.
+     */
+    private static final class MadeLate implements OWLReasonerFactory {
+        final CountDownLatch making = new CountDownLatch(1);
+        final CountDownLatch made = new CountDownLatch(1);
+        final CountDownLatch interrupted = new CountDownLatch(1);
+
+        @Override
+        public String getReasonerName() {
+            return "Late";
+        }
+
+        private OWLReasoner reasoner() {
+            making.countDown();
+            long end = System.nanoTime() + 30_000_000_000L;
+            boolean asked = false;
+            while (made.getCount() > 0 && System.nanoTime() < end) {
+                try {
+                    made.await(20, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException deaf) {
+                    asked = true;
+                }
+            }
+            if (asked) {
+                Thread.currentThread().interrupt();
+            }
+            return (OWLReasoner) java.lang.reflect.Proxy.newProxyInstance(
+                    OWLReasoner.class.getClassLoader(), new Class<?>[] {OWLReasoner.class},
+                    (proxy, method, args) -> {
+                        if (method.getDeclaringClass() == Object.class) {
+                            return "equals".equals(method.getName()) ? proxy == args[0]
+                                    : "hashCode".equals(method.getName())
+                                    ? System.identityHashCode(proxy) : "a reasoner made late";
+                        }
+                        if ("interrupt".equals(method.getName())) {
+                            interrupted.countDown();
+                        }
+                        Class<?> type = method.getReturnType();
+                        return type == boolean.class ? Boolean.FALSE
+                                : type == int.class ? Integer.valueOf(0)
+                                : type == long.class ? Long.valueOf(0) : null;
+                    });
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology) {
+            return reasoner();
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology) {
+            return reasoner();
+        }
+
+        @Override
+        public OWLReasoner createNonBufferingReasoner(OWLOntology ontology,
+                OWLReasonerConfiguration config) {
+            return reasoner();
+        }
+
+        @Override
+        public OWLReasoner createReasoner(OWLOntology ontology, OWLReasonerConfiguration config) {
+            return reasoner();
+        }
+    }
+
     /** A reasoner that does not answer until it is interrupted, and then says it was left. */
     private static final class NeverFinishes implements OWLReasonerFactory {
         final java.util.concurrent.CountDownLatch left = new java.util.concurrent.CountDownLatch(1);
+        /** Told as it begins to wait (1.159.0, Task 2's sweep). */
+        final CountDownLatch entered = new CountDownLatch(1);
 
         @Override
         public String getReasonerName() {
@@ -856,6 +989,7 @@ class ReleaseHistoryTest {
         }
 
         private OWLReasoner waiting() {
+            entered.countDown();
             try {
                 while (true) {
                     Thread.sleep(20);

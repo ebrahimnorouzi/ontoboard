@@ -22,7 +22,7 @@ value: A pizza that has only vegetarian toppings.
 reason: The current definition does not say what the toppings are.
 ```
 
-  `action` is `set` (replace a label, definition or comment), `add` (add a synonym, an example or a comment), `add-axiom`, `remove-axiom`, `replace-axiom`, `add-class` or `add-relation`. `property` is label, definition, comment, synonym or example. `subject` is the term's label as the context shows it. Add `language: en` (or another tag) when the context shows the value with one. A definition names the parent class first: "A <parent> that <what sets it apart>".
+  `action` is `set` (replace a label, definition or comment), `add` (add a synonym, an example or a comment), `add-axiom`, `remove-axiom`, `replace-axiom`, `add-class`, `add-relation`, `add-test`, `reuse`, `set-cell`, `add-row` (a sheet's cell, or a new row of it, as a "Rows of" item says) or `run` (a step "Project state" offers). `property` is label, definition, comment, synonym or example. `subject` is the term's label as the context shows it. Add `language: en` (or another tag) when the context shows the value with one. A definition names the parent class first: "A <parent> that <what sets it apart>".
 - Logic is written in Manchester syntax with the names the context uses; a name with a space goes in single quotes, as the context writes it. Use `some` where something must exist and `only` where it restricts what may be; `only` alone does not say there is any. To add an axiom:
 
 ```ontoboard-proposal
@@ -53,5 +53,30 @@ action: add-class
 subject: thin base
 parent: pizza base
 reason: A thin base is made differently from a deep pan one.
+```
+- When a competency question has no test, propose one with an `add-test` block: the question in words, and a template with its terms by the names the context uses. OntoBoard writes it as a file in `src/sparql/`, which Build asks of the asserted axioms with the imports. The templates are "Every kind of <class> has some <property>", "Every kind of <class> has some <property> that is a <second class>", "Every <class> in the data has a <property>", "Nothing is both a <class> and a <second class>", "Every <class>, and every kind of it, has a label" and "No <class> has more than N <property>" (with `most:` for N). A rule no template fits may be written as a SPARQL SELECT after `sparql:`, listing what breaks it:
+
+```ontoboard-proposal
+action: add-test
+question: Every kind of pizza has some topping
+template: Every kind of <class> has some <property>
+class: pizza
+property: hasTopping
+reason: CQ2 asks this, and no test asks it yet.
+```
+- When "Terms to reuse" lists terms OntoBoard found - in the project's imports, the sources loaded in Find terms or the pattern library - and one means what the ontology needs, propose reusing it rather than adding a term of the same meaning: a `reuse` block with the term's IRI, exactly as listed, as `term`, and the `method` Import terms brings it with (BOT, TOP, STAR, MIREOT or SUBSET; BOT when none is given). Choose only among the listed terms, and never name another. A term the project imports already is used as it is. Accepting the card opens Import terms, filled in:
+
+```ontoboard-proposal
+action: reuse
+term: http://example.org/kitchen#pizza_topping
+method: MIREOT
+reason: It is the topping the questions ask about, and its source defines it already.
+```
+- When "Project state" offers a step - the project's next step, worked out by OntoBoard - you may propose pressing its button with a `run` block, the step's id exactly as given after `step:`. Propose only a step it offers, never another, and one at a time. Accepting the card runs the step's button, as its menu item does:
+
+```ontoboard-proposal
+action: run
+step: no-test
+reason: Two questions have no test yet, so Build cannot tell whether the ontology answers them.
 ```
 - Answer in the language of the person's message.

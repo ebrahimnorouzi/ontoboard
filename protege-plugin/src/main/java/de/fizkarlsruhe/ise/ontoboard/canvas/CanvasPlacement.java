@@ -78,8 +78,7 @@ public final class CanvasPlacement {
      * than one pixel apart - two boxes sharing an edge read as one wide box.
      */
     public static boolean isFree(List<Rectangle> taken, Rectangle slot) {
-        Rectangle padded = new Rectangle(slot.x - GAP / 2, slot.y - GAP / 2,
-                slot.width + GAP, slot.height + GAP);
+        Rectangle padded = padded(slot);
         for (Rectangle already : taken) {
             if (already.intersects(padded)) {
                 return false;
@@ -88,22 +87,55 @@ public final class CanvasPlacement {
         return true;
     }
 
+    /** A box grown by half the gap on every side, as {@link #isFree} measures it. */
+    private static Rectangle padded(Rectangle slot) {
+        return new Rectangle(slot.x - GAP / 2, slot.y - GAP / 2, slot.width + GAP,
+                slot.height + GAP);
+    }
+
     /**
      * The first free place under a box, as a subclass stands under its parent: indented, below
      * it, and further down while that touches something (N10, 1.158.0). Null when nothing is free
      * within 8,000 px.
+     *
+     * <p>A frame the anchor stands in - its middle inside the frame, as the view says which frame
+     * a term stands in - is where the new box goes (1.159.0, Task 8): every frame counted as taken,
+     * so a subclass proposed under a class in a pattern's frame was drawn below the whole frame, far
+     * from its parent. It goes wholly in such a frame or, with no room there, wholly out of it,
+     * never across its edge, where it would be in the frame for one reader and out of it for
+     * another. Every other frame is kept clear of, as a box is.
+     *
+     * @param taken  the boxes on the board, saved or just placed; not the frames
+     * @param frames the frames on the board
      */
-    public static java.awt.Point below(List<Rectangle> taken, Rectangle anchor, int width,
-            int height) {
+    public static java.awt.Point below(List<Rectangle> taken, List<Rectangle> frames,
+            Rectangle anchor, int width, int height) {
+        List<Rectangle> clearOf = new java.util.ArrayList<Rectangle>(taken);
+        List<Rectangle> holding = new java.util.ArrayList<Rectangle>();
+        for (Rectangle frame : frames) {
+            (frame.contains(anchor.getCenterX(), anchor.getCenterY()) ? holding : clearOf)
+                    .add(frame);
+        }
         int x = anchor.x + (int) de.fizkarlsruhe.ise.ontoboard.layout.HierarchyColumns.INDENT;
         int y = anchor.y + anchor.height
                 + (int) de.fizkarlsruhe.ise.ontoboard.layout.HierarchyColumns.UNDER;
         for (int step = 0; step < 400; step++) {
             Rectangle slot = new Rectangle(x, y + step * 20, width, height);
-            if (isFree(taken, slot)) {
+            if (isFree(clearOf, slot) && whollyInOrOut(holding, slot)) {
                 return slot.getLocation();
             }
         }
         return null;
+    }
+
+    /** Whether a box, with half a gap round it, is wholly in or wholly out of each frame. */
+    private static boolean whollyInOrOut(List<Rectangle> frames, Rectangle slot) {
+        Rectangle padded = padded(slot);
+        for (Rectangle frame : frames) {
+            if (!frame.contains(padded) && frame.intersects(padded)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

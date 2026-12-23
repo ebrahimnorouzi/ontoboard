@@ -67,6 +67,8 @@ public class ImportsGraphAction extends ProtegeOWLAction {
     static final int NODE_HEIGHT = 34;
     /** The size the window opens at, or the screen's usable size when that is smaller. */
     static final Dimension OPENING = new Dimension(1280, 800);
+    /** The smallest the picture is shrunk to on opening: its labels are still read at 70 %. */
+    static final double SMALLEST = 0.7;
     /** The colour of an overlap whose shared terms two imports word differently (D20). */
     static final String WORDED_DIFFERENTLY = "#E07B00";
     private static final String OVERLAP = "#9AA5B8";
@@ -318,21 +320,39 @@ public class ImportsGraphAction extends ProtegeOWLAction {
         component.setPreferredSize(new Dimension(480, 520));
         component.setMinimumSize(new Dimension(240, 160));
         component.setBorder(BorderFactory.createEmptyBorder());
-        // Once, when it is first laid out: a picture a little wider than its pane is shrunk to fit
-        // it, down to 70 %, so no module starts cut off at the edge; a larger one scrolls.
+        // Once, when it is first laid out: a picture that does not fit its pane is laid out
+        // sideways, its imports under each other, when that shows it larger - the pane is taller
+        // than it is wide. Then it is shrunk to fit, down to 70 %, so no box starts cut off at an
+        // edge. Seven imports side by side are three times the pane's width: the picture opened
+        // on 2 1/2 of them at 70 %, without the project's own box (R7, 1.159.0). A picture still
+        // larger scrolls, from the project's own box.
         component.addComponentListener(new java.awt.event.ComponentAdapter() {
             private boolean fitted;
 
             @Override
             public void componentResized(java.awt.event.ComponentEvent event) {
                 double room = component.getViewport().getWidth() - 20;
-                if (fitted || room <= 0) {
+                double high = component.getViewport().getHeight() - 20;
+                if (fitted || room <= 0 || high <= 0) {
                     return;
                 }
                 fitted = true;
-                double wide = graph.getGraphBounds().getWidth();
-                if (wide > room) {
-                    graph.getView().setScale(Math.max(0.7, room / wide));
+                double fits = fit(graph, room, high);
+                if (fits < 1) {
+                    laidOut(graph, SwingConstants.WEST);
+                    double sideways = fit(graph, room, high);
+                    if (sideways > fits) {
+                        fits = sideways;
+                    } else {
+                        laidOut(graph, SwingConstants.NORTH);
+                    }
+                }
+                if (fits < 1) {
+                    graph.getView().setScale(Math.max(SMALLEST, fits));
+                }
+                Object own = ownBox(graph, imports);
+                if (own != null) {
+                    component.scrollCellToVisible(own);
                 }
             }
         });
@@ -559,11 +579,38 @@ public class ImportsGraphAction extends ProtegeOWLAction {
                             "endArrow=open;strokeColor=#78849A;");
                 }
             }
-            new mxHierarchicalLayout(graph, SwingConstants.NORTH).execute(parent);
         } finally {
             graph.getModel().endUpdate();
         }
+        laidOut(graph, SwingConstants.NORTH);
         return graph;
+    }
+
+    /** The graph laid out by its imports, from the project's own box towards {@code side}. */
+    private static void laidOut(mxGraph graph, int side) {
+        graph.getModel().beginUpdate();
+        try {
+            new mxHierarchicalLayout(graph, side).execute(graph.getDefaultParent());
+        } finally {
+            graph.getModel().endUpdate();
+        }
+    }
+
+    /** The scale at which the picture, unscaled, fits {@code room} by {@code high}. */
+    private static double fit(mxGraph graph, double room, double high) {
+        com.mxgraph.util.mxRectangle bounds = graph.getGraphBounds();
+        return Math.min(room / bounds.getWidth(), high / bounds.getHeight());
+    }
+
+    /** The project's own box: the node of the ontology whose imports are drawn. */
+    static Object ownBox(mxGraph graph, ImportsGraph imports) {
+        for (ImportsGraph.Node node : imports.getNodes()) {
+            if (node.isRoot()) {
+                return ((com.mxgraph.model.mxGraphModel) graph.getModel())
+                        .getCell(node.getIri().toString());
+            }
+        }
+        return null;
     }
 
     /** The graph's DOT, with the overlaps as dashed lines between the modules. */

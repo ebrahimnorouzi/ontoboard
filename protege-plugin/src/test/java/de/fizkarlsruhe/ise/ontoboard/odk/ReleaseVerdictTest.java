@@ -8,9 +8,15 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 /**
@@ -194,9 +200,142 @@ class ReleaseVerdictTest {
         assertTrue(verdict.said().contains("Pellet"), verdict.said());
     }
 
+    /**
+     * An answer that is in when the limit is looked at stands (1.159.0, N1): a reasoner that
+     * answers at once, on a consistent ontology, and a Stop that waits until its answer is in -
+     * so the check meets its limit of 0 ms with the answer there. A pin: the verdict is the
+     * answer, never "did not finish".
+     */
+    @Test
+    void anAnswerInWhenTheLimitIsLookedAtStands(@TempDir File top) throws Exception {
+        File ontology = new File(top, "src/ontology");
+        assertTrue(ontology.mkdirs());
+        File edit = new File(ontology, "pizza-edit.owl");
+        write(edit, PREFIXES + "Ontology(<http://purl.obolibrary.org/obo/pizza.owl>\n"
+                + "Declaration(Class(obo:PIZZA_1))\n)\n");
+        ReleaseVerdictStandIns.AtOnce atOnce = new ReleaseVerdictStandIns.AtOnce();
+
+        ReleaseVerdict verdict = ReleaseVerdict.check(edit, "HermiT", atOnce.factory(), 0,
+                atOnce::answered);
+
+        assertEquals(ReleaseVerdict.Kind.CLEAN, verdict.kind(), verdict.said());
+        assertEquals("", verdict.explanation());
+        assertTrue(verdict.said().contains("consistent"), verdict.said());
+    }
+
     /** A reasoner that takes ten seconds over isConsistent, and stops when interrupted. */
     private static OWLReasonerFactory slow() {
         return SlowReasoner.factory();
+    }
+
+    /**
+     * A check that runs out of time leaves nothing working (1.159.0, N2): its reasoner, which
+     * heeds no thread's interrupt, as HermiT does not, is asked to stop through its own
+     * {@code interrupt()}, and the check's thread ends.
+     */
+    @Test
+    void timedOutLeavesNoCheckRunning(@TempDir File top) throws Exception {
+        OWLOntology egg = ReleaseVerdict.load(eggProject(top, true, true));
+        Set<Thread> before = checks();
+        CountDownLatch entered = new CountDownLatch(1);
+
+        ReleaseVerdict verdict = ReleaseVerdict.check(egg, "HermiT",
+                SlowReasoner.hermitLike(entered), 300, untilTold(entered));
+
+        assertEquals(ReleaseVerdict.Kind.TIMED_OUT, verdict.kind(), verdict.said());
+        assertEquals(Collections.emptySet(), stillWorking(before), "a check left working");
+        assertFalse(verdict.said().contains("did not stop"), verdict.said());
+    }
+
+    /**
+     * Nor does a check whose verdict is in and whose explanation runs out of time: the
+     * explanation's reasoners - its own, and those ROBOT's explanation makes - are asked to stop
+     * too (N2). Before, none of them was reached, and the explanation ran on in the background.
+     */
+    @Test
+    void noExplanationRunsOnAfterTheLimit(@TempDir File top) throws Exception {
+        OWLOntology egg = ReleaseVerdict.load(eggProject(top, false, true));
+        Set<Thread> before = checks();
+        CountDownLatch entered = new CountDownLatch(1);
+
+        ReleaseVerdict verdict = ReleaseVerdict.check(egg, "HermiT",
+                SlowReasoner.slowAfter(2, entered), 300, untilTold(entered));
+
+        assertEquals(ReleaseVerdict.Kind.UNSATISFIABLE, verdict.kind(), verdict.said());
+        assertTrue(verdict.explanation().contains("did not finish"), verdict.explanation());
+        assertEquals(Collections.emptySet(), stillWorking(before), "an explanation left working");
+    }
+
+    /**
+     * A reasoner that does not stop even when asked is said, never hidden, as History says it
+     * since 1.158.0 (N2): its thread is left to end by itself, using the machine meanwhile.
+     */
+    @Test
+    void aReasonerThatDoesNotStopIsSaid(@TempDir File top) throws Exception {
+        OWLOntology egg = ReleaseVerdict.load(eggProject(top, true, true));
+        Set<Thread> before = checks();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ReleaseVerdict verdict;
+        Set<Thread> working;
+        try {
+            verdict = ReleaseVerdict.check(egg, "HermiT",
+                    SlowReasoner.deafUntil(entered, release), 300, untilTold(entered));
+            working = checks();
+            working.removeAll(before);
+        } finally {
+            release.countDown();
+        }
+
+        assertEquals(ReleaseVerdict.Kind.TIMED_OUT, verdict.kind(), verdict.said());
+        assertTrue(verdict.said().contains("HermiT did not stop when asked"), verdict.said());
+        assertEquals(1, working.size(), "said as it is: the check works on");
+        for (Thread thread : working) {
+            // Let go, it ends, and is not left to the tests after this one.
+            thread.join(30_000);
+            assertFalse(thread.isAlive(), "let go, the check ends");
+        }
+    }
+
+    /**
+     * A stop never set, looked at first only once {@code told} is told (1.159.0, Task 2's sweep).
+     * A check looks at its stop before its limit, so the limit reaches the check where the test
+     * wants it - in a slowed reasoner's wait - however fast HermiT is made: the tests warmed
+     * HermiT up and hoped, and one of them needed HermiT to answer within a second.
+     */
+    private static BooleanSupplier untilTold(CountDownLatch told) {
+        return () -> {
+            try {
+                assertTrue(told.await(20, TimeUnit.SECONDS), "the reasoner never began to wait");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        };
+    }
+
+    /** The threads of release checks alive now. */
+    private static Set<Thread> checks() {
+        Set<Thread> alive = new HashSet<Thread>();
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().startsWith("OntoBoard release check") && thread.isAlive()) {
+                alive.add(thread);
+            }
+        }
+        return alive;
+    }
+
+    /** The checks begun since {@code before} still working 2 s after the verdict (N2). */
+    private static Set<Thread> stillWorking(Set<Thread> before) throws InterruptedException {
+        long end = System.nanoTime() + 2_000_000_000L;
+        while (true) {
+            Set<Thread> left = checks();
+            left.removeAll(before);
+            if (left.isEmpty() || System.nanoTime() > end) {
+                return left;
+            }
+            Thread.sleep(50);
+        }
     }
 
     /**

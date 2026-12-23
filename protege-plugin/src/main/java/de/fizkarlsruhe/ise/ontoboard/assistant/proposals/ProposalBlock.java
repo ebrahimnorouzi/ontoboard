@@ -38,6 +38,53 @@ public final class ProposalBlock {
                     + "|reason)\\s*:"
                     + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
 
+    /**
+     * A test card's keys besides (1.159.0, C4): read only in a block whose action is add-test, so
+     * that a Manchester frame's "Class:" line inside another card's axiom is never cut off.
+     */
+    private static final Pattern TEST_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
+                    + "|reason|question|template|class|second|most|sparql)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    /** A block's action line, to know which keys it has. */
+    private static final Pattern ADD_TEST = Pattern.compile(
+            "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?add[- _]test[\"'`]?\\s*$");
+
+    /** A reuse card's keys besides (1.159.0, C3): read only in a block whose action is reuse. */
+    private static final Pattern REUSE_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
+                    + "|reason|term|method)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern REUSE = Pattern.compile(
+            "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?reuse[\"'`]?\\s*$");
+
+    /**
+     * A sheet card's keys (1.159.0, C5): read only in a block whose action is set-cell or add-row.
+     * A new row's cells come one {@code cell <heading>:} line each, the heading as written.
+     */
+    private static final Pattern SHEET_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|sheet|row|heading|was|value|reason)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern CELL_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?cell\\s+([^:]+?)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SHEET = Pattern.compile("(?im)^\\s*(?:[-*]\\s+)?action\\s*:"
+            + "\\s*[\"'`]?(?:set[- _]cell|add[- _]row)[\"'`]?\\s*$");
+
+    /** A step card's keys (1.159.0, C6): read only in a block whose action is run. */
+    private static final Pattern RUN_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|step|reason)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern RUN = Pattern.compile(
+            "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?run[\"'`]?\\s*$");
+
+    /** A new row's cell, as {@link #read} keeps it: this prefix, then the heading as written. */
+    private static final String CELL = "cell:";
+
     private static final AtomicInteger NEXT_ID = new AtomicInteger(1);
 
     private ProposalBlock() {
@@ -68,9 +115,20 @@ public final class ProposalBlock {
         Proposal.Builder b = new Proposal.Builder(NEXT_ID.getAndIncrement());
         String key = null;
         StringBuilder value = new StringBuilder();
+        boolean sheet = SHEET.matcher(body).find();
+        Pattern keys = ADD_TEST.matcher(body).find() ? TEST_KEY_LINE
+                : REUSE.matcher(body).find() ? REUSE_KEY_LINE
+                : sheet ? SHEET_KEY_LINE
+                : RUN.matcher(body).find() ? RUN_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
-            Matcher matcher = KEY_LINE.matcher(line);
-            if (matcher.matches()) {
+            Matcher cell = sheet ? CELL_LINE.matcher(line) : null;
+            Matcher matcher = keys.matcher(line);
+            if (cell != null && cell.matches()) {
+                put(b, key, value.toString());
+                key = CELL + cell.group(1).trim();
+                value.setLength(0);
+                value.append(cell.group(2).trim());
+            } else if (matcher.matches()) {
                 put(b, key, value.toString());
                 key = matcher.group(1).toLowerCase(Locale.ROOT);
                 value.setLength(0);
@@ -91,6 +149,10 @@ public final class ProposalBlock {
             return;
         }
         String value = unquote(raw.trim());
+        if (key.startsWith(CELL)) {
+            b.cells.put(key.substring(CELL.length()), value);
+            return;
+        }
         if ("action".equals(key)) {
             b.actionText = value;
         } else if ("subject".equals(key)) {
@@ -109,11 +171,37 @@ public final class ProposalBlock {
             b.parent = value.isEmpty() ? null : value;
         } else if ("reason".equals(key)) {
             b.reason = value;
+        } else if ("question".equals(key)) {
+            b.question = value.replaceAll("\\s+", " ").trim();
+        } else if ("template".equals(key)) {
+            b.templateText = value;
+        } else if ("class".equals(key)) {
+            b.className = value.isEmpty() ? null : value;
+        } else if ("second".equals(key)) {
+            b.second = value.isEmpty() ? null : value;
+        } else if ("most".equals(key)) {
+            b.most = value;
+        } else if ("sparql".equals(key)) {
+            b.sparql = raw.trim().isEmpty() ? null : raw.trim();
+        } else if ("term".equals(key)) {
+            b.term = value.isEmpty() ? null : value;
+        } else if ("method".equals(key)) {
+            b.method = value.isEmpty() ? null : value;
+        } else if ("sheet".equals(key)) {
+            b.sheet = value.isEmpty() ? null : value;
+        } else if ("row".equals(key)) {
+            b.row = value;
+        } else if ("heading".equals(key)) {
+            b.heading = value.isEmpty() ? null : value;
+        } else if ("was".equals(key)) {
+            b.was = value;
+        } else if ("step".equals(key)) {
+            b.stepId = value.isEmpty() ? null : value;
         }
     }
 
     /** {@code "x"} or {@code `x`} as x, when the marks enclose the whole value and nothing else. */
-    static String unquote(String value) {
+    public static String unquote(String value) {
         String text = value;
         boolean changed = true;
         while (changed && text.length() >= 2) {

@@ -362,4 +362,123 @@ class DecisionTableTest {
 
         assertTrue(stopped.getMessage().contains("line 2"), stopped.getMessage());
     }
+
+    /** A decision's row names the prompt that asked for it: the task and its prompt's hash. */
+    @Test
+    void aRowNamesItsPrompt() {
+        Turn asked = answered(QUESTION, REPLY);
+        asked.setTask(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse(
+                "suggest-definition", "a1b2c3d4", false));
+        Turn typed = answered(QUESTION, REPLY);
+        assertEquals("suggest-definition@a1b2c3d4",
+                DecisionTable.rows(Arrays.asList(asked), proposal -> null).get(0).get("prompt"));
+        assertEquals("", DecisionTable.rows(Arrays.asList(typed), proposal -> null).get(0)
+                .get("prompt"), "a question typed by the person");
+    }
+
+    /** A test card's row: the kind, the question, and the file it writes (1.159.0, C4). */
+    @Test
+    void aTestCardsRow() {
+        Turn turn = answered("Write a test.", block("action: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping"));
+        Map<String, String> row = DecisionTable.rows(Arrays.asList(turn), proposal -> null)
+                .get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Write a test", row.get("kind")),
+                () -> assertEquals("Every kind of vegetarian pizza has some topping",
+                        row.get("term")),
+                () -> assertEquals("src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq",
+                        row.get("now")));
+    }
+
+    /** An answer with a reuse card, checked against one candidate (1.159.0, C3). */
+    private Turn reused() {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT\n```";
+        Turn turn = new Turn("Which terms could be reused?", Arrays.asList("Terms to reuse"),
+                "Ollama", "ollama qwen2.5:7b");
+        turn.append(reply);
+        turn.finish(new Reply(reply, 1840, 96, "stop", 4200));
+        turn.setProposals(new ProposalValidator(pizza).withCandidates(Arrays.asList(
+                new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED)))
+                .validateAll(ProposalBlock.parse(reply)));
+        return turn;
+    }
+
+    /**
+     * C3 (1.159.0): a reuse card's row names the term, its source and method, and adds its
+     * declaration: still in effect while the imports bring the term.
+     */
+    @Test
+    void aReuseCardsRow() {
+        Map<String, String> row = DecisionTable.rows(Arrays.asList(reused()), proposal -> null)
+                .get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Reuse a term", row.get("kind")),
+                () -> assertEquals("pizza topping", row.get("term")),
+                () -> assertEquals("http://example.org/kitchen#pizza_topping", row.get("iri")),
+                () -> assertEquals("https://example.org/kitchen.owl, MIREOT", row.get("now")),
+                () -> assertTrue(String.valueOf(row.get("adds")).contains(
+                        "Declaration(Class(<http://example.org/kitchen#pizza_topping>))"),
+                        String.valueOf(row.get("adds"))));
+    }
+
+    /** An answer with a reuse card for a pattern's term (1.159.0, C3). */
+    private Turn fromTheLibrary() {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/price#Price\n```";
+        Turn turn = new Turn("Which terms could be reused?", Arrays.asList("Terms to reuse"),
+                "Ollama", "ollama qwen2.5:7b");
+        turn.append(reply);
+        turn.finish(new Reply(reply, 1840, 96, "stop", 4200));
+        turn.setProposals(new ProposalValidator(pizza).withCandidates(Arrays.asList(
+                new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("price",
+                "http://example.org/price#Price", "Class", null, "price",
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LIBRARY)))
+                .validateAll(ProposalBlock.parse(reply)));
+        return turn;
+    }
+
+    /**
+     * S5 (1.159.0, C5): a sheet card's row - "Change a sheet", where (the row and its heading, or
+     * a new row), what the cell held and what it holds now; it adds and removes no axiom.
+     */
+    @Test
+    void aSheetCardsRow() {
+        String reply = "I suggest:\n" + block("action: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas: nothing called this\nvalue: mushroom\n"
+                + "reason: The row names no topping.")
+                + block("action: add-row\nsheet: pizzas\ncell Label: hawaii\n"
+                        + "cell Kind: ex:Pizza");
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(answered(
+                "Fix the sheet.", reply)), proposal -> null);
+        Map<String, String> cell = rows.get(0);
+        Map<String, String> added = rows.get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Change a sheet", cell.get("kind")),
+                () -> assertEquals("row 4 of pizzas, Toppings", cell.get("term")),
+                () -> assertEquals("", cell.get("iri")),
+                () -> assertEquals("nothing called this", cell.get("was")),
+                () -> assertEquals("mushroom", cell.get("now")),
+                () -> assertEquals("The row names no topping.", cell.get("why")),
+                () -> assertEquals("", cell.get("adds")),
+                () -> assertEquals("", cell.get("removes")),
+                () -> assertEquals("Change a sheet", added.get("kind")),
+                () -> assertEquals("a new row of pizzas", added.get("term")),
+                () -> assertEquals("", added.get("was")),
+                () -> assertEquals("Label: hawaii | Kind: ex:Pizza", added.get("now")));
+    }
+
+    /** C3 (1.159.0): a pattern's term is brought by the pattern library: its row says so. */
+    @Test
+    void aLibraryCardsRowNamesThePattern() {
+        Map<String, String> row = DecisionTable.rows(Arrays.asList(fromTheLibrary()),
+                proposal -> null).get(0);
+        assertEquals("the pattern library: price", row.get("now"));
+    }
 }

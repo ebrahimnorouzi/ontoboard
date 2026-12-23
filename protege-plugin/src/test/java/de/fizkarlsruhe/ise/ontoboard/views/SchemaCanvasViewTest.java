@@ -93,6 +93,37 @@ class SchemaCanvasViewTest {
                 "a warning about a file outranks a hint about the mouse");
     }
 
+    /**
+     * The shortcuts fit the screen (1.159.0, N11): the wheel's rows made a list that already
+     * reached below a 720-pixel screen taller still, and its OK below with it (probe host n11).
+     */
+    @Test
+    void theShortcutsFitTheScreen() {
+        java.awt.Component shown = SchemaCanvasView.shortcutsShown();
+        int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolled();
+        assertTrue(shown.getPreferredSize().height <= ceiling,
+                "the shortcuts are " + shown.getPreferredSize().height + " tall, the screen allows " + ceiling);
+    }
+
+    /**
+     * The first-run hint says how to zoom with the device in hand (1.159.0, N11): on a trackpad
+     * or a Magic Mouse two fingers move the board and a pinch or Cmd + scroll zooms; a wheel
+     * zooms.
+     */
+    @Test
+    void theFirstRunHintSaysHowToZoomWithTheDeviceInHand() {
+        String mac = SchemaCanvasView.firstRunHint(true, true);
+        assertTrue(mac.contains("two fingers to move the board"), mac);
+        assertTrue(mac.contains("pinch or Cmd + scroll to zoom"), mac);
+        assertFalse(mac.contains("wheel to zoom"), mac);
+        String touchpad = SchemaCanvasView.firstRunHint(true, false);
+        assertTrue(touchpad.contains("pinch or Ctrl + scroll to zoom"), touchpad);
+
+        String wheel = SchemaCanvasView.firstRunHint(false, false);
+        assertTrue(wheel.contains("wheel to zoom"), wheel);
+        assertTrue(wheel.contains("Press ? on the board for every shortcut."), wheel);
+    }
+
     private static CanvasLayout layoutWithSomethingInEveryPerOntologyCollection() {
         CanvasLayout layout = new CanvasLayout();
         layout.ontologyIri = "http://example.org/previous#";
@@ -557,5 +588,222 @@ class SchemaCanvasViewTest {
                 + "SELECTION The selection", areas[0] + " " + SchemaCanvasView.EXPORT_AREAS[0]
                 + " | " + areas[1] + " " + SchemaCanvasView.EXPORT_AREAS[1] + " | " + areas[2]
                 + " " + SchemaCanvasView.EXPORT_AREAS[2]);
+    }
+
+    /**
+     * N6 (1.159.0): "Showing all 85 terms" is said again once the board has 88 - an answer's three
+     * classes accepted, a class made in Protégé, an Undo - and how many of how many on a board
+     * past its limit. Any other status line is left as it is: what the board said since is newer.
+     */
+    @Test
+    void theCountShownIsSaidAgainWhenTheBoardGainsTerms() {
+        assertEquals(SchemaCanvasView.howMuchIsShown(88),
+                SchemaCanvasView.statusAfter(SchemaCanvasView.howMuchIsShown(85), 88));
+        assertTrue(SchemaCanvasView.howMuchIsShown(88).startsWith("Showing all 88 terms."),
+                SchemaCanvasView.howMuchIsShown(88));
+        int past = SchemaCanvasView.EVERYTHING_LIMIT + 1;
+        assertEquals(SchemaCanvasView.howMuchIsShown(past),
+                SchemaCanvasView.statusAfter(SchemaCanvasView.howMuchIsShown(85), past));
+        assertEquals(SchemaCanvasView.howMuchIsShown(85), SchemaCanvasView.statusAfter(
+                SchemaCanvasView.howMuchIsShown(past), 85), "and back under the limit");
+        assertEquals("Saved.", SchemaCanvasView.statusAfter("Saved.", 88));
+        assertEquals(null, SchemaCanvasView.statusAfter(null, 88));
+    }
+
+    /**
+     * The shortcuts fit without scrolling (1.159.0, the look phase): in two columns they are no
+     * taller than {@code TallForm} allows a dialog on a 720 px screen - Windows' taskbar leaves
+     * windows 680 px - and a screen wide enough for them, as 1920 x 1080 is, shows them so,
+     * unscrolled. How wide two columns are depends on the font: 1,231 px in Protégé's own on
+     * Windows, 1,430 in DejaVu Sans; the next test holds every screen to its width.
+     */
+    @Test
+    void theShortcutsFitWithoutScrolling() {
+        int wanted = new de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel()
+                .getPreferredSize().height;
+        int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm.tallestUnscrolledOn(680);
+        java.awt.Component wide = SchemaCanvasView.shortcutsShownOn(
+                new java.awt.Dimension(1920, 1040));
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(wanted <= ceiling, "two columns are " + wanted
+                        + " px tall; a 720 px screen allows " + ceiling),
+                () -> assertTrue(wide instanceof de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel
+                        && ((de.fizkarlsruhe.ise.ontoboard.canvas.ShortcutsPanel) wide)
+                                .columns() == 2,
+                        "on 1920 x 1080, two columns, unscrolled: " + wide));
+    }
+
+    /**
+     * The shortcuts never outgrow the screen (1.159.0, L5's probe): on a 1152 x 720 screen at 300%,
+     * whose windows are 672 px high, the two columns came to a dialog 1,263 px wide, past the
+     * screen's edge. Where two columns do not fit a screen's width one does, scrolled when it is
+     * taller than {@code TallForm} allows: on a small screen, a usual one and a large one, in
+     * whatever font the run has, the dialog is never wider than the screen nor taller than it may
+     * be.
+     */
+    @Test
+    void theShortcutsNeverOutgrowTheScreen() {
+        java.util.List<org.junit.jupiter.api.function.Executable> checks =
+                new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
+        for (java.awt.Dimension screen : new java.awt.Dimension[] {
+            new java.awt.Dimension(1152, 672), new java.awt.Dimension(1280, 680),
+            new java.awt.Dimension(1920, 1040)}) {
+            java.awt.Component shown = SchemaCanvasView.shortcutsShownOn(screen);
+            int dialog = SchemaCanvasView.dialogWidth((javax.swing.JComponent) shown);
+            int tall = shown.getPreferredSize().height;
+            int ceiling = de.fizkarlsruhe.ise.ontoboard.menu.TallForm
+                    .tallestUnscrolledOn(screen.height);
+            String on = "windows up to " + screen.width + " x " + screen.height + ": ";
+            checks.add(() -> assertTrue(dialog <= screen.width, on + "a dialog " + dialog
+                    + " px wide"));
+            checks.add(() -> assertTrue(tall <= ceiling, on + tall + " px tall, " + ceiling
+                    + " allowed"));
+        }
+        org.junit.jupiter.api.Assertions.assertAll(checks);
+    }
+
+    /**
+     * A long status is read whole (1.159.0; 1.157.0's minor): after Arrange the board's line was
+     * cut, and "The 61 terms inside frames stay where they are" was only in its tooltip. On a
+     * status bar 900 px wide, the board's line - beside the session's 220 px - takes a second line
+     * rather than cutting it.
+     */
+    @Test
+    void aLongStatusIsReadWhole() throws Exception {
+        String said = de.fizkarlsruhe.ise.ontoboard.canvas.CanvasZoom.arranged(false, 0.5,
+                de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLayouts.Algorithm.HIERARCHICAL)
+                + SchemaCanvasView.inFramesSentence(61);
+        javax.swing.JComponent line = SchemaCanvasView.boardLine();
+        SchemaCanvasView.say(line, said, said);
+        javax.swing.JPanel bar = SchemaCanvasView.statusBar(
+                new javax.swing.JLabel("Working through git"), line, new javax.swing.JLabel(""));
+        // A line that wraps asks for its height once it knows its width: the layout runs again.
+        // doLayout, as validate lays out nothing that is not on a screen.
+        for (int pass = 0; pass < 3; pass++) {
+            bar.setSize(900, bar.getPreferredSize().height);
+            bar.doLayout();
+        }
+        assertEquals(said, shownOn(line), "the board's line, " + line.getWidth() + " x "
+                + line.getHeight() + " px");
+    }
+
+    /**
+     * What a person reads on the board's line: a label's text as Swing cuts it to fit, or a text
+     * area's text when its last character lies inside its height.
+     */
+    private static String shownOn(javax.swing.JComponent line) throws Exception {
+        if (line instanceof javax.swing.JLabel) {
+            javax.swing.JLabel label = (javax.swing.JLabel) line;
+            java.awt.Rectangle inside = javax.swing.SwingUtilities.calculateInnerArea(label, null);
+            return javax.swing.SwingUtilities.layoutCompoundLabel(label,
+                    label.getFontMetrics(label.getFont()), label.getText(), label.getIcon(),
+                    label.getVerticalAlignment(), label.getHorizontalAlignment(),
+                    label.getVerticalTextPosition(), label.getHorizontalTextPosition(), inside,
+                    new java.awt.Rectangle(), new java.awt.Rectangle(), label.getIconTextGap());
+        }
+        javax.swing.text.JTextComponent area = (javax.swing.text.JTextComponent) line;
+        @SuppressWarnings("deprecation")
+        java.awt.Rectangle end = area.modelToView(area.getDocument().getLength());
+        return end != null && end.y + end.height <= area.getHeight() ? area.getText()
+                : "cut at " + area.getHeight() + " px: " + area.getText();
+    }
+
+    /**
+     * The toolbar's buttons are flat (1.159.0, the look phase): at rest only their words, on the
+     * bar's own colour; a background under the pointer, and while a mode is on; their words and
+     * tooltip as they were. On a bar whose look and feel draws raised buttons, as Protégé's did.
+     */
+    @Test
+    void theToolbarsButtonsAreFlat() {
+        javax.swing.JToolBar bar = new javax.swing.JToolBar();
+        bar.setRollover(false);
+        javax.swing.JButton arrange = new javax.swing.JButton("Arrange");
+        arrange.setToolTipText("Lay the board out");
+        javax.swing.JToggleButton focus = new javax.swing.JToggleButton("Focus");
+        bar.add(arrange);
+        bar.add(focus);
+
+        SchemaCanvasView.flat(bar);
+
+        java.awt.image.BufferedImage rest = painted(arrange, bar.getBackground());
+        arrange.getModel().setRollover(true);
+        java.awt.image.BufferedImage hover = painted(arrange, bar.getBackground());
+        arrange.getModel().setRollover(false);
+        java.awt.image.BufferedImage off = painted(focus, bar.getBackground());
+        focus.setSelected(true);
+        java.awt.image.BufferedImage on = painted(focus, bar.getBackground());
+        String barColour = hex(bar.getBackground().getRGB());
+        int w = rest.getWidth();
+        int h = rest.getHeight();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Arrange", arrange.getText(), "its words"),
+                () -> assertEquals("Lay the board out", arrange.getToolTipText(), "its tooltip"),
+                () -> assertEquals(barColour + " " + barColour + " " + barColour,
+                        hex(rest.getRGB(2, 2)) + " " + hex(rest.getRGB(w / 2, 1)) + " "
+                                + hex(rest.getRGB(1, h / 2)),
+                        "at rest, no face and no border: the bar's colour"),
+                () -> assertTrue(hover.getRGB(3, h / 2) != rest.getRGB(3, h / 2),
+                        "under the pointer, a background: " + hex(hover.getRGB(3, h / 2))),
+                () -> assertTrue(on.getRGB(3, h / 2) != off.getRGB(3, h / 2),
+                        "a mode on has a background: " + hex(on.getRGB(3, h / 2))));
+    }
+
+    /**
+     * Flat, the toolbar's buttons keep their size, so a bar that wraps wraps where it did: the
+     * room their look and feel's border gave them is kept. A look and feel that sizes its buttons
+     * by rules of its own does not give a basic painter with that room the same size - macOS's
+     * Aqua made Arrange 61 x 20 flat for its 56 x 18, and Windows' 45 x 20 for its 45 x 21
+     * (1.159.0's pull request, 2026-12-23) - so this is asked where it does: Metal, the tests'
+     * look and feel on Windows and Linux. Keeping the size under those two as well is 1.161.0's.
+     */
+    @Test
+    void theToolbarsButtonsKeepTheirSize() {
+        javax.swing.JToolBar bar = new javax.swing.JToolBar();
+        bar.setRollover(false);
+        javax.swing.JButton arrange = new javax.swing.JButton("Arrange");
+        javax.swing.JToggleButton focus = new javax.swing.JToggleButton("Focus");
+        bar.add(arrange);
+        bar.add(focus);
+        java.awt.Dimension arrangeWas = arrange.getPreferredSize();
+        java.awt.Dimension focusWas = focus.getPreferredSize();
+        java.awt.Dimension basic = basicSize(arrange);
+        org.junit.jupiter.api.Assumptions.assumeTrue(basic.equals(arrangeWas),
+                () -> javax.swing.UIManager.getLookAndFeel().getName() + " sizes Arrange "
+                        + arrangeWas.width + " x " + arrangeWas.height
+                        + ", a basic painter with the same room " + basic.width + " x "
+                        + basic.height);
+
+        SchemaCanvasView.flat(bar);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(arrangeWas, arrange.getPreferredSize(), "Arrange's size"),
+                () -> assertEquals(focusWas, focus.getPreferredSize(), "Focus's size"));
+    }
+
+    /** The size a basic painter gives {@code button}'s words, in the room its border gives. */
+    private static java.awt.Dimension basicSize(javax.swing.AbstractButton button) {
+        java.awt.Insets room = button.getInsets();
+        javax.swing.JButton basic = new javax.swing.JButton(button.getText());
+        basic.setUI(new javax.swing.plaf.basic.BasicButtonUI());
+        basic.setBorder(javax.swing.BorderFactory.createEmptyBorder(room.top, room.left,
+                room.bottom, room.right));
+        return basic.getPreferredSize();
+    }
+
+    private static java.awt.image.BufferedImage painted(javax.swing.AbstractButton button,
+            java.awt.Color under) {
+        button.setSize(button.getPreferredSize());
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(button.getWidth(),
+                button.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        g.setColor(under);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        button.paint(g);
+        g.dispose();
+        return image;
+    }
+
+    private static String hex(int rgb) {
+        return String.format("%06X", rgb & 0xFFFFFF);
     }
 }

@@ -368,6 +368,33 @@ public final class SheetBook {
 
     // ---------------------------------------------------------------- reading cells
 
+    /**
+     * What identifies a row while this book is open (E1, 1.159.0): the row itself, which a row
+     * put in or taken out above it moves but never replaces. Null for no such row.
+     */
+    public Object rowIdentity(String sheetName, int row) {
+        Sheet sheet = sheets.get(sheetName);
+        return sheet == null || row < 1 || row > sheet.rows.size() ? null
+                : sheet.rows.get(row - 1);
+    }
+
+    /**
+     * Where the row {@link #rowIdentity} gave is now, as a spreadsheet numbers rows; 0 when it
+     * is not in this book: deleted, or the book is another, read again from the files.
+     */
+    public int rowNumberOf(String sheetName, Object identity) {
+        Sheet sheet = sheets.get(sheetName);
+        if (sheet == null || identity == null) {
+            return 0;
+        }
+        for (int at = 0; at < sheet.rows.size(); at++) {
+            if (sheet.rows.get(at) == identity) {
+                return at + 1;
+            }
+        }
+        return 0;
+    }
+
     /** The cell at a spreadsheet's own row and column numbers, or empty. */
     public String cell(String sheetName, int row, int column) {
         Sheet sheet = sheets.get(sheetName);

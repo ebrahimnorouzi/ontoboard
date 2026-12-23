@@ -573,6 +573,44 @@ class SchemaGraphTest {
     }
 
     /**
+     * Task 15's minor 12 (1.159.0, Task 8): every frame counted as taken for every new box, so a
+     * subclass an answer proposed under a class in a pattern's frame was drawn below the whole
+     * frame, far from its parent, and kept there on Accept. The frame its parent stands in is where
+     * it goes: under its parent, as a subclass stands.
+     */
+    @Test
+    void aProposedBoxUnderAParentInAFrameIsPlacedInThatFrame() {
+        String pizza = "http://example.org/o#Pizza";
+        String proposed = "urn:ontoboard:proposed:1";
+        CanvasLayout layout = new CanvasLayout();
+        CanvasLayout.FrameLayout frame = new CanvasLayout.FrameLayout();
+        frame.id = SchemaGraph.FRAME_ID_PREFIX + "1";
+        frame.label = "Pizza pattern";
+        frame.w = 700;
+        frame.h = 400;
+        layout.frames.add(frame);
+        // 160 x 60, the size a stored place has.
+        layout.nodes.put(pizza, new CanvasLayout.NodeLayout(40, 40));
+        SchemaGraph graph = new SchemaGraph();
+        graph.placeUnder(Collections.singletonMap(proposed, pizza));
+
+        graph.render(new Projection(
+                Arrays.asList(new CanvasNode(pizza, NodeKind.CLASS, "Pizza"),
+                        new CanvasNode(proposed, NodeKind.CLASS, "pizza base").asProposed()),
+                Collections.singletonList(new CanvasEdge("sub|" + proposed + "|" + pizza,
+                        proposed, pizza, "", CanvasEdge.Kind.SUBCLASS).asProposed())), layout);
+
+        java.awt.Rectangle box =
+                ((mxCell) graph.getCellForId(proposed)).getGeometry().getRectangle();
+        assertEquals(40 + 60 + (int) de.fizkarlsruhe.ise.ontoboard.layout.HierarchyColumns.UNDER,
+                box.y, "under Pizza's foot, not under the frame's: " + box);
+        assertEquals(40 + (int) de.fizkarlsruhe.ise.ontoboard.layout.HierarchyColumns.INDENT,
+                box.x, "indented, as a subclass stands: " + box);
+        assertTrue(new java.awt.Rectangle(0, 0, 700, 400).contains(box),
+                "in Pizza's frame: " + box);
+    }
+
+    /**
      * One moment for all the routing one action does: the board routed when it is already past
      * has its relation drawn by the plain connector, says so, and is routed in full by the next call
      * that brings time - though the board did not change, which otherwise costs nothing.

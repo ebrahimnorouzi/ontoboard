@@ -361,13 +361,17 @@ public final class ConnectionEditor extends JPanel {
         revalidate();
     }
 
-    /** The connection the form describes now. */
+    /**
+     * The connection the form describes now. The model as typed: the box takes typed text in only
+     * on Enter or when the focus leaves it, and a Save that did not move the focus kept the model
+     * chosen before (N6, 1.159.0).
+     */
     Connection read() {
+        Object typed = model.isEditable() ? model.getEditor().getItem() : model.getSelectedItem();
         Connection connection = Connection.of(name.getText().trim(), shownKind)
                 .withBaseUrl(baseUrl.getText())
                 .withKeyVariable(keyVariable.getText())
-                .withModel(model.getSelectedItem() == null ? ""
-                        : model.getSelectedItem().toString())
+                .withModel(typed == null ? "" : typed.toString())
                 .withPlainHttpOnNetwork(plainHttp.isSelected())
                 .withContextLength((Integer) contextLength.getValue())
                 .withMaxOutputTokens((Integer) maxOutput.getValue());
@@ -569,6 +573,11 @@ public final class ConnectionEditor extends JPanel {
 
     void typeKey(String typed) {
         key.setText(typed);
+    }
+
+    /** For a test: types into the Model box's own field, committing nothing (1.159.0, N6). */
+    void typeModel(String typed) {
+        ((javax.swing.text.JTextComponent) model.getEditor().getEditorComponent()).setText(typed);
     }
 
     String typedKey() {

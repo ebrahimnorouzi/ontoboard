@@ -36,6 +36,12 @@ project needed.
 
 Steps 5 to 8 are then a loop: model, test, release.
 
+**OntoBoard → Assistant → What next?** names the one step your project calls for now, with its
+button: the guide's next step while one is not done, then a build or release that failed, a
+question without a passing test, a term without a definition, an import not made, a sheet's
+findings, or changes not yet released. It needs no model; with one, the assistant says the step in
+its own words and offers it as a card. See [What next?](assistant.md#what-next).
+
 ### 1. Set up a project
 
 Answer a few questions - a short id, a title, a web address for your terms, a licence. OntoBoard

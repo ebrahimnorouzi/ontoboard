@@ -447,6 +447,12 @@ public final class GitRepo {
             return null;
         }
         String text = joined(output).toLowerCase(Locale.ROOT);
+        // A folder that belongs to another account (N10, 1.159.0): git refuses every command
+        // there, and "git status failed (exit 128)" gave its fix as the reason.
+        if (GitClone.isOwnershipRefused(text)) {
+            return "git " + operation + " was refused. "
+                    + GitClone.ownershipRefused(joined(output), null);
+        }
         if (text.contains("nothing to commit")) {
             return "Nothing to commit - the working copy already matches the last commit. If you "
                     + "expected changes, check that Protege has saved the ontology: an unsaved "

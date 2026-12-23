@@ -12,6 +12,24 @@ New to ODK, ROBOT or eXtreme Design? Open **OntoBoard → Start here: the guide.
 
 ### Install
 
+**From Protégé's own plugin installer**, with nothing to download by hand. This is the address you
+will paste:
+
+```text
+https://raw.githubusercontent.com/ebrahimnorouzi/ontoboard/main/protege-plugin/update-info/protege-5/ontoboard.repository
+```
+
+1. In Protégé, open **File → Preferences…** (on a Mac: **Protégé → Settings…**) and go to the
+   **Plugins** tab. Paste the address into **Plugin registry**, and click **OK**. Protégé's own
+   plugins stay in the list.
+2. Choose **File → Check for plugins…**, tick **OntoBoard**, and click **Install**.
+3. Quit Protégé and start it again, then **Window → Tabs → OntoBoard**.
+
+Later releases come the same way: **File → Check for plugins…** offers them. Protégé replaces the
+OntoBoard it has, including one you installed by hand.
+
+**By hand**, if Protégé cannot reach the list:
+
 [:material-download: **Download the latest OntoBoard**](https://github.com/ebrahimnorouzi/ontoboard/releases/latest/download/ontoboard.jar){ .md-button .md-button--primary }
 [All releases](https://github.com/ebrahimnorouzi/ontoboard/releases){ .md-button }
 
@@ -36,8 +54,9 @@ is carried over with *OntoBoard > Project > Update project files...*.
 **The board** shows every class, property and individual: imported design patterns in frames
 along the top, the classes as a tree read left to right, the properties in frames of their own.
 Select a term to bring its relations forward. Press **Tab** for a new subclass, double-click empty
-space for a new class, right-click a term to relate it, collapse it or hide it. The mouse wheel or
-a pinch zooms. [What the board draws](canvas.md) lists everything it shows.
+space for a new class, right-click a term to relate it, collapse it or hide it. A mouse wheel, a
+pinch or Ctrl/Cmd + scroll zooms; two fingers on a trackpad move the board. [What the board
+draws](canvas.md) lists everything it shows.
 
 **Relate two classes.** Right-click a node, *Relate to another term…*, pick a target and a
 property; the dialog explains how the arrow is read. The axioms appear in Protégé at once and

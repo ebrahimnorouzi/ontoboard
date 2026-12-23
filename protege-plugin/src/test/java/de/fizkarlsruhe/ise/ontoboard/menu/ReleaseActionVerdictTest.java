@@ -15,6 +15,7 @@ import org.semanticweb.owlapi.model.OWLOntology;
 
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseReasoners;
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict;
+import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdictStandIns;
 
 /**
  * A release of an ontology in no project asks the reasoner the person chose, as a project's
@@ -61,15 +62,19 @@ class ReleaseActionVerdictTest {
         assertTrue(said.contains("OWL 2 EL"), said);
     }
 
+    /**
+     * "Did not finish" by a reasoner that cannot finish (1.159.0, N1): HermiT with a limit of
+     * 0 ms was a race, and the macOS runner saw HermiT win it at v1.158.0's tag.
+     */
     @Test
     void notFinishedAsksAndNoMeansNo() throws Exception {
         List<ReleaseVerdict> asked = new ArrayList<ReleaseVerdict>();
 
-        String refusal = ReleaseAction.whatTheReasonerSays(egg(), "HermiT", 0, () -> false,
+        String refusal = ReleaseAction.whatTheReasonerSays(egg(), "HermiT", 300, () -> false,
                 verdict -> {
                     asked.add(verdict);
                     return false;
-                }, OperationResult.of("Release"));
+                }, OperationResult.of("Release"), null, ReleaseVerdictStandIns::notFinishing);
 
         assertEquals(1, asked.size());
         assertEquals(ReleaseVerdict.Kind.TIMED_OUT, asked.get(0).kind());
@@ -81,8 +86,8 @@ class ReleaseActionVerdictTest {
     void notFinishedGoesOnWhenThePersonSaysSo() throws Exception {
         OperationResult.Builder result = OperationResult.of("Release");
 
-        assertNull(ReleaseAction.whatTheReasonerSays(egg(), "HermiT", 0, () -> false,
-                verdict -> true, result));
+        assertNull(ReleaseAction.whatTheReasonerSays(egg(), "HermiT", 300, () -> false,
+                verdict -> true, result, null, ReleaseVerdictStandIns::notFinishing));
         String said = result.summary("done").build().toPlainText();
         assertTrue(said.contains("not checked"), said);
     }

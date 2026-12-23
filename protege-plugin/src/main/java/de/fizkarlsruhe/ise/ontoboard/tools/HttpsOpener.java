@@ -70,6 +70,13 @@ public final class HttpsOpener implements Download.Opener {
     private volatile boolean stopped;
     private volatile HttpURLConnection current;
 
+    /**
+     * For a test: run on the calling thread just before a connection is made - where a stop that
+     * came after the connection was published and before it had a socket was lost (1.159.0,
+     * Task 2's sweep). Null otherwise.
+     */
+    Runnable beforeConnecting;
+
     private HttpsOpener(boolean allowLoopbackHttp) {
         this.allowLoopbackHttp = allowLoopbackHttp;
     }
@@ -351,7 +358,7 @@ public final class HttpsOpener implements Download.Opener {
         }
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         current = connection;
-        // As in openWith: either stop() sees the published connection or this sees stop().
+        // As in openWith: a stop() before this is seen here; one after it is seen by connect().
         if (stopped) {
             connection.disconnect();
             throw new IOException("The request was stopped.");
@@ -370,12 +377,15 @@ public final class HttpsOpener implements Download.Opener {
         }
         byte[] body = request.getBody();
         if (body != null) {
+            connection.setDoOutput(true);
+        }
+        connect(connection, "The request was stopped.");
+        if (body != null) {
             // Not setFixedLengthStreamingMode, although the length is known. In streaming mode
             // the JDK answers a 401 by disconnecting and throwing HttpRetryException, so the
             // server's own explanation ("invalid x-api-key") never reaches getErrorStream -
             // measured, the body came back empty. A request body here is a few hundred
             // kilobytes at most, so letting HttpURLConnection buffer it costs nothing.
-            connection.setDoOutput(true);
             try (java.io.OutputStream out = connection.getOutputStream()) {
                 out.write(body);
             }
@@ -443,8 +453,9 @@ public final class HttpsOpener implements Download.Opener {
             }
             HttpURLConnection connection = (HttpURLConnection) at.openConnection();
             current = connection;
-            // Checked again after publishing the connection: either stop() sees it and closes it,
-            // or this sees stop() - never neither.
+            // Checked again after publishing the connection: a stop() before this is seen here.
+            // One after it finds no socket to close until the connection has one, so connect()
+            // looks again then.
             if (stopped) {
                 connection.disconnect();
                 throw new IOException("The download was stopped.");
@@ -456,6 +467,7 @@ public final class HttpsOpener implements Download.Opener {
             connection.setConnectTimeout(CONNECT_MILLIS);
             connection.setReadTimeout(READ_MILLIS);
             connection.setRequestProperty("User-Agent", "OntoBoard");
+            connect(connection, "The download was stopped.");
             int code = connection.getResponseCode();
             if (code >= 300 && code < 400 && code != 304) {
                 String location = connection.getHeaderField("Location");
@@ -476,6 +488,28 @@ public final class HttpsOpener implements Download.Opener {
         }
         throw new IOException("More than " + MAX_REDIRECTS + " redirects from " + url
                 + ", so it was abandoned.");
+    }
+
+    /**
+     * Makes the connection's socket, then looks at {@link #stop} once more. {@code disconnect}
+     * closes only a socket the connection already has, and {@code HttpURLConnection} makes it
+     * late - inside {@code getResponseCode} or {@code getOutputStream} - so a stop that came
+     * after the connection was published and before that closed nothing, and the call went on to
+     * wait out its read timeout (1.159.0, Task 2's sweep). Published again once it has its
+     * socket, the connection is closed by a stop from then on, and a stop from before is seen
+     * here.
+     */
+    private void connect(HttpURLConnection connection, String stoppedSays) throws IOException {
+        Runnable hook = beforeConnecting;
+        if (hook != null) {
+            hook.run();
+        }
+        connection.connect();
+        current = connection;
+        if (stopped) {
+            connection.disconnect();
+            throw new IOException(stoppedSays);
+        }
     }
 
     /** Where a redirect leads, refusing anything that is not HTTPS. */

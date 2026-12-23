@@ -110,9 +110,12 @@ public final class CanvasExport {
         final com.mxgraph.util.mxRectangle clip = areaAtScale(graph, area, scale, shown, cells);
         // With a key, the picture and the picture with its key are held at once.
         refuseTooLarge(clip, scale, entries != null || namespaces != null ? 2 : 1);
+        // Drawn by the board's own canvas (1.159.0), so a picture has the soft shadows the board
+        // has on Cards; on Classic it draws what JGraphX's draws.
         BufferedImage drawnDiagram = clip == null ? null : drawn(() -> graph.drawingOnly(
                 java.util.Arrays.asList(cells), () -> mxCellRenderer.createBufferedImage(
-                        graph, null, scale, BACKGROUND, true, clip)), scale, clip);
+                        graph, null, scale, BACKGROUND, true, clip, new BoardCanvas())), scale,
+                clip);
         if (drawnDiagram == null) {
             // An empty graph has no bounds; emit a 1x1 rather than a corrupt file.
             drawnDiagram = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);

@@ -45,6 +45,11 @@ public interface SettingsStore {
     /** Roles kept for this person, used when the ontology has no project folder. */
     RoleStore roles();
 
+    /** Where task prompts edited without a project are kept (1.159.0, Phase 2); null for none. */
+    default RoleStore tasks() {
+        return null;
+    }
+
     /**
      * Whether what Accept adds is annotated {@code dcterms:contributor "OntoBoard assistant
      * (<kind> <model>)"} (spec D5). On unless switched off.

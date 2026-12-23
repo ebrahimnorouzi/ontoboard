@@ -39,6 +39,8 @@ public final class AssistantPreferences implements SettingsStore {
     static final String PROVENANCE = "assistant.provenance";
     static final String ROLE_IDS = "assistant.roleIds";
     static final String ROLE_TEXT = "assistant.roleText.";
+    static final String TASK_IDS = "assistant.taskIds";
+    static final String TASK_TEXT = "assistant.taskText.";
     static final String SHARING = "assistant.sharing.";
 
     /** {@code java.util.prefs.Preferences.MAX_KEY_LENGTH}. */
@@ -141,14 +143,25 @@ public final class AssistantPreferences implements SettingsStore {
         preferences.putBoolean(PROVENANCE, on);
     }
 
+    /** Task prompts edited without a project (1.159.0, Phase 2), apart from the roles. */
+    @Override
+    public RoleStore tasks() {
+        return store(TASK_IDS, TASK_TEXT);
+    }
+
     @Override
     public RoleStore roles() {
+        return store(ROLE_IDS, ROLE_TEXT);
+    }
+
+    /** Texts by id in the preferences: their ids listed under {@code idsKey}, each text apart. */
+    private RoleStore store(final String idsKey, final String textKey) {
         return new RoleStore() {
             @Override
             public Map<String, String> load() {
                 Map<String, String> texts = new LinkedHashMap<String, String>();
-                for (String id : ids()) {
-                    String text = preferences.getString(key(ROLE_TEXT, id), "");
+                for (String id : ids(idsKey)) {
+                    String text = preferences.getString(key(textKey, id), "");
                     if (!text.isEmpty()) {
                         texts.put(id, text);
                     }
@@ -158,28 +171,28 @@ public final class AssistantPreferences implements SettingsStore {
 
             @Override
             public void save(String id, String text) {
-                List<String> ids = ids();
+                List<String> ids = ids(idsKey);
                 if (!ids.contains(id)) {
                     ids.add(id);
-                    preferences.putString(ROLE_IDS, String.join(",", ids));
+                    preferences.putString(idsKey, String.join(",", ids));
                 }
-                preferences.putString(key(ROLE_TEXT, id), text == null ? "" : text);
+                preferences.putString(key(textKey, id), text == null ? "" : text);
             }
 
             @Override
             public void remove(String id) {
-                List<String> ids = ids();
+                List<String> ids = ids(idsKey);
                 if (ids.remove(id)) {
-                    preferences.putString(ROLE_IDS, String.join(",", ids));
+                    preferences.putString(idsKey, String.join(",", ids));
                 }
-                preferences.putString(key(ROLE_TEXT, id), "");
+                preferences.putString(key(textKey, id), "");
             }
         };
     }
 
-    private List<String> ids() {
+    private List<String> ids(String idsKey) {
         List<String> ids = new ArrayList<String>();
-        for (String id : preferences.getString(ROLE_IDS, "").split(",")) {
+        for (String id : preferences.getString(idsKey, "").split(",")) {
             if (!id.trim().isEmpty()) {
                 ids.add(id.trim());
             }

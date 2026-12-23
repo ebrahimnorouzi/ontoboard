@@ -10,13 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.mxgraph.model.mxCell;
 import com.mxgraph.model.mxGeometry;
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
 import de.fizkarlsruhe.ise.ontoboard.assistant.history.DecisionTable;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
@@ -198,22 +195,8 @@ class BoardProposalTest {
                     return null;
                 }
             }, Runnable::run, Runnable::run);
-            session.setClientFactory((connection, key) -> new ModelClient() {
-                @Override
-                public List<String> listModels() {
-                    return Collections.emptyList();
-                }
-
-                @Override
-                public Reply chat(ChatRequest request, StreamListener listener) {
-                    listener.onText(reply);
-                    return new Reply(reply, 10, 5, "stop", 100);
-                }
-
-                @Override
-                public void stop() {
-                }
-            });
+            StandInModel model = StandInModel.answering(reply);
+            session.setClientFactory((connection, key) -> model);
             session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA)
                     .withModel("qwen2.5:7b"), "");
             session.setProposalApplier(changes -> {
@@ -229,7 +212,7 @@ class BoardProposalTest {
 
                 @Override
                 public void endPreview() {
-                    board.proposal.hide();
+                    board.proposal.end();
                 }
             };
             previews = new BoardPreviews(() -> window, new BoardPreviews.Decisions() {
@@ -587,6 +570,55 @@ class BoardProposalTest {
             board.proposal.hide();
             SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
             assertEquals(before, kept(board.layout), "and once it goes");
+            return null;
+        });
+    }
+
+    /**
+     * N6 (1.159.0): a label somebody puts on a line of a box the preview changes - drawn bigger for
+     * the row a change gives it - is kept with the box's own size, as the view keeps it, so it
+     * stays once the preview goes. Kept with the bigger size, its ends did not match the box drawn
+     * again at its own, and the next capture dropped it: the label jumped back.
+     *
+     * <p>Two new rows, not one (R3): a box's height is rounded up to 20 px, and one row fits the
+     * 60 px of a box without rows in DejaVu Sans, Linux's font - the box grew wider only, and the
+     * line still met it where it did. Two rows make it taller in every font.
+     */
+    @Test
+    void aLabelKeptDuringThePreviewOnALineOfAChangedBoxStaysAfterIt() throws Exception {
+        onEdt(() -> {
+            Board board = new Board();
+            board.expressions = true;
+            OWLDataFactory factory = board.ontology.getOWLOntologyManager().getOWLDataFactory();
+            for (String property : new String[] {"hasPrice", "hasCalories"}) {
+                board.ontology.getOWLOntologyManager().addAxiom(board.ontology,
+                        factory.getOWLDeclarationAxiom(
+                                factory.getOWLDataProperty(MiniPizza.iri(property))));
+            }
+            board.draw();
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
+            double pizzaHeight = board.at(PIZZA).getHeight();
+            String line = "sub|" + NAMED + "|" + PIZZA;
+            List<Proposal> open = ProposalPreviewTest.open(board.ontology, ProposalPreviewTest
+                    .block("action: add-axiom\naxiom: Pizza SubClassOf hasPrice some xsd:decimal")
+                    + ProposalPreviewTest.block(
+                            "action: add-axiom\naxiom: Pizza SubClassOf hasCalories some xsd:integer"));
+            board.proposal.show(proposing(open, new int[1], new int[1]));
+            assertTrue(board.at(PIZZA).getHeight() > pizzaHeight,
+                    "Pizza drawn taller for its two new rows (" + pizzaHeight + " before): "
+                            + board.cells());
+
+            double[] ends = SchemaCanvasView.endsToKeep(board.graph, board.layout, line);
+            assertNotNull(ends, board.cells());
+            de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.keep(board.layout, line, 420, 120,
+                    ends);
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
+            assertTrue(board.layout.labels.containsKey(line), "kept while it shows");
+
+            board.proposal.hide();
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
+            assertTrue(board.layout.labels.containsKey(line),
+                    "and once it goes: " + kept(board.layout));
             return null;
         });
     }

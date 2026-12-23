@@ -830,17 +830,21 @@ public final class TermMinter {
                     released.add(prefix + digits);
                 }
             }
-            for (ReleaseHistory.Entry release : ReleaseHistory.releasesOf(root, id,
-                    de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.real(), cache)) {
-                File file = release.file();
-                if (file != null && release.folder() == null) {
-                    // Fetched from GitHub; a folder that holds the file was read above.
-                    for (String digits : numbersIn(file, identifier)) {
-                        released.add(prefix + digits);
-                    }
-                } else if (file == null && release.tag() != null) {
-                    for (String digits : numbersIn(release, identifier)) {
-                        released.add(prefix + digits);
+            // What the tags hold, through one git process however many there are (1.159.0, N7),
+            // as History has read them since 1.158.0 (N2): each started its own.
+            try (GitTags.Reading reading = GitTags.reading(root)) {
+                for (ReleaseHistory.Entry release : ReleaseHistory.releasesOf(root, id,
+                        de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.real(), cache)) {
+                    File file = release.file();
+                    if (file != null && release.folder() == null) {
+                        // Fetched from GitHub; a folder that holds the file was read above.
+                        for (String digits : numbersIn(file, identifier)) {
+                            released.add(prefix + digits);
+                        }
+                    } else if (file == null && release.tag() != null) {
+                        for (String digits : numbersIn(release, identifier)) {
+                            released.add(prefix + digits);
+                        }
                     }
                 }
             }

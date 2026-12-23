@@ -161,6 +161,33 @@ class BoardPreviewsTest {
         assertTrue(why.contains("board"), why);
     }
 
+    /**
+     * Task 15 minor 7 (N6, 1.159.0): an answer that came with no board open is drawn once a board
+     * opens, not only on its bar's Show on the board; one the person hid stays off a board opened
+     * after.
+     */
+    @Test
+    void aBoardOpenedAfterTheAnswerArrivedDrawsIt() {
+        List<AssistantSessions.Board> open = new ArrayList<AssistantSessions.Board>();
+        BoardPreviews previews = new BoardPreviews(() -> open.isEmpty() ? null : open.get(0),
+                new Decisions());
+        Turn turn = answer("bases", TWO);
+        previews.onProposals(turn, turn.getProposals());
+
+        Board board = new Board();
+        open.add(board);
+        previews.boardsChanged();
+
+        assertEquals(1, board.previews.size(), "drawn on the board opened");
+        assertEquals(2, board.last().open().size(), "both changes open");
+
+        board.last().hide();
+        Board another = new Board();
+        open.set(0, another);
+        previews.boardsChanged();
+        assertTrue(another.previews.isEmpty(), "Hide holds on a board opened after");
+    }
+
     @Test
     void showBringsBackAnOlderAnswer() {
         Board board = new Board();

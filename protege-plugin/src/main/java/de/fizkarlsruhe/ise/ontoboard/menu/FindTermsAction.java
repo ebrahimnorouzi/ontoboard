@@ -170,15 +170,7 @@ public class FindTermsAction extends ProtegeOWLAction {
 
                     @Override
                     public void close() {
-                        if (loading != null) {
-                            loading.stop();
-                        }
-                        // Closing lets go of every source read, and of what was chosen (N8).
-                        sessions.clear();
-                        repositoryShown.clear();
-                        repositoryKept.clear();
-                        chosen.clear();
-                        dialog.dispose();
+                        closeWindow();
                     }
 
                     @Override
@@ -192,11 +184,24 @@ public class FindTermsAction extends ProtegeOWLAction {
                                 "A large branch", JOptionPane.YES_NO_OPTION,
                                 JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION;
                     }
+
+                    /** Not while adding to one import: that adds what is ticked, at once. */
+                    @Override
+                    public boolean canAsk() {
+                        return targetImport == null
+                                && ResultDialog.asker(getOWLWorkspace()) != null;
+                    }
+
+                    @Override
+                    public void ask(String words) {
+                        askAboutReuse(words);
+                    }
                 });
         if (targetImport != null) {
             window.status("Loading " + startWith + "...");
         }
         DialogKeys.escapePresses(dialog.getRootPane(), window.closeButton());
+        closesBy(dialog, this::closeWindow);
         dialog.setContentPane(window.content());
         dialog.setSize(openingSize());
         dialog.setLocationRelativeTo(getOWLWorkspace());
@@ -573,9 +578,7 @@ public class FindTermsAction extends ProtegeOWLAction {
                                     : cause.getMessage()) + "</html>");
                     return;
                 }
-                loaded = read.ontology();
-                index = read.index();
-                loadedFrom = text;
+                remember(read.index(), read.ontology(), text);
                 List<String> said = new ArrayList<String>(notes);
                 if (keptAlready) {
                     said.add("Kept from before in this window, so it was not read again.");
@@ -596,6 +599,83 @@ public class FindTermsAction extends ProtegeOWLAction {
                 showRepository(text, keptAlready ? null : attempt.readFrom(), read.ontology());
             }
         }.execute();
+    }
+
+    /** Terms at most from each place: enough to choose from, few enough to read (C3). */
+    static final int REUSE_PER_PLACE = 6;
+
+    /** Patterns at most whose terms are offered for the words (C3). */
+    static final int REUSE_PATTERNS = 3;
+
+    /**
+     * Asks the assistant which terms found for {@code words} to reuse (1.159.0, C3): from what
+     * the project imports already, the source shown and the pattern library - found off the event
+     * thread, reading the imports and the patterns - sent as the chip "Terms to reuse", with
+     * the class hierarchy (R7), and the task that asks for reuse cards. Nothing found is said,
+     * and nothing is asked.
+     */
+    private void askAboutReuse(String words) {
+        final ResultDialog.Asking asking = ResultDialog.asker(getOWLWorkspace());
+        final TermSearch shown = index;
+        final String from = loadedFrom;
+        final OWLOntology yours = getOWLModelManager().getActiveOntology();
+        if (asking == null || shown == null || words == null || words.trim().isEmpty()) {
+            return;
+        }
+        window.status("Looking for terms to reuse for \"" + words + "\"...");
+        new SwingWorker<List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                .Candidate>, Void>() {
+            @Override
+            protected List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                    .Candidate> doInBackground() {
+                return reuseCandidates(yours, from, shown, words);
+            }
+
+            @Override
+            protected void done() {
+                List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate>
+                        found;
+                try {
+                    found = get();
+                } catch (Exception failed) {
+                    Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
+                    window.status("<html>Could not look for terms to reuse. "
+                            + escape(String.valueOf(cause.getMessage())) + "</html>");
+                    return;
+                }
+                if (found.isEmpty()) {
+                    window.status("Nothing found for \"" + words + "\" in this source, in what"
+                            + " your project imports or in the pattern library: nothing to ask"
+                            + " about.");
+                    return;
+                }
+                window.status(de.fizkarlsruhe.ise.ontoboard.Counted.of(found.size(), "term",
+                        "terms") + " found for \"" + words + "\": asked in the assistant's"
+                        + " column.");
+                asking.ask(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                        .forReuse(found), asking.prompts().ask("suggest-reuse"));
+            }
+        }.execute();
+    }
+
+    /**
+     * The candidates to reuse for {@code words}: what the project imports first - used as it is -
+     * then the source shown, then the patterns with a term called so.
+     */
+    static List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate>
+            reuseCandidates(OWLOntology yours, String from, TermSearch shown, String words) {
+        List<String> queries = java.util.Collections.singletonList(words.trim());
+        List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Place> places =
+                new ArrayList<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                        .Place>(de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .importedPlaces(yours));
+        places.add(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Place(
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED, from,
+                shown));
+        places.add(de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.libraryPlace(
+                queries, REUSE_PATTERNS));
+        return de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.of(queries, places,
+                REUSE_PER_PLACE);
     }
 
     /** Hands the chosen terms to Import terms, with the ontology already loaded. */
@@ -877,11 +957,53 @@ public class FindTermsAction extends ProtegeOWLAction {
     }
 
     /** The window's sources and what was chosen are handed on: this keeps none of them (N8). */
-    private void letGo() {
+    /** The source shown last, held for the questions asked of it while the window is open. */
+    void remember(TermSearch shown, OWLOntology ontology, String from) {
+        loaded = ontology;
+        index = shown;
+        loadedFrom = from;
+    }
+
+    /** Whether the source shown last is still held. */
+    boolean holdsASource() {
+        return index != null || loaded != null || loadedFrom != null;
+    }
+
+    /**
+     * A window's X does what its Close does (R7, 1.159.0). It only hid the window, which kept
+     * what was read, and a load still running went on.
+     */
+    static void closesBy(JDialog window, final Runnable close) {
+        window.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+        window.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent event) {
+                close.run();
+            }
+        });
+    }
+
+    /** Closing, by Close, Escape or the X: a load still running stops, and all is let go. */
+    private void closeWindow() {
+        if (loading != null) {
+            loading.stop();
+        }
+        letGo();
+        dialog.dispose();
+    }
+
+    /**
+     * Lets go of every source read and of what was chosen (N8), and of the source shown last,
+     * which a closed window held until it was opened again (R7, 1.159.0).
+     */
+    void letGo() {
         sessions.clear();
         repositoryShown.clear();
         repositoryKept.clear();
         chosen.clear();
+        loaded = null;
+        index = null;
+        loadedFrom = null;
     }
 
     /**

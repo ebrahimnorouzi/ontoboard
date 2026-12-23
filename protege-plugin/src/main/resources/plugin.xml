@@ -400,6 +400,15 @@
     <editorKitId value="OWLEditorKit"/>
   </extension>
 
+  <extension id="menu.OntoBoard.assistant.next"
+             point="org.protege.editor.core.application.EditorKitMenuAction">
+    <name value="What next?"/>
+    <toolTip value="The project's next step, worked out by OntoBoard - a failing check, a question without a test, a term without a definition, changes not released - and worded by the assistant, with its button"/>
+    <class value="de.fizkarlsruhe.ise.ontoboard.menu.AssistantMenuActions$WhatNext"/>
+    <path value="ontoboard.menu.OntoBoard.assistant/SlotA-D"/>
+    <editorKitId value="OWLEditorKit"/>
+  </extension>
+
   <!-- = Check and test: is the ontology right, and does it answer its questions = -->
 
   <extension id="menu.OntoBoard.check" name="Check"

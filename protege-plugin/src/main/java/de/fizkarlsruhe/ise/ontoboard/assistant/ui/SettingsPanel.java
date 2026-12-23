@@ -60,6 +60,7 @@ public final class SettingsPanel extends JPanel {
     private final JComboBox<String> active = new JComboBox<String>();
     private final ConnectionEditor editor;
     private final RoleEditor roles;
+    private final TaskEditor tasks;
     private final JCheckBox localOnly = new JCheckBox();
     private final JCheckBox saveConversations = new JCheckBox();
     private final Note sharingLine = new Note(" ", Color.GRAY);
@@ -96,6 +97,11 @@ public final class SettingsPanel extends JPanel {
             onChange.run();
         });
         this.roles = new RoleEditor(store, project, onChange, environment);
+        this.tasks = new TaskEditor(() -> taskLibrary(project.get()),
+                () -> taskWhereLine(project.get()),
+                question -> javax.swing.JOptionPane.showConfirmDialog(this, question,
+                        "Reset the prompt", javax.swing.JOptionPane.YES_NO_OPTION)
+                        == javax.swing.JOptionPane.YES_OPTION);
 
         active.addActionListener(event -> {
             if (!loading && active.getSelectedItem() != null) {
@@ -123,6 +129,13 @@ public final class SettingsPanel extends JPanel {
 
         JPanel role = section("Role");
         role.add(roles);
+
+        // The task prompts (1.159.0, Phase 2): what each button asks, after who answers.
+        JPanel taskSection = section("Tasks");
+        taskSection.add(new Note("What the assistant is asked when you press one of its"
+                + " buttons. OntoBoard's rules go with every request and cannot be edited:"
+                + " proposals only, and never a term the model was not shown.", Color.GRAY));
+        taskSection.add(tasks);
 
         localOnly.addActionListener(event -> switchLocalOnly());
         Note explained = new Note("Only connections to this machine or to a private network can"
@@ -179,11 +192,32 @@ public final class SettingsPanel extends JPanel {
         all.add(projectSection);
         all.add(changes);
         all.add(role);
+        all.add(taskSection);
         scroll = new JScrollPane(all, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         add(scroll, BorderLayout.CENTER);
         reload();
+    }
+
+    /** The active ontology's task prompts: its project's, or the person's preferences'. */
+    private de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary taskLibrary(
+            ProjectFolder folder) {
+        return new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(folder != null
+                ? folder.tasks(() -> de.fizkarlsruhe.ise.ontoboard.assistant.history.KeyRedactor
+                        .everKnown(store.connections(), environment, store::rememberedKey))
+                : store.tasks());
+    }
+
+    /** Where an edited task prompt is kept, naming the ontology's folder as the role's line does. */
+    static String taskWhereLine(ProjectFolder folder) {
+        if (folder == null) {
+            return "Edits are saved for you in Protégé's preferences: the ontology has no file"
+                    + " yet.";
+        }
+        java.io.File assistant = new java.io.File(folder.key());
+        return "Edits are saved in " + assistant.getName() + "/tasks/ next to the ontology, in "
+                + assistant.getParent() + ", and shared through git.";
     }
 
     private static JPanel section(String title) {
@@ -257,6 +291,7 @@ public final class SettingsPanel extends JPanel {
         // one waits for it, instead of going by Save, Reset or Delete into this one's project
         // (1.147.0, review 1.146.0 ui-1).
         roles.reloadForActiveOntology();
+        tasks.reload();
         // The roles were read just now; a failed read is read again when the tab is shown.
         refreshProject(false);
     }

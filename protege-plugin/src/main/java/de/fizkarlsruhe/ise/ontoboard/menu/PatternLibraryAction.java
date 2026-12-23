@@ -75,6 +75,86 @@ public class PatternLibraryAction extends ProtegeOWLAction {
     private JButton importButton;
     private JDialog dialog;
 
+    /** The pattern, and a term of it, to open at: for the assistant's card (1.159.0, C3). */
+    private String startAt;
+    private String startTerm;
+
+    /** Whether an import was handed to Import terms, for {@link #openAt}. */
+    private volatile boolean handedOff;
+
+    /** Terms at most a pattern sends the assistant (C3): every pattern shipped has fewer. */
+    static final int PATTERN_TERMS = 120;
+
+    /**
+     * The library opened by the assistant's reuse card (1.159.0, C3): at the pattern, with the
+     * term selected. The person presses Import terms there; nothing is imported without it.
+     *
+     * @return whether an import was handed to Import terms
+     */
+    public static boolean openAt(org.protege.editor.owl.OWLEditorKit kit, String patternId,
+            String termIri) {
+        PatternLibraryAction library = new PatternLibraryAction();
+        library.setEditorKit(kit);
+        library.initialise();
+        library.startAt = patternId;
+        library.startTerm = termIri;
+        library.actionPerformed(null);
+        return library.handedOff;
+    }
+
+    /** Selects the pattern, found by its name, and the term (1.159.0, C3). */
+    private void showAt(String patternId, String termIri) {
+        DesignPattern wanted = null;
+        for (DesignPattern one : everything) {
+            if (one.getId().equals(patternId)) {
+                wanted = one;
+                break;
+            }
+        }
+        if (wanted == null) {
+            return;
+        }
+        search.setText(wanted.getName());
+        patterns.setSelectedValue(wanted, true);
+        if (termIri != null) {
+            terms.setSelectedValue(IRI.create(termIri), true);
+        }
+    }
+
+    /**
+     * Asks the assistant which of the pattern's terms to reuse (1.159.0, C3). The library closes
+     * first - it holds every other window while it is open, the assistant's column too - and a
+     * card's Accept opens it again at the pattern.
+     */
+    private void askAboutPattern(ResultDialog.Asking asking, DesignPattern chosen) {
+        if (asking == null || chosen == null) {
+            return;
+        }
+        PatternLibrary.Contents contents;
+        try {
+            contents = PatternLibrary.contentsOf(chosen);
+        } catch (IOException unreadable) {
+            JOptionPane.showMessageDialog(dialog, unreadable.getMessage(),
+                    "Could not read the pattern", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate> found =
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.of(
+                        java.util.Collections.singletonList(""),
+                        java.util.Collections.singletonList(
+                                new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Place(de.fizkarlsruhe.ise.ontoboard.assistant.reuse
+                                                .ReuseCandidates.Where.LIBRARY,
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse
+                                                .ReuseCandidates.ofPattern(chosen, contents,
+                                                        getOWLModelManager()
+                                                                .getActiveOntology()))),
+                        PATTERN_TERMS);
+        dialog.dispose();
+        asking.ask(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.forReuse(found),
+                asking.prompts().ask("suggest-reuse"));
+    }
+
     /**
      * The orderings offered, with the suggestions first.
      *
@@ -170,8 +250,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         terms.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         terms.setCellRenderer(new TermRenderer());
 
-        details = new JEditorPane("text/html", "");
-        details.setEditable(false);
+        details = PatternSummary.pane();
         // The source, the reference and the licence are links (N52, 1.157.0).
         details.addHyperlinkListener(event -> {
             if (event.getEventType() == javax.swing.event.HyperlinkEvent.EventType.ACTIVATED
@@ -179,7 +258,6 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                 openOrShow(event.getDescription(), "Open the page");
             }
         });
-        details.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
         search = new JTextField();
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -262,7 +340,20 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                                 + "title and a sentence on what is wrong are all it asks for.");
             }
         });
+        // C3 (1.159.0): which of this pattern's terms to reuse, asked of the assistant.
+        final JButton askAbout = new JButton(ResultDialog.ASK);
+        final ResultDialog.Asking asking = ResultDialog.asker(getOWLWorkspace());
+        askAbout.setVisible(asking != null);
+        askAbout.setEnabled(false);
+        askAbout.setToolTipText("Asks the assistant which of this pattern's terms your ontology"
+                + " could reuse. The library closes; accepting a card opens it again at the"
+                + " pattern, where you press Import terms.");
+        askAbout.addActionListener(event -> askAboutPattern(asking, patterns.getSelectedValue()));
+        patterns.addListSelectionListener(
+                event -> askAbout.setEnabled(patterns.getSelectedValue() != null));
         JPanel reportRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 4));
+        reportRow.add(askAbout);
+        reportRow.add(javax.swing.Box.createHorizontalStrut(6));
         reportRow.add(report);
         JPanel detailsColumn = new JPanel(new BorderLayout());
         detailsColumn.add(detailsPane, BorderLayout.CENTER);
@@ -357,6 +448,9 @@ public class PatternLibraryAction extends ProtegeOWLAction {
             rescan();
         } finally {
             getOWLWorkspace().setCursor(java.awt.Cursor.getDefaultCursor());
+        }
+        if (startAt != null) {
+            showAt(startAt, startTerm);
         }
         dialog.pack();
         dialog.setLocationRelativeTo(getOWLWorkspace());
@@ -856,6 +950,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
             importer.withoutAsking();
         }
         importer.actionPerformed(null);
+        handedOff = importer.wentAhead();
     }
 
     /**
@@ -1002,7 +1097,8 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                 String kind = shownContents != null && shownContents.isClass(term) ? "class"
                         : "property";
                 setText("<html>" + escape(label == null ? term.getShortForm() : label)
-                        + " <font size='-2' color='#777777'>" + (label == null ? ""
+                        + " <font size='-2' color='" + secondLineColour(list, selected)
+                        + "'>" + (label == null ? ""
                                 : escape(term.getShortForm()) + " &middot; ") + kind
                         + "</font></html>");
                 setToolTipText(term.toString());
@@ -1049,8 +1145,22 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         }
     }
 
+    /**
+     * The colour of a row's second line, from the list's own colours: as quiet as can still be
+     * read on the row, selected or not (R7, 1.159.0). It was #777777 on both: 4.48:1 on white,
+     * and hard to read on the selection's blue.
+     */
+    static String secondLineColour(JList<?> list, boolean selected) {
+        java.awt.Color ink = selected ? list.getSelectionForeground() : list.getForeground();
+        java.awt.Color surface = selected ? list.getSelectionBackground() : list.getBackground();
+        java.awt.Color quiet = de.fizkarlsruhe.ise.ontoboard.canvas.ReadableText.mutedFrom(
+                ink == null ? java.awt.Color.BLACK : ink,
+                surface == null ? java.awt.Color.WHITE : surface);
+        return String.format("#%02X%02X%02X", quiet.getRed(), quiet.getGreen(), quiet.getBlue());
+    }
+
     /** A pattern's row: its name, and its grouping key and any duplicate note under it. */
-    private static final class Row extends javax.swing.DefaultListCellRenderer {
+    static final class Row extends javax.swing.DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
 
         @Override
@@ -1066,7 +1176,8 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                         ? escape(pattern.getCollection()) + " &middot; yours"
                         : escape(pattern.getCategory());
                 setText("<html>" + escape(pattern.getName())
-                        + "<br><font size='-2' color='#777777'>"
+                        + "<br><font size='-2' color='" + secondLineColour(list, selected)
+                        + "'>"
                         + escape(pattern.getPublisher()) + " &middot; " + second
                         + (pattern.isDuplicate()
                                 ? " &middot; " + escape(PatternLibrary.twinNote(pattern)) : "")

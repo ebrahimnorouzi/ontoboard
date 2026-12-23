@@ -11,10 +11,13 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
+import javax.swing.JOptionPane;
 import org.semanticweb.owlapi.model.OWLOntology;
 
 /**
@@ -100,7 +103,7 @@ public class BuildAction extends OntoBoardAction {
         if (SaveFirst.isNeeded(getOWLModelManager()) && SaveFirst.ask(getOWLWorkspace(),
                 getOWLModelManager(), "The ontology has changes that are not saved yet. A build "
                         + "checks the file on disk, so it would not see them.",
-                "Save and build", "Build the saved file", "Cannot build")
+                "Save and build", "Build the saved file", CANNOT_BUILD)
                 == SaveFirst.Answer.CANCELLED) {
             return false;
         }
@@ -119,10 +122,8 @@ public class BuildAction extends OntoBoardAction {
             window.setCursor(was);
         }
         if (targets.isEmpty()) {
-            javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                    "The Makefile in " + MakeRun.workingDirectory(editFile).getAbsolutePath()
-                            + " declares no targets this can run.",
-                    "Nothing to build", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            say(NOTHING_TO_BUILD, nothingToBuild(MakeRun.workingDirectory(editFile), asker(),
+                    ResultContext::knownKeys));
             return false;
         }
         return chooseTheTarget(editFile, targets);
@@ -173,7 +174,7 @@ public class BuildAction extends OntoBoardAction {
                             : without.plan().refused());
             if (cure != null) {
                 DosdpOffer.Answer answer = DosdpOffer.ask(getOWLWorkspace(), cure,
-                        "Cannot build", without.plan() != null);
+                        CANNOT_BUILD, without.plan() != null);
                 if (answer == DosdpOffer.Answer.INSTALLED) {
                     without = de.fizkarlsruhe.ise.ontoboard.odk.BuildPlan.withoutContainer(
                             editFile, de.fizkarlsruhe.ise.ontoboard.odk.OdkRoute.use(),
@@ -183,22 +184,67 @@ public class BuildAction extends OntoBoardAction {
                 }
             }
             if (without.plan() == null) {
-                javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                        ReleaseAction.commandsShown(without.refusal()), "Cannot build",
-                        javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                say(CANNOT_BUILD, cannotBuildShowing(without.refusal(), asker(),
+                        ResultContext::knownKeys));
                 return false;
             }
             engine = without.plan();
         } else {
             String why = MakeRun.whyNotRunnable(editFile, ProcessRunner.real());
             if (why != null) {
-                javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                        ReleaseAction.wrapped(why), "Cannot build",
-                        javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                say(CANNOT_BUILD, cannotBuild(why, asker(), ResultContext::knownKeys));
                 return false;
             }
         }
         return true;
+    }
+
+    /** The title of Build's refusals before a run, and their chips' name (1.159.0, Task 9). */
+    static final String CANNOT_BUILD = "Cannot build";
+
+    /** The title of the refusal when the Makefile declares no target this can run. */
+    static final String NOTHING_TO_BUILD = "Nothing to build";
+
+    /** The title of the refusal of the form's boxes, which the engine cannot build without. */
+    static final String CANNOT_BUILD_WITH_THOSE_BOXES = "Cannot build with those boxes";
+
+    /** "Nothing to build": the Makefile in {@code folder} declares no target this can run. */
+    static JOptionPane nothingToBuild(File folder, ResultDialog.Asking asking,
+            Supplier<Collection<String>> keys) {
+        String why = "The Makefile in " + folder.getAbsolutePath()
+                + " declares no targets this can run.";
+        return ResultDialog.refusal(NOTHING_TO_BUILD, ReleaseAction.wrapped(why), why, asking,
+                keys);
+    }
+
+    /** "Cannot build", in words: nothing here can run the Makefile, and why. */
+    static JOptionPane cannotBuild(String why, ResultDialog.Asking asking,
+            Supplier<Collection<String>> keys) {
+        return ResultDialog.refusal(CANNOT_BUILD, ReleaseAction.wrapped(why), why, asking, keys);
+    }
+
+    /** "Cannot build", with commands: OntoBoard's own engine refused, and what would build it. */
+    static JOptionPane cannotBuildShowing(String commands, ResultDialog.Asking asking,
+            Supplier<Collection<String>> keys) {
+        return ResultDialog.refusal(CANNOT_BUILD, ReleaseAction.commandsShown(commands), commands,
+                asking, keys);
+    }
+
+    /** "Cannot build with those boxes": the engine cannot build the target with them off. */
+    static JOptionPane cannotBuildWithThoseBoxes(String why, ResultDialog.Asking asking,
+            Supplier<Collection<String>> keys) {
+        return ResultDialog.refusal(CANNOT_BUILD_WITH_THOSE_BOXES, ReleaseAction.wrapped(why), why,
+                asking, keys);
+    }
+
+    /** The assistant of this workspace, to ask about a refusal; null where there is none. */
+    private ResultDialog.Asking asker() {
+        return ResultDialog.asker(getOWLWorkspace());
+    }
+
+    /** Shows a refusal over the workspace until it is answered. */
+    private void say(String title, JOptionPane refusal) {
+        ResultDialog.say(getOWLWorkspace(), title, refusal);
     }
 
     /**
@@ -232,9 +278,14 @@ public class BuildAction extends OntoBoardAction {
             if (why == null) {
                 return true;
             }
-            javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                    ReleaseAction.wrapped(why), "Cannot build with those boxes",
-                    javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            // Asked about, the answer comes in the assistant's column, which the form would stand
+            // in front of: the build ends, as it does when DOSDP-Tools' offer is asked about.
+            JOptionPane refused = cannotBuildWithThoseBoxes(why, asker(),
+                    ResultContext::knownKeys);
+            say(CANNOT_BUILD_WITH_THOSE_BOXES, refused);
+            if (ResultDialog.wasAsked(refused)) {
+                return false;
+            }
             was = chosen;
         }
     }
@@ -339,7 +390,12 @@ public class BuildAction extends OntoBoardAction {
         de.fizkarlsruhe.ise.ontoboard.odk.FileStamps open = stampsOfWhatIsOpen();
         OperationResult.Builder result = OperationResult.of(operationName());
         OperationResult built = runTheTarget(ontology, result);
-        return readAgainWhatWasWritten(open, result) ? result.build() : built;
+        OperationResult finished = readAgainWhatWasWritten(open, result) ? result.build() : built;
+        // Kept for the next step (C6, 1.159.0): a failed Build is a check that fails until the
+        // same target passes. One the person stopped is not kept (E1, M1).
+        RunRecords.forThisPerson().recordBuild(fileOf(ontology), target, finished,
+                System.currentTimeMillis(), BackgroundRun.abandoned());
+        return finished;
     }
 
     /** The target, run by whoever was decided; what came of it goes into the result. */

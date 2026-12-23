@@ -134,6 +134,18 @@ final class ProposalOnTheBoard {
     }
 
     /**
+     * Takes the preview off without saying the person hid it (N6, 1.159.0): the session ends it -
+     * none of its changes open, the conversation cleared, the column closed - or another board of
+     * the window draws it now. Taken off as Hide takes it, it was marked hidden, and the session
+     * drew it on no board after that.
+     */
+    void end() {
+        shown = null;
+        tell(null);
+        redraw.run();
+    }
+
+    /**
      * Says on the bar why a decision made on the board did nothing; null clears it (N11). Said also
      * when the answer left the board with that decision - its last open change no longer fitting:
      * the bar stays, with nothing left to decide on it, until Hide (review).

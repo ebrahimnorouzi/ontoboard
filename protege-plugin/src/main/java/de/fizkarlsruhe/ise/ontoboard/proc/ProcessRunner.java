@@ -479,8 +479,21 @@ public final class ProcessRunner {
 
     /** Whether a command can be launched at all - {@code <tool> --version} succeeding. */
     public static boolean isAvailable(Runner runner, String tool, String versionFlag) {
+        return succeeds(runner, Arrays.asList(tool, versionFlag));
+    }
+
+    /**
+     * Whether a POSIX shell is on the PATH: {@code sh -c "exit 0"} succeeding (1.159.0, N8). dash,
+     * {@code /bin/sh} on Debian and Ubuntu, refuses {@code --version}, so asking that said there
+     * was no shell; running a command works in dash, bash and busybox alike.
+     */
+    public static boolean isShellAvailable(Runner runner) {
+        return succeeds(runner, Arrays.asList("sh", "-c", "exit 0"));
+    }
+
+    private static boolean succeeds(Runner runner, List<String> command) {
         try {
-            return runner.run(null, Arrays.asList(tool, versionFlag), 1, null).isSuccess();
+            return runner.run(null, command, 1, null).isSuccess();
         } catch (IOException notThere) {
             return false;
         } catch (RuntimeException notThere) {

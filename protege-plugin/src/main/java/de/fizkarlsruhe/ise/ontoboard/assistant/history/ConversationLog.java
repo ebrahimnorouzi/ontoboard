@@ -159,6 +159,10 @@ public final class ConversationLog {
                     .append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT)
                             .format(new Date(turn.getStarted())))
                     .append("\n\n").append(turn.getMessage().trim()).append("\n\n");
+            if (turn.getTask() != null) {
+                // The task's prompt and its hash (1.159.0, Phase 2): the words that asked.
+                out.append("Task prompt: ").append(turn.getTask().describe()).append("\n\n");
+            }
             if (!turn.getContextTitles().isEmpty()) {
                 out.append("Context: ").append(String.join(", ", turn.getContextTitles()))
                         .append("\n\n");
@@ -256,7 +260,47 @@ public final class ConversationLog {
             for (String was : proposal.getReplaced()) {
                 out.append("  - was: ").append(was).append('\n');
             }
-            out.append("  - now: ").append(proposal.getValueText()).append('\n');
+            if (proposal.getAction() == Proposal.Action.RUN) {
+                // C6 (1.159.0): a step card runs its step's button; it has no value.
+                if (proposal.getStep().getActionLabel() != null) {
+                    out.append("  - runs: ").append(proposal.getStep().getActionLabel())
+                            .append('\n');
+                }
+            } else if (proposal.getAction() == Proposal.Action.ADD_TEST) {
+                // C4 (1.159.0): a test card writes a file; it has no value.
+                if (proposal.getTest().getFile() != null) {
+                    out.append("  - writes: ").append(proposal.getTest().getFile()).append('\n');
+                }
+            } else if (proposal.getAction() == Proposal.Action.REUSE) {
+                // C3 (1.159.0): a reuse card brings a term from its source; it has no value.
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate found =
+                        proposal.getReuse().getCandidate();
+                if (found != null) {
+                    out.append("  - reuses: ").append(found.getIri()).append(", from ")
+                            .append(found.getWhere() == de.fizkarlsruhe.ise.ontoboard.assistant
+                                    .reuse.ReuseCandidates.Where.LIBRARY
+                                    ? "the pattern library: " + found.getSource()
+                                    : found.getSource() + ", "
+                                            + (proposal.getReuse().isImportedAlready()
+                                                    ? "used as it is"
+                                                    : proposal.getReuse().getMethod().getLabel()))
+                            .append('\n');
+                }
+            } else if (proposal.getAction() != null && proposal.getAction().isSheet()) {
+                // C5 (1.159.0): where in the sheet; what the cell held and holds now, or the new
+                // row's cells.
+                de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange sheet =
+                        proposal.getSheetChange();
+                out.append("  - in: ").append(sheet.where(proposal.getAction())).append('\n');
+                if (proposal.getAction() == Proposal.Action.ADD_ROW) {
+                    out.append("  - adds: ").append(sheet.cellsText()).append('\n');
+                } else {
+                    out.append("  - was: ").append(sheet.getWas()).append('\n');
+                    out.append("  - now: ").append(proposal.getValueText()).append('\n');
+                }
+            } else {
+                out.append("  - now: ").append(proposal.getValueText()).append('\n');
+            }
         }
         if (proposal.getReason() != null && !proposal.getReason().trim().isEmpty()) {
             out.append("  - why: ").append(proposal.getReason().trim()).append('\n');
@@ -266,7 +310,8 @@ public final class ConversationLog {
     private static String done(Proposal proposal) {
         switch (proposal.getStatus()) {
             case ACCEPTED:
-                return "accepted";
+                return proposal.getAction() == Proposal.Action.RUN ? DecisionTable.RAN
+                        : "accepted";
             case REJECTED:
                 return "rejected";
             case REVISED:

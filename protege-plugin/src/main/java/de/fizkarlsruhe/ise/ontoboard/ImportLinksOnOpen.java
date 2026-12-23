@@ -100,6 +100,15 @@ public final class ImportLinksOnOpen implements OWLModelManagerListener,
             timer.stop();
             last = null;
         }
+
+        /**
+         * For a test: whether work is still to run - the timer counting, or work given and not
+         * yet taken by it. Asked on the event thread, where the work is given and run, it is
+         * decided; a sleep and a count were not (1.159.0, Task 2's sweep).
+         */
+        boolean waiting() {
+            return timer.isRunning() || last != null;
+        }
     }
 
     /** Watches the editor kit's ontologies from now on; what stops it. Never throws. */

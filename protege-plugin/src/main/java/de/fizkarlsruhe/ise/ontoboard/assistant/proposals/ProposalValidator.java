@@ -1,7 +1,10 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.NameResolver;
+import de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import de.fizkarlsruhe.ise.ontoboard.robot.TermExtract;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -64,6 +67,58 @@ public final class ProposalValidator {
     }
 
     /**
+     * The terms OntoBoard found to reuse and sent with the question (1.159.0, C3): the only terms
+     * a reuse card may name.
+     */
+    public ProposalValidator withCandidates(List<ReuseCandidates.Candidate> found) {
+        candidates = found == null ? Collections.<ReuseCandidates.Candidate>emptyList()
+                : new ArrayList<ReuseCandidates.Candidate>(found);
+        return this;
+    }
+
+    private List<ReuseCandidates.Candidate> candidates =
+            Collections.<ReuseCandidates.Candidate>emptyList();
+
+    /**
+     * The steps OntoBoard offered with the question (1.159.0, C6): the only steps a step card may
+     * run.
+     */
+    public ProposalValidator withSteps(List<ProposedStep> offered) {
+        steps = offered == null ? Collections.<ProposedStep>emptyList()
+                : new ArrayList<ProposedStep>(offered);
+        return this;
+    }
+
+    private List<ProposedStep> steps = Collections.<ProposedStep>emptyList();
+
+    /** The open sheet editor's check of a sheet card (1.159.0, C5). */
+    public interface SheetCheck {
+
+        /** Null when the card fits the sheet as it is now; otherwise why not. */
+        String check(Proposal card);
+    }
+
+    /** Null while no sheet editor is open. */
+    private SheetCheck sheets;
+
+    /**
+     * The open sheet editor's check, for sheet cards (1.159.0, C5); null when none is open, which
+     * offers a card that is well formed, to be checked once Accept has opened the Sheets tab.
+     */
+    public ProposalValidator withSheets(SheetCheck check) {
+        sheets = check;
+        return this;
+    }
+
+    /** What a sheet card says while the sheet editor is open (1.159.0, C5). */
+    static final String MADE_IN_THE_SHEETS = "It is made in the Sheets tab, where its Undo takes"
+            + " it back: Edit > Undo does not. Saving the sheet is yours.";
+
+    /** What a sheet card says while no sheet editor is open (1.159.0, C5). */
+    static final String NO_SHEETS_OPEN = "No sheet editor is open: Accept offers to open the"
+            + " OntoBoard Sheets tab, where it is checked and made.";
+
+    /**
      * The blocks of one answer. The terms it adds are read first, so that its other blocks may
      * use them (C1, 1.158.0). A new class whose parent is another new class needs that one valid,
      * so they are read again, with the terms still valid, until none drops out.
@@ -71,7 +126,25 @@ public final class ProposalValidator {
     public List<Proposal> validateAll(List<Proposal> proposals) {
         Proposal[] checked = new Proposal[proposals.size()];
         boolean[] inACircle = new boolean[proposals.size()];
-        ProposedTerms known = ProposedTerms.of(proposals);
+        // The terms its reuse cards bring may be used by its other blocks (1.159.0, C3).
+        Map<IRI, String> reusedNames = new java.util.LinkedHashMap<IRI, String>();
+        Map<IRI, EntityType<?>> reusedKinds = new java.util.LinkedHashMap<IRI, EntityType<?>>();
+        for (Proposal one : proposals) {
+            ReuseCandidates.Candidate found = one.getAction() != Proposal.Action.REUSE
+                    || methodNamed(one.getReuse().getMethodText()) == null ? null
+                    : candidateNamed(termOf(one.getReuse()));
+            EntityType<?> kind = found == null
+                    || found.getWhere() == ReuseCandidates.Where.IMPORTED ? null
+                    : found.getKind() == null ? EntityType.CLASS
+                    : found.getKind().startsWith("Object") ? EntityType.OBJECT_PROPERTY
+                    : found.getKind().startsWith("Class") ? EntityType.CLASS : null;
+            if (kind != null) {
+                IRI iri = IRI.create(found.getIri());
+                reusedNames.put(iri, found.getLabel());
+                reusedKinds.put(iri, kind);
+            }
+        }
+        ProposedTerms known = ProposedTerms.of(proposals).withReused(reusedNames, reusedKinds);
         refused = Collections.<String, String>emptyMap();
         // A round can only lose terms: as many rounds as blocks is the most it takes.
         for (int round = 0; round <= proposals.size(); round++) {
@@ -97,7 +170,7 @@ public final class ProposalValidator {
                     added.add(one);
                 }
             }
-            ProposedTerms next = ProposedTerms.of(added);
+            ProposedTerms next = ProposedTerms.of(added).withReused(reusedNames, reusedKinds);
             boolean settled = next.names().keySet().equals(known.names().keySet());
             known = next;
             refused = notAdded(added, known);
@@ -174,7 +247,20 @@ public final class ProposalValidator {
             // (1.149.0, the 1.148.0 bench reviewer's declined note).
             return proposal.invalid("OntoBoard does not know the action \""
                     + nonNull(proposal.getActionText()) + "\": it knows set, add, remove-axiom,"
-                    + " add-axiom, replace-axiom, add-class and add-relation.");
+                    + " add-axiom, replace-axiom, add-class, add-relation, add-test, reuse,"
+                    + " set-cell, add-row and run.");
+        }
+        if (proposal.getAction() == Proposal.Action.ADD_TEST) {
+            return test(proposal);
+        }
+        if (proposal.getAction() == Proposal.Action.REUSE) {
+            return reuse(proposal);
+        }
+        if (proposal.getAction() == Proposal.Action.RUN) {
+            return step(proposal);
+        }
+        if (proposal.getAction().isSheet()) {
+            return sheet(proposal);
         }
         if (proposal.getAction().isNewTerm()) {
             return newTerm(proposal, new HashMap<String, String>());
@@ -189,6 +275,330 @@ public final class ProposalValidator {
             return replacement(proposal);
         }
         return annotation(proposal);
+    }
+
+    /**
+     * A sheet card (1.159.0, C5): well formed - a sheet; for set-cell a row, a heading and a
+     * value; for add-row its cells - then checked by the open sheet editor, as {@code SheetFix}
+     * checks a finding: the sheet and heading there, the cell still holding what the assistant
+     * read, no identifier, every name it writes one the sheets or the ontology have. With no
+     * editor open it is offered, and checked once Accept has opened the Sheets tab.
+     */
+    private Proposal sheet(Proposal proposal) {
+        ProposedSheetChange change = proposal.getSheetChange();
+        boolean row = proposal.getAction() == Proposal.Action.ADD_ROW;
+        if (change.getSheet() == null) {
+            return proposal.invalid("It names no sheet: the sheet's name goes after \"sheet:\","
+                    + " as \"Rows of\" a sheet shows it.");
+        }
+        if (!row && change.getRow() < 1) {
+            return proposal.invalid("It names no row: the row's number goes after \"row:\", as"
+                    + " \"Rows of\" a sheet numbers it.");
+        }
+        if (!row && change.getHeading() == null) {
+            return proposal.invalid("It names no column: the column's heading goes after"
+                    + " \"heading:\".");
+        }
+        if (!row && proposal.getValue() == null) {
+            return proposal.invalid("It gives no value: what the cell should hold goes after"
+                    + " \"value:\".");
+        }
+        if (row && change.getCells().isEmpty()) {
+            return proposal.invalid("A new row needs its cells: one \"cell <heading>: <value>\""
+                    + " line each.");
+        }
+        if (sheets == null) {
+            return proposal.sheetChecked(Collections.singletonList(NO_SHEETS_OPEN));
+        }
+        String refused = sheets.check(proposal);
+        return refused != null ? proposal.invalid(refused)
+                : proposal.sheetChecked(Collections.singletonList(MADE_IN_THE_SHEETS));
+    }
+
+    /**
+     * A reuse card (1.159.0, C3): its term one of the candidates OntoBoard found and sent, named
+     * by its IRI, and a method Import terms knows. The assistant chooses among the candidates; a
+     * term it names itself is refused. A card checked once keeps its candidate, so that accepting
+     * it later needs no candidates.
+     */
+    private Proposal reuse(Proposal proposal) {
+        ProposedReuse reuse = proposal.getReuse();
+        TermExtract.Method method = methodNamed(reuse.getMethodText());
+        if (method == null) {
+            return proposal.invalid("Import terms knows no method \"" + reuse.getMethodText()
+                    + "\": BOT, TOP, STAR, MIREOT or SUBSET, and BOT when none is given.");
+        }
+        ReuseCandidates.Candidate found = reuse.getCandidate();
+        String term = termOf(reuse);
+        if (found == null && term.isEmpty()) {
+            return proposal.invalid("It names no term: a candidate's IRI goes after \"term:\","
+                    + " as \"Terms to reuse\" lists it.");
+        }
+        if (found == null) {
+            found = candidateNamed(term);
+        }
+        if (found == null) {
+            return proposal.invalid("\"" + term + "\" is not among the terms OntoBoard found"
+                    + (candidates.isEmpty() ? "; none were sent with this question" : "")
+                    + ". A reuse card chooses one of those listed in \"Terms to reuse\": the"
+                    + " assistant never names a term itself.");
+        }
+        List<String> notes = new ArrayList<String>();
+        if (found.getWhere() == ReuseCandidates.Where.IMPORTED) {
+            notes.add("The project imports it already, from " + found.getSource() + ": use it"
+                    + " as it is; there is nothing to import.");
+        }
+        return proposal.withReuse(found, method, notes);
+    }
+
+    /**
+     * A step card (1.159.0, C6): its step one OntoBoard offered with the question, named by its
+     * id, and one with something to run. The assistant chooses among the steps; one it names
+     * itself is refused. A card checked once keeps its step.
+     */
+    private Proposal step(Proposal proposal) {
+        ProposedStep step = proposal.getStep();
+        if (!step.isOffered()) {
+            String id = step.getId() == null ? "" : step.getId().trim();
+            if (id.isEmpty()) {
+                return proposal.invalid("It names no step: the step's id goes after \"step:\","
+                        + " as \"Project state\" gives it.");
+            }
+            ProposedStep found = stepNamed(id);
+            if (found == null) {
+                return proposal.invalid("\"" + id + "\" is not a step OntoBoard offered"
+                        + (steps.isEmpty() ? "; none was offered with this question"
+                                : ": it offered " + stepIds())
+                        + ". A step card runs one of the steps OntoBoard found: the assistant"
+                        + " never names one itself.");
+            }
+            step = found;
+        }
+        if (step.getAction() == null) {
+            return proposal.invalid("\"" + step.getTitle() + "\" has nothing to run: no button"
+                    + " does it.");
+        }
+        return proposal.stepChecked(step);
+    }
+
+    /** An offered step by its id, or by a title only one step has, in any case. */
+    private ProposedStep stepNamed(String id) {
+        ProposedStep byTitle = null;
+        int titled = 0;
+        for (ProposedStep offered : steps) {
+            if (offered.getId() != null && offered.getId().equalsIgnoreCase(id)) {
+                return offered;
+            }
+            if (offered.getTitle() != null && offered.getTitle().equalsIgnoreCase(id)) {
+                byTitle = offered;
+                titled++;
+            }
+        }
+        return titled == 1 ? byTitle : null;
+    }
+
+    /** The ids of the steps offered, as a step card names them. */
+    private String stepIds() {
+        List<String> ids = new ArrayList<String>();
+        for (ProposedStep offered : steps) {
+            ids.add(offered.getId());
+        }
+        return String.join(", ", ids);
+    }
+
+    /** A reuse card's term as written, without the angle brackets an IRI may come in. */
+    private static String termOf(ProposedReuse reuse) {
+        String term = reuse.getTerm() == null ? "" : reuse.getTerm().trim();
+        if (term.startsWith("<") && term.endsWith(">")) {
+            term = term.substring(1, term.length() - 1).trim();
+        }
+        return term;
+    }
+
+    /** A candidate by its IRI, or by a label that only one candidate has. */
+    private ReuseCandidates.Candidate candidateNamed(String term) {
+        ReuseCandidates.Candidate byLabel = null;
+        int labelled = 0;
+        for (ReuseCandidates.Candidate candidate : candidates) {
+            if (candidate.getIri().equals(term)) {
+                return candidate;
+            }
+            if (candidate.getLabel() != null && candidate.getLabel().equalsIgnoreCase(term)) {
+                byLabel = candidate;
+                labelled++;
+            }
+        }
+        return labelled == 1 ? byLabel : null;
+    }
+
+    /** BOT when none is given; else the method by ROBOT's name, in any case. */
+    static TermExtract.Method methodNamed(String text) {
+        String name = text == null ? "" : text.trim();
+        if (name.isEmpty()) {
+            return TermExtract.Method.BOT;
+        }
+        for (TermExtract.Method method : TermExtract.Method.values()) {
+            if (method.name().equalsIgnoreCase(name) || method.getLabel().equalsIgnoreCase(name)) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A test card (1.159.0, C4): a question, and its test from a template whose terms are all in
+     * the ontology, or SPARQL that parses as a SELECT. Checked, the card carries the file it
+     * writes and its text, the question its first line, so the card shows what Accept writes.
+     */
+    private Proposal test(Proposal proposal) {
+        ProposedTest test = proposal.getTest();
+        String question = test.getQuestion() == null ? ""
+                : test.getQuestion().replaceAll("\\s+", " ").trim();
+        if (question.isEmpty()) {
+            return proposal.invalid("It asks no question: the question in words goes after"
+                    + " \"question:\", and becomes the test's first line.");
+        }
+        String file = "src/sparql/" + QuestionTests.fileNameFor(question);
+        if (test.getSparql() != null) {
+            String sparql = test.getSparql().replaceAll("(?m)\\A(\\s*#[^\n]*\n)+", "").trim();
+            org.apache.jena.query.Query query;
+            try {
+                query = org.apache.jena.query.QueryFactory.create(sparql);
+            } catch (RuntimeException cannotParse) {
+                if (isUpdate(sparql)) {
+                    return proposal.invalid("Its SPARQL is an update, which would change data;"
+                            + " a test only asks: a SELECT query whose every row breaks the rule.");
+                }
+                return proposal.invalid("Its SPARQL could not be read: "
+                        + firstLine(cannotParse.getMessage()));
+            }
+            if (!query.isSelectType()) {
+                return proposal.invalid("A test is a SELECT query whose every row breaks the"
+                        + " rule, and Build asks it so; this one is not a SELECT.");
+            }
+            return proposal.withTest(file, "# " + question + "\n" + sparql + "\n");
+        }
+        QuestionTests.Template template = templateNamed(test.getTemplateText());
+        if (template == null) {
+            List<String> words = new ArrayList<String>();
+            for (QuestionTests.Template known : QuestionTests.Template.values()) {
+                words.add("\"" + known.getWords() + "\"");
+            }
+            return proposal.invalid("It names no template OntoBoard has. The templates: "
+                    + String.join(", ", words) + "; or SPARQL after \"sparql:\".");
+        }
+        String why = null;
+        IRI cls = null;
+        IRI property = null;
+        IRI second = null;
+        int most = 0;
+        if (template.needsClass()) {
+            cls = termNamed(test.getClassName(), "class", "class");
+            why = cls == null ? missing : null;
+        }
+        if (why == null && template.needsProperty()) {
+            property = termNamed(proposal.getPropertyText(), "property", "property");
+            why = property == null ? missing : null;
+            final IRI asked = property;
+            if (why == null && template == QuestionTests.Template.EVERY_SUBCLASS_HAS_SOME_THAT_IS
+                    && ontology.getObjectPropertiesInSignature(Imports.INCLUDED).stream()
+                            .noneMatch(known -> known.getIRI().equals(asked))) {
+                why = "\"" + proposal.getPropertyText() + "\" is no object property, and this"
+                        + " template asks what a class's property points to.";
+            }
+        }
+        if (why == null && template.needsSecondClass()) {
+            second = termNamed(test.getSecond(), "second class", "second");
+            why = second == null ? missing : null;
+        }
+        if (why == null && template == QuestionTests.Template.NO_MORE_THAN) {
+            try {
+                most = Integer.parseInt(test.getMost() == null ? "" : test.getMost().trim());
+            } catch (NumberFormatException notANumber) {
+                most = -1;
+            }
+            why = most < 0 ? "It gives no number for \"no more than\": it goes after \"most:\"."
+                    : null;
+        }
+        if (why != null) {
+            return proposal.invalid(why);
+        }
+        return proposal.withTest(file, QuestionTests.query(template, question, cls, property,
+                second, most));
+    }
+
+    /** Why {@link #termNamed} found nothing, for the card. */
+    private String missing;
+
+    /**
+     * The term {@code name} names, in the ontology or its imports; null with {@link #missing} set
+     * when it names none, or several.
+     */
+    private IRI termNamed(String name, String kind, String key) {
+        if (name == null || name.trim().isEmpty()) {
+            missing = "It names no " + kind + ": it goes after \"" + key + ":\".";
+            return null;
+        }
+        NameResolver.Resolution found = names().resolve(name.trim());
+        if (found.isAmbiguous()) {
+            missing = "\"" + name.trim() + "\" is ambiguous: it names "
+                    + String.join(", ", found.getCandidates()) + ".";
+            return null;
+        }
+        if (!found.isFound()) {
+            missing = "\"" + name.trim() + "\" is not in this ontology.";
+            return null;
+        }
+        // Of the kind the template asks: a property named as the class wrote a test nothing
+        // can break, which passed for ever.
+        IRI iri = found.getIri();
+        boolean property = "property".equals(kind);
+        boolean fits = property
+                ? ontology.containsObjectPropertyInSignature(iri, Imports.INCLUDED)
+                        || ontology.containsDataPropertyInSignature(iri, Imports.INCLUDED)
+                : ontology.containsClassInSignature(iri, Imports.INCLUDED);
+        if (!fits) {
+            missing = "\"" + name.trim() + "\" is no " + (property ? "property" : "class")
+                    + " of this ontology, and the template asks for one as its " + kind + ".";
+            return null;
+        }
+        return iri;
+    }
+
+    /** The template named by its words, or by its name ("every-subclass-has-some"). */
+    static QuestionTests.Template templateNamed(String text) {
+        if (text == null) {
+            return null;
+        }
+        String asked = text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9<>]+", " ")
+                .trim();
+        for (QuestionTests.Template template : QuestionTests.Template.values()) {
+            String words = template.getWords().toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("[^a-z0-9<>]+", " ").trim();
+            String name = template.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+            if (asked.equals(words) || asked.equals(name)) {
+                return template;
+            }
+        }
+        return null;
+    }
+
+    /** Whether {@code sparql} reads as a SPARQL update: INSERT, DELETE, LOAD, CLEAR and such. */
+    private static boolean isUpdate(String sparql) {
+        try {
+            org.apache.jena.update.UpdateFactory.create(sparql);
+            return true;
+        } catch (RuntimeException notAnUpdate) {
+            return false;
+        }
+    }
+
+    private static String firstLine(String message) {
+        if (message == null) {
+            return "it is not SPARQL.";
+        }
+        int end = message.indexOf('\n');
+        return (end < 0 ? message : message.substring(0, end)).trim();
     }
 
     /**

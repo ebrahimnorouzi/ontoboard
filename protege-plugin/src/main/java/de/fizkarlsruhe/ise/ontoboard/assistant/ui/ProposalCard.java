@@ -3,6 +3,9 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.ui;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -63,6 +66,11 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         default String showOnBoard(Turn turn) {
             return null;
         }
+
+        /** A test card's Undo (1.159.0, C4): whether its file was removed. */
+        default boolean undoTest(Proposal proposal) {
+            return false;
+        }
     }
 
     private final Actions actions;
@@ -77,6 +85,8 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
     private final JTextArea verdict = area();
     private final JTextArea problem = area();
     private final JButton accept = new JButton("Accept");
+    /** A test card's own Undo (1.159.0, C4): Edit > Undo does not take a file back. */
+    private final JButton undo = new JButton("Undo");
     private final JButton reject = new JButton("Reject");
     private final JButton revise = new JButton("Revise…");
     private final JPanel buttons = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 1));
@@ -112,6 +122,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         buttons.add(accept);
         buttons.add(reject);
         buttons.add(revise);
+        undo.setToolTipText("Remove the test's file, if it is as this card wrote it. Edit > Undo"
+                + " does not take a file back.");
+        undo.addActionListener(event -> actions.undoTest(this.proposal));
+        buttons.add(undo);
 
         JButton send = new JButton("Send");
         JButton cancel = new JButton("Cancel");
@@ -169,6 +183,9 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
     void show(Proposal next) {
         this.proposal = next;
         title.setText(next.describe());
+        // A narrow column cuts a long title with "...", a new class's parent first: whole on
+        // hover (N6, 1.159.0).
+        title.setToolTipText(next.describe());
         Proposal.Status status = next.getStatus();
         badge.setText(status == Proposal.Status.ACCEPTED ? "Accepted ✓"
                 : status == Proposal.Status.REJECTED ? "Rejected"
@@ -186,11 +203,35 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         problem.setText(next.getProblem() == null ? "" : next.getProblem());
         problem.setVisible(status == Proposal.Status.INVALID);
         boolean open = status == Proposal.Status.OFFERED;
+        boolean test = next.getAction() == Proposal.Action.ADD_TEST;
+        boolean reuse = next.getAction() == Proposal.Action.REUSE;
+        boolean sheet = next.getAction() != null && next.getAction().isSheet();
+        boolean run = next.getAction() == Proposal.Action.RUN;
+        accept.setToolTipText(run ? "Run " + nonNull(next.getStep().getActionLabel())
+                + " for this step, as its menu item does. Edit > Undo does not take a run back."
+                : test ? "Write the test into the project, as a file: undone with"
+                + " this card's Undo, not Edit > Undo."
+                : sheet ? "Make the change in the Sheets tab: one change, undone with Undo there,"
+                        + " not Edit > Undo. Saving the sheet is yours."
+                : reuse && next.getReuse().isImportedAlready()
+                        ? "Use it as it is: the project imports it already."
+                : reuse && next.getReuse().getCandidate() != null
+                        && next.getReuse().getCandidate().getWhere()
+                                == ReuseCandidates.Where.LIBRARY
+                        ? "Open the pattern library at this pattern, with the term selected; you"
+                                + " press Import terms there. It says what it wrote, and its"
+                                + " files stay in the project."
+                : reuse ? "Open Import terms with this term, its source and method filled in;"
+                        + " you press Import there. It says what it wrote, and its files stay"
+                        + " in the project."
+                : "Apply it to the ontology: one change, undone with Edit > Undo.");
+        undo.setVisible(test && status == Proposal.Status.ACCEPTED);
         accept.setVisible(open);
         reject.setVisible(open || status == Proposal.Status.INVALID);
         reject.setText(open ? "Reject" : "Dismiss");
         revise.setVisible(open || status == Proposal.Status.INVALID);
-        buttons.setVisible(accept.isVisible() || reject.isVisible() || revise.isVisible());
+        buttons.setVisible(accept.isVisible() || reject.isVisible() || revise.isVisible()
+                || undo.isVisible());
         if (!revise.isVisible()) {
             reviseRow.setVisible(false);
         }
@@ -230,6 +271,21 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         return check.isSolved() || (soundBefore && check.isSafe()) ? GOOD : WARN;
     }
 
+    /** What OntoBoard saw, in the card's own font: muted, never struck through (N6). */
+    private static SimpleAttributeSet muted() {
+        SimpleAttributeSet words = new SimpleAttributeSet();
+        StyleConstants.setForeground(words, Bubble.muted());
+        return words;
+    }
+
+    /** A test's query: muted, never struck through. */
+    private static SimpleAttributeSet old(SimpleAttributeSet struck) {
+        SimpleAttributeSet query = new SimpleAttributeSet();
+        StyleConstants.setForeground(query, Bubble.muted());
+        StyleConstants.setFontFamily(query, java.awt.Font.MONOSPACED);
+        return query;
+    }
+
     private static String nonNull(String text) {
         return text == null ? "" : text;
     }
@@ -250,6 +306,54 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                     || (next.getAction() != null && next.getAction().isNewTerm())) {
                 // C1 (1.158.0): a new term as what it adds, under the name the answer gave.
                 document.insertString(0, nonNull(next.getShownAxiom()), added);
+            } else if (next.getAction() == Proposal.Action.RUN) {
+                // C6 (1.159.0): what OntoBoard saw, and what Accept runs.
+                ProposedStep step = next.getStep();
+                if (step.isOffered()) {
+                    document.insertString(0, nonNull(step.getWords()) + "\n", muted());
+                    document.insertString(document.getLength(), "Accept runs "
+                            + nonNull(step.getActionLabel()) + ", as its menu item does.",
+                            added);
+                }
+            } else if (next.getAction() == Proposal.Action.ADD_TEST) {
+                // C4 (1.159.0): the file Accept writes, how Build asks it, and its query.
+                String file = next.getTest().getFile();
+                if (file != null) {
+                    document.insertString(0, file + ", asked by Build of the asserted axioms with"
+                            + " the imports:\n", added);
+                    document.insertString(document.getLength(),
+                            nonNull(next.getTest().getText()).trim(), old(old));
+                }
+            } else if (next.getAction() == Proposal.Action.REUSE) {
+                // C3 (1.159.0): the term, where OntoBoard found it, and how it is brought in.
+                ReuseCandidates.Candidate found = next.getReuse().getCandidate();
+                if (found != null) {
+                    document.insertString(0, found.getLabel() + "  <" + found.getIri() + ">\n",
+                            added);
+                    document.insertString(document.getLength(), found.getWhere().getWords()
+                            + ": " + found.getSource() + (next.getReuse().isImportedAlready()
+                                    ? "" : found.getWhere() == ReuseCandidates.Where.LIBRARY
+                                    ? "\nThe pattern library brings it: you choose there which"
+                                            + " of the pattern's terms come with it"
+                                    : "\nImport terms brings it with "
+                                            + next.getReuse().getMethod().getDisplayName())
+                            + (found.getDefinition() == null ? ""
+                                    : "\n" + found.getDefinition()), old(old));
+                }
+            } else if (next.getAction() != null && next.getAction().isSheet()) {
+                // C5 (1.159.0): where in the sheet; what the cell held, struck through, and what
+                // it will hold - or the new row's cells.
+                ProposedSheetChange sheet = next.getSheetChange();
+                document.insertString(0, sheet.where(next.getAction()) + "\n", old(old));
+                if (next.getAction() == Proposal.Action.ADD_ROW) {
+                    document.insertString(document.getLength(),
+                            String.join("\n", sheet.cellLines()), added);
+                } else {
+                    if (!sheet.getWas().isEmpty()) {
+                        document.insertString(document.getLength(), sheet.getWas() + "\n", old);
+                    }
+                    document.insertString(document.getLength(), next.getValueText(), added);
+                }
             } else if (next.getAction() == Proposal.Action.REPLACE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()) + "\n", old);
                 document.insertString(document.getLength(), nonNull(next.getShownWith()),
@@ -326,8 +430,17 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
 
     // ------------------------------------------------------------------ for tests
 
+    /** The change as the card shows it. For tests. */
+    JTextPane changePane() {
+        return change;
+    }
+
     JButton acceptButton() {
         return accept;
+    }
+
+    JButton undoButton() {
+        return undo;
     }
 
     JButton reviseButton() {

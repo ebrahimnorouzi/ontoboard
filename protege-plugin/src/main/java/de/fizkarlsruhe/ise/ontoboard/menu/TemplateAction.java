@@ -926,12 +926,38 @@ public class TemplateAction extends OntoBoardAction {
                         render.apply(removal.getAxiom())});
             }
         }
-        // What a sheet that is gone built, under its own heading (N56, 1.157.0).
+        // What a sheet that is gone built, under its own heading (N56, 1.157.0): term by term,
+        // the identifiers' numbers in order, and within a term as each reads (S8, 1.159.0) - not
+        // as the record kept them, which put a deleted sheet's 1,560 axioms in no order anybody
+        // could follow. A sheet mints its identifiers in order, so this is near its rows' order.
+        List<Change> ofGone = new ArrayList<Change>();
+        final Map<OWLAxiom, String> shown = new java.util.HashMap<OWLAxiom, String>();
         for (Change removal : plan.removals()) {
             if (plan.goneSheets().contains(removal.getSheet())) {
-                rows.add(new String[] {TAKES_AWAY_GONE, removal.where(),
-                        render.apply(removal.getAxiom())});
+                ofGone.add(removal);
+                shown.put(removal.getAxiom(), String.valueOf(render.apply(removal.getAxiom())));
             }
+        }
+        Collections.sort(ofGone, new java.util.Comparator<Change>() {
+            @Override
+            public int compare(Change one, Change other) {
+                int bySheet = one.getSheet().compareTo(other.getSheet());
+                if (bySheet != 0) {
+                    return bySheet;
+                }
+                int byTerm = inNumberOrder(aboutOf(one.getAxiom()), aboutOf(other.getAxiom()));
+                if (byTerm != 0) {
+                    return byTerm;
+                }
+                String reads = shown.get(one.getAxiom());
+                String otherReads = shown.get(other.getAxiom());
+                int byWords = String.CASE_INSENSITIVE_ORDER.compare(reads, otherReads);
+                return byWords != 0 ? byWords : reads.compareTo(otherReads);
+            }
+        });
+        for (Change removal : ofGone) {
+            rows.add(new String[] {TAKES_AWAY_GONE, removal.where(),
+                    shown.get(removal.getAxiom())});
         }
         for (Change addition : plan.additions()) {
             rows.add(new String[] {ADDS, addition.where(), render.apply(addition.getAxiom())});
@@ -1170,6 +1196,65 @@ public class TemplateAction extends OntoBoardAction {
             }
         }
         return false;
+    }
+
+    /** The term an axiom is about, for an order; after every term when it is about no one. */
+    private static String aboutOf(OWLAxiom axiom) {
+        IRI subject = subjectOf(axiom);
+        return subject == null ? "\uffff" : subject.toString();
+    }
+
+    /**
+     * Two strings in order, their runs of digits read as numbers (S8, 1.159.0): pizza_2 before
+     * pizza_10, PB_0000301 before PB_0000302.
+     */
+    static int inNumberOrder(String one, String other) {
+        int at = 0;
+        int otherAt = 0;
+        while (at < one.length() && otherAt < other.length()) {
+            char mine = one.charAt(at);
+            char theirs = other.charAt(otherAt);
+            if (isDigit(mine) && isDigit(theirs)) {
+                int end = at;
+                while (end < one.length() && isDigit(one.charAt(end))) {
+                    end++;
+                }
+                int otherEnd = otherAt;
+                while (otherEnd < other.length() && isDigit(other.charAt(otherEnd))) {
+                    otherEnd++;
+                }
+                String number = withoutLeadingZeros(one.substring(at, end));
+                String otherNumber = withoutLeadingZeros(other.substring(otherAt, otherEnd));
+                if (number.length() != otherNumber.length()) {
+                    return number.length() - otherNumber.length();
+                }
+                int byDigits = number.compareTo(otherNumber);
+                if (byDigits != 0) {
+                    return byDigits;
+                }
+                at = end;
+                otherAt = otherEnd;
+            } else {
+                if (mine != theirs) {
+                    return mine - theirs;
+                }
+                at++;
+                otherAt++;
+            }
+        }
+        return (one.length() - at) - (other.length() - otherAt);
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static String withoutLeadingZeros(String digits) {
+        int first = 0;
+        while (first < digits.length() - 1 && digits.charAt(first) == '0') {
+            first++;
+        }
+        return digits.substring(first);
     }
 
     /** What an axiom is about, as a row is about its identifier; null when no one term. */

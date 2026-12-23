@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
@@ -177,6 +178,29 @@ class PrefixColoursTest {
 
         assertEquals(one, two);
         assertTrue(fills.isEmpty(), "nothing chosen, nothing kept: " + fills);
+    }
+
+    /**
+     * A box that names no term - a class expression's, a literal's - has no namespace, so no
+     * namespace's outline or fill, and nothing is kept for it (1.159.0, N3). Its id has no # or /
+     * and was taken whole as a namespace: each such box took one of the five colours, and the
+     * board's file kept one for every expression ever drawn. A datatype's box, keyed by its IRI,
+     * takes XSD's namespace.
+     */
+    @Test
+    void aBoxThatNamesNoTermHasNoNamespace() {
+        Map<String, String> store = new LinkedHashMap<String, String>();
+        PrefixColours colours = new PrefixColours(store);
+
+        for (String derived : new String[] {"exp|5f845e39cdaa", "lit|0c9d2a7e41b3"}) {
+            assertNull(PrefixColours.namespaceOf(derived), derived);
+            assertNull(colours.colourFor(derived), derived);
+            assertNull(colours.fillFor(derived), derived);
+        }
+        assertTrue(store.isEmpty(), "nothing kept for a box that names no term: " + store);
+
+        String decimal = colours.colourFor("http://www.w3.org/2001/XMLSchema#decimal");
+        assertEquals(decimal, store.get("http://www.w3.org/2001/XMLSchema#"));
     }
 
     /** WCAG's contrast ratio of two colours. */

@@ -262,4 +262,33 @@ class CaseGeneratorTest {
             }
         }
     }
+
+    /** The bench asks with a project's edited prompts when it is given them (1.159.0, Phase 2). */
+    @Test
+    void aProjectsPromptsAreUsedWhenAsked() throws Exception {
+        final java.util.Map<String, String> kept = new java.util.LinkedHashMap<String, String>();
+        de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleStore() {
+                            @Override
+                            public java.util.Map<String, String> load() {
+                                return kept;
+                            }
+
+                            @Override
+                            public void save(String id, String text) {
+                                kept.put(id, text);
+                            }
+
+                            @Override
+                            public void remove(String id) {
+                                kept.remove(id);
+                            }
+                        });
+        prompts.edit("suggest-definition", "Define {subject} in one line.");
+        List<BenchCase> cases = generator(1).usingPrompts(prompts).definition(1);
+        assertFalse(cases.isEmpty(), "a definition case");
+        String asked = cases.get(0).getMessage();
+        assertTrue(asked.startsWith("Define ") && asked.endsWith(" in one line."), asked);
+    }
 }

@@ -179,12 +179,43 @@ public final class GitHubReleases {
     }
 
     /**
+     * A repository's releases as api.github.com gave them (N10, 1.159.0): each one's ontology
+     * file, and how many releases there are, with a file or without - PMDco's 23 carry none.
+     */
+    public static final class Listed {
+        private final List<Asset> assets;
+        private final int releases;
+
+        Listed(List<Asset> assets, int releases) {
+            this.assets = java.util.Collections.unmodifiableList(new ArrayList<Asset>(assets));
+            this.releases = releases;
+        }
+
+        /** Each release's ontology file, where one is attached. */
+        public List<Asset> assets() {
+            return assets;
+        }
+
+        /** How many releases there are, not drafts and tagged as a version, files or none. */
+        public int releases() {
+            return releases;
+        }
+    }
+
+    /**
      * Asks api.github.com for every release of the repository, a hundred at a time, and gives
      * each one's ontology file. Only on the person's word.
      */
     public static List<Asset> list(String repository, String id, Download.Opener opener)
             throws IOException {
+        return listing(repository, id, opener).assets();
+    }
+
+    /** {@link #list}, and how many releases there are, a file attached or not (N10, 1.159.0). */
+    public static Listed listing(String repository, String id, Download.Opener opener)
+            throws IOException {
         List<Asset> assets = new ArrayList<Asset>();
+        int versions = 0;
         for (int page = 1; page <= 20; page++) {
             String text;
             Download.Opened opened = opener.open("https://api.github.com/repos/" + repository
@@ -197,11 +228,18 @@ public final class GitHubReleases {
                 break;
             }
             assets.addAll(listed(text, id));
+            for (JsonNode release : releases) {
+                // As listed() takes them: no draft, and no tag that is no version.
+                if (!release.path("draft").asBoolean(false)
+                        && GitTags.versionOf(release.path("tag_name").asText("")) != null) {
+                    versions++;
+                }
+            }
             if (releases.size() < 100) {
                 break;
             }
         }
-        return assets;
+        return new Listed(assets, versions);
     }
 
     /** The folder fetched releases are kept in, in the person's home. */

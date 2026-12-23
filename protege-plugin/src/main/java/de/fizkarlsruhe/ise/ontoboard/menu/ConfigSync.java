@@ -257,7 +257,12 @@ public final class ConfigSync {
                             // says of that is the sentence, and nothing more is shown.
                             done = done(null, given);
                         } else if (done.needsALook()) {
-                            ResultDialog.show(workspace, done.result());
+                            // What comes next waits until the result is closed - not until
+                            // every other result open beside it is closed too (F9, 1.159.0).
+                            final Done looked = done;
+                            ResultDialog.show(workspace, done.result(),
+                                    () -> then.accept(looked));
+                            return;
                         }
                         then.accept(done);
                     }

@@ -1,6 +1,8 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import java.awt.Component;
+import java.util.Collection;
+import java.util.function.Supplier;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
@@ -67,11 +69,24 @@ final class SaveFirst {
         dialog.dispose();
         Answer answer = answerOf(pane);
         if (answer == Answer.SAVED && failure[0] != null) {
-            JOptionPane.showMessageDialog(parent, "Could not save: " + failure[0], cannotTitle,
-                    JOptionPane.WARNING_MESSAGE);
+            ResultDialog.say(parent, cannotTitle, cannotSave(failure[0], cannotTitle,
+                    ResultDialog.asker(parent), ResultContext::knownKeys));
             return Answer.CANCELLED;
         }
         return answer;
+    }
+
+    /**
+     * What a save that failed says, under the title of the command that asked for it - "Cannot
+     * build" (1.159.0, Task 9).
+     */
+    static JOptionPane cannotSave(String failure, String cannotTitle, ResultDialog.Asking asking,
+            Supplier<Collection<String>> keys) {
+        String said = "Could not save: " + failure;
+        JOptionPane pane = ResultDialog.refusal(cannotTitle, ReleaseAction.wrapped(said), said,
+                asking, keys);
+        pane.setMessageType(JOptionPane.WARNING_MESSAGE);
+        return pane;
     }
 
     /**

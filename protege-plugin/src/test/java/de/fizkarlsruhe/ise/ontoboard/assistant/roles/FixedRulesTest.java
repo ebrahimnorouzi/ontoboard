@@ -17,7 +17,7 @@ class FixedRulesTest {
     void theProposalExamplesAreBlocksOntoBoardReads() {
         List<Proposal> examples = ProposalBlock.parse(FixedRules.text());
 
-        assertEquals(5, examples.size());
+        assertEquals(8, examples.size());
         assertEquals(Proposal.Action.SET, examples.get(0).getAction());
         assertEquals(Proposal.Property.DEFINITION, examples.get(0).getProperty());
         assertEquals(Proposal.Action.ADD_AXIOM, examples.get(1).getAction());
@@ -27,6 +27,37 @@ class FixedRulesTest {
         // C1 (1.158.0): a new class, under its parent.
         assertEquals(Proposal.Action.ADD_CLASS, examples.get(4).getAction());
         assertTrue(examples.get(4).getParent() != null && !examples.get(4).getParent().isEmpty());
+        // C4 (1.159.0): a test, from a template and its terms.
+        assertEquals(Proposal.Action.ADD_TEST, examples.get(5).getAction());
+        assertEquals("Every kind of pizza has some topping",
+                examples.get(5).getTest().getQuestion());
+        assertTrue(examples.get(5).getTest().getTemplateText() != null);
+        // C3 (1.159.0): a term to reuse, by a candidate's IRI.
+        assertEquals(Proposal.Action.REUSE, examples.get(6).getAction());
+        assertTrue(examples.get(6).getReuse().getTerm() != null
+                && examples.get(6).getReuse().getTerm().startsWith("http"));
+        // C6 (1.159.0): a step run, by the id "Project state" gives it.
+        assertEquals(Proposal.Action.RUN, examples.get(7).getAction());
+        assertEquals("no-test", examples.get(7).getStep().getId());
+    }
+
+    /** C6 (1.159.0): a step card runs only a step "Project state" offers. */
+    @Test
+    void theRulesSayOnlyAnOfferedStepIsRun() {
+        String rules = FixedRules.text();
+
+        assertTrue(rules.contains("\"Project state\""), rules);
+        assertTrue(rules.contains("Propose only a step it offers"), rules);
+        assertTrue(rules.contains("or `run`"), rules);
+    }
+
+    /** C3 (1.159.0): a reuse card chooses among the terms found, and never names one. */
+    @Test
+    void theRulesSayATermToReuseIsChosenAmongThoseFound() {
+        String rules = FixedRules.text();
+
+        assertTrue(rules.contains("Terms to reuse"), rules);
+        assertTrue(rules.contains("never name another"), rules);
     }
 
     /** C1 (1.158.0): the rules name both new actions and say how a small hierarchy is written. */

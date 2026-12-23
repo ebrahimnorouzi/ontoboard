@@ -498,9 +498,11 @@ public final class RobotTransform {
 
     /**
      * What makes an empty class empty, in the board's words, and how to take it out; null when
-     * that cannot be told. A cause is one of the class's own parents or arrows: taken out, the
-     * class can have members again. The first class, by name, with such a cause is the one
-     * explained; its subclasses are empty because it is.
+     * that cannot be told. The first class, by name, with a cause among its own parents or arrows
+     * is the one explained - one of them, taken out, gives it members again; its subclasses are
+     * empty because it is. What is named is the project's own part of a justification of its
+     * emptiness (1.159.0, N4): only its parents were named, so the build never named the axiom
+     * that had emptied it - another class's parent, where two classes are disjoint.
      */
     static String causeOf(OWLOntology ontology, OWLOntology copy,
             java.util.Map<String, org.semanticweb.owlapi.model.OWLClass> empty,
@@ -524,18 +526,49 @@ public final class RobotTransform {
                 // often as not (1.135.1 review).
                 return null;
             }
-            List<String> causes = new ArrayList<String>();
-            boolean arrows = true;
-            for (OWLAxiom cause : found) {
-                String said = inBoardWords(ontology, cause);
-                if (said == null) {
+            if (found.isEmpty()) {
+                continue;
+            }
+            List<OWLAxiom> why = justificationOf(copy, named.getValue(), reasonerFactory, deadline);
+            if (why == null) {
+                // Cut short, or none found: an axiom kept only because the search stopped is not
+                // part of the reason, as one cause of several is not the cause.
+                return null;
+            }
+            // Only the project's own axioms: one an import holds cannot be taken out here.
+            List<String[]> said = new ArrayList<String[]>();
+            for (OWLAxiom axiom : why) {
+                if (!copy.containsAxiom(axiom, Imports.EXCLUDED,
+                        org.semanticweb.owlapi.model.parameters.AxiomAnnotations
+                                .CONSIDER_AXIOM_ANNOTATIONS)) {
+                    continue;
+                }
+                String words = inBoardWords(ontology, axiom);
+                if (words == null || words.isEmpty()) {
                     return null;
                 }
-                causes.add(said);
-                arrows &= said.startsWith("the arrow");
+                said.add(new String[] {String.valueOf(placeOf(axiom, named.getValue())), words});
             }
-            if (causes.isEmpty()) {
-                continue;
+            if (said.isEmpty()) {
+                // Every own cause is in every justification; none here means the answers
+                // disagree, and no cause is better than a wrong one.
+                return null;
+            }
+            // The class's own parents and sameness first, then other parents and arrows, then the
+            // rest, each in the order of its words: fixed, so the same ontology reads the same.
+            java.util.Collections.sort(said, (a, b) -> {
+                int byPlace = a[0].compareTo(b[0]);
+                if (byPlace != 0) {
+                    return byPlace;
+                }
+                int byWords = String.CASE_INSENSITIVE_ORDER.compare(a[1], b[1]);
+                return byWords != 0 ? byWords : a[1].compareTo(b[1]);
+            });
+            List<String> causes = new ArrayList<String>();
+            boolean arrows = true;
+            for (String[] one : said) {
+                causes.add(one[1]);
+                arrows &= one[1].startsWith("the arrow");
             }
             String which = empty.size() == 1 ? "it" : named.getKey();
             if (causes.size() == 1) {
@@ -606,6 +639,143 @@ public final class RobotTransform {
         return found;
     }
 
+    /**
+     * The axioms of one justification of {@code cls}'s emptiness (1.159.0, N4): axioms of the copy
+     * and of its imports from which the emptiness follows, none of which can be left out; null
+     * when the deadline came first. Sought among the class's module, which holds every reason the
+     * class has, by halves (Junker's QuickXplain): four axioms among two hundred take a few dozen
+     * reasonings, where one at a time takes two hundred. Each reasoning is on an ontology of its
+     * own, so the copy is never changed.
+     *
+     * <p>A failure while one is tried is thrown, as {@link #causes} throws it: the caller then
+     * names no cause.
+     */
+    static List<OWLAxiom> justificationOf(OWLOntology copy, org.semanticweb.owlapi.model.OWLClass cls,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasonerFactory, long deadline) {
+        if (System.nanoTime() > deadline) {
+            return null;
+        }
+        Set<OWLAxiom> module = new uk.ac.manchester.cs.owlapi.modularity
+                .SyntacticLocalityModuleExtractor(copy.getOWLOntologyManager(), copy,
+                        copy.getAxioms(Imports.INCLUDED),
+                        uk.ac.manchester.cs.owlapi.modularity.ModuleType.STAR)
+                .extract(java.util.Collections.<org.semanticweb.owlapi.model.OWLEntity>singleton(
+                        cls));
+        List<OWLAxiom> candidates = new ArrayList<OWLAxiom>();
+        for (OWLAxiom axiom : module) {
+            if (axiom.isLogicalAxiom()) {
+                candidates.add(axiom);
+            }
+        }
+        // In a fixed order, so the same ontology gives the same justification.
+        java.util.Collections.sort(candidates);
+        Emptiness emptiness = new Emptiness(cls, reasonerFactory, deadline);
+        try {
+            if (candidates.isEmpty() || !emptiness.follows(candidates)) {
+                return null;
+            }
+            return fewest(emptiness, new ArrayList<OWLAxiom>(), false, candidates);
+        } catch (OutOfTime late) {
+            return null;
+        }
+    }
+
+    /**
+     * The fewest of {@code candidates} that, with {@code background}, keep the class empty, where
+     * {@code background} and all of them do (QuickXplain). {@code grew}: whether the background
+     * gained axioms since it was last asked about.
+     */
+    private static List<OWLAxiom> fewest(Emptiness emptiness, List<OWLAxiom> background,
+            boolean grew, List<OWLAxiom> candidates) {
+        if (grew && emptiness.follows(background)) {
+            return new ArrayList<OWLAxiom>();
+        }
+        if (candidates.size() == 1) {
+            return new ArrayList<OWLAxiom>(candidates);
+        }
+        int half = candidates.size() / 2;
+        List<OWLAxiom> first = candidates.subList(0, half);
+        List<OWLAxiom> second = candidates.subList(half, candidates.size());
+        List<OWLAxiom> fromSecond = fewest(emptiness, together(background, first), true, second);
+        List<OWLAxiom> fromFirst = fewest(emptiness, together(background, fromSecond),
+                !fromSecond.isEmpty(), first);
+        return together(fromFirst, fromSecond);
+    }
+
+    private static List<OWLAxiom> together(List<OWLAxiom> one, List<OWLAxiom> other) {
+        List<OWLAxiom> both = new ArrayList<OWLAxiom>(one);
+        both.addAll(other);
+        return both;
+    }
+
+    /** Thrown when the deadline comes while a justification is sought. */
+    private static final class OutOfTime extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        OutOfTime() {
+            super(null, null, false, false);
+        }
+    }
+
+    /** Whether a class is empty given only some axioms: each asked of a reasoner of its own. */
+    private static final class Emptiness {
+        private final org.semanticweb.owlapi.model.OWLClass cls;
+        private final org.semanticweb.owlapi.reasoner.OWLReasonerFactory factory;
+        private final long deadline;
+        private final OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+
+        Emptiness(org.semanticweb.owlapi.model.OWLClass cls,
+                org.semanticweb.owlapi.reasoner.OWLReasonerFactory factory, long deadline) {
+            this.cls = cls;
+            this.factory = factory;
+            this.deadline = deadline;
+        }
+
+        boolean follows(java.util.Collection<OWLAxiom> axioms) {
+            if (System.nanoTime() > deadline) {
+                throw new OutOfTime();
+            }
+            Set<OWLAxiom> held = new HashSet<OWLAxiom>(axioms);
+            // Declared, so a reasoner asked about a class none of the axioms names knows it.
+            held.add(manager.getOWLDataFactory().getOWLDeclarationAxiom(cls));
+            OWLOntology alone;
+            try {
+                alone = manager.createOntology(held);
+            } catch (OWLOntologyCreationException cannotMake) {
+                throw new IllegalStateException(cannotMake);
+            }
+            org.semanticweb.owlapi.reasoner.OWLReasoner reasoner = null;
+            try {
+                reasoner = factory.createReasoner(alone);
+                return !reasoner.isSatisfiable(cls);
+            } finally {
+                try {
+                    if (reasoner != null) {
+                        reasoner.dispose();
+                    }
+                } finally {
+                    manager.removeOntology(alone);
+                }
+            }
+        }
+    }
+
+    /**
+     * Where an axiom comes in what is named: the class's own parents, arrows and sameness first,
+     * then those of other classes, then the rest.
+     */
+    private static int placeOf(OWLAxiom axiom, org.semanticweb.owlapi.model.OWLClass cls) {
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLSubClassOfAxiom) {
+            return ((org.semanticweb.owlapi.model.OWLSubClassOfAxiom) axiom).getSubClass()
+                    .equals(cls) ? 0 : 1;
+        }
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLEquivalentClassesAxiom) {
+            return ((org.semanticweb.owlapi.model.OWLEquivalentClassesAxiom) axiom).contains(cls)
+                    ? 0 : 1;
+        }
+        return 2;
+    }
+
     /** Puts a reasoner away; one that fails to has still answered what it was asked. */
     private static void disposeOf(org.semanticweb.owlapi.reasoner.OWLReasoner reasoner) {
         if (reasoner == null) {
@@ -618,8 +788,57 @@ public final class RobotTransform {
         }
     }
 
-    /** A parent or an arrow as the board shows it; null for anything else. */
+    /**
+     * An axiom as the board shows it: a parent, an arrow, a disjointness, a domain, a range or a
+     * sameness (1.159.0, N4). Any other kind is written as the assistant writes it, rather than
+     * the whole cause being dropped: the explanation gave up at the first axiom it could not say,
+     * so a justification holding a disjointness named nothing.
+     */
     static String inBoardWords(OWLOntology ontology, OWLAxiom axiom) {
+        if (axiom == null) {
+            return null;
+        }
+        String drawn = asTheBoardDrawsIt(ontology, axiom);
+        return drawn != null ? drawn
+                : de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering.render(
+                        ontology, axiom);
+    }
+
+    /** A parent, an arrow, a disjointness, a domain, a range or a sameness; null for the rest. */
+    private static String asTheBoardDrawsIt(OWLOntology ontology, OWLAxiom axiom) {
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLDisjointClassesAxiom) {
+            String named = namesOf(ontology,
+                    ((org.semanticweb.owlapi.model.OWLDisjointClassesAxiom) axiom)
+                            .getClassExpressions());
+            return named == null ? null : named + " are disjoint";
+        }
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLEquivalentClassesAxiom) {
+            String named = namesOf(ontology,
+                    ((org.semanticweb.owlapi.model.OWLEquivalentClassesAxiom) axiom)
+                            .getClassExpressions());
+            return named == null ? null : named + " are the same class";
+        }
+        if (axiom instanceof org.semanticweb.owlapi.model.OWLPropertyDomainAxiom
+                || axiom instanceof org.semanticweb.owlapi.model.OWLPropertyRangeAxiom) {
+            boolean domain = axiom instanceof org.semanticweb.owlapi.model.OWLPropertyDomainAxiom;
+            org.semanticweb.owlapi.model.OWLPropertyExpression property = domain
+                    ? ((org.semanticweb.owlapi.model.OWLPropertyDomainAxiom<?>) axiom).getProperty()
+                    : ((org.semanticweb.owlapi.model.OWLPropertyRangeAxiom<?, ?>) axiom)
+                            .getProperty();
+            org.semanticweb.owlapi.model.OWLObject scope = domain
+                    ? ((org.semanticweb.owlapi.model.OWLPropertyDomainAxiom<?>) axiom).getDomain()
+                    : ((org.semanticweb.owlapi.model.OWLPropertyRangeAxiom<?, ?>) axiom).getRange();
+            if (property.isAnonymous() || !(scope instanceof org.semanticweb.owlapi.model.OWLEntity)
+                    || (scope instanceof org.semanticweb.owlapi.model.OWLClass
+                            && ((org.semanticweb.owlapi.model.OWLClass) scope).isOWLThing())) {
+                return null;
+            }
+            return "the " + (domain ? "domain" : "range") + " of "
+                    + de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels.forEntity(ontology,
+                            (org.semanticweb.owlapi.model.OWLEntity) property)
+                    + " is " + de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels.forEntity(ontology,
+                            (org.semanticweb.owlapi.model.OWLEntity) scope);
+        }
         if (!(axiom instanceof org.semanticweb.owlapi.model.OWLSubClassOfAxiom)) {
             return null;
         }
@@ -651,6 +870,31 @@ public final class RobotTransform {
             }
         }
         return null;
+    }
+
+    /**
+     * Named classes by their names, in the order of those names: "A and B", "A, B and C"; null
+     * when one of them is not a named class.
+     */
+    private static String namesOf(OWLOntology ontology,
+            Set<org.semanticweb.owlapi.model.OWLClassExpression> classes) {
+        List<String> names = new ArrayList<String>();
+        for (org.semanticweb.owlapi.model.OWLClassExpression one : classes) {
+            if (one.isAnonymous()) {
+                return null;
+            }
+            names.add(de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels.forEntity(ontology,
+                    one.asOWLClass()));
+        }
+        if (names.size() < 2) {
+            return null;
+        }
+        java.util.Collections.sort(names, (a, b) -> {
+            int byName = String.CASE_INSENSITIVE_ORDER.compare(a, b);
+            return byName != 0 ? byName : a.compareTo(b);
+        });
+        return String.join(", ", names.subList(0, names.size() - 1)) + " and "
+                + names.get(names.size() - 1);
     }
 
     /**

@@ -44,7 +44,9 @@ public final class ShortcutsPanel extends JPanel {
         {"Shift-drag", "Select a region instead. Ctrl-drag does the same."},
         {"Space-drag", "Pan the board whichever mode it is in. The middle and right buttons too."},
         {"H / V", "Hand or pointer: whether a plain drag pans or selects. The toolbar shows it."},
-        {"Wheel", "Zoom, at the pointer"},
+        {"Wheel", "A mouse zooms at the pointer; a trackpad moves the board (Board settings)"},
+        {"Ctrl/Cmd+wheel", "Zoom at the pointer, on any device - as a pinch does"},
+        {"Shift+wheel", "Move the board sideways"},
         {"Ctrl+0", "Actual size"},
         {"Ctrl+1", "Fit the whole board"},
         {"Ctrl+2", "Frame whatever is selected"},
@@ -58,13 +60,28 @@ public final class ShortcutsPanel extends JPanel {
         {"Alt-drag", "Place a node off the grid"},
     };
 
+    private final int columns;
+
+    /** The room between the two columns. */
+    private static final int COLUMN_GAP = 28;
+
     private static Color uiColour(String key, int r, int g, int b) {
         Color themed = UIManager.getColor(key);
         return themed != null ? themed : new Color(r, g, b);
     }
 
+    /** The shortcuts in two columns. */
     public ShortcutsPanel() {
+        this(2);
+    }
+
+    /**
+     * The shortcuts in {@code columns} columns, read down the first and then the next: two
+     * where a screen is wide enough for them (1.159.0), one where it is not.
+     */
+    public ShortcutsPanel(int columns) {
         super(new GridBagLayout());
+        this.columns = Math.max(1, columns);
         setBorder(BorderFactory.createEmptyBorder(16, 18, 18, 18));
 
         Color ink = uiColour("Label.foreground", 0x1A, 0x1D, 0x21);
@@ -74,7 +91,7 @@ public final class ShortcutsPanel extends JPanel {
         GridBagConstraints at = new GridBagConstraints();
         at.gridx = 0;
         at.gridy = 0;
-        at.gridwidth = 2;
+        at.gridwidth = GridBagConstraints.REMAINDER;
         at.anchor = GridBagConstraints.WEST;
         at.insets = new Insets(0, 0, 12, 0);
         JLabel heading = new JLabel("Canvas shortcuts");
@@ -82,30 +99,39 @@ public final class ShortcutsPanel extends JPanel {
         heading.setForeground(ink);
         add(heading, at);
 
+        // Two columns by default (1.159.0, the look phase): in one, the list was taller than a
+        // 1280 x 720 screen allows a dialog, and it scrolled.
+        int perColumn = (ROWS.length + Math.max(1, columns) - 1) / Math.max(1, columns);
         at.gridwidth = 1;
-        for (String[] row : ROWS) {
-            at.gridy++;
-            at.gridx = 0;
-            at.insets = new Insets(3, 0, 3, 14);
-            JLabel cap = new JLabel(new CanvasIcons.KeyCap(row[0]), SwingConstants.LEFT);
+        for (int i = 0; i < ROWS.length; i++) {
+            int column = i / perColumn;
+            at.gridy = 1 + i % perColumn;
+            at.gridx = 2 * column;
+            at.insets = new Insets(2, column > 0 ? COLUMN_GAP : 0, 2, 14);
+            JLabel cap = new JLabel(new CanvasIcons.KeyCap(ROWS[i][0]), SwingConstants.LEFT);
             add(cap, at);
 
-            at.gridx = 1;
-            at.insets = new Insets(3, 0, 3, 0);
-            JLabel meaning = new JLabel(row[1]);
+            at.gridx = 2 * column + 1;
+            at.insets = new Insets(2, 0, 2, 0);
+            JLabel meaning = new JLabel(ROWS[i][1]);
             meaning.setForeground(ink);
             add(meaning, at);
         }
 
-        at.gridy++;
+        at.gridy = 1 + perColumn;
         at.gridx = 0;
-        at.gridwidth = 2;
+        at.gridwidth = GridBagConstraints.REMAINDER;
         at.insets = new Insets(14, 0, 0, 0);
         JLabel footer = new JLabel("Undo here is the board's own - which terms are shown, where they "
                 + "sit, the notes and frames. Axioms are undone with Protégé's Edit › Undo.");
         footer.setForeground(muted);
         footer.setFont(footer.getFont().deriveFont(Font.PLAIN, footer.getFont().getSize() - 1f));
         add(footer, at);
+    }
+
+    /** How many columns the shortcuts stand in. */
+    public int columns() {
+        return columns;
     }
 
     /** How many interactions this panel documents, so a test can hold it to the real number. */

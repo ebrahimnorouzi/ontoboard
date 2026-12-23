@@ -87,6 +87,47 @@ class ToolchainTest {
             };
 
     /**
+     * dash - /bin/sh on Debian and Ubuntu - as it answers: {@code sh --version} is an illegal
+     * option, and {@code sh -c ...} runs. Nothing else is installed.
+     */
+    static final de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Runner DASH =
+            new de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Runner() {
+                @Override
+                public de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Outcome run(
+                        java.io.File workingDirectory, List<String> command, long timeoutMinutes,
+                        de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Sink sink)
+                        throws java.io.IOException {
+                    if (!command.get(0).equals("sh")) {
+                        throw new java.io.IOException("Cannot run program \"" + command.get(0)
+                                + "\"");
+                    }
+                    boolean runs = command.size() == 3 && command.get(1).equals("-c");
+                    return new de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Outcome(
+                            runs ? 0 : 2, runs ? java.util.Collections.<String>emptyList()
+                                    : Arrays.asList("sh: 0: Illegal option --"), false);
+                }
+            };
+
+    /**
+     * N8 (1.159.0): where /bin/sh is dash, sh refuses --version, and the check said there was no
+     * shell. A shell that runs "exit 0" is there.
+     */
+    @Test
+    void aShellThatHasNoVersionOptionIsThere() {
+        Toolchain.Report report = Toolchain.probe(DASH);
+
+        Toolchain.Tool shell = null;
+        for (Toolchain.Tool tool : report.getTools()) {
+            if (tool.getName().equals("POSIX shell")) {
+                shell = tool;
+            }
+        }
+        assertTrue(shell != null, Toolchain.asText(report));
+        assertEquals(Toolchain.State.PRESENT, shell.getState(), Toolchain.asText(report));
+        assertEquals("on the PATH", shell.getDetail());
+    }
+
+    /**
      * Without Docker OntoBoard is complete: a missing container program and a missing image are
      * said to be fine, each row saying what it would be for - none reads as if it were needed.
      */

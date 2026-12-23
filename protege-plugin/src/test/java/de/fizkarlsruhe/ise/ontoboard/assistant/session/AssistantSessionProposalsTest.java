@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
@@ -76,8 +77,7 @@ class AssistantSessionProposalsTest {
 
     private final OWLOntology pizza = MiniPizza.load();
     private final OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
-    private final AssistantSessionTest.ScriptedClient client =
-            new AssistantSessionTest.ScriptedClient();
+    private final StandInModel client = new StandInModel();
     private final Heard heard = new Heard();
     private final List<List<OWLOntologyChange>> applied = new ArrayList<List<OWLOntologyChange>>();
     private IRI selected = MiniPizza.iri("VegetarianPizza");
@@ -747,6 +747,36 @@ class AssistantSessionProposalsTest {
     }
 
     /**
+     * F8 (1.159.0, N6): a listener that throws when a card of Accept all is decided - a column or
+     * a board with a bug - leaves every card of it accepted. The cards after the first stayed
+     * open, and a second Accept all could write their changes again.
+     */
+    @Test
+    void aListenerThatThrowsOnACardLeavesEveryCardOfAcceptAllAccepted() {
+        session.setTermMinting(TermMinting.fromNames());
+        answerWith(block(DEFINITION) + block(THIN_BASE) + block(USES_IT));
+        Turn turn = session.turns().get(0);
+        assertEquals(3, turn.getProposals().size(), turn.getProposals().toString());
+        session.addListener(new SessionListener() {
+            @Override
+            public void onProposalChanged(Proposal proposal) {
+                throw new IllegalStateException("the column could not show it");
+            }
+        });
+
+        assertDoesNotThrow(() -> {
+            assertNull(session.acceptAll(turn), "applied");
+        });
+
+        assertEquals(1, applied.size(), "one list of changes");
+        for (Proposal card : session.turns().get(0).getProposals()) {
+            assertEquals(Proposal.Status.ACCEPTED, card.getStatus(), card.describe());
+        }
+        session.acceptAll(session.turns().get(0));
+        assertEquals(1, applied.size(), "a second Accept all writes nothing");
+    }
+
+    /**
      * N11 (review): the reasoner's verdict names a new class as its card does now - renamed while
      * the check ran, or after it - not by the name the answer gave it, nor by the identifier it
      * has until it is made.
@@ -1283,5 +1313,323 @@ class AssistantSessionProposalsTest {
                 session.conflicts(turn));
         assertEquals(session.conflicts(turn), session.acceptAll(turn));
         assertTrue(applied.isEmpty());
+    }
+
+    private static final String TEST_CARD = "action: add-test\n"
+            + "question: Every kind of vegetarian pizza has some topping\n"
+            + "template: Every kind of <class> has some <property>\n"
+            + "class: vegetarian pizza\nproperty: hasTopping";
+
+    private static final String TEST_FILE =
+            "src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq";
+
+    /** The project's files a test card writes, in memory. */
+    private final java.util.Map<String, String> files =
+            new java.util.LinkedHashMap<String, String>();
+
+    private void writesTests() {
+        session.setTestWriter(new TestWriter() {
+            @Override
+            public Written write(String question, String text) {
+                String path = "src/sparql/" + de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests
+                        .fileNameFor(question);
+                files.put(path, text);
+                return new Written(path, "Saved as " + path + ".");
+            }
+
+            @Override
+            public String textAt(String path) {
+                return files.get(path);
+            }
+
+            @Override
+            public void remove(String path) {
+                files.remove(path);
+            }
+        });
+    }
+
+    /** An accepted test card writes its file, and changes nothing in the ontology (1.159.0, C4). */
+    @Test
+    void anAcceptedTestCardWritesItsFile() {
+        writesTests();
+        Proposal card = answerWith(block(TEST_CARD));
+        session.accept(card);
+        Proposal now = heard.changed.isEmpty() ? null : heard.changed.get(heard.changed.size() - 1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(files.containsKey(TEST_FILE), "written: " + files.keySet()),
+                () -> assertTrue(String.valueOf(files.get(TEST_FILE)).startsWith(
+                        "# Every kind of vegetarian pizza has some topping"), "its text"),
+                () -> assertTrue(applied.isEmpty(), "no ontology change"),
+                () -> assertEquals(Proposal.Status.ACCEPTED, now == null ? null : now.getStatus()));
+    }
+
+    /**
+     * Its Undo removes the file only if it is as the card wrote it; changed since, it is left and
+     * the card says why.
+     */
+    @Test
+    void itsUndoRemovesOnlyAnUnchangedFile() {
+        writesTests();
+        Proposal card = answerWith(block(TEST_CARD));
+        session.accept(card);
+        files.put(TEST_FILE, files.get(TEST_FILE) + "# edited by hand\n");
+        boolean changedOne = session.undoTest(card);
+        boolean keptChanged = files.containsKey(TEST_FILE);
+        String said = heard.notices.isEmpty() ? "" : heard.notices.get(heard.notices.size() - 1);
+        files.put(TEST_FILE, files.get(TEST_FILE).replace("# edited by hand\n", ""));
+        boolean unchanged = session.undoTest(card);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertFalse(changedOne, "a changed file is not removed"),
+                () -> assertTrue(keptChanged, "it is left"),
+                () -> assertTrue(said.contains("changed"), "and said: " + said),
+                () -> assertTrue(unchanged, "an unchanged one is"),
+                () -> assertFalse(files.containsKey(TEST_FILE), "removed"));
+    }
+
+    /**
+     * Accept all applies the ontology's changes as one, and leaves the test card to be accepted
+     * on its own: a file is not undone with Edit > Undo.
+     */
+    @Test
+    void acceptAllAppliesTheOntologysChangesThenOffersTheTest() {
+        writesTests();
+        answerWith(block(DEFINITION) + block(TEST_CARD));
+        Turn turn = session.turns().get(0);
+        session.acceptAll(turn);
+        Proposal test = null;
+        for (Proposal proposal : turn.getProposals()) {
+            if (proposal.getAction() == Proposal.Action.ADD_TEST) {
+                test = proposal;
+            }
+        }
+        Proposal card = test;
+        String said = String.join(" | ", heard.notices);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, applied.size(), "the definition, applied"),
+                () -> assertTrue(files.isEmpty(), "no file written by Accept all"),
+                () -> assertEquals(Proposal.Status.OFFERED, card == null ? null : card.getStatus()),
+                () -> assertTrue(said.contains("test"), "the card says why: " + said));
+    }
+
+    /**
+     * C3 (1.159.0): the candidates a turn sent are the terms its reuse cards may name: one found
+     * is offered, any other refused; Accept all leaves a reuse card to its own Accept.
+     */
+    @Test
+    void aReuseCardChoosesAmongTheCandidatesSent() {
+        session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(
+                Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                        .Candidate("pizza topping", "http://example.org/kitchen#pizza_topping",
+                        "Class", null, "https://example.org/kitchen.owl",
+                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where
+                                .LOADED))));
+        answerWith(block(DEFINITION) + block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping")
+                + block("action: reuse\nterm: http://example.org/kitchen#cheese"));
+        Turn turn = session.turns().get(0);
+        List<Proposal> cards = new ArrayList<Proposal>(turn.getProposals());
+        session.acceptAll(turn);
+        List<Proposal> now = session.turns().get(0).getProposals();
+        String said = String.join(" | ", heard.notices);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(3, cards.size()),
+                () -> assertEquals(Proposal.Status.OFFERED, cards.get(1).getStatus(),
+                        String.valueOf(cards.get(1).getProblem())),
+                () -> assertEquals(Proposal.Status.INVALID, cards.get(2).getStatus()),
+                () -> assertEquals(1, applied.size(), "the definition, applied"),
+                () -> assertEquals(Proposal.Status.OFFERED, now.get(1).getStatus(),
+                        "the reuse card is left to its own Accept"),
+                () -> assertTrue(said.contains("Import terms"), "the card says why: " + said));
+    }
+
+    /** A stand-in for Import terms: what it was opened with (1.159.0, C3). */
+    private final List<String> opened = new ArrayList<String>();
+
+    /** @param pressed whether the person presses Import in the form */
+    private void importsWith(boolean pressed) {
+        session.setImportRunner((candidate, method) -> {
+            opened.add(candidate.getIri() + " " + method);
+            return pressed;
+        });
+    }
+
+    private static de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem candidatesChip() {
+        return de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(
+                Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                        "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                        "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED),
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .Candidate("cheese topping",
+                                "http://example.org/foods#cheese_topping", "Class", null,
+                                "imports/foods_import.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Where.IMPORTED)));
+    }
+
+    /**
+     * C3 (1.159.0): accepting a reuse card opens Import terms with its term, source and method;
+     * the card is accepted once Import is pressed there, and stays open while it is not.
+     */
+    @Test
+    void acceptingAReuseCardOpensImportTerms() {
+        importsWith(false);
+        session.addContext(candidatesChip());
+        Proposal card = answerWith(block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT"));
+        session.accept(card);
+        Proposal closed = session.turns().get(0).getProposals().get(0);
+        String saidClosed = lastNotice();
+        importsWith(true);
+        session.accept(closed);
+        Proposal accepted = session.turns().get(0).getProposals().get(0);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Arrays.asList(
+                        "http://example.org/kitchen#pizza_topping MIREOT",
+                        "http://example.org/kitchen#pizza_topping MIREOT"), opened),
+                () -> assertEquals(Proposal.Status.OFFERED, closed.getStatus(),
+                        "not imported: still open"),
+                () -> assertTrue(saidClosed.contains("stays open"), saidClosed),
+                () -> assertEquals(Proposal.Status.ACCEPTED, accepted.getStatus()),
+                () -> assertTrue(accepted.getDecided() > 0, "when it was decided"),
+                () -> assertTrue(said.contains("Import terms"), said),
+                () -> assertTrue(applied.isEmpty(), "the card itself applies nothing"));
+    }
+
+    /** C3 (1.159.0): a term the project imports already is used as it is: nothing is opened. */
+    @Test
+    void aTermImportedAlreadyIsUsedAsItIs() {
+        importsWith(true);
+        session.addContext(candidatesChip());
+        Proposal card = answerWith(block("action: reuse\n"
+                + "term: http://example.org/foods#cheese_topping"));
+        session.accept(card);
+        Proposal now = session.turns().get(0).getProposals().get(0);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(opened.isEmpty(), "Import terms is not opened: " + opened),
+                () -> assertEquals(Proposal.Status.ACCEPTED, now.getStatus()),
+                () -> assertTrue(said.contains("as it is"), said));
+    }
+
+    /** C3 (1.159.0): a view that cannot open Import terms says so, and the card stays open. */
+    @Test
+    void withoutImportTermsAReuseCardStaysOpen() {
+        session.addContext(candidatesChip());
+        Proposal card = answerWith(block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping"));
+        session.accept(card);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED,
+                        session.turns().get(0).getProposals().get(0).getStatus()),
+                () -> assertTrue(said.contains("cannot open Import terms"), said));
+    }
+
+    /**
+     * C6 (1.159.0): an accepted reuse card whose term the imports closure does not declare is an
+     * import not made - a next step; a card still open, or a term imported already, is not.
+     */
+    @Test
+    void anAcceptedReuseWhoseTermIsNotImportedIsAnImportNotMade() {
+        importsWith(true);
+        session.addContext(candidatesChip());
+        Proposal topping = answerWith(block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping"));
+        List<String> whileOpen = session.importsNotMade();
+        session.accept(topping);
+        Proposal cheese = answerWith(block("action: reuse\n"
+                + "term: http://example.org/foods#cheese_topping"));
+        session.accept(cheese);
+
+        assertTrue(whileOpen.isEmpty(), "an open card: " + whileOpen);
+        assertEquals(Arrays.asList("pizza topping"), session.importsNotMade());
+    }
+
+    /** A term to reuse, and a change that uses it (1.159.0, C3). */
+    private static final String REUSE_TOPPING = "action: reuse\n"
+            + "term: http://example.org/kitchen#pizza_topping";
+    private static final String USES_TOPPING = "action: add-axiom\n"
+            + "axiom: 'vegetarian pizza' SubClassOf hasTopping some 'pizza topping'";
+
+    /**
+     * C3 (1.159.0): a change using a term to reuse is offered with it, and waits for it - its
+     * card first, then its import - and is applied once the imports bring the term.
+     */
+    @Test
+    void aChangeUsingATermToReuseWaitsForItsImport() {
+        session.addContext(candidatesChip());
+        answerWith(block(REUSE_TOPPING) + block(USES_TOPPING));
+        Proposal reuse = session.turns().get(0).getProposals().get(0);
+        Proposal uses = session.turns().get(0).getProposals().get(1);
+        session.accept(uses);
+        String first = lastNotice();
+        importsWith(true);
+        session.accept(reuse);
+        session.accept(session.turns().get(0).getProposals().get(1));
+        String importing = lastNotice();
+        int before = applied.size();
+        // Import terms brought it in: the imports closure declares it.
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLDeclarationAxiom(
+                factory.getOWLClass(IRI.create("http://example.org/kitchen#pizza_topping"))));
+        session.accept(session.turns().get(0).getProposals().get(1));
+        Proposal now = session.turns().get(0).getProposals().get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED, uses.getStatus(),
+                        String.valueOf(uses.getProblem())),
+                () -> assertTrue(first.contains("first"), first),
+                () -> assertTrue(importing.contains("not in the imports yet"), importing),
+                () -> assertEquals(0, before, "nothing applied before the import"),
+                () -> assertEquals(1, applied.size(), "applied once it was imported"),
+                () -> assertEquals(Proposal.Status.ACCEPTED, now.getStatus(),
+                        String.valueOf(now.getProblem())));
+    }
+
+    /** C3 (1.159.0): Accept all leaves a change that waits for an import, and says so. */
+    @Test
+    void acceptAllLeavesAChangeThatWaitsForAnImport() {
+        session.addContext(candidatesChip());
+        answerWith(block(DEFINITION) + block(REUSE_TOPPING) + block(USES_TOPPING));
+        session.acceptAll(session.turns().get(0));
+        List<Proposal> now = session.turns().get(0).getProposals();
+        String said = String.join(" | ", heard.notices);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, applied.size(), "the definition, applied"),
+                () -> assertEquals(Proposal.Status.OFFERED, now.get(2).getStatus(),
+                        String.valueOf(now.get(2).getProblem())),
+                () -> assertTrue(said.contains("waits for"), said));
+    }
+
+    /** C3 (1.159.0): a term to reuse rejected leaves what uses it nothing to apply. */
+    @Test
+    void rejectingATermToReuseMakesWhatUsesItCannotBeApplied() {
+        session.addContext(candidatesChip());
+        answerWith(block(REUSE_TOPPING) + block(USES_TOPPING));
+        session.reject(session.turns().get(0).getProposals().get(0));
+        Proposal uses = session.turns().get(0).getProposals().get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.INVALID, uses.getStatus()),
+                () -> assertTrue(String.valueOf(uses.getProblem()).contains("pizza topping")
+                        && String.valueOf(uses.getProblem()).contains("rejected"),
+                        String.valueOf(uses.getProblem())));
+    }
+
+    /** C3 (1.159.0): a term from the pattern library is accepted in the library, at its pattern. */
+    @Test
+    void aLibraryCardOpensThePatternLibrary() {
+        importsWith(false);
+        session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(
+                Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("price",
+                        "http://example.org/price#Price", "Class", null, "price",
+                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LIBRARY))));
+        Proposal card = answerWith(block("action: reuse\nterm: http://example.org/price#Price"));
+        session.accept(card);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Arrays.asList("http://example.org/price#Price BOT"), opened),
+                () -> assertTrue(said.contains("pattern library") && said.contains("stays open"),
+                        said));
     }
 }

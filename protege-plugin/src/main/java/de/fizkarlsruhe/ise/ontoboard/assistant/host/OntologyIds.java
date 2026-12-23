@@ -2,6 +2,8 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.host;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChange;
 import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.SetOntologyID;
@@ -30,5 +32,20 @@ public final class OntologyIds {
                 }
             }
         }
+    }
+
+    /**
+     * F11 (N6, 1.159.0): what is kept under {@code ontology}'s ID for another object with that ID -
+     * an ontology removed and its file opened again - taken out and answered, to be stopped; null
+     * where nothing is kept for it, or what is kept was made for this very object.
+     */
+    public static <T> T takeStale(Map<OWLOntologyID, T> byId, OWLOntology ontology,
+            Function<? super T, OWLOntology> madeFor) {
+        OWLOntologyID id = ontology.getOntologyID();
+        T kept = byId.get(id);
+        if (kept == null || madeFor.apply(kept) == ontology) {
+            return null;
+        }
+        return byId.remove(id);
     }
 }

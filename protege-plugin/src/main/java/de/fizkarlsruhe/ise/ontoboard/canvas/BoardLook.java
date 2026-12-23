@@ -9,8 +9,9 @@ import java.util.Map;
 /**
  * How the board draws each kind of box and line (1.155.0): a box's fill, its outline and its
  * shape, a line's colour and its dash, and how faded an imported term is. The defaults are
- * 1.154.0's board, style for style; a person's look and a project's are kept as what differs from
- * them - {@code obClass.fill=#FFEEDD} - and {@link SchemaStyles#install(com.mxgraph.view.mxGraph,
+ * 1.154.0's board, style for style, painted as cards since 1.159.0 - the style Classic paints them
+ * as 1.158.0 did. A person's look and a project's are kept as what differs from them -
+ * {@code obClass.fill=#FFEEDD} - and {@link SchemaStyles#install(com.mxgraph.view.mxGraph,
  * BoardLook)} builds the stylesheet from the whole.
  *
  * <p>A class's outline is its namespace's colour on the board (see {@link PrefixColours}); the
@@ -79,6 +80,13 @@ public final class BoardLook {
     /** How large every line's label is drawn (1.157.0, H6): normal, small or large. */
     public static final String LABEL_SIZE = "lines.labelSize";
 
+    /**
+     * How the board is painted (1.159.0, the look phase): as cards - soft shadows, one corner for
+     * every box, white frames, sticky notes with no outline, line labels on rounded chips - or
+     * classic, the board as 1.158.0 drew it. Painting only: no box, line or label moves.
+     */
+    public static final String STYLE = "board.style";
+
     /** The values each of the board settings takes, the default first. */
     static final String[][] BOARD = {
         {ARRANGEMENT, "SECTIONS", "HIERARCHICAL", "CIRCLE"},
@@ -88,6 +96,7 @@ public final class BoardLook {
         {OUTLINE_BY, "namespace", "kind"},
         {FILL_BY, "kind", "namespace"},
         {LABEL_SIZE, "normal", "small", "large"},
+        {STYLE, "cards", "classic"},
     };
 
     /**
@@ -141,13 +150,18 @@ public final class BoardLook {
         return new BoardLook(values);
     }
 
+    /** Whether this look paints the board as cards (1.159.0): unless it asks for classic. */
+    public static boolean cards(BoardLook look) {
+        return !"classic".equals(look.get(STYLE));
+    }
+
     /** A line label's size in this look, in points: 11, 12 or 14 (1.157.0, H6). */
     public static int labelSize(BoardLook look) {
         String size = look.get(LABEL_SIZE);
         return "small".equals(size) ? 11 : "large".equals(size) ? 14 : 12;
     }
 
-    /** 1.154.0's board. */
+    /** 1.154.0's colours, shapes and dashes, painted as cards (1.159.0). */
     public static BoardLook defaults() {
         return DEFAULTS;
     }

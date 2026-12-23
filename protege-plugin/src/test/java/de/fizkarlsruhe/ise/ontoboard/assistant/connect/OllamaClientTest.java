@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -146,16 +147,24 @@ class OllamaClientTest {
         assertEquals(ModelCallException.Kind.UNAUTHORIZED, failure.getKind());
     }
 
-    /** Review focus 1: a model that stalls mid-answer must let go when Stop is pressed. */
+    /**
+     * Review focus 1: a model that stalls mid-answer must let go when Stop is pressed. Stop is
+     * pressed once the half answer has reached the listener, not after a guessed half second: a
+     * call that had not heard it by then was stopped before the stall (1.159.0, Task 2's sweep).
+     */
     @Test
     void stopDuringAStalledStreamReturnsWithinThreeSeconds() throws Exception {
         server.stall("/api/chat", NDJSON, line("Half an answer"));
         OllamaClient client = new OllamaClient(connection, "");
         List<String> heard = Collections.synchronizedList(new ArrayList<String>());
+        CountDownLatch halfHeard = new CountDownLatch(1);
         ExecutorService running = Executors.newSingleThreadExecutor();
         try {
-            Future<Reply> answering = running.submit(() -> client.chat(request(), heard::add));
-            Thread.sleep(500);
+            Future<Reply> answering = running.submit(() -> client.chat(request(), delta -> {
+                heard.add(delta);
+                halfHeard.countDown();
+            }));
+            assertTrue(halfHeard.await(10, TimeUnit.SECONDS), "the half answer never came");
             long stopped = System.nanoTime();
 
             client.stop();
@@ -185,8 +194,12 @@ class OllamaClientTest {
         Connection nobody = connection.withBaseUrl("http://ontouser:s3cretPassw0rd@127.0.0.1:"
                 + closed);
 
-        ModelCallException failure = assertThrows(ModelCallException.class,
-                () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        ModelCallException failure;
+        // Registered, so that the run lets the client try the closed port (1.159.0, N9).
+        try (FakeModelServer.Registration allowed = FakeModelServer.allow(closed)) {
+            failure = assertThrows(ModelCallException.class,
+                    () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        }
 
         assertFalse(failure.getMessage().contains("s3cretPassw0rd"), failure.getMessage());
         assertFalse(failure.getMessage().contains("ontouser"), failure.getMessage());
@@ -201,8 +214,12 @@ class OllamaClientTest {
         }
         Connection nobody = connection.withBaseUrl("http://127.0.0.1:" + closed);
 
-        ModelCallException failure = assertThrows(ModelCallException.class,
-                () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        ModelCallException failure;
+        // Registered, so that the run lets the client try the closed port (1.159.0, N9).
+        try (FakeModelServer.Registration allowed = FakeModelServer.allow(closed)) {
+            failure = assertThrows(ModelCallException.class,
+                    () -> new OllamaClient(nobody, "").chat(request(), d -> { }));
+        }
 
         assertEquals(ModelCallException.Kind.UNREACHABLE, failure.getKind());
         assertTrue(failure.getMessage().contains("ollama serve"), failure.getMessage());

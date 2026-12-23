@@ -31,7 +31,9 @@ import org.junit.jupiter.api.Test;
  * src/test/resources/layout/click-routing-board.tsv} (see {@link RouterReplay}): its boxes and its
  * labels are as wide as this system's fonts made them, so it is routed alike wherever the test
  * runs. The click's lines are routed as a click off the Swing thread routes them, in one go among
- * the board's own; the router uses no arithmetic a processor may round its own way.
+ * the board's own, but with all the time they need: the router uses no arithmetic a processor may
+ * round its own way, and with no limit of time to meet, nothing the machine does decides what it
+ * routes either (1.159.0, F14).
  *
  * <p>A change that makes the router search less lowers these numbers; one that makes it search
  * more is weighed against what it buys, and pinned again.
@@ -48,6 +50,14 @@ class ClickRoutingStepsTest {
 
     /** The same for the domain class. */
     private static final long DOMAIN_STEPS = 1_107_258;
+
+    /**
+     * A minute, for the board's own lines, for the click's and for each of those: more than any
+     * machine takes, so the steps alone decide (1.159.0, F14). Given the half second of processor
+     * time a click gives each line, a machine slow enough cut the heaviest line short and failed
+     * the test with nothing wrong.
+     */
+    private static final long ALL_THE_TIME = 60_000_000_000L;
 
     @Test
     void theLinesAClickOnTheRangeClassShowsTakeNoMoreSearchThanBefore() throws IOException {
@@ -78,11 +88,8 @@ class ClickRoutingStepsTest {
         }
         assertEquals(19, shown.size(), what + ": the lines the click shows");
         Map<String, EdgeRouter.Route> routed = EdgeRouter.route(board.boxes, board.frames,
-                board.links, EdgeRouter.now() + EdgeRouter.MOST_TIME);
+                board.links, EdgeRouter.now() + ALL_THE_TIME, System.nanoTime() + ALL_THE_TIME);
         assertEquals(board.links.size(), routed.size(), what + ": the board's own lines routed");
-        // Once to warm the JVM up: a line has its half second of processor time however cold the
-        // code it runs is, and the steps are counted the second time, which takes the same.
-        routeAmongTheBoard(board, names, routed, shown);
         long before = EdgeRouter.searchedOnThisThread();
         Set<String> noWay = routeAmongTheBoard(board, names, routed, shown);
         long steps = EdgeRouter.searchedOnThisThread() - before;
@@ -98,8 +105,8 @@ class ClickRoutingStepsTest {
             Map<String, EdgeRouter.Route> routed, List<EdgeRouter.Link> shown) {
         Set<String> noWay = new HashSet<String>();
         Map<String, EdgeRouter.Route> found = EdgeRouter.routeAmong(board.boxes, board.frames,
-                names, board.links, routed, shown, EdgeRouter.now() + 60_000_000_000L,
-                System.nanoTime() + 60_000_000_000L, noWay);
+                names, board.links, routed, shown, EdgeRouter.now() + ALL_THE_TIME,
+                System.nanoTime() + ALL_THE_TIME, ALL_THE_TIME, noWay);
         for (EdgeRouter.Link line : shown) {
             if (!found.containsKey(RouterReplay.idOf(line))) {
                 noWay.add(RouterReplay.idOf(line));

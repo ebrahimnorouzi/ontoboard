@@ -21,11 +21,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLDataProperty;
+import org.semanticweb.owlapi.model.OWLNamedIndividual;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.parameters.Imports;
@@ -221,6 +224,59 @@ class ProposalPreviewTest {
         assertTrue(proposedEdges(drawn).isEmpty(), describe(drawn));
         assertEquals(shown.getEdges().size(), drawn.getEdges().size(), "struck, not taken off");
         assertEquals("The assistant takes away 1 line, struck.", preview.sentence());
+    }
+
+    /**
+     * A term that is both a class and an individual - a unit of measurement, as PMDco's units
+     * are - is drawn as two boxes with one id, and each is compared with its own (1.159.0, Task
+     * 2a). Defined as the set of its own individual, the class reads "≡ mole fraction" and the
+     * individual "mole fraction": compared with each other, both boxes were drawn changed by an
+     * answer that touches neither, the class's name on the individual's box.
+     */
+    @Test
+    void aTermThatIsAClassAndAnIndividualIsComparedBoxForBox() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLOntology units = manager.createOntology(IRI.create("http://example.org/units"));
+        OWLClass quantity = factory.getOWLClass(IRI.create("http://example.org/units#Quantity"));
+        OWLClass unit = factory.getOWLClass(IRI.create("http://example.org/units#MoleFraction"));
+        OWLNamedIndividual same = factory.getOWLNamedIndividual(unit.getIRI());
+        manager.addAxioms(units, new HashSet<OWLAxiom>(Arrays.asList(
+                factory.getOWLDeclarationAxiom(quantity),
+                factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(), quantity.getIRI(),
+                        factory.getOWLLiteral("quantity")),
+                factory.getOWLDeclarationAxiom(unit),
+                factory.getOWLDeclarationAxiom(same),
+                factory.getOWLAnnotationAssertionAxiom(factory.getRDFSLabel(), unit.getIRI(),
+                        factory.getOWLLiteral("mole fraction")),
+                factory.getOWLEquivalentClassesAxiom(unit, factory.getOWLObjectOneOf(same)))));
+        List<Proposal> open = open(units,
+                block("action: add-class\nsubject: amount\nparent: quantity"));
+        Set<String> members = every(units);
+
+        for (SchemaCanvasView.Drawing drawing : Arrays.asList(UML, BOXES)) {
+            Projection shown = SchemaCanvasView.drawBoard(units, members, false, drawing);
+            ProposalPreview preview = ProposalPreview.of(units, members, open, false, drawing);
+            Projection drawn = preview.over(shown);
+
+            assertEquals(Collections.singleton(open.get(0).getSubjectIri().toString()),
+                    ids(proposedNodes(drawn)), describe(drawn));
+            int boxes = 0;
+            for (CanvasNode was : shown.getNodes()) {
+                if (!was.getId().equals(unit.getIRI().toString())) {
+                    continue;
+                }
+                boxes++;
+                for (CanvasNode now : drawn.getNodes()) {
+                    if (now.getId().equals(was.getId()) && now.getKind() == was.getKind()) {
+                        assertFalse(now.isProposed(), was.getKind() + ": " + describe(drawn));
+                        assertEquals(was.getLabel(), now.getLabel(), was.getKind().toString());
+                    }
+                }
+            }
+            assertEquals(2, boxes, "the class's box and the individual's: " + describe(shown));
+            assertEquals("The assistant proposes 1 class and 1 line, dashed.", preview.sentence());
+        }
     }
 
     /**

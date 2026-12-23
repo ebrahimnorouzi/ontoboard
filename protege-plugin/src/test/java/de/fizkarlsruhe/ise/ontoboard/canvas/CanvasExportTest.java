@@ -36,6 +36,36 @@ class CanvasExportTest {
     }
 
     /**
+     * A PNG of a board on Cards has the soft shadows the board has (1.159.0, the look phase): it is
+     * drawn by the board's own canvas, and its picture takes in the shadow's reach.
+     */
+    @Test
+    void aCardsPngHasTheShadowsTheBoardHas(@TempDir Path dir) throws Exception {
+        File png = dir.resolve("cards.png").toFile();
+        CanvasExport.writePng(oneNodeGraph(), png);
+        BufferedImage image = ImageIO.read(png);
+        int x = image.getWidth() / 2;
+        // The box's bottom edge: the lowest dark pixel down the middle. Below it, the shadow.
+        int bottom = -1;
+        for (int y = image.getHeight() - 1; y >= 0 && bottom < 0; y--) {
+            java.awt.Color at = new java.awt.Color(image.getRGB(x, y));
+            if (at.getRed() * 0.299 + at.getGreen() * 0.587 + at.getBlue() * 0.114 < 150) {
+                bottom = y;
+            }
+        }
+        java.util.Set<Integer> below = new java.util.LinkedHashSet<Integer>();
+        for (int y = bottom + 2; bottom >= 0 && y < Math.min(image.getHeight(), bottom + 10); y++) {
+            int rgb = image.getRGB(x, y) & 0xFFFFFF;
+            if (rgb != 0xFFFFFF) {
+                below.add(rgb);
+            }
+        }
+        assertTrue(bottom >= 0 && below.size() >= 4, "below the box, " + (image.getHeight() - 1
+                - bottom) + " px to the picture's edge, the shadow the board draws: "
+                + BoardCanvasTest.hex(below));
+    }
+
+    /**
      * A class drawn UML-like (1.155.0) holds its rows in the SVG too, as text a reader can select
      * and search, under a rule, inside its box.
      */

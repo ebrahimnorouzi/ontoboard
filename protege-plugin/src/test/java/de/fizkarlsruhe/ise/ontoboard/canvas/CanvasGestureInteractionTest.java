@@ -268,7 +268,9 @@ class CanvasGestureInteractionTest {
     /**
      * Task 19: an answer of the assistant puts a bar above the board and may scroll it. Either
      * moves the board under a drag, which then ends somewhere else: they wait for the release, and
-     * run in the order they came.
+     * run in the order they came. While the button is down the test looks as the timer does,
+     * itself, rather than sleep 700 ms and hope the timer had looked meanwhile (1.159.0, Task 2's
+     * sweep).
      */
     @Test
     void whatWouldMoveTheBoardWaitsForTheRelease() throws Exception {
@@ -282,8 +284,8 @@ class CanvasGestureInteractionTest {
             send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
             component.whenFree(() -> ran.add("the bar"));
             component.whenFree(() -> ran.add("into view"));
+            component.runWhatWaited();
         });
-        Thread.sleep(700);
         assertEquals(Collections.<String>emptyList(), ran, "a button is down");
 
         SwingUtilities.invokeAndWait(() -> send(MouseEvent.MOUSE_RELEASED, on.x, on.y, 0));
@@ -322,6 +324,184 @@ class CanvasGestureInteractionTest {
             component.stopEditing(true);
             assertFalse(component.isInUse(), "typed");
         });
+    }
+
+    /**
+     * F12 (1.159.0, Task 8): a press that opens a dialog - a double-click's, a menu item's - never
+     * has its release told to the board: the modal dialog takes the window's focus, and the release
+     * is filtered away before it is dispatched. An answer of the assistant that came meanwhile
+     * waited until the mouse happened to pass over the board. The board's window, deactivated, says
+     * the press is over. Told as the window manager tells it, on the event thread, rather than by a
+     * real dialog: another test's windows may take the focus at any moment.
+     */
+    @Test
+    void aPressADialogTookDoesNotHoldTheAnswerBack() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        SwingUtilities.invokeAndWait(() -> {
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            assertTrue(component.isInUse(), "a button is down");
+            dialogOpenedOver(frame);
+            component.whenFree(() -> ran.add("the answer"));
+            assertEquals(Collections.singletonList("the answer"), ran,
+                    "drawn at once, with no mouse move: the press went to a dialog");
+        });
+    }
+
+    /** F12: the same when the focus went from the board to a field in another window. */
+    @Test
+    void aPressTheBoardLostTheFocusOverDoesNotHoldTheAnswerBack() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        javax.swing.JDialog dialog = new javax.swing.JDialog(frame, "Rename");
+        javax.swing.JTextField name = new javax.swing.JTextField();
+        dialog.getContentPane().add(name);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+                focusMoved(component, name);
+                component.whenFree(() -> ran.add("the answer"));
+                assertEquals(Collections.singletonList("the answer"), ran,
+                        "drawn at once: the focus went to another window");
+            });
+        } finally {
+            dialog.dispose();
+        }
+    }
+
+    /**
+     * F12: but the focus moving within the board - to its control, where a box's name is typed too
+     * - is no sign that the button went up. Taken for one, an answer would move the board under
+     * the drag, and what is dragged would be dropped as far off as the board moved (Task 19).
+     */
+    @Test
+    void theFocusMovingWithinTheBoardDoesNotEndAPress() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        SwingUtilities.invokeAndWait(() -> {
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            focusMoved(component, component.getGraphControl());
+            component.whenFree(() -> ran.add("the answer"));
+            assertEquals(Collections.<String>emptyList(), ran, "the button is still down");
+        });
+    }
+
+    /**
+     * F12: a release another window was given - a popup's, which the press opened - ends the press
+     * the board saw: the board hears of every release in the application, not only of its own. The
+     * popup's window never takes the focus, as a popup menu's does not, so the board's window says
+     * nothing.
+     */
+    @Test
+    void aReleaseAnotherWindowWasGivenEndsThePress() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        javax.swing.JWindow popup = new javax.swing.JWindow(frame);
+        javax.swing.JLabel item = new javax.swing.JLabel("Show on the board");
+        popup.getContentPane().add(item);
+        popup.setFocusableWindowState(false);
+        popup.setBounds(-3000, -3000, 200, 40);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                popup.setVisible(true);
+                send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+                item.dispatchEvent(new MouseEvent(item, MouseEvent.MOUSE_RELEASED,
+                        System.currentTimeMillis(), 0, 10, 10, 1, false, MouseEvent.BUTTON1));
+                component.whenFree(() -> ran.add("the answer"));
+                assertEquals(Collections.singletonList("the answer"), ran,
+                        "drawn at once: the button went up, over the popup");
+            });
+        } finally {
+            popup.dispose();
+        }
+    }
+
+    /**
+     * F12: a board taken away - its view closed - while something waits stops looking, and what
+     * waited never runs: the timer that looked every 150 ms went on polling a dead view.
+     */
+    @Test
+    void aBoardTakenAwayRunsNothingThatWaited() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        SwingUtilities.invokeAndWait(() -> {
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            component.whenFree(() -> ran.add("the answer"));
+            assertTrue(component.isLooking(), "it waits, and the timer looks");
+            frame.getContentPane().remove(component);
+            assertFalse(component.isLooking(), "nobody looks at a board taken away");
+            component.runWhatWaited();
+            component.whenFree(() -> ran.add("the next answer"));
+            assertFalse(component.isLooking(), "nor starts to again for what comes next");
+            assertEquals(Collections.<String>emptyList(), ran, "and nothing that waited runs");
+        });
+    }
+
+    /**
+     * F12: a board moved - a view docked elsewhere is taken away and put back - looks again, and
+     * runs what waited once nobody holds it.
+     */
+    @Test
+    void aBoardPutBackRunsWhatWaitedOnceNobodyHoldsIt() throws Exception {
+        java.util.List<String> ran = Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Point on = centreOf(A);
+        SwingUtilities.invokeAndWait(() -> {
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            component.whenFree(() -> ran.add("the answer"));
+            frame.getContentPane().remove(component);
+            frame.getContentPane().add(component);
+            frame.validate();
+            assertTrue(component.isLooking(), "back on a window, the timer looks again");
+            assertFalse(component.isInUse(), "and nobody holds it: its press ended with it");
+            send(MouseEvent.MOUSE_PRESSED, on.x, on.y, 0);
+            component.runWhatWaited();
+            assertEquals(Collections.<String>emptyList(), ran, "held again: it waits");
+            send(MouseEvent.MOUSE_RELEASED, on.x, on.y, 0);
+            component.runWhatWaited();
+            assertEquals(Collections.singletonList("the answer"), ran, "released: it ran, once");
+        });
+    }
+
+    /**
+     * F12: a board taken away lets go of whatever it listened to while it was on a window - or
+     * every board closed would be kept, with all it draws, for as long as Prot&eacute;g&eacute; runs.
+     */
+    @Test
+    void aBoardTakenAwayLeavesNothingListeningForIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            CollaborativeGraphComponent board = new CollaborativeGraphComponent(new SchemaGraph());
+            java.util.Set<Object> window = listeningTo(frame);
+            java.util.Set<Object> toolkit = listeningToTheToolkit();
+            frame.getContentPane().add(board, java.awt.BorderLayout.SOUTH);
+            frame.getContentPane().remove(board);
+            assertEquals(window, listeningTo(frame), "the window it was on");
+            assertEquals(toolkit, listeningToTheToolkit(), "the application's events");
+        });
+    }
+
+    /** What a window tells of its being activated, deactivated, focused. */
+    private static java.util.Set<Object> listeningTo(java.awt.Window window) {
+        java.util.Set<Object> all = new java.util.HashSet<Object>(
+                Arrays.asList(window.getWindowListeners()));
+        all.addAll(Arrays.asList(window.getWindowFocusListeners()));
+        return all;
+    }
+
+    /** What the toolkit tells of every event in the application, unwrapped from its proxies. */
+    private static java.util.Set<Object> listeningToTheToolkit() {
+        java.util.Set<Object> all = new java.util.HashSet<Object>();
+        for (java.awt.event.AWTEventListener one
+                : java.awt.Toolkit.getDefaultToolkit().getAWTEventListeners()) {
+            all.add(one instanceof java.awt.event.AWTEventListenerProxy
+                    ? ((java.awt.event.AWTEventListenerProxy) one).getListener() : one);
+        }
+        return all;
     }
 
     private void drag(int fromX, int fromY, int toX, int toY, int modifiers) {
@@ -367,6 +547,34 @@ class CanvasGestureInteractionTest {
             } else {
                 listener.mouseClicked(event);
             }
+        }
+    }
+
+    /**
+     * As the window manager tells a window that a dialog opened over it took over: deactivated, and
+     * the focus gone. Told to the window's listeners directly, as {@link #send} tells the board's:
+     * the focus manager passes such an event on only for the window it holds active, and which one
+     * that is depends on whatever else is on the screen.
+     */
+    private static void dialogOpenedOver(java.awt.Window window) {
+        java.awt.event.WindowEvent deactivated = new java.awt.event.WindowEvent(window,
+                java.awt.event.WindowEvent.WINDOW_DEACTIVATED);
+        for (java.awt.event.WindowListener listener : window.getWindowListeners()) {
+            listener.windowDeactivated(deactivated);
+        }
+        java.awt.event.WindowEvent lost = new java.awt.event.WindowEvent(window,
+                java.awt.event.WindowEvent.WINDOW_LOST_FOCUS);
+        for (java.awt.event.WindowFocusListener listener : window.getWindowFocusListeners()) {
+            listener.windowLostFocus(lost);
+        }
+    }
+
+    /** As the focus manager tells a component that the focus went from it to {@code to}. */
+    private static void focusMoved(java.awt.Component from, java.awt.Component to) {
+        java.awt.event.FocusEvent lost = new java.awt.event.FocusEvent(from,
+                java.awt.event.FocusEvent.FOCUS_LOST, false, to);
+        for (java.awt.event.FocusListener listener : from.getFocusListeners()) {
+            listener.focusLost(lost);
         }
     }
 }

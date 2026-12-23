@@ -368,9 +368,23 @@ public final class ProjectFolder {
      *
      * @param knownKeys the keys OntoBoard knows when a role is saved
      */
+    /**
+     * Task prompts as files in {@code assistant/tasks/} (1.159.0, Phase 2), committed with the
+     * project as roles are, and kept the same way.
+     */
+    public RoleStore tasks(final java.util.function.Supplier<? extends java.util.Collection<String>>
+            knownKeys) {
+        return folderStore(new File(directory, "tasks"), knownKeys);
+    }
+
     public RoleStore roles(final java.util.function.Supplier<? extends java.util.Collection<String>>
             knownKeys) {
-        final File roles = new File(directory, "roles");
+        return folderStore(new File(directory, "roles"), knownKeys);
+    }
+
+    /** Texts as {@code <id>.md} files in {@code roles}, a folder committed with the project. */
+    private static RoleStore folderStore(final File roles,
+            final java.util.function.Supplier<? extends java.util.Collection<String>> knownKeys) {
         return new RoleStore() {
             @Override
             public Map<String, String> load() throws IOException {

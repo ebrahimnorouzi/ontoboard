@@ -15,6 +15,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLine;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLines;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.WindowSessions;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.Role;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
@@ -39,11 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -63,7 +60,6 @@ import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyChangeListener;
-import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
@@ -87,25 +83,36 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     private static final long serialVersionUID = 1L;
 
-    private final Map<OWLOntologyID, AssistantSession> sessions =
-            new HashMap<OWLOntologyID, AssistantSession>();
-    /** By session: which of its answers the window's board draws (N10, 1.158.0). */
-    private final Map<AssistantSession, de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews>
-            previews = new java.util.IdentityHashMap<AssistantSession,
-                    de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews>();
-    private ExecutorService background;
-    /** Reasoner checks of proposed removals, apart from model calls (1.138.0, review I4). */
-    private ExecutorService checker;
+    /**
+     * The window's conversations, one per ontology, which each of the window's Assistant columns
+     * shows - the OntoBoard tab's and the Sheets tab's (C5, 1.159.0) - with their board previews
+     * and the threads they run on. Each column kept its own until then.
+     */
+    private WindowSessions<AssistantSession> window;
+    /** This column, as the window's conversations know it. */
+    private WindowSessions.Viewer<AssistantSession> viewer;
     private AssistantPreferences preferences;
     private AssistantPanel panel;
     private SettingsPanel settings;
     private HistoryPanel history;
     private JTabbedPane tabs;
     private JPanel cards;
+    /** The project's next step, shown while no model is set up (1.159.0, C6). */
+    private NextStepPanel nextStep;
+    /** When the no-model column works out the project's next step (1.159.0, C6; E1). */
+    private final NextStepTiming nextStepTiming = new NextStepTiming();
+    /** The edits this column heard: part of the project state's key (1.159.0, C6). */
+    private long ontologyChanges;
+    /** The project's state, one run per key, off the event thread (1.159.0, C6). */
+    private final de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache states =
+            de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.offTheEventThread();
     private CardLayout cardLayout;
     private AssistantSession shown;
     private TermSearch search;
     private OWLOntology searched;
+    /** This column's own registrations: closing it forgets these alone (F7, N6, 1.159.0). */
+    private java.util.function.Consumer<IRI> adder;
+    private AssistantSessions.Column column;
 
     private final OWLSelectionModelListener selectionListener = this::refresh;
     private final OWLModelManagerListener modelListener = event -> {
@@ -129,8 +136,11 @@ public class AssistantView extends AbstractOWLViewComponent {
         // A new ontology IRI or version IRI keeps the conversation: under the old ID, the column
         // showed it while every problem and board term went to a new one (review 1.153.0
         // reasoner-01).
-        de.fizkarlsruhe.ise.ontoboard.assistant.host.OntologyIds.follow(sessions, changes);
+        if (window != null) {
+            window.follow(changes);
+        }
         search = null;
+        ontologyChanges++;
         // A change to the logic leaves a problem chip to be asked about again before it is sent:
         // it told the model the ontology was inconsistent after the repair too (1.151.0, asked by
         // the person). A label or a comment cannot change what the reasoner finds.
@@ -142,8 +152,12 @@ public class AssistantView extends AbstractOWLViewComponent {
                 break;
             }
         }
-        for (AssistantSession session : sessions.values()) {
-            session.ontologyChanged(logic);
+        // Each of the window's columns hears the edit and passes it on, so a conversation hears
+        // it once for each column: it only forgets what it rendered and counts a change.
+        if (window != null) {
+            for (AssistantSession session : window.sessions()) {
+                session.ontologyChanged(logic);
+            }
         }
         SwingUtilities.invokeLater(this::refresh);
     };
@@ -169,17 +183,27 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     private void build() {
         setLayout(new BorderLayout());
-        background = Executors.newSingleThreadExecutor(work -> {
-            Thread thread = new Thread(work, "OntoBoard assistant");
-            thread.setDaemon(true);
-            return thread;
-        });
-        checker = Executors.newSingleThreadExecutor(work -> {
-            Thread thread = new Thread(work, "OntoBoard assistant checks");
-            thread.setDaemon(true);
-            return thread;
-        });
         preferences = AssistantPreferences.load();
+        window = WindowSessions.of(getOWLEditorKit());
+        viewer = new WindowSessions.Viewer<AssistantSession>() {
+            @Override
+            public AssistantSession shown() {
+                return shown;
+            }
+
+            @Override
+            public void notice(String text) {
+                if (panel != null) {
+                    panel.onNotice(text);
+                }
+            }
+
+            @Override
+            public void settingsChanged() {
+                SwingUtilities.invokeLater(AssistantView.this::settingsChangedElsewhere);
+            }
+        };
+        window.join(viewer);
         panel = new AssistantPanel(new Bridge());
         settings = new SettingsPanel(preferences, this::projectFolder, this::settingsChanged);
 
@@ -210,19 +234,26 @@ public class AssistantView extends AbstractOWLViewComponent {
         getOWLWorkspace().getOWLSelectionModel().addListener(selectionListener);
         getOWLModelManager().addListener(modelListener);
         getOWLModelManager().addOntologyChangeListener(changeListener);
-        AssistantSessions.register(getOWLEditorKit(),
-                iri -> SwingUtilities.invokeLater(() -> {
-                    AssistantSession session = current();
-                    if (session != null) {
-                        session.addContext(ContextItem.term(iri, false));
-                        tabs.setSelectedIndex(0);
-                    }
-                }));
+        adder = iri -> SwingUtilities.invokeLater(() -> {
+            AssistantSession session = current();
+            if (session != null) {
+                session.addContext(ContextItem.term(iri, false));
+                tabs.setSelectedIndex(0);
+            }
+        });
+        AssistantSessions.register(getOWLEditorKit(), adder);
         // H4 (1.156.0): OntoBoard > Assistant reaches this column through the same registry.
-        AssistantSessions.register(getOWLEditorKit(), new AssistantSessions.Column() {
+        column = new AssistantSessions.Column() {
             @Override
             public void showSettings() {
                 AssistantView.this.showSettings();
+            }
+
+            /** The project's task prompts, or the person's (1.159.0, Phase 2). */
+            @Override
+            public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+                AssistantSession now = current();
+                return now == null ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped() : now.prompts();
             }
 
             @Override
@@ -236,7 +267,39 @@ public class AssistantView extends AbstractOWLViewComponent {
                 // it shows its session (N12, 1.158.0).
                 SwingUtilities.invokeLater(() -> AssistantView.this.explain(items, question));
             }
-        });
+
+            @Override
+            public void whatNext() {
+                SwingUtilities.invokeLater(AssistantView.this::whatNext);
+            }
+
+            @Override
+            public boolean isIn(Object container) {
+                // The tab brought forward to show it (F7, N6, 1.159.0).
+                return container instanceof java.awt.Component && SwingUtilities.isDescendingFrom(
+                        AssistantView.this, (java.awt.Component) container);
+            }
+
+            @Override
+            public void boardsChanged() {
+                // A board of the window opened or closed (N6, 1.159.0): an answer drawn moves to
+                // the window's board, one that came before any board opened is drawn on it, and
+                // the bars offer Show on the board while there is a board. Later on the event
+                // thread: a board registers while it is being built.
+                SwingUtilities.invokeLater(() -> {
+                    // Each column passes it on; a preview the board has not changed for does
+                    // nothing the second time.
+                    for (de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board
+                            : window.previews()) {
+                        board.boardsChanged();
+                    }
+                    if (panel != null) {
+                        panel.boardsChanged();
+                    }
+                });
+            }
+        };
+        AssistantSessions.register(getOWLEditorKit(), column);
         showCurrent();
     }
 
@@ -245,23 +308,22 @@ public class AssistantView extends AbstractOWLViewComponent {
         getOWLWorkspace().getOWLSelectionModel().removeListener(selectionListener);
         getOWLModelManager().removeListener(modelListener);
         getOWLModelManager().removeOntologyChangeListener(changeListener);
-        // The board's bar acts on this column's answers (N10): with the column gone, so is the
-        // preview.
-        AssistantSessions.Board board = AssistantSessions.boardOf(getOWLEditorKit());
-        if (board != null && !previews.isEmpty()) {
-            board.endPreview();
+        // This column alone: a column in another tab stays reachable (F7, N6, 1.159.0).
+        AssistantSessions.unregister(getOWLEditorKit(), column);
+        AssistantSessions.unregisterAdder(getOWLEditorKit(), adder);
+        if (panel != null) {
+            // The conversation may go on in another of the window's columns: not in this one.
+            panel.stopShowing();
         }
-        AssistantSessions.unregister(getOWLEditorKit());
-        for (AssistantSession session : sessions.values()) {
-            session.stop();
-        }
-        sessions.clear();
-        previews.clear();
-        if (background != null) {
-            background.shutdownNow();
-        }
-        if (checker != null) {
-            checker.shutdownNow();
+        if (window != null) {
+            // The board's bar acts on the conversations' answers (N10): with the window's last
+            // column gone they are stopped, and so is the preview; while another column shows
+            // them, the board keeps it (C5, 1.159.0).
+            AssistantSessions.Board board = AssistantSessions.boardOf(getOWLEditorKit());
+            boolean drawn = !window.previews().isEmpty();
+            if (window.leave(viewer) && board != null && drawn) {
+                board.endPreview();
+            }
         }
     }
 
@@ -274,7 +336,15 @@ public class AssistantView extends AbstractOWLViewComponent {
         open.addActionListener(event -> tabs.setSelectedIndex(1));
         empty.add(words);
         empty.add(open);
-        return empty;
+        // C6 (1.159.0): above it, the project's next step and its button - no model needed.
+        nextStep = new NextStepPanel(action -> de.fizkarlsruhe.ise.ontoboard.menu.GuideAction
+                .runFor(getOWLEditorKit(), action));
+        JPanel step = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 16));
+        step.add(nextStep);
+        JPanel column = new JPanel(new BorderLayout());
+        column.add(step, BorderLayout.NORTH);
+        column.add(empty, BorderLayout.CENTER);
+        return column;
     }
 
     /**
@@ -288,101 +358,117 @@ public class AssistantView extends AbstractOWLViewComponent {
         if (ontology == null) {
             return null;
         }
-        AssistantSession session = sessions.get(ontology.getOntologyID());
-        if (session == null) {
-            session = new AssistantSession(new OntologyAccess() {
-                @Override
-                public OWLOntology ontology() {
-                    return ontology;
-                }
-
-                @Override
-                public IRI selected() {
-                    return selectedIri();
-                }
-
-                @Override
-                public File ontologyFile() {
-                    return fileOf(ontology);
-                }
-            }, background, SwingUtilities::invokeLater);
-            session.setConfirmer((host, tokens, subject) -> JOptionPane.showConfirmDialog(this,
-                    "This sends about " + tokens + " tokens about " + subject + " to " + host
-                            + ".\n\n\"What is sent\" shows the exact text. You are asked once"
-                            + " for each server in this session.",
-                    "Send to a cloud model?", JOptionPane.YES_NO_OPTION,
-                    JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION);
-            // Through the model manager: one Edit > Undo, and every view hears of it.
-            session.setProposalApplier(changes -> getOWLModelManager().applyChanges(changes));
-            // A new term accepted is minted as the board mints it (C1, 1.158.0): the project's
-            // identifier style, a range claimed first, the board's provenance stamp.
-            session.setTermMinting(NewTermSteps.minting(this, getOWLEditorKit(),
-                    () -> fileOf(ontology),
-                    de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator::editorName));
-            session.setCheckExecutor(checker);
-            final AssistantSession recorded = session;
-            ConversationRecorder.attach(session, () -> ProjectFolder.of(fileOf(ontology)),
-                    folder -> ProjectFolder.ConversationSharing.of(
-                            preferences.conversationSharing(folder.key())),
-                    turn -> header(ontology, recorded, turn), this::knownKeys,
-                    notice -> panel.onNotice(notice), problem -> panel.onNotice(problem));
-            // An answer's open changes drawn on the window's board (N10, 1.158.0) - only while
-            // this session's ontology is the one the board shows.
-            de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board =
-                    new de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews(
-                            () -> getOWLModelManager().getActiveOntology() == ontology
-                                    ? AssistantSessions.boardOf(getOWLEditorKit()) : null,
-                            new de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews
-                                    .Decisions() {
-                                @Override
-                                public void accept(
-                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
-                                                proposal) {
-                                    recorded.accept(proposal);
-                                }
-
-                                @Override
-                                public String acceptAll(
-                                        de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
-                                    return recorded.acceptAll(turn);
-                                }
-
-                                @Override
-                                public void rejectAll(
-                                        de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
-                                    recorded.rejectAll(turn);
-                                }
-
-                                @Override
-                                public void reject(
-                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
-                                                proposal) {
-                                    recorded.reject(proposal);
-                                }
-
-                                @Override
-                                public String rename(
-                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
-                                                proposal, String name) {
-                                    return recorded.rename(proposal, name);
-                                }
-
-                                @Override
-                                public boolean revise(
-                                        de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
-                                                proposal, String request) {
-                                    return recorded.revise(proposal, request);
-                                }
-                            });
-            session.addListener(board);
-            previews.put(session, board);
-            sessions.put(ontology.getOntologyID(), session);
-            configure(session, ontology);
-        }
+        // The window's conversation for it, made the first time any of the window's columns needs
+        // it (C5, 1.159.0). F11 (N6, 1.159.0): an ontology removed and its file opened again has
+        // the same ID and is another object; the window stops the conversation made for the
+        // removed one - an Accept changed the removed object - and this one gets its own.
+        AssistantSession session = window.sessionFor(ontology, () -> made(ontology));
         // The reasoner a removal is checked with is the one Protégé runs now, chosen in its
         // Reasoner menu; HermiT only when none is chosen.
         Object[] reasoner = runningReasoner();
         session.setReasoner((OWLReasonerFactory) reasoner[0], (String) reasoner[1]);
+        return session;
+    }
+
+    /**
+     * A conversation about this ontology, for the window (C5, 1.159.0). Nothing in it holds this
+     * column, which can close while another column of the window goes on showing it: a dialog
+     * opens over the window, a notice goes to the columns that show the conversation.
+     */
+    private AssistantSession made(final OWLOntology ontology) {
+        final org.protege.editor.owl.model.OWLWorkspace workspace = getOWLWorkspace();
+        final java.awt.Component parent = workspace;
+        final org.protege.editor.owl.model.OWLModelManager models = getOWLModelManager();
+        final org.protege.editor.owl.OWLEditorKit kit = getOWLEditorKit();
+        final AssistantPreferences prefs = preferences;
+        final WindowSessions<AssistantSession> store = window;
+        AssistantSession session = new AssistantSession(new OntologyAccess() {
+            @Override
+            public OWLOntology ontology() {
+                return ontology;
+            }
+
+            @Override
+            public IRI selected() {
+                return selectedIri(workspace);
+            }
+
+            @Override
+            public File ontologyFile() {
+                return fileOf(ontology);
+            }
+        }, store.background(), SwingUtilities::invokeLater);
+        session.setConfirmer((host, tokens, subject) -> JOptionPane.showConfirmDialog(parent,
+                "This sends about " + tokens + " tokens about " + subject + " to " + host
+                        + ".\n\n\"What is sent\" shows the exact text. You are asked once"
+                        + " for each server in this session.",
+                "Send to a cloud model?", JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION);
+        // Through the model manager: one Edit > Undo, and every view hears of it.
+        session.setProposalApplier(changes -> models.applyChanges(changes));
+        // A new term accepted is minted as the board mints it (C1, 1.158.0): the project's
+        // identifier style, a range claimed first, the board's provenance stamp.
+        session.setTermMinting(NewTermSteps.minting(parent, kit,
+                () -> fileOf(ontology),
+                de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator::editorName));
+        session.setCheckExecutor(store.checker());
+        final AssistantSession recorded = session;
+        ConversationRecorder.attach(session, () -> ProjectFolder.of(fileOf(ontology)),
+                folder -> ProjectFolder.ConversationSharing.of(
+                        prefs.conversationSharing(folder.key())),
+                turn -> header(ontology, recorded, turn), () -> knownKeys(prefs),
+                notice -> store.say(recorded, notice), problem -> store.say(recorded, problem));
+        // An answer's open changes drawn on the window's board (N10, 1.158.0) - only while
+        // this session's ontology is the one the board shows.
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews(
+                        () -> models.getActiveOntology() == ontology
+                                ? AssistantSessions.boardOf(kit) : null,
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews
+                                .Decisions() {
+                            @Override
+                            public void accept(
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                            proposal) {
+                                recorded.accept(proposal);
+                            }
+
+                            @Override
+                            public String acceptAll(
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+                                return recorded.acceptAll(turn);
+                            }
+
+                            @Override
+                            public void rejectAll(
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
+                                recorded.rejectAll(turn);
+                            }
+
+                            @Override
+                            public void reject(
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                            proposal) {
+                                recorded.reject(proposal);
+                            }
+
+                            @Override
+                            public String rename(
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                            proposal, String name) {
+                                return recorded.rename(proposal, name);
+                            }
+
+                            @Override
+                            public boolean revise(
+                                    de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal
+                                            proposal, String request) {
+                                return recorded.revise(proposal, request);
+                            }
+                        });
+        session.addListener(board);
+        store.preview(session, board);
+        configure(session, ontology);
         return session;
     }
 
@@ -402,9 +488,62 @@ public class AssistantView extends AbstractOWLViewComponent {
      * an answer in progress stopped when another view had changed the active connection (1.147.0,
      * review 1.146.0 ui-4).
      */
+    /**
+     * Asks whether to open the OntoBoard Sheets tab, for a sheet card accepted with none open,
+     * and opens it, selected (1.159.0, C5).
+     *
+     * @return whether it shows now
+     */
+    private static boolean offerTheSheetsTab(org.protege.editor.owl.OWLEditorKit kit, String why) {
+        org.protege.editor.owl.model.OWLWorkspace workspace = kit.getOWLWorkspace();
+        Object[] choices = {"Open the Sheets tab", "Cancel"};
+        int chosen = javax.swing.JOptionPane.showOptionDialog(workspace, why, "OntoBoard Sheets",
+                javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,
+                null, choices, choices[0]);
+        if (chosen != 0) {
+            return false;
+        }
+        String failed = de.fizkarlsruhe.ise.ontoboard.menu.SheetEditorAction
+                .showTheSheetsTab(workspace);
+        if (failed != null) {
+            javax.swing.JOptionPane.showMessageDialog(workspace, failed, "OntoBoard Sheets",
+                    javax.swing.JOptionPane.WARNING_MESSAGE);
+            return false;
+        }
+        return true;
+    }
+
     private void configureProject(AssistantSession session, OWLOntology ontology) {
+        // What the conversation keeps holds the window and the preferences, not this column:
+        // another of the window's columns may show it after this one closed (C5, 1.159.0).
+        final org.protege.editor.owl.OWLEditorKit kit = getOWLEditorKit();
+        final AssistantPreferences prefs = preferences;
         ProjectFolder project = ProjectFolder.of(fileOf(ontology));
-        RoleStore store = project != null ? project.roles(this::knownKeys) : preferences.roles();
+        RoleStore store = project != null ? project.roles(() -> knownKeys(prefs))
+                : preferences.roles();
+        // A test card writes into the project around the ontology's file (1.159.0, C4).
+        session.setTestWriter(de.fizkarlsruhe.ise.ontoboard.menu.ProjectTestWriter
+                .forOntologyFile(fileOf(ontology)));
+        // A reuse card opens Import terms, filled in; a pattern's term, the pattern library at
+        // the pattern (1.159.0, C3).
+        session.setImportRunner(de.fizkarlsruhe.ise.ontoboard.assistant.session.ImportRunner
+                .byPlace((candidate, method) -> de.fizkarlsruhe.ise.ontoboard.menu
+                        .ImportTermsAction.openForReuse(kit, candidate.getSource(),
+                                candidate.getIri(), method),
+                        (candidate, method) -> de.fizkarlsruhe.ise.ontoboard.menu
+                                .PatternLibraryAction.openAt(kit,
+                                        candidate.getSource(), candidate.getIri())));
+        // A sheet card is checked and made by the window's sheet editor; with none open, Accept
+        // offers to open the Sheets tab (1.159.0, C5).
+        session.setSheets(() -> de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions
+                .sheetsOf(kit));
+        session.setSheetOpener(why -> offerTheSheetsTab(kit, why));
+        // A step card runs its step as the guide's button does (1.159.0, C6).
+        session.setActionRunner(action -> de.fizkarlsruhe.ise.ontoboard.menu.GuideAction
+                .runFor(kit, action));
+        // The task prompts, from the same place as the role (1.159.0, Phase 2).
+        session.setPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(project != null ? project.tasks(() -> knownKeys(prefs))
+                : preferences.tasks()));
         try {
             RoleLibrary library = new RoleLibrary(store);
             Role role = library.get(preferences.roleId());
@@ -429,7 +568,7 @@ public class AssistantView extends AbstractOWLViewComponent {
     }
 
     /** A saved conversation's header: when, which OntoBoard, which ontology, model and role. */
-    private ConversationLog.Header header(OWLOntology ontology, AssistantSession session,
+    private static ConversationLog.Header header(OWLOntology ontology, AssistantSession session,
             de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
         Connection connection = session.getConnection();
         String iri = ontology.getOntologyID().getOntologyIRI().isPresent()
@@ -449,6 +588,10 @@ public class AssistantView extends AbstractOWLViewComponent {
      * 1.144.0 privacy-01).
      */
     private java.util.Collection<String> knownKeys() {
+        return knownKeys(preferences);
+    }
+
+    private static java.util.Collection<String> knownKeys(AssistantPreferences preferences) {
         return KeyRedactor.everKnown(preferences.connections(), System.getenv(),
                 preferences::rememberedKey);
     }
@@ -515,6 +658,8 @@ public class AssistantView extends AbstractOWLViewComponent {
         if (tabs.getSelectedComponent() == history) {
             history.reload();
         }
+        // Another ontology: its project's next step is worked out again (1.159.0, C6).
+        nextStepTiming.again();
         refreshShown();
     }
 
@@ -531,6 +676,7 @@ public class AssistantView extends AbstractOWLViewComponent {
             configureProject(shown, getOWLModelManager().getActiveOntology());
         }
         settings.projectMayHaveChanged();
+        nextStepTiming.again();
         refreshShown();
     }
 
@@ -553,8 +699,108 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     private void refreshShown() {
         stale = false;
-        cardLayout.show(cards, preferences.active() == null ? "setup" : "chat");
+        boolean setup = preferences.active() == null;
+        cardLayout.show(cards, setup ? "setup" : "chat");
+        // C6 (1.159.0): with no model, the project's next step - worked out when the card comes
+        // up, another ontology is shown or the ontology is saved, not at every edit; and only
+        // while the column shows (E1, M4): hidden, it waits until the column comes back.
+        if (nextStepTiming.due(setup, isShowing())) {
+            refreshNextStep();
+        } else if (nextStepTiming.owed()) {
+            stale = true;
+        }
         panel.refresh();
+    }
+
+    /**
+     * What next? (1.159.0, C6): the project's state worked out off the event thread, then asked
+     * about with it as a chip, the assistant wording the step and offering its cards. With no
+     * model set up, the column shows the step and its button instead.
+     */
+    void whatNext() {
+        if (tabs == null || panel == null) {
+            return;
+        }
+        tabs.setSelectedIndex(0);
+        if (preferences.active() == null) {
+            nextStepTiming.again();
+            refreshShown();
+            return;
+        }
+        OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        if (ontology == null || fileOf(ontology) == null) {
+            panel.onNotice("What next? is worked out from the ontology's file and its project:"
+                    + " save the ontology first.");
+            return;
+        }
+        panel.onNotice("Working out what comes next\u2026");
+        // E1 (M2): worked out for this ontology, it is asked about only while this one is shown.
+        withState(NextStepTiming.<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState>onlyFor(
+                () -> getOWLModelManager().getActiveOntology(), ontology, state -> {
+                    panel.onNotice(" ");
+                    if (state != null) {
+                        AssistantSession now = current();
+                        explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
+                                Questions.whatNext(now == null
+                                        ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks
+                                                .TaskLibrary.shipped() : now.prompts()));
+                    }
+                }, () -> panel.onNotice("Another ontology is shown now: What next? asks about"
+                        + " it when you choose it again.")));
+    }
+
+    /** The no-model column's next step (1.159.0, C6), worked out off the event thread. */
+    private void refreshNextStep() {
+        if (nextStep == null) {
+            return;
+        }
+        // E1 (M2): a step worked out for one ontology never lands beside another.
+        withState(NextStepTiming.<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState>onlyFor(
+                () -> getOWLModelManager().getActiveOntology(),
+                getOWLModelManager().getActiveOntology(),
+                state -> nextStep.show(state == null ? null
+                        : de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.offered(state.next()))));
+    }
+
+    /**
+     * The project's state, worked out off the event thread and handed to {@code then} on it
+     * (1.159.0, C6). What lives in this window - the imports not made, the open sheets'
+     * findings, the last Build and Release - is read here first. Null for an ontology with no
+     * file yet.
+     */
+    private void withState(
+            java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState> then) {
+        OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        File editFile = ontology == null ? null : fileOf(ontology);
+        if (editFile == null) {
+            then.accept(null);
+            return;
+        }
+        final de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.Inputs in =
+                new de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.Inputs(editFile, ontology);
+        File root = de.fizkarlsruhe.ise.ontoboard.menu.ReleaseAction.projectRootOf(editFile);
+        de.fizkarlsruhe.ise.ontoboard.menu.RunRecords records =
+                de.fizkarlsruhe.ise.ontoboard.menu.RunRecords.forThisPerson();
+        in.lastBuild = records.last(root, de.fizkarlsruhe.ise.ontoboard.menu.RunRecords.Run.BUILD);
+        in.lastRelease = records.last(root,
+                de.fizkarlsruhe.ise.ontoboard.menu.RunRecords.Run.RELEASE);
+        AssistantSession session = current();
+        if (session != null) {
+            in.importsNotMade = session.importsNotMade();
+        }
+        de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing sheets =
+                AssistantSessions.sheetsOf(getOWLEditorKit());
+        if (sheets != null) {
+            in.sheetFindings = sheets.findingsBySheet();
+        }
+        Object key = de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.keyOf(editFile,
+                ontologyChanges, in.importsNotMade, in.sheetFindings, timeOf(in.lastBuild),
+                timeOf(in.lastRelease));
+        states.get(key, () -> de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.of(in), then);
+    }
+
+    private static long timeOf(de.fizkarlsruhe.ise.ontoboard.menu.ProjectState.LastRun run) {
+        return run == null ? 0L : run.getTime();
     }
 
     /**
@@ -567,13 +813,30 @@ public class AssistantView extends AbstractOWLViewComponent {
             configure(shown, getOWLModelManager().getActiveOntology());
         }
         refreshShown();
+        // The window's other columns show the same conversations, under the same preferences.
+        if (window != null) {
+            window.settingsChanged(viewer);
+        }
+    }
+
+    /**
+     * Settings changed in another of the window's columns (C5, 1.159.0): this column's Settings
+     * and its card follow - a model set up in the Sheets tab, and the OntoBoard tab's column no
+     * longer says the assistant needs one. Refreshed now if it is showing, else when it is shown.
+     */
+    private void settingsChangedElsewhere() {
+        if (panel == null) {
+            return;
+        }
+        settings.reload();
+        refresh();
     }
 
     private ProjectFolder projectFolder() {
         return ProjectFolder.of(fileOf(getOWLModelManager().getActiveOntology()));
     }
 
-    private File fileOf(OWLOntology ontology) {
+    private static File fileOf(OWLOntology ontology) {
         if (ontology == null) {
             return null;
         }
@@ -586,7 +849,11 @@ public class AssistantView extends AbstractOWLViewComponent {
     }
 
     private IRI selectedIri() {
-        OWLEntity selected = getOWLWorkspace().getOWLSelectionModel().getSelectedEntity();
+        return selectedIri(getOWLWorkspace());
+    }
+
+    private static IRI selectedIri(org.protege.editor.owl.model.OWLWorkspace workspace) {
+        OWLEntity selected = workspace.getOWLSelectionModel().getSelectedEntity();
         return selected == null ? null : selected.getIRI();
     }
 
@@ -640,7 +907,7 @@ public class AssistantView extends AbstractOWLViewComponent {
                 if (!result.isConsistent()) {
                     session.addContext(Problems.inconsistency(ontology, result,
                             (String) reasoner[1]));
-                    session.send(Questions.whyInconsistent());
+                    session.send(Questions.whyInconsistent(session.prompts()));
                 } else if (result.getUnsatisfiable().isEmpty()) {
                     panel.onNotice("The reasoner finds no problem: the ontology is consistent and"
                             + " every class is satisfiable.");
@@ -697,8 +964,9 @@ public class AssistantView extends AbstractOWLViewComponent {
                 session.addContext(found);
                 // Inconsistent now: every class is unsatisfiable, and the inconsistency is what
                 // there is to explain.
-                session.send(found.getSubject() == null ? Questions.whyInconsistent()
-                        : Questions.whyUnsatisfiable(label));
+                session.send(found.getSubject() == null
+                        ? Questions.whyInconsistent(session.prompts())
+                        : Questions.whyUnsatisfiable(session.prompts(), label));
             }
         }.execute();
     }
@@ -802,10 +1070,66 @@ public class AssistantView extends AbstractOWLViewComponent {
             return AssistantSessions.boardOf(getOWLEditorKit()) != null;
         }
 
+        /**
+         * The project's competency questions, their states computed off the event thread - each
+         * test is a query - then asked about with them as a chip (1.159.0, C4).
+         */
+        @Override
+        public void explainQuestions() {
+            final OWLOntology ontology = ontology();
+            final java.io.File root = ontology == null ? null
+                    : de.fizkarlsruhe.ise.ontoboard.menu.ProjectTestWriter.projectRootOf(
+                            fileOf(ontology));
+            if (root == null) {
+                panel.onNotice("Competency questions are a project's: its tests in src/sparql"
+                        + " and its requirements table. This ontology is in no project.");
+                return;
+            }
+            panel.onNotice("Asking the project's questions of the ontology…");
+            new javax.swing.SwingWorker<List<de.fizkarlsruhe.ise.ontoboard.assistant.questions
+                    .Question>, Void>() {
+                @Override
+                protected List<de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question>
+                        doInBackground() {
+                    return de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions
+                            .of(root, ontology);
+                }
+
+                @Override
+                protected void done() {
+                    List<de.fizkarlsruhe.ise.ontoboard.assistant.questions.Question> found;
+                    try {
+                        found = get();
+                    } catch (Exception failed) {
+                        panel.onNotice("The questions could not be asked: " + failed.getMessage());
+                        return;
+                    }
+                    panel.onNotice(" ");
+                    if (found.isEmpty()) {
+                        panel.onNotice(de.fizkarlsruhe.ise.ontoboard.assistant.questions
+                                .ProjectQuestions.describe(found));
+                        return;
+                    }
+                    AssistantSession now = current();
+                    explain(java.util.Collections.singletonList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions
+                                    .chip(found)),
+                            Questions.explainQuestions(now == null
+                                    ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary
+                                            .shipped() : now.prompts()));
+                }
+            }.execute();
+        }
+
+        @Override
+        public void whatNext() {
+            AssistantView.this.whatNext();
+        }
+
         @Override
         public String showOnBoard(de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn turn) {
             de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardPreviews board =
-                    shown == null ? null : previews.get(shown);
+                    window.previewOf(shown);
             return board == null ? "No board is open in this window." : board.show(turn);
         }
 
@@ -859,8 +1183,9 @@ public class AssistantView extends AbstractOWLViewComponent {
             }
             String message = draft == null || draft.trim().isEmpty()
                     ? "(your next message)" : draft.trim();
-            WhatIsSentDialog.show(AssistantView.this,
-                    shown.preview(message).describe(shown.getConnection()));
+            // Under the task prompt that made it, if a task's question waits in the box (1.159.0).
+            WhatIsSentDialog.show(AssistantView.this, de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.headed(message,
+                    shown.preview(message).describe(shown.getConnection())));
         }
     }
 }

@@ -1,8 +1,10 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -128,13 +130,109 @@ class OntoBoardTabTest {
     void eachLayoutAsksForExactlyTheViewItPlaces() throws Exception {
         assertEquals(java.util.Arrays.asList("SchemaCanvasView", "AssistantView"),
                 ShippedLayout.viewsNamedIn(OntoBoardTab.CONFIG));
-        assertEquals(java.util.Collections.singletonList("SheetEditorView"),
+        assertEquals(java.util.Arrays.asList("SheetEditorView", "AssistantView"),
                 ShippedLayout.viewsNamedIn(SheetsTab.CONFIG));
+    }
+
+    /**
+     * The OntoBoard tab requires both its views: closing the assistant brings it back on the next
+     * launch, the maintainer's "always there". The Sheets tab requires its editor alone (C5,
+     * 1.159.0): its assistant column may be closed and stays closed - the width is what the tab
+     * is for.
+     */
+    @Test
+    void theSheetsTabRequiresItsEditorAlone() throws Exception {
+        assertEquals(java.util.Arrays.asList("SchemaCanvasView", "AssistantView"),
+                ShippedLayout.viewsRequiredBy(OntoBoardTab.CONFIG));
+        assertEquals(java.util.Collections.singletonList("SheetEditorView"),
+                ShippedLayout.viewsRequiredBy(SheetsTab.CONFIG));
     }
 
     /** A config that is not there asks for nothing rather than throwing on startup. */
     @Test
     void aMissingConfigAsksForNothing() throws Exception {
         assertTrue(ShippedLayout.viewsNamedIn("/viewconfig-nothing-like-this.xml").isEmpty());
+    }
+
+    /**
+     * A tab is initialised before anything in it is shown, and Prot&eacute;g&eacute; builds a
+     * view's content only once it is showing (its {@code View}'s own hierarchy listener). So when
+     * the shipped layout is checked, every view is a {@code View} with nothing inside yet.
+     * Measured 2026-12-20 in a probe host: counting built views found none, and both tabs took
+     * their shipped layout again on every launch, as far back as 1.153.0's probe hosts - a
+     * person's arrangement, and a closed Sheets assistant, lasted one session.
+     */
+    @Test
+    void aTabNotYetShownHasTheViewsItsLayoutPlaces() {
+        assertTrue(ShippedLayout.everyViewTheLayoutAsksForIsPresent(
+                tabHolding("ontoboard.SheetEditorView", "ontoboard.AssistantView"),
+                SheetsTab.CONFIG));
+        assertTrue(ShippedLayout.everyViewTheLayoutAsksForIsPresent(
+                tabHolding("org.protege.editor.owl.OWLAssertedClassHierarchy",
+                        "ontoboard.SchemaCanvasView", "ontoboard.AssistantView"),
+                OntoBoardTab.CONFIG));
+    }
+
+    /** The Sheets tab with its assistant closed keeps that arrangement (C5, 1.159.0). */
+    @Test
+    void theSheetsTabWithItsAssistantClosedKeepsItsArrangement() {
+        assertTrue(ShippedLayout.everyViewTheLayoutAsksForIsPresent(
+                tabHolding("ontoboard.SheetEditorView"), SheetsTab.CONFIG));
+    }
+
+    /**
+     * A view the layout requires that is not there brings the shipped layout back - the
+     * OntoBoard tab's assistant is "always there" - and views are found by name, so two of one
+     * view do not stand in for another.
+     */
+    @Test
+    void aRequiredViewThatIsNotThereBringsTheShippedLayoutBack() {
+        assertFalse(ShippedLayout.everyViewTheLayoutAsksForIsPresent(
+                tabHolding("ontoboard.SchemaCanvasView"), OntoBoardTab.CONFIG));
+        assertFalse(ShippedLayout.everyViewTheLayoutAsksForIsPresent(
+                tabHolding("ontoboard.SchemaCanvasView", "ontoboard.SchemaCanvasView"),
+                OntoBoardTab.CONFIG));
+        assertFalse(ShippedLayout.everyViewTheLayoutAsksForIsPresent(
+                tabHolding("ontoboard.AssistantView"), SheetsTab.CONFIG));
+    }
+
+    /**
+     * Prot&eacute;g&eacute;'s own {@code View}s for these plugin ids, not yet shown and so with
+     * no content, one level down as a tab's split panes hold them.
+     */
+    private static javax.swing.JPanel tabHolding(String... pluginIds) {
+        javax.swing.JPanel tab = new javax.swing.JPanel();
+        javax.swing.JPanel split = new javax.swing.JPanel();
+        tab.add(split);
+        for (String id : pluginIds) {
+            org.protege.editor.core.ui.view.View view =
+                    new org.protege.editor.core.ui.view.View(plugin(id), null);
+            assertNull(view.getViewComponent(), "a view not yet shown has no content");
+            split.add(view);
+        }
+        return tab;
+    }
+
+    /** A plugin that answers its id and label, which is all a {@code View} asks before it is shown. */
+    private static org.protege.editor.core.ui.view.ViewComponentPlugin plugin(final String id) {
+        Class<?> type = org.protege.editor.core.ui.view.ViewComponentPlugin.class;
+        return (org.protege.editor.core.ui.view.ViewComponentPlugin) java.lang.reflect.Proxy
+                .newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                        (proxy, method, args) -> {
+                            switch (method.getName()) {
+                                case "getId":
+                                    return id;
+                                case "getLabel":
+                                case "toString":
+                                    return id.substring(id.lastIndexOf('.') + 1);
+                                case "hashCode":
+                                    return id.hashCode();
+                                case "equals":
+                                    return proxy == args[0];
+                                default:
+                                    return method.getReturnType() == boolean.class
+                                            ? Boolean.FALSE : null;
+                            }
+                        });
     }
 }

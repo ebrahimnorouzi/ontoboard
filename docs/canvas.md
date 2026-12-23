@@ -106,6 +106,35 @@ default. A rule from an import is not drawn, and the reasoner still uses it.
 A test turns every subclass, type and existential arrow back into the axiom it claims and checks
 it with HermiT.
 
+## How the board looks
+
+*More → Board settings... → Style* paints the board as **Cards**, the default since 1.159.0, or
+as **Classic**, the board of 1.158.0. A style changes how things are painted, never where they
+are. Boxes, lines and labels stand in the same places in both, and the colours, outlines and
+shapes *Board settings* gives each kind are drawn in both.
+
+![The pizza example's board in Cards](assets/board-cards.png)
+![The same board in Classic](assets/board-classic.png)
+
+| | Cards | Classic |
+|---|---|---|
+| Boxes | a soft shadow, painted outside the box, so none shows through an imported term's faded fill; every rounded box has the same corner | a flat grey copy 2 px below; a corner that grows with the box |
+| Frames | white panels with a solid outline, behind every line and box | a dashed outline, no fill |
+| Sticky notes | no outline, a soft shadow | an outline, no shadow |
+| Line labels | rounded chips with a light hairline | square chips |
+
+The rest is the same in both styles:
+
+- A selection is a solid blue outline with white handles ringed in blue, and the rubber band is a
+  faint blue.
+- The zoom controls and the Overview float on rounded cards.
+- The toolbar's buttons are flat: a background under the pointer, and a blue one while a mode such
+  as *Focus* is on.
+- *?* lists the shortcuts in two columns where the screen is wide enough for them.
+- The status line takes a second line rather than cut a long message short.
+
+An exported PNG is painted as the board is. An SVG has no shadows.
+
 ## On a large board
 
 Disjointness, domains, ranges and a rule's lines are drawn for the selected term, not all at once;
@@ -130,6 +159,13 @@ terms and rules off and on.
   without leaving the board.
 - **Keys**: **Tab** makes a subclass of the selected class, **Enter** a sibling; double-click empty
   board for a new class. *?* → *Keyboard shortcuts* lists them all.
+- **Move and zoom**: two fingers on a trackpad or a Magic Mouse move the board; a pinch, Ctrl or
+  Cmd + scroll, or a notch of a mouse wheel zooms about the pointer; Shift + scroll moves the board
+  sideways. *More → Board settings... → Your pointing device* is **Auto**, which reads each scroll
+  as it comes, **Mouse**, where the wheel always zooms, or **Trackpad or Magic Mouse**, where two
+  fingers always move the board. The choice is yours alone, kept in your Protégé preferences. A
+  mouse whose wheel scrolls smoothly can read as a trackpad under **Auto** and move the board
+  instead of zooming: choose **Mouse** for it.
 - **Relate two terms**: *Choose target*, and the property of *Create relation*, open a chooser. Type
   to search the label, the identifier or the IRI; each term says where it comes from, and the tree
   beside the list shows it under its parents. Nothing is chosen for you: *OK* asks until you

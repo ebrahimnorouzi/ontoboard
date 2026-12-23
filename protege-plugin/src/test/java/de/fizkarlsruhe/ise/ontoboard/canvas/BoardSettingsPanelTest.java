@@ -332,4 +332,144 @@ class BoardSettingsPanelTest {
         double scale = panel.previewGraph().getView().getScale();
         assertTrue(scale >= 0.5, "drawn at " + scale);
     }
+
+    /** A list on the form whose first choice reads this, or null. */
+    private static javax.swing.JComboBox<?> listStartingWith(java.awt.Container in, String first) {
+        for (java.awt.Component child : in.getComponents()) {
+            if (child instanceof javax.swing.JComboBox) {
+                javax.swing.JComboBox<?> list = (javax.swing.JComboBox<?>) child;
+                if (list.getItemCount() > 0 && first.equals(list.getItemAt(0))) {
+                    return list;
+                }
+            }
+            if (child instanceof java.awt.Container) {
+                javax.swing.JComboBox<?> found = listStartingWith((java.awt.Container) child, first);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Whether a label on the form reads this. */
+    private static boolean labelled(java.awt.Container in, String text) {
+        for (java.awt.Component child : in.getComponents()) {
+            if (child instanceof javax.swing.JLabel && text.equals(((javax.swing.JLabel) child).getText())) {
+                return true;
+            }
+            if (child instanceof java.awt.Container && labelled((java.awt.Container) child, text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The look phase (1.159.0): the style is chosen in Board settings - Cards, the default, or
+     * Classic, the board as 1.158.0 drew it - and kept as the person's change.
+     */
+    @Test
+    void theStyleIsChosenInBoardSettings() {
+        final BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        final javax.swing.JComboBox<?> list = listStartingWith(panel, "Cards");
+
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("cards", panel.shownValue(BoardLook.STYLE)),
+                () -> assertTrue(labelled(panel, "Style"), "a row named Style"),
+                () -> assertTrue(list != null, "a list of styles, Cards first"),
+                () -> assertEquals("Classic (1.158.0's board)",
+                        list == null || list.getItemCount() < 2 ? null : list.getItemAt(1)));
+
+        list.setSelectedIndex(1);
+
+        assertEquals(of(BoardLook.STYLE, "classic"), panel.personChanges(),
+                "chosen, and kept as the person's");
+    }
+
+    /**
+     * The preview is painted by the board's own canvas (1.159.0, the look phase), so it shows the
+     * style as the board draws it: on a plain canvas a box on Cards had no shadow at all.
+     */
+    @Test
+    void thePreviewIsPaintedByTheBoardsCanvas() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), false);
+        java.util.List<com.mxgraph.swing.mxGraphComponent> boards =
+                new java.util.ArrayList<com.mxgraph.swing.mxGraphComponent>();
+        java.util.Deque<java.awt.Component> left = new java.util.ArrayDeque<java.awt.Component>();
+        left.add(panel);
+        while (!left.isEmpty()) {
+            java.awt.Component next = left.pop();
+            if (next instanceof com.mxgraph.swing.mxGraphComponent) {
+                boards.add((com.mxgraph.swing.mxGraphComponent) next);
+            } else if (next instanceof java.awt.Container) {
+                left.addAll(java.util.Arrays.asList(((java.awt.Container) next).getComponents()));
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, boards.size(), "one preview"),
+                () -> assertTrue(!boards.isEmpty() && boards.get(0).getCanvas() instanceof BoardCanvas,
+                        "painted by " + (boards.isEmpty() ? null
+                                : boards.get(0).getCanvas().getClass().getName())));
+    }
+
+    /** The list of pointing devices on the form: the one whose first choice is Auto's. */
+    private static javax.swing.JComboBox<?> pointingDeviceList(java.awt.Container in) {
+        for (java.awt.Component child : in.getComponents()) {
+            if (child instanceof javax.swing.JComboBox) {
+                javax.swing.JComboBox<?> list = (javax.swing.JComboBox<?>) child;
+                if (list.getItemCount() > 0
+                        && WheelGesture.Device.AUTO.getLabel().equals(list.getItemAt(0))) {
+                    return list;
+                }
+            }
+            if (child instanceof java.awt.Container) {
+                javax.swing.JComboBox<?> found = pointingDeviceList((java.awt.Container) child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The pointing device (1.159.0, N11) is on the form, with Auto, Mouse and Trackpad, and shows
+     * the one the person chose.
+     */
+    @Test
+    void theFormOffersAutoMouseAndTrackpad() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        panel.showPointingDevice(WheelGesture.Device.MOUSE);
+
+        javax.swing.JComboBox<?> list = pointingDeviceList(panel);
+
+        assertTrue(list != null, "no list of pointing devices on the form");
+        assertEquals(3, list.getItemCount());
+        assertEquals(WheelGesture.Device.MOUSE.getLabel(), list.getSelectedItem());
+        assertEquals(WheelGesture.Device.TRACKPAD.getLabel(), list.getItemAt(2));
+    }
+
+    /**
+     * The device is the person's alone, whichever look is edited: never in the project's file,
+     * which everybody who opens the project shares, and not part of the person's look either.
+     */
+    @Test
+    void thePointingDeviceIsThePersonsWhicheverLookIsEdited() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), true);
+        panel.showPointingDevice(WheelGesture.Device.AUTO);
+        panel.setForProject(true);
+
+        pointingDeviceList(panel).setSelectedIndex(WheelGesture.Device.TRACKPAD.ordinal());
+        panel.setForProject(false);
+
+        assertEquals(WheelGesture.Device.TRACKPAD, panel.pointingDevice(),
+                "kept through the switch of the look edited");
+        assertEquals(Collections.emptyMap(), panel.projectChanges(), "nothing in the project's file");
+        assertEquals(Collections.emptyMap(), panel.personChanges(), "nor in the person's look");
+    }
 }

@@ -376,6 +376,9 @@ public final class CanvasLegend {
     /**
      * The namespace colours of these terms (H5): those whose namespace begins one of the ids,
      * in their order.
+     *
+     * <p>Namespaces only (1.159.0, N3): neither a key a board before 1.159.0 kept under a class
+     * expression's id or a literal's, nor a key that only such a box's id begins with.
      */
     public static Map<String, String> coloursIn(Map<String, String> prefixColours,
             java.util.Collection<String> ids) {
@@ -385,11 +388,13 @@ public final class CanvasLegend {
         }
         for (Map.Entry<String, String> colour : prefixColours.entrySet()) {
             String namespace = colour.getKey();
-            if (namespace == null || namespace.isEmpty()) {
+            if (namespace == null || namespace.isEmpty()
+                    || de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout.namesNoTerm(namespace)) {
                 continue;
             }
             for (String id : ids) {
-                if (id != null && id.startsWith(namespace)) {
+                if (id != null && id.startsWith(namespace)
+                        && !de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout.namesNoTerm(id)) {
                     kept.put(namespace, colour.getValue());
                     break;
                 }

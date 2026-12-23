@@ -24,7 +24,9 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
 import java.util.ArrayList;
@@ -88,6 +90,338 @@ public final class AssistantSession {
     private String apiKey = "";
     private String roleName = "Ontology expert";
     private String roleText = RoleLibrary.shipped("ontology-expert");
+
+    /** Writes a test card's file (1.159.0, C4); null where no project can be written. */
+    private TestWriter testWriter;
+
+    public void setTestWriter(TestWriter testWriter) {
+        this.testWriter = testWriter;
+    }
+
+    /** The window's open sheet editor, or null (1.159.0, C5): where a sheet card is made. */
+    private java.util.function.Supplier<SheetEditing> sheets = () -> null;
+
+    /** What offers to open the Sheets tab for a sheet card; none in a test (1.159.0, C5). */
+    private SheetOpener sheetOpener;
+
+    /** Where sheet cards are checked and made: the window's open sheet editor (1.159.0, C5). */
+    public void setSheets(java.util.function.Supplier<SheetEditing> sheets) {
+        this.sheets = sheets == null ? () -> null : sheets;
+    }
+
+    /** What offers to open the Sheets tab when a sheet card is accepted with none open. */
+    public void setSheetOpener(SheetOpener opener) {
+        this.sheetOpener = opener;
+    }
+
+    /** The open sheet editor, or null - also when asking for it failed. */
+    private SheetEditing openSheets() {
+        try {
+            return sheets.get();
+        } catch (RuntimeException failed) {
+            return null;
+        }
+    }
+
+    /** The editor's check of sheet cards; null with none open (1.159.0, C5). */
+    private static ProposalValidator.SheetCheck sheetCheck(final SheetEditing editor,
+            final Turn turn) {
+        return editor == null ? null
+                : card -> editor.check(SheetChange.of(card, rowsRead(turn)));
+    }
+
+    /** The rows a turn's sheet chips read (E1, 1.159.0); none for no turn. */
+    private static Map<String, Object> rowsRead(Turn turn) {
+        return turn == null ? Collections.<String, Object>emptyMap() : turn.getRowsRead();
+    }
+
+    /**
+     * Accepts a sheet card (1.159.0, C5): checked again and made by the open sheet editor, as one
+     * change its Undo takes back; nothing is written until the person saves. With no editor open
+     * it offers to open the Sheets tab, and the card stays open.
+     */
+    private void acceptSheet(Turn turn, Proposal now) {
+        SheetEditing editor = openSheets();
+        if (editor == null) {
+            offerTheSheetsTab();
+            return;
+        }
+        String refused = editor.applyAll(Collections.singletonList(SheetChange.of(now,
+                rowsRead(turn))));
+        if (refused != null) {
+            update(turn, now.invalid(refused));
+            return;
+        }
+        update(turn, now.withStatus(Proposal.Status.ACCEPTED));
+        notice(madeInTheSheets(editor));
+    }
+
+    /**
+     * Several sheet cards, made as one change of the sheet editor's (1.159.0, C5).
+     *
+     * @return null when they were made; else why nothing was
+     */
+    private String acceptSheets(Turn turn, List<Proposal> cards) {
+        SheetEditing editor = openSheets();
+        if (editor == null) {
+            offerTheSheetsTab();
+            return SheetEditing.NONE_OPEN;
+        }
+        List<SheetChange> changes = new ArrayList<SheetChange>();
+        for (Proposal card : cards) {
+            SheetChange change = SheetChange.of(card, rowsRead(turn));
+            // The one that no longer fits says so on its card.
+            String refused = editor.check(change);
+            if (refused != null) {
+                update(turn, card.invalid(refused));
+                return "Nothing was changed: \"" + card.describe() + "\" no longer fits. "
+                        + refused;
+            }
+            changes.add(change);
+        }
+        String refused = editor.applyAll(changes);
+        if (refused != null) {
+            return refused;
+        }
+        long at = System.currentTimeMillis();
+        for (Proposal card : cards) {
+            update(turn, card.acceptedTogether(cards.size(), at));
+        }
+        notice(madeInTheSheets(editor));
+        return null;
+    }
+
+    /** No sheet editor is open: the person is asked whether to open the Sheets tab. */
+    private void offerTheSheetsTab() {
+        boolean opened;
+        try {
+            opened = sheetOpener != null && sheetOpener.offerToOpen(SheetEditing.NONE_OPEN);
+        } catch (RuntimeException failed) {
+            notice("The OntoBoard Sheets tab could not be opened: " + failed.getMessage());
+            return;
+        }
+        notice(opened ? "The OntoBoard Sheets tab is open: accept the card again once it shows"
+                + " the sheet." : SheetEditing.NONE_OPEN);
+    }
+
+    /** What a sheet card's Accept says: what it did, how to take it back, and who saves. */
+    private static String madeInTheSheets(SheetEditing editor) {
+        return (editor.lastChange() + " " + editor.undoHint()).trim() + " Edit > Undo does not"
+                + " reach it, and saving is yours: Save in the Sheets tab writes the sheet.";
+    }
+
+    /** What opens Import terms for an accepted reuse card (1.159.0, C3); none in a test. */
+    private ImportRunner importRunner;
+
+    /**
+     * The terms of this conversation's accepted reuse cards that the imports closure does not
+     * declare (1.159.0, C6): Import terms was pressed, and the import is not made - or not loaded
+     * yet. A term the project imported already is not one, nor is a card still open.
+     */
+    public List<String> importsNotMade() {
+        List<String> labels = new ArrayList<String>();
+        OWLOntology ontology = access.ontology();
+        for (Turn turn : turns()) {
+            for (Proposal card : turn.getProposals()) {
+                ReuseCandidates.Candidate found = card.getReuse().getCandidate();
+                if (card.getAction() != Proposal.Action.REUSE
+                        || card.getStatus() != Proposal.Status.ACCEPTED || found == null
+                        || card.getReuse().isImportedAlready()) {
+                    continue;
+                }
+                boolean declared = ontology != null && !ontology.getEntitiesInSignature(
+                        IRI.create(found.getIri()), Imports.INCLUDED).isEmpty();
+                if (!declared && !labels.contains(found.getLabel())) {
+                    labels.add(found.getLabel());
+                }
+            }
+        }
+        return labels;
+    }
+
+    /** What runs an accepted step card's action (1.159.0, C6); none in a test. */
+    private ActionRunner actionRunner;
+
+    public void setActionRunner(ActionRunner actionRunner) {
+        this.actionRunner = actionRunner;
+    }
+
+    public void setImportRunner(ImportRunner importRunner) {
+        this.importRunner = importRunner;
+    }
+
+    /**
+     * Accepts a step card (1.159.0, C6): its step's action run as its button runs it - Build,
+     * Release, a term shown - through the view's runner. The card is accepted once it ran; a run
+     * refused leaves it open. What the step does is its own: Edit > Undo does not take it back.
+     */
+    private void acceptStep(Turn turn, Proposal now) {
+        Proposal ready = new ProposalValidator(access.ontology())
+                .withSteps(turn == null ? null : turn.getSteps()).validate(now);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            update(turn, ready);
+            return;
+        }
+        ProposedStep step = ready.getStep();
+        String label = buttonWords(step);
+        if (actionRunner == null) {
+            notice("This view cannot run \"" + label + "\"; nothing was run.");
+            return;
+        }
+        String refused;
+        try {
+            refused = actionRunner.run(step.getAction());
+        } catch (RuntimeException failed) {
+            refused = failed.getMessage() == null ? failed.toString() : failed.getMessage();
+        }
+        if (refused != null) {
+            notice("\"" + label + "\" did not run: " + refused + " The card stays open.");
+            return;
+        }
+        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        notice("Ran \"" + label + "\" for \"" + step.getTitle() + "\", as its menu item does:"
+                + " it says what it did. Edit > Undo does not take a run back.");
+    }
+
+    /** "Build" for "Build...": a button's words, without the dots of an item that asks more. */
+    private static String buttonWords(ProposedStep step) {
+        String label = step.getActionLabel() == null ? step.getTitle() : step.getActionLabel();
+        return label == null ? "the step" : label.replaceAll("(\\.\\.\\.|\u2026)$", "").trim();
+    }
+
+    /** The words with a capital first letter, to begin a notice. */
+    private static String capital(String words) {
+        return words.isEmpty() ? words : Character.toUpperCase(words.charAt(0))
+                + words.substring(1);
+    }
+
+    /**
+     * Accepts a reuse card (1.159.0, C3): checked again, then Import terms opened with its term,
+     * source and method, where the person presses Import. The card is accepted once they do; a
+     * form closed leaves it open. A term the project imports already is used as it is: nothing
+     * is opened.
+     */
+    private void acceptReuse(Turn turn, Proposal now) {
+        Proposal ready = ProposalValidator.validate(access.ontology(), now);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            update(turn, ready);
+            return;
+        }
+        ReuseCandidates.Candidate candidate = ready.getReuse().getCandidate();
+        if (ready.getReuse().isImportedAlready()) {
+            update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+            notice("\"" + candidate.getLabel() + "\" is imported already, from "
+                    + candidate.getSource() + ": it is used as it is, with no import.");
+            return;
+        }
+        // A pattern's term is brought by the pattern library, opened at the pattern.
+        boolean library = candidate.getWhere() == ReuseCandidates.Where.LIBRARY;
+        String opens = library ? "the pattern library" : "Import terms";
+        if (importRunner == null) {
+            notice("This view cannot open " + opens + "; nothing was imported.");
+            return;
+        }
+        boolean pressed;
+        try {
+            pressed = importRunner.open(candidate, ready.getReuse().getMethod());
+        } catch (RuntimeException failed) {
+            notice(capital(opens) + " could not be opened: " + failed.getMessage());
+            return;
+        }
+        if (!pressed) {
+            notice(capital(opens) + " did not import \"" + candidate.getLabel() + "\": the card"
+                    + " stays open.");
+            return;
+        }
+        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        notice(library
+                ? "The pattern library imports \"" + candidate.getLabel() + "\" with the pattern "
+                        + candidate.getSource() + " and says what it wrote; its files stay in"
+                        + " the project."
+                : "Import terms imports \"" + candidate.getLabel() + "\" from "
+                        + candidate.getSource() + " and says what it wrote; its files stay in"
+                        + " the project.");
+    }
+
+    /**
+     * A test card's Undo (1.159.0, C4): its file removed, if it is as the card wrote it.
+     *
+     * @return whether the file was removed
+     */
+    public boolean undoTest(Proposal proposal) {
+        Proposal now = current(proposal);
+        if (now == null || now.getAction() != Proposal.Action.ADD_TEST
+                || now.getStatus() != Proposal.Status.ACCEPTED || testWriter == null) {
+            return false;
+        }
+        Turn turn = proposalTurns.get(now.getId());
+        String path = now.getTest().getFile();
+        String there = testWriter.textAt(path);
+        if (there != null && !there.equals(now.getTest().getText())) {
+            notice(path + " has changed since the card wrote it, so it is left as it is. Remove"
+                    + " it from src/sparql yourself if it should go.");
+            return false;
+        }
+        if (there != null) {
+            try {
+                testWriter.remove(path);
+            } catch (java.io.IOException cannotRemove) {
+                notice(path + " could not be removed: " + cannotRemove.getMessage());
+                return false;
+            }
+        }
+        update(turn, now.withStatus(Proposal.Status.OFFERED));
+        notice(there == null ? path + " was not there any more." : "Removed " + path + ".");
+        return true;
+    }
+
+    /**
+     * Accepts a test card (1.159.0, C4): checked again, then its file written - never over a
+     * file of the same name that holds another test. It changes nothing in the ontology, so Edit
+     * > Undo does not take it back; the card's own Undo does.
+     */
+    private void acceptTest(Turn turn, Proposal now) {
+        if (testWriter == null) {
+            notice("This view cannot write the project's files; nothing was written.");
+            return;
+        }
+        Proposal ready = ProposalValidator.validate(access.ontology(), now);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            update(turn, ready);
+            return;
+        }
+        String path = ready.getTest().getFile();
+        String there = testWriter.textAt(path);
+        if (there != null && !there.equals(ready.getTest().getText())) {
+            update(turn, ready.invalid(path + " is there already, with another test. Check and"
+                    + " test > Write a test from a question... replaces a test when asked."));
+            return;
+        }
+        TestWriter.Written written;
+        try {
+            written = testWriter.write(ready.getTest().getQuestion(), ready.getTest().getText());
+        } catch (java.io.IOException cannotWrite) {
+            notice("The test could not be written: " + cannotWrite.getMessage());
+            return;
+        }
+        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        notice(written.getMessage().trim());
+    }
+
+    /** The task prompts the buttons' questions are asked with (1.159.0, Phase 2). */
+    private de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts =
+            de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
+
+    /** The project's task prompts, or the person's: the questions are asked with them. */
+    public void setPrompts(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts) {
+        this.prompts = prompts == null
+                ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped() : prompts;
+    }
+
+    /** The task prompts the questions are asked with. */
+    public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+        return prompts;
+    }
     private boolean localModelsOnly;
     /** Consent is to a destination: a second cloud host is asked about again (review #4). */
     private final java.util.Set<String> confirmedHosts = new java.util.HashSet<String>();
@@ -249,6 +583,14 @@ public final class AssistantSession {
         return Collections.unmodifiableList(new ArrayList<Turn>(turns));
     }
 
+    /**
+     * The ontology this conversation reads and changes: the object it was made for. One removed
+     * and its file opened again is another object with the same ID (F11, N6, 1.159.0).
+     */
+    public OWLOntology ontology() {
+        return access.ontology();
+    }
+
     /** The selected term first, following the selection; then what the person added. */
     public List<ContextItem> context() {
         List<ContextItem> items = new ArrayList<ContextItem>();
@@ -266,9 +608,10 @@ public final class AssistantSession {
 
     /**
      * Adds a chip. A reasoner problem with the same title replaces the one there (review #1):
-     * explaining again after a fix must send the new justification, not keep the old one. So
-     * does a result: "Result: Build failed" asked about after the next build is that build's
-     * (N12, 1.158.0).
+     * explaining again after a fix must send the new justification, not keep the old one. A
+     * result replaces every result chip there: "Result: Build failed" asked about after the next
+     * build is that build's (N12, 1.158.0), and a release's refusal asked about after it is asked
+     * about alone - the build's failure went with it, and with every later question (N6, 1.159.0).
      */
     public void addContext(ContextItem item) {
         if (item != null && item.getKind() == ContextItem.Kind.PROBLEM) {
@@ -277,7 +620,11 @@ public final class AssistantSession {
             explainedAt.remove(item);
             explainedAt.put(item, version);
         } else if (item != null && item.getKind() == ContextItem.Kind.RESULT) {
-            added.remove(item);
+            for (java.util.Iterator<ContextItem> each = added.iterator(); each.hasNext();) {
+                if (each.next().getKind() == ContextItem.Kind.RESULT) {
+                    each.remove();
+                }
+            }
             added.add(item);
         } else if (item != null && !added.contains(item)) {
             added.add(item);
@@ -601,6 +948,27 @@ public final class AssistantSession {
         }
         final Turn turn = new Turn(message, titles, connection.getName(),
                 connection.getKind().getId() + " " + connection.getModel());
+        // Which task's prompt asked it, if one did (1.159.0, Phase 2).
+        turn.setTask(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.of(message));
+        // The terms to reuse it sends are the only ones its reuse cards may name (1.159.0, C3).
+        List<ReuseCandidates.Candidate> sent = new ArrayList<ReuseCandidates.Candidate>();
+        for (ContextItem item : context()) {
+            sent.addAll(item.getCandidates());
+        }
+        turn.setCandidates(sent);
+        // The steps it offers are the only ones its step cards may run (1.159.0, C6).
+        List<ProposedStep> offered = new ArrayList<ProposedStep>();
+        for (ContextItem item : context()) {
+            offered.addAll(item.getSteps());
+        }
+        turn.setSteps(offered);
+        // The rows its sheet chips read, each by what identified it then (E1, 1.159.0): a sheet
+        // card changes the row it read, wherever a row put in or taken out above has moved it.
+        Map<String, Object> rowsRead = new LinkedHashMap<String, Object>();
+        for (ContextItem item : context()) {
+            rowsRead.putAll(item.getRowsRead());
+        }
+        turn.setRowsRead(rowsRead);
         turns.add(turn);
         // Said once: this request carries it.
         foundAgain = null;
@@ -687,15 +1055,15 @@ public final class AssistantSession {
                 }
             }
         }
-        send(Questions.suggestDefinition(subject(), Questions.parentsOf(ontology, selected),
-                hasDefinition));
+        send(Questions.suggestDefinition(prompts, subject(), Questions.parentsOf(ontology,
+                selected), hasDefinition));
     }
 
     /** "Suggest a better wording" for a label, definition or comment line, as a proposal. */
     public void suggestWording(TermLine line) {
         // The value and its language as the literal has them: the line shows " (en)" after a
         // tagged value, and an untagged one can end in "(SEM)" (1.138.0 R3).
-        send(Questions.betterWording(subject(), line.getKey(), line.getValue(),
+        send(Questions.betterWording(prompts, subject(), line.getKey(), line.getValue(),
                 line.getLanguage()));
     }
 
@@ -710,7 +1078,7 @@ public final class AssistantSession {
         if (sentence == null || sentence.trim().isEmpty()) {
             return;
         }
-        String message = Questions.sentenceToAxiom(subject(), sentence.trim());
+        String message = Questions.sentenceToAxiom(prompts, subject(), sentence.trim());
         // Not while an answer is coming: send() refuses then, and chips without the sentence
         // would only puzzle.
         if (busy) {
@@ -768,7 +1136,7 @@ public final class AssistantSession {
 
     /** ✦ "Suggest a better axiom" on a semantics line (1.139.0). */
     public void suggestBetterAxiom(TermLine line) {
-        send(Questions.betterAxiom(subject(), line.getRendered()));
+        send(Questions.betterAxiom(prompts, subject(), line.getRendered()));
     }
 
     /**
@@ -781,12 +1149,32 @@ public final class AssistantSession {
             return;
         }
         Turn turn = proposalTurns.get(now.getId());
+        if (now.getAction() == Proposal.Action.ADD_TEST) {
+            acceptTest(turn, now);
+            return;
+        }
+        if (now.getAction() == Proposal.Action.REUSE) {
+            acceptReuse(turn, now);
+            return;
+        }
+        if (now.getAction() == Proposal.Action.RUN) {
+            acceptStep(turn, now);
+            return;
+        }
+        if (now.getAction() != null && now.getAction().isSheet()) {
+            acceptSheet(turn, now);
+            return;
+        }
         OWLOntology ontology = access.ontology();
         // C1 (1.158.0): a change using a term this answer adds waits for that term's card.
         Proposal needed = needs(turn, now);
         if (needed != null) {
             if (needed.getStatus() == Proposal.Status.OFFERED) {
                 notice("Accept \"" + needed.describe() + "\" first: this change needs it.");
+            } else if (needed.getAction() == Proposal.Action.REUSE
+                    && needed.getStatus() == Proposal.Status.ACCEPTED) {
+                notice("\"" + needed.getReuse().getCandidate().getLabel() + "\" is not in the"
+                        + " imports yet: accept this once Import terms has brought it in.");
             } else {
                 update(turn, now.invalid(whyNot(needed)));
             }
@@ -897,9 +1285,95 @@ public final class AssistantSession {
         if (open.size() < 2) {
             return "Accept all is for two or more open changes; accept this one on its card.";
         }
+        // A test card writes a file, which Edit > Undo does not take back: never with the
+        // ontology's changes, but on its own card after them (1.159.0, C4).
+        List<Proposal> files = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction() == Proposal.Action.ADD_TEST) {
+                files.add(card);
+            }
+        }
+        if (!files.isEmpty()) {
+            open.removeAll(files);
+            notice((files.size() == 1 ? "The test card is" : "The " + files.size()
+                    + " test cards are") + " not accepted with the others: a test is a file,"
+                    + " which Edit > Undo does not take back. Accept it on its card.");
+            if (open.isEmpty()) {
+                return "Accept all applies changes to the ontology; accept a test on its card.";
+            }
+        }
+        // A step card runs its step as its button does, which Edit > Undo does not take back
+        // (1.159.0, C6): on its own card, never with the others.
+        List<Proposal> runs = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction() == Proposal.Action.RUN) {
+                runs.add(card);
+            }
+        }
+        if (!runs.isEmpty()) {
+            open.removeAll(runs);
+            notice((runs.size() == 1 ? "The step card is" : "The " + runs.size()
+                    + " step cards are") + " not accepted with the others: a step runs as its"
+                    + " menu item does, which Edit > Undo does not take back. Run it on its card.");
+            if (open.isEmpty()) {
+                return "Accept all applies changes to the ontology; a step is run on its card.";
+            }
+        }
+        // A reuse card opens Import terms, where the person presses Import (1.159.0, C3): on its
+        // own card, never with the others.
+        List<Proposal> imports = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction() == Proposal.Action.REUSE) {
+                imports.add(card);
+            }
+        }
+        if (!imports.isEmpty()) {
+            open.removeAll(imports);
+            notice((imports.size() == 1 ? "The reuse card is" : "The " + imports.size()
+                    + " reuse cards are") + " not accepted with the others: accepting one opens"
+                    + " Import terms, where you press Import. Accept it on its card.");
+            if (open.isEmpty()) {
+                return "Accept all applies changes to the ontology; a term to reuse is accepted"
+                        + " on its card.";
+            }
+        }
+        // A change using a term to reuse waits for its import (1.159.0, C3).
+        List<Proposal> waiting = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            Proposal needed = needs(turn, card);
+            if (needed != null && needed.getAction() == Proposal.Action.REUSE) {
+                waiting.add(card);
+            }
+        }
+        if (!waiting.isEmpty()) {
+            open.removeAll(waiting);
+            notice((waiting.size() == 1 ? "One change waits" : waiting.size() + " changes wait")
+                    + " for a term to reuse: accept " + (waiting.size() == 1 ? "it" : "them")
+                    + " once Import terms has brought the term in.");
+            if (open.isEmpty()) {
+                return "Nothing to apply yet: the changes wait for a term to reuse.";
+            }
+        }
         String conflict = conflicts(turn);
         if (conflict != null) {
             return conflict;
+        }
+        // Sheet cards are made by the sheet editor, as one change its Undo takes back (1.159.0,
+        // C5): together when they are all the open cards, else each on its own card.
+        List<Proposal> sheetCards = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction().isSheet()) {
+                sheetCards.add(card);
+            }
+        }
+        if (!sheetCards.isEmpty() && sheetCards.size() == open.size()) {
+            return acceptSheets(turn, sheetCards);
+        }
+        if (!sheetCards.isEmpty()) {
+            open.removeAll(sheetCards);
+            notice((sheetCards.size() == 1 ? "The sheet card is" : "The " + sheetCards.size()
+                    + " sheet cards are") + " not accepted with the others: a sheet is changed"
+                    + " in the Sheets tab, whose Undo is not Edit > Undo. Accept it on its card.");
         }
         if (applier == null) {
             return "This view cannot change the ontology; nothing was applied.";
@@ -984,8 +1458,13 @@ public final class AssistantSession {
         OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
         long decided = System.currentTimeMillis();
         boolean logic = false;
+        RuntimeException unshown = null;
         for (Proposal card : ready) {
-            update(turn, card.mintedAs(minted, factory).acceptedTogether(ready.size(), decided));
+            RuntimeException notShown = updateQuietly(turn,
+                    card.mintedAs(minted, factory).acceptedTogether(ready.size(), decided));
+            if (unshown == null) {
+                unshown = notShown;
+            }
             logic |= card.getAction().isLogic();
         }
         ontologyChanged(logic);
@@ -994,6 +1473,10 @@ public final class AssistantSession {
             if (!stale.isEmpty()) {
                 askAgain(stale);
             }
+        }
+        if (unshown != null) {
+            // Accepted all the same: every card says so (F8). What failed is said once.
+            notice("Accepted. The column could not show it: " + unshown);
         }
         return null;
     }
@@ -1013,8 +1496,18 @@ public final class AssistantSession {
     public String conflicts(Turn turn) {
         List<Proposal> writes = new ArrayList<Proposal>();
         Set<OWLAxiom> removing = new HashSet<OWLAxiom>();
+        Set<String> cells = new HashSet<String>();
         for (Proposal card : open(turn)) {
             Proposal.Action action = card.getAction();
+            // C5 (1.159.0): two cards setting one cell.
+            if (action == Proposal.Action.SET_CELL) {
+                SheetChange cell = SheetChange.of(card);
+                if (!cells.add(cell.getSheet() + "\n" + cell.getRow() + "\n"
+                        + cell.getHeading())) {
+                    return "Two of these change " + card.getSheetChange().where(action)
+                            + ": reject one first.";
+                }
+            }
             if ((action == Proposal.Action.SET || action == Proposal.Action.ADD)
                     && card.getProperty() != null) {
                 for (Proposal other : writes) {
@@ -1124,9 +1617,9 @@ public final class AssistantSession {
      * (C1, 1.158.0): a class its axiom names, the class it goes under, the term it is about.
      * Null when it uses none.
      */
-    private static Proposal needs(Turn turn, Proposal now) {
+    private Proposal needs(Turn turn, Proposal now) {
         Set<IRI> uses = ProposedTerms.usedBy(now);
-        if (turn == null || uses.isEmpty()) {
+        if (turn == null) {
             return null;
         }
         for (Proposal other : turn.getProposals()) {
@@ -1135,19 +1628,59 @@ public final class AssistantSession {
                 return other;
             }
         }
+        // A term to reuse that the imports do not bring yet (1.159.0, C3).
+        Set<IRI> names = termsIn(now);
+        for (Proposal other : turn.getProposals()) {
+            if (other.getId() != now.getId() && waitsFor(other, names)) {
+                return other;
+            }
+        }
         return null;
+    }
+
+    /**
+     * Whether a change naming these terms waits for this card: a reuse card whose term it names
+     * and the imports closure does not declare yet (1.159.0, C3).
+     */
+    private boolean waitsFor(Proposal card, Set<IRI> names) {
+        ReuseCandidates.Candidate found = card.getAction() == Proposal.Action.REUSE
+                ? card.getReuse().getCandidate() : null;
+        return found != null && names.contains(IRI.create(found.getIri()))
+                && !access.ontology().containsEntityInSignature(IRI.create(found.getIri()),
+                        Imports.INCLUDED);
+    }
+
+    /** The terms a card names: in the axiom it adds, as the parent it goes under, its subject. */
+    private static Set<IRI> termsIn(Proposal proposal) {
+        Set<IRI> terms = new HashSet<IRI>();
+        if (proposal.getNewAxiom() != null) {
+            for (org.semanticweb.owlapi.model.OWLEntity entity
+                    : proposal.getNewAxiom().getSignature()) {
+                terms.add(entity.getIRI());
+            }
+        }
+        if (proposal.getParentIri() != null) {
+            terms.add(proposal.getParentIri());
+        }
+        if (proposal.getSubjectIri() != null) {
+            terms.add(proposal.getSubjectIri());
+        }
+        return terms;
     }
 
     /** Why what needs this new term cannot be applied, as the card's status says (C1). */
     private static String whyNot(Proposal needed) {
-        String name = "It needs '" + ProposedTerms.spaced(needed.getSubject()) + "', which ";
+        ReuseCandidates.Candidate reused = needed.getReuse().getCandidate();
+        String name = "It needs '" + (reused != null ? reused.getLabel()
+                : ProposedTerms.spaced(needed.getSubject())) + "', which ";
         if (needed.getStatus() == Proposal.Status.REJECTED) {
             return name + "was rejected.";
         }
         if (needed.getStatus() == Proposal.Status.REVISED) {
             return name + "was sent back for revision.";
         }
-        return name + "this answer adds in a block that cannot be applied.";
+        return name + (reused != null ? "this answer reuses" : "this answer adds")
+                + " in a block that cannot be applied.";
     }
 
     /**
@@ -1155,8 +1688,10 @@ public final class AssistantSession {
      * revised - cannot be applied, and says why; and what needs those, in turn (C1, 1.158.0).
      */
     private void dropWhatNeeds(Turn turn, Proposal card) {
-        if (turn == null || card.getAction() == null || !card.getAction().isNewTerm()
-                || card.getSubjectIri() == null) {
+        boolean reuse = card.getAction() == Proposal.Action.REUSE
+                && card.getReuse().getCandidate() != null;
+        if (turn == null || card.getAction() == null
+                || !((card.getAction().isNewTerm() && card.getSubjectIri() != null) || reuse)) {
             return;
         }
         String why = whyNot(card);
@@ -1165,7 +1700,8 @@ public final class AssistantSession {
             Proposal other = turn.proposal(listed.getId());
             if (other != null && other.getId() != card.getId()
                     && other.getStatus() == Proposal.Status.OFFERED
-                    && ProposedTerms.usedBy(other).contains(card.getSubjectIri())) {
+                    && (reuse ? waitsFor(card, termsIn(other))
+                            : ProposedTerms.usedBy(other).contains(card.getSubjectIri()))) {
                 Proposal dropped = other.invalid(why);
                 update(turn, dropped);
                 dropWhatNeeds(turn, dropped);
@@ -1242,7 +1778,7 @@ public final class AssistantSession {
                     : now.getProperty().getWord());
         }
         int before = turns.size();
-        send("Revise your proposal for " + what + ": " + request.trim());
+        send(Questions.revise(prompts, what, request.trim()));
         if (turns.size() > before) {
             Turn turn = proposalTurns.get(now.getId());
             Proposal revised = now.withStatus(Proposal.Status.REVISED);
@@ -1273,12 +1809,35 @@ public final class AssistantSession {
     }
 
     private void update(Turn turn, Proposal next) {
+        RuntimeException failed = updateQuietly(turn, next);
+        if (failed != null) {
+            notice("The column could not show the change to a card: " + failed);
+        }
+    }
+
+    /**
+     * The card replaced, and every listener told: one that throws - a column or a board with a
+     * bug - keeps neither the others from hearing it nor the cards after it from being decided.
+     * Accept all's later cards stayed open, and a second Accept all could write them again (F8,
+     * N6, 1.159.0).
+     *
+     * @return the first listener's failure, or null
+     */
+    private RuntimeException updateQuietly(Turn turn, Proposal next) {
         if (turn != null) {
             turn.replaceProposal(next);
         }
+        RuntimeException first = null;
         for (SessionListener listener : listeners) {
-            listener.onProposalChanged(next);
+            try {
+                listener.onProposalChanged(next);
+            } catch (RuntimeException failed) {
+                if (first == null) {
+                    first = failed;
+                }
+            }
         }
+        return first;
     }
 
     /**
@@ -1317,8 +1876,14 @@ public final class AssistantSession {
         List<Proposal> open = new ArrayList<Proposal>();
         int changesLogic = 0;
         for (Proposal proposal : proposals) {
+            // A test, a term to reuse, a sheet's change and a step run leave the ontology as
+            // it is (1.159.0).
             if (proposal.getAction() == null
-                    || proposal.getStatus() != Proposal.Status.OFFERED) {
+                    || proposal.getStatus() != Proposal.Status.OFFERED
+                    || proposal.getAction() == Proposal.Action.ADD_TEST
+                    || proposal.getAction() == Proposal.Action.REUSE
+                    || proposal.getAction() == Proposal.Action.RUN
+                    || proposal.getAction().isSheet()) {
                 continue;
             }
             open.add(proposal);
@@ -1621,14 +2186,33 @@ public final class AssistantSession {
         turn.finish(reply);
         busy = false;
         current = null;
-        List<Proposal> proposals = new ProposalValidator(access.ontology())
-                .validateAll(ProposalBlock.parse(turn.getReply()));
+        String stop = reply == null || reply.getStopReason() == null ? ""
+                : reply.getStopReason();
+        // A model that declines offers nothing to accept, whatever it wrote before it stopped.
+        boolean declined = "refusal".equals(stop);
+        List<Proposal> proposals = declined ? new ArrayList<Proposal>()
+                : new ProposalValidator(access.ontology()).withCandidates(turn.getCandidates())
+                        .withSteps(turn.getSteps())
+                        .withSheets(sheetCheck(openSheets(), turn))
+                        .validateAll(ProposalBlock.parse(turn.getReply()));
         turn.setProposals(proposals);
         for (Proposal proposal : proposals) {
             proposalTurns.put(proposal.getId(), turn);
         }
         for (SessionListener listener : listeners) {
             listener.onTurnFinished(turn);
+        }
+        // Said, not left to a sentence that stops mid-way (1.159.0, C4's probe: Claude Opus
+        // thinks first, and its thinking counts toward the limit).
+        if ("max_tokens".equals(stop) || "length".equals(stop)) {
+            notice("The answer was cut at its length limit, " + (connection == null
+                    ? Connection.DEFAULT_MAX_OUTPUT_TOKENS : connection.getMaxOutputTokens())
+                    + " tokens. In Settings, the connection's Max answer length gives it more; a"
+                    + " model that thinks first, as Claude Opus does, spends part of it"
+                    + " thinking.");
+        } else if (declined) {
+            notice("The model declined to answer this request: it stopped with a refusal."
+                    + " Nothing it wrote is offered as a change.");
         }
         if (!proposals.isEmpty()) {
             for (SessionListener listener : listeners) {

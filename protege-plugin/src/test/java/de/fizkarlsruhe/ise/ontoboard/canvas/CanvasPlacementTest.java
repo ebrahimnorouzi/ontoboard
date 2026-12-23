@@ -112,4 +112,51 @@ class CanvasPlacementTest {
         assertEquals(CanvasPlacement.freeSlot(taken, W, H),
                 CanvasPlacement.freeSlot(taken, W, H));
     }
+
+    /**
+     * Task 15's minor 12 (1.159.0, Task 8): a box placed under one that stands in a frame goes
+     * under it in that frame. Every frame counted as taken, so a subclass proposed under a class in
+     * a pattern's frame was drawn below the whole frame, far from its parent.
+     */
+    @Test
+    void belowAnAnchorInAFrameStaysInIt() {
+        Rectangle frame = new Rectangle(0, 0, 700, 400);
+        Rectangle pizza = new Rectangle(40, 40, W, H);
+
+        Point where = CanvasPlacement.below(Collections.singletonList(pizza),
+                Collections.singletonList(frame), pizza, W, H);
+
+        // Indented and under it, as a subclass stands: 40 + 40 across, 40 + 60 + 40 down.
+        assertEquals(new Point(80, 140), where);
+    }
+
+    /** A frame the anchor does not stand in is kept clear of, as any box is. */
+    @Test
+    void belowAnAnchorKeepsClearOfAFrameItIsNotIn() {
+        Rectangle pizza = new Rectangle(40, 40, W, H);
+        Rectangle toppings = new Rectangle(60, 120, 300, 200);
+
+        Point where = CanvasPlacement.below(Collections.singletonList(pizza),
+                Collections.singletonList(toppings), pizza, W, H);
+
+        // The first step down whose box, with half a gap round it, clears the frame's foot at 320.
+        assertEquals(new Point(80, 340), where);
+    }
+
+    /**
+     * With no room under it in its frame, the new box goes wholly out of the frame: never across
+     * its edge, where it would stand in the frame for one reader and out of it for another.
+     */
+    @Test
+    void belowAnAnchorInAFullFrameGoesWhollyOutOfIt() {
+        Rectangle frame = new Rectangle(0, 0, 700, 400);
+        Rectangle pizza = new Rectangle(40, 40, W, H);
+        // Pizza's subclasses, down to 50 px above the frame's foot: no room for one more.
+        Rectangle subclasses = new Rectangle(80, 140, W, 210);
+
+        Point where = CanvasPlacement.below(Arrays.asList(pizza, subclasses),
+                Collections.singletonList(frame), pizza, W, H);
+
+        assertEquals(new Point(80, 420), where, "half a gap below the frame's foot, not across it");
+    }
 }

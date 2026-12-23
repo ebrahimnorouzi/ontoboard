@@ -181,4 +181,55 @@ class PatternLibraryActionTest {
                     throw new java.io.IOException("no handler");
                 }));
     }
+
+    /**
+     * 1.157.0's deferred minor, taken up by 1.159.0 (R7): a selected row's grey second line was
+     * hard to read on the selection's blue - #777777, whether the row was selected or not. Both
+     * second lines, a pattern's and a term's, take their colour from the list's own: as readable
+     * as the row's own text allows, never louder than it - in the tests' look and feel, and in the
+     * colours a Windows-like and a dark theme select with.
+     */
+    @Test
+    void aRowsSecondLineCanBeReadSelectedOrNot() throws Exception {
+        DesignPattern pattern = PatternLibrary.find("affordance");
+        java.awt.Color[][] themes = {
+            null,
+            {java.awt.Color.BLACK, java.awt.Color.WHITE, java.awt.Color.WHITE,
+                new java.awt.Color(0x00, 0x78, 0xD7)},
+            {new java.awt.Color(0xBB, 0xBB, 0xBB), new java.awt.Color(0x2B, 0x2B, 0x2B),
+                java.awt.Color.WHITE, new java.awt.Color(0x2F, 0x65, 0xCA)}};
+        for (java.awt.Color[] theme : themes) {
+            javax.swing.JList<DesignPattern> list = new javax.swing.JList<DesignPattern>(
+                    new DesignPattern[] {pattern});
+            if (theme != null) {
+                list.setForeground(theme[0]);
+                list.setBackground(theme[1]);
+                list.setSelectionForeground(theme[2]);
+                list.setSelectionBackground(theme[3]);
+            }
+            for (boolean selected : new boolean[] {false, true}) {
+                javax.swing.JLabel row = (javax.swing.JLabel) new PatternLibraryAction.Row()
+                        .getListCellRendererComponent(list, pattern, 0, selected, false);
+                java.util.regex.Matcher colour = java.util.regex.Pattern
+                        .compile("color='(#[0-9A-Fa-f]{6})'").matcher(row.getText());
+                assertTrue(colour.find(), row.getText());
+                String where = (theme == null ? "the tests' look and feel" : "a theme of "
+                        + list.getBackground()) + (selected ? ", selected" : "");
+                readable(java.awt.Color.decode(colour.group(1)), row, "a pattern's, " + where);
+                readable(java.awt.Color.decode(
+                        PatternLibraryAction.secondLineColour(list, selected)), row,
+                        "a term's, " + where);
+            }
+        }
+    }
+
+    private static void readable(java.awt.Color second, javax.swing.JLabel row, String which) {
+        double own = de.fizkarlsruhe.ise.ontoboard.canvas.Wcag.contrast(row.getForeground(),
+                row.getBackground());
+        double its = de.fizkarlsruhe.ise.ontoboard.canvas.Wcag.contrast(second,
+                row.getBackground());
+        assertTrue(its >= Math.min(de.fizkarlsruhe.ise.ontoboard.canvas.Wcag.READABLE, own),
+                which + ": " + second + " on " + row.getBackground() + " is " + its + ":1");
+        assertTrue(its <= own + 0.01, which + ": the second line is louder than the first");
+    }
 }

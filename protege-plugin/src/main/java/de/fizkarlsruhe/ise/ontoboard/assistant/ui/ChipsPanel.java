@@ -173,6 +173,14 @@ public final class ChipsPanel extends JPanel {
 
     private void scopes(JButton anchor) {
         JPopupMenu menu = new JPopupMenu();
+        for (JMenuItem item : scopeItems()) {
+            menu.add(item);
+        }
+        menu.show(anchor, 0, anchor.getHeight());
+    }
+
+    /** What More offers. */
+    java.util.List<JMenuItem> scopeItems() {
         final ContextItem hierarchy = ContextItem.hierarchy();
         final ContextItem whole = ContextItem.wholeOntology();
         JMenuItem tree = new JMenuItem("Class hierarchy, as labels (~" + host.sizeOf(hierarchy)
@@ -180,9 +188,19 @@ public final class ChipsPanel extends JPanel {
         tree.addActionListener(event -> actions.add(hierarchy));
         JMenuItem all = new JMenuItem("Whole ontology (~" + host.sizeOf(whole) + " tokens)");
         all.addActionListener(event -> actions.add(whole));
-        menu.add(tree);
-        menu.add(all);
-        menu.show(anchor, 0, anchor.getHeight());
+        // C4 (1.159.0): the project's questions, their states computed before they are sent.
+        JMenuItem questions = new JMenuItem("Competency questions: which the ontology cannot"
+                + " answer yet");
+        questions.setToolTipText("Each question with its test's answer, asked of the asserted"
+                + " axioms with the imports, then the question sent.");
+        questions.addActionListener(event -> host.explainQuestions());
+        // C6 (1.159.0): the project's next step, worked out by OntoBoard, then worded.
+        JMenuItem next = new JMenuItem("What next? The project's next step");
+        next.setToolTipText("OntoBoard works out the project's next step - a failing check, a"
+                + " question without a test, a term without a definition, changes not released -"
+                + " then the assistant says it and offers its button.");
+        next.addActionListener(event -> host.whatNext());
+        return java.util.Arrays.asList(tree, all, questions, next);
     }
 
     /** The chips, wrapped at the row's width, and shown two rows high at most. */

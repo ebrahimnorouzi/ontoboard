@@ -1,5 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import de.fizkarlsruhe.ise.ontoboard.robot.TermExtract;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -36,7 +38,17 @@ public final class Proposal {
         /** A new class, under its parent when one is given (C1, 1.158.0). */
         ADD_CLASS("add-class"),
         /** A new relation: an object property (C1, 1.158.0). */
-        ADD_RELATION("add-relation");
+        ADD_RELATION("add-relation"),
+        /** A test for a question, written as a file in the project (1.159.0, C4). */
+        ADD_TEST("add-test"),
+        /** A term to reuse, chosen among the candidates OntoBoard found (1.159.0, C3). */
+        REUSE("reuse"),
+        /** A sheet's cell set, in the open sheet editor (1.159.0, C5). */
+        SET_CELL("set-cell"),
+        /** A row added at the end of a sheet, in the open sheet editor (1.159.0, C5). */
+        ADD_ROW("add-row"),
+        /** A step OntoBoard offered, run as its button runs it: one at a time (1.159.0, C6). */
+        RUN("run");
 
         /** Whether the action is about logic rather than an annotation. */
         public boolean isLogic() {
@@ -46,6 +58,11 @@ public final class Proposal {
         /** Whether the action adds a term the ontology does not have yet (C1, 1.158.0). */
         public boolean isNewTerm() {
             return this == ADD_CLASS || this == ADD_RELATION;
+        }
+
+        /** Whether the action changes a sheet, not the ontology (1.159.0, C5). */
+        public boolean isSheet() {
+            return this == SET_CELL || this == ADD_ROW;
         }
 
         private final String word;
@@ -187,6 +204,14 @@ public final class Proposal {
     private final int together;
     /** The name the answer gave a new term the person renamed (N11, 1.158.0); null for none. */
     private final String renamedFrom;
+    /** A test card's question and test (1.159.0, C4); null for any other card. */
+    private final ProposedTest test;
+    /** A reuse card's term and method (1.159.0, C3); null for any other card. */
+    private final ProposedReuse reuse;
+    /** A sheet card's change (1.159.0, C5); null for any other card. */
+    private final ProposedSheetChange sheetChange;
+    /** A step card's step (1.159.0, C6); null for any other card. */
+    private final ProposedStep step;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -217,6 +242,81 @@ public final class Proposal {
         this.decided = b.decided;
         this.together = b.together;
         this.renamedFrom = b.renamedFrom;
+        this.test = b.test != null ? b.test
+                : b.question != null || b.templateText != null || b.className != null
+                        || b.second != null || b.most != null || b.sparql != null
+                        ? new ProposedTest(b.question, b.templateText, b.className, b.second,
+                                b.most, b.sparql, null, null)
+                        : null;
+        this.reuse = b.reuse != null ? b.reuse
+                : b.term != null || b.method != null
+                        ? new ProposedReuse(b.term, b.method, null, null) : null;
+        this.sheetChange = b.sheetChange != null ? b.sheetChange
+                : b.sheet != null || b.row != null || b.heading != null || b.was != null
+                        || !b.cells.isEmpty()
+                        ? new ProposedSheetChange(b.sheet, b.row, b.heading, b.was, b.cells)
+                        : null;
+        this.step = b.step != null ? b.step
+                : b.stepId != null ? new ProposedStep(b.stepId, null, null, null, null) : null;
+    }
+
+    /** A test card's question and test (1.159.0, C4); empty for any other card. */
+    public ProposedTest getTest() {
+        return test != null ? test : ProposedTest.NONE;
+    }
+
+    /** A test card checked: the file it writes and its text (1.159.0, C4). */
+    Proposal withTest(String file, String text) {
+        Builder b = toBuilder();
+        b.test = getTest().checked(file, text);
+        return b.build();
+    }
+
+    /** A sheet card's sheet, row, heading and cells (1.159.0, C5); empty for any other card. */
+    public ProposedSheetChange getSheetChange() {
+        return sheetChange != null ? sheetChange : ProposedSheetChange.NONE;
+    }
+
+    /** A sheet card checked: offered, with what the card says beside it (1.159.0, C5). */
+    Proposal sheetChecked(List<String> sayAlso) {
+        Builder b = toBuilder();
+        b.notes = sayAlso;
+        b.status = Status.OFFERED;
+        b.problem = null;
+        return b.build();
+    }
+
+    /** A step card's step (1.159.0, C6); empty for any other card. */
+    public ProposedStep getStep() {
+        return step != null ? step : ProposedStep.NONE;
+    }
+
+    /** A step card checked: the step OntoBoard offered under its id (1.159.0, C6). */
+    Proposal stepChecked(ProposedStep offered) {
+        Builder b = toBuilder();
+        b.step = getStep().checked(offered);
+        b.status = Status.OFFERED;
+        b.problem = null;
+        return b.build();
+    }
+
+    /** A reuse card's term and method (1.159.0, C3); empty for any other card. */
+    public ProposedReuse getReuse() {
+        return reuse != null ? reuse : ProposedReuse.NONE;
+    }
+
+    /**
+     * A reuse card checked: the candidate its term names, the method, and what the card says
+     * beside them (1.159.0, C3).
+     */
+    Proposal withReuse(ReuseCandidates.Candidate candidate, TermExtract.Method method,
+            List<String> sayAlso) {
+        Builder b = toBuilder();
+        b.reuse = getReuse().checked(candidate, method);
+        b.notes = sayAlso;
+        b.status = Status.OFFERED;
+        b.problem = null;
+        return b.build();
     }
 
     public int getId() {
@@ -486,6 +586,18 @@ public final class Proposal {
         if (action == Action.ADD_RELATION) {
             return "Add a relation";
         }
+        if (action == Action.ADD_TEST) {
+            return "Write a test";
+        }
+        if (action == Action.REUSE) {
+            return "Reuse a term";
+        }
+        if (action != null && action.isSheet()) {
+            return "Change a sheet";
+        }
+        if (action == Action.RUN) {
+            return "Run a step";
+        }
         String what = property == null ? propertyText : property.getWord();
         // "Add an example": it said "Add a example" (C7, 1.158.0).
         String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
@@ -554,6 +666,32 @@ public final class Proposal {
         if (action != null && action.isLogic()) {
             return title();
         }
+        // C4 (1.159.0): "Write a test for "Every pizza has some topping"".
+        if (action == Action.ADD_TEST) {
+            String question = getTest().getQuestion();
+            return "Write a test" + (question == null || question.isEmpty() ? ""
+                    : " for \"" + question + "\"");
+        }
+        // C3 (1.159.0): "Reuse "pizza topping", from https://example.org/kitchen.owl".
+        if (action == Action.REUSE) {
+            ReuseCandidates.Candidate found = getReuse().getCandidate();
+            String term = getReuse().getTerm();
+            return found != null ? "Reuse \"" + found.getLabel() + "\", from " + found.getSource()
+                    : "Reuse " + (term == null || term.isEmpty() ? "a term" : term);
+        }
+        // C6 (1.159.0): "Run "Make the build pass"" - the step as OntoBoard offered it.
+        if (action == Action.RUN) {
+            ProposedStep offered = getStep();
+            return offered.isOffered() ? "Run \"" + offered.getTitle() + "\""
+                    : "Run " + (offered.getId() == null || offered.getId().isEmpty() ? "a step"
+                            : offered.getId());
+        }
+        // C5 (1.159.0): "Change row 4 of pizzas, Toppings", "Add a row to pizzas".
+        if (action != null && action.isSheet()) {
+            ProposedSheetChange change = getSheetChange();
+            return action == Action.ADD_ROW ? "Add a row to " + (change.getSheet() == null
+                    ? "a sheet" : change.getSheet()) : "Change " + change.where(action);
+        }
         // C1 (1.158.0): "Add the class thin base, under pizza base" - the parent as written.
         if (action != null && action.isNewTerm()) {
             String name = subject == null ? "" : " " + subject;
@@ -594,6 +732,10 @@ public final class Proposal {
         b.decided = decided;
         b.together = together;
         b.renamedFrom = renamedFrom;
+        b.test = test;
+        b.reuse = reuse;
+        b.sheetChange = sheetChange;
+        b.step = step;
         return b;
     }
 
@@ -623,6 +765,24 @@ public final class Proposal {
         long decided;
         int together;
         String renamedFrom;
+        ProposedTest test;
+        String question;
+        String templateText;
+        String className;
+        String second;
+        String most;
+        String sparql;
+        ProposedReuse reuse;
+        String term;
+        String method;
+        ProposedSheetChange sheetChange;
+        String sheet;
+        String row;
+        String heading;
+        String was;
+        final Map<String, String> cells = new java.util.LinkedHashMap<String, String>();
+        ProposedStep step;
+        String stepId;
 
         Builder(int id) {
             this.id = id;

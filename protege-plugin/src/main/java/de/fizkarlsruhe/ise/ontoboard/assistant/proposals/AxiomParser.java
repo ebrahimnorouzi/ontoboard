@@ -606,7 +606,7 @@ public final class AxiomParser {
     private List<String> spacedNames() {
         if (spaced == null) {
             List<String> all = new java.util.ArrayList<String>(names().spacedNames());
-            for (String name : proposed.names().values()) {
+            for (String name : proposed.allNames().values()) {
                 String key = ProposedTerms.normal(name);
                 if (key.indexOf(' ') >= 0 && !all.contains(key)) {
                     all.add(key);

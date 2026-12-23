@@ -403,4 +403,130 @@ class ProposalValidatorTest {
         assertEquals(Proposal.Status.OFFERED, proposal.getStatus(), proposal.getProblem());
         assertEquals(disjoint, proposal.getMatchedAxiom());
     }
+
+    /**
+     * A test card is checked before it is offered (1.159.0, C4): its template's terms in the
+     * ontology, the test written from them with the question as its first line, its file named;
+     * SPARQL accepted only as a SELECT that parses.
+     */
+    @Test
+    void aTestCardIsChecked() {
+        List<Proposal> checked = answer(
+                "action: add-test\nquestion: Every kind of vegetarian pizza has some topping\n"
+                        + "template: Every kind of <class> has some <property>\n"
+                        + "class: vegetarian pizza\nproperty: hasTopping",
+                "action: add-test\nquestion: Every kind of calzone has some topping\n"
+                        + "template: Every kind of <class> has some <property>\n"
+                        + "class: calzone\nproperty: hasTopping",
+                "action: add-test\nquestion: Nothing is a city\nsparql: SELEC ?term WHERE { }",
+                "action: add-test\nquestion: Nothing is a city\n"
+                        + "sparql: INSERT DATA { <http://x/a> <http://x/b> <http://x/c> }",
+                "action: add-test\nquestion: Nothing is both\n"
+                        + "template: Nothing is both a <class> and a <second class>\n"
+                        + "class: vegetarian pizza",
+                "action: add-test\nquestion: Nothing is a city\n"
+                        + "sparql: SELECT ?term WHERE { ?term a <" + MiniPizza.iri("City") + "> }");
+        Proposal good = checked.get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED, good.getStatus(), good.getProblem()),
+                () -> assertEquals("src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq",
+                        good.getTest().getFile()),
+                () -> assertTrue(good.getTest().getText() != null && good.getTest().getText()
+                        .startsWith("# Every kind of vegetarian pizza has some topping\n"),
+                        String.valueOf(good.getTest().getText())),
+                () -> assertTrue(good.getTest().getText() != null && good.getTest().getText()
+                        .contains("<" + MiniPizza.iri("hasTopping") + ">"), "its property"),
+                () -> assertEquals(Proposal.Status.INVALID, checked.get(1).getStatus()),
+                () -> assertTrue(String.valueOf(checked.get(1).getProblem()).contains("calzone"),
+                        "the missing term named: " + checked.get(1).getProblem()),
+                () -> assertEquals(Proposal.Status.INVALID, checked.get(2).getStatus(),
+                        "SPARQL that does not parse"),
+                () -> assertTrue(String.valueOf(checked.get(3).getProblem()).contains("SELECT"),
+                        "an update refused: " + checked.get(3).getProblem()),
+                () -> assertTrue(String.valueOf(checked.get(4).getProblem()).contains("second"),
+                        "a template's term missing: " + checked.get(4).getProblem()),
+                () -> assertEquals(Proposal.Status.OFFERED, checked.get(5).getStatus(),
+                        String.valueOf(checked.get(5).getProblem())),
+                () -> assertTrue(String.valueOf(checked.get(5).getTest().getText())
+                        .startsWith("# Nothing is a city\n"), "the question first, by hand too"));
+    }
+
+    /**
+     * A test card's terms are of the kind its template asks (1.159.0, C4): a property named as
+     * the class would write a test that nothing can break, and it would pass for ever.
+     */
+    @Test
+    void aTestCardsTermsAreOfTheKindItsTemplateAsks() {
+        List<Proposal> checked = answer(
+                "action: add-test\nquestion: Every kind of topping has some topping\n"
+                        + "template: Every kind of <class> has some <property>\n"
+                        + "class: hasTopping\nproperty: hasTopping",
+                "action: add-test\nquestion: Every kind of pizza has some pizza\n"
+                        + "template: Every kind of <class> has some <property>\n"
+                        + "class: vegetarian pizza\nproperty: vegetarian pizza");
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.INVALID, checked.get(0).getStatus(),
+                        "a property as the class"),
+                () -> assertTrue(String.valueOf(checked.get(0).getProblem()).contains("no class"),
+                        String.valueOf(checked.get(0).getProblem())),
+                () -> assertEquals(Proposal.Status.INVALID, checked.get(1).getStatus(),
+                        "a class as the property"),
+                () -> assertTrue(String.valueOf(checked.get(1).getProblem()).contains("no property"),
+                        String.valueOf(checked.get(1).getProblem())));
+    }
+
+    /**
+     * C3 (1.159.0): a reuse card names one of the candidates OntoBoard found, by its IRI, and a
+     * method Import terms knows; any other term is refused, and a term the project imports
+     * already is used as it is. Checked once, the card keeps its candidate.
+     */
+    @Test
+    void aReuseCardChoosesAmongTheCandidates() {
+        java.util.List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate>
+                found = Arrays.asList(
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .Candidate("pizza topping",
+                                "http://example.org/kitchen#pizza_topping", "Class",
+                                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Where.LOADED),
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .Candidate("cheese topping",
+                                "http://example.org/foods#cheese_topping", "Class", null,
+                                "imports/foods_import.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Where.IMPORTED));
+        ProposalValidator validator = new ProposalValidator(pizza).withCandidates(found);
+        Proposal loaded = validator.validate(one(
+                "action: reuse\nterm: http://example.org/kitchen#pizza_topping\nreason: Fits."));
+        Proposal byMethod = validator.validate(one("action: reuse\n"
+                + "term: <http://example.org/kitchen#pizza_topping>\nmethod: mireot"));
+        Proposal imported = validator.validate(one(
+                "action: reuse\nterm: http://example.org/foods#cheese_topping"));
+        Proposal named = validator.validate(one(
+                "action: reuse\nterm: http://purl.obolibrary.org/obo/FOODON_00001234"));
+        Proposal method = validator.validate(one("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: everything"));
+        Proposal none = new ProposalValidator(pizza).validate(one(
+                "action: reuse\nterm: http://example.org/kitchen#pizza_topping"));
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED, loaded.getStatus(),
+                        String.valueOf(loaded.getProblem())),
+                () -> assertEquals("pizza topping", loaded.getReuse().getCandidate() == null
+                        ? null : loaded.getReuse().getCandidate().getLabel()),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT,
+                        loaded.getReuse().getMethod()),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.MIREOT,
+                        byMethod.getReuse().getMethod()),
+                () -> assertEquals(Proposal.Status.OFFERED, imported.getStatus(),
+                        String.valueOf(imported.getProblem())),
+                () -> assertTrue(String.join(" ", imported.getNotes()).contains("as it is"),
+                        "imported already: " + imported.getNotes()),
+                () -> invalid(named, "not among the terms OntoBoard found"),
+                () -> invalid(method, "BOT, TOP, STAR, MIREOT or SUBSET"),
+                () -> invalid(none, "not among the terms OntoBoard found"),
+                () -> assertEquals(Proposal.Status.OFFERED,
+                        ProposalValidator.validate(pizza, loaded).getStatus(),
+                        "checked again, without the candidates"));
+    }
 }

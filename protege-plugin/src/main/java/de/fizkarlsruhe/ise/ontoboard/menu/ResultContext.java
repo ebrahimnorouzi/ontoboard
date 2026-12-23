@@ -278,7 +278,7 @@ public final class ResultContext {
      * Every key OntoBoard knows now or knew before in this session, as the column redacts what it
      * writes; outside Protégé, where there are no preferences, the keys this session has seen.
      */
-    static Collection<String> knownKeys() {
+    public static Collection<String> knownKeys() {
         try {
             AssistantPreferences preferences = AssistantPreferences.load();
             return KeyRedactor.everKnown(preferences.connections(), System.getenv(),

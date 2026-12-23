@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
@@ -40,7 +41,7 @@ class AssistantMenuActionsTest {
     }
 
     @Test
-    void theThreeItemsAreInPluginXml() throws Exception {
+    void theFourItemsAreInPluginXml() throws Exception {
         Map<String, Element> byId = extensions();
         Element menu = byId.get("menu.OntoBoard.assistant");
         assertNotNull(menu, "no OntoBoard > Assistant");
@@ -54,7 +55,9 @@ class AssistantMenuActionsTest {
             {"menu.OntoBoard.assistant.setup", "Set up a model...",
                 AssistantMenuActions.SetUpModel.class.getName()},
             {"menu.OntoBoard.assistant.ask", "Ask about the selected term...",
-                AssistantMenuActions.AskAboutSelected.class.getName()}};
+                AssistantMenuActions.AskAboutSelected.class.getName()},
+            {"menu.OntoBoard.assistant.next", "What next?",
+                AssistantMenuActions.WhatNext.class.getName()}};
         for (String[] item : items) {
             Element entry = byId.get(item[0]);
             assertNotNull(entry, item[0]);
@@ -67,12 +70,70 @@ class AssistantMenuActionsTest {
         }
     }
 
-    /** The self-test names the three among the items it does not run, and why. */
+    /** The self-test names the four among the items it does not run, and why. */
     @Test
-    void theSelfTestListsTheThreeItems() {
+    void theSelfTestListsTheFourItems() {
         String said = String.join("\n", SelfTestAction.skippedWithReasons());
 
         assertTrue(said.contains("Assistant > Show the assistant, Set up a model..., Ask about "
-                + "the selected term..."), said);
+                + "the selected term..., What next?"), said);
+    }
+
+    /**
+     * C5 (1.159.0): asked from a tab that holds an assistant column - the Sheets tab - the item
+     * shows that column, where the person is working; from any other tab, the OntoBoard tab's,
+     * as before. A Sheets column the person closed stays closed: the OntoBoard tab's is shown.
+     */
+    @Test
+    void askingFromATabWithAColumnShowsThatColumn() {
+        Object window = new Object();
+        String sheets = "the Sheets tab";
+        String board = "the OntoBoard tab";
+        String entities = "the Entities tab";
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Column inBoard =
+                columnIn(board);
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Column inSheets =
+                columnIn(sheets);
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(window, inBoard);
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(window, inSheets);
+        try {
+            assertSame(sheets, AssistantMenuActions.tabToShow(window, sheets, board));
+            assertSame(board, AssistantMenuActions.tabToShow(window, entities, board));
+            assertSame(board, AssistantMenuActions.tabToShow(window, board, board));
+            assertSame(board, AssistantMenuActions.tabToShow(window, null, board));
+
+            de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.unregister(window,
+                    inSheets);
+            assertSame(board, AssistantMenuActions.tabToShow(window, sheets, board),
+                    "the Sheets column closed: the OntoBoard tab's");
+        } finally {
+            de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.unregister(window);
+        }
+    }
+
+    /** A column that is inside one tab only. */
+    private static de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Column columnIn(
+            final Object tab) {
+        return new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Column() {
+            @Override
+            public void showSettings() {
+            }
+
+            @Override
+            public boolean askAboutSelected() {
+                return true;
+            }
+
+            @Override
+            public void explain(java.util.List<
+                    de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem> items,
+                    String question) {
+            }
+
+            @Override
+            public boolean isIn(Object container) {
+                return container == tab;
+            }
+        };
     }
 }

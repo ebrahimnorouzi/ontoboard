@@ -298,10 +298,7 @@ public class OpenFromGitHubAction extends OntoBoardAction {
             if (pulled.isSuccess()) {
                 result.note("Updated: " + GitClone.lastLineOf(pulled.getOutput()));
             } else {
-                result.warn("Could not fast-forward, so nothing was changed: "
-                        + GitClone.lastLineOf(pulled.getOutput())
-                        + ". You have local commits or uncommitted changes; the checkout was "
-                        + "opened as it stands.");
+                result.warn(GitClone.describePullFailure(checkout, pulled));
             }
         } catch (IOException cannotRun) {
             result.warn("Could not run git pull: " + cannotRun.getMessage());

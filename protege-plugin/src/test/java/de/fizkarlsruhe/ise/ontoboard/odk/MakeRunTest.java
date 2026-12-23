@@ -135,6 +135,21 @@ class MakeRunTest {
     }
 
     /**
+     * N8 (1.159.0): a shell that refuses --version, as dash does, is still a shell: Build's advice
+     * does not send anybody to install one they have. Asked as Windows, where the shell is part
+     * of the advice.
+     */
+    @Test
+    void aShellThatHasNoVersionOptionIsThere(@TempDir File directory) throws Exception {
+        File ontology = projectWithMakefile(directory);
+
+        String advice = MakeRun.whyNotRunnable(ontology, ToolchainTest.DASH, true);
+
+        assertTrue(advice.contains("You already have an sh on the PATH"), advice);
+        assertFalse(advice.contains("Git for Windows"), advice);
+    }
+
+    /**
      * The composed command, which is what actually runs.
      *
      * <p>Composed rather than delegated to the project's own run.sh, because that script passes

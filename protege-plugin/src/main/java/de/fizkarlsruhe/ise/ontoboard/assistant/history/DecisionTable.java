@@ -45,7 +45,7 @@ public final class DecisionTable {
     public static final List<String> COLUMNS = Collections.unmodifiableList(Arrays.asList(
             "turn", "asked", "model", "question", "context", "kind", "term", "iri", "was", "now",
             "why", "reasoner", "problem", "decision", "decided", "together", "edited", "adds",
-            "removes"));
+            "removes", "prompt"));
 
     private DecisionTable() {
     }
@@ -71,8 +71,19 @@ public final class DecisionTable {
                 row.put("question", turn.getMessage().trim());
                 row.put("context", context(turn));
                 row.put("kind", proposal.kind());
-                row.put("term", nonNull(proposal.getSubject()));
-                row.put("iri", proposal.getSubjectIri() == null ? ""
+                // A test card is about its question (1.159.0, C4), a reuse card its term (C3), a
+                // sheet card where in the sheet (C5).
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate reused =
+                        proposal.getReuse().getCandidate();
+                row.put("term", proposal.getAction() == Proposal.Action.RUN
+                        ? nonNull(proposal.getStep().getTitle())
+                        : proposal.getAction() == Proposal.Action.ADD_TEST
+                        ? nonNull(proposal.getTest().getQuestion())
+                        : proposal.getAction() != null && proposal.getAction().isSheet()
+                        ? proposal.getSheetChange().where(proposal.getAction())
+                        : reused != null ? reused.getLabel() : nonNull(proposal.getSubject()));
+                row.put("iri", reused != null ? reused.getIri()
+                        : proposal.getSubjectIri() == null ? ""
                         : proposal.getSubjectIri().toString());
                 row.put("was", was(proposal));
                 row.put("now", now(proposal));
@@ -80,7 +91,7 @@ public final class DecisionTable {
                 ProposalCheck.Check check = checks.apply(proposal);
                 row.put("reasoner", check == null ? "" : check.describe());
                 row.put("problem", nonNull(proposal.getProblem()));
-                row.put("decision", decision(proposal.getStatus()));
+                row.put("decision", decision(proposal));
                 row.put("decided", proposal.getDecided() > 0 ? when(proposal.getDecided()) : "");
                 row.put("together", proposal.getTogether() > 0
                         ? Integer.toString(proposal.getTogether()) : "");
@@ -89,6 +100,9 @@ public final class DecisionTable {
                 boolean applies = proposal.getStatus() != Proposal.Status.INVALID;
                 row.put("adds", applies ? rendered(ProposalChanges.added(proposal, factory)) : "");
                 row.put("removes", applies ? rendered(ProposalChanges.removed(proposal)) : "");
+                // The task prompt that asked, and its hash (1.159.0, Phase 2); empty for a
+                // question the person typed.
+                row.put("prompt", turn.getTask() == null ? "" : turn.getTask().record());
                 rows.add(row);
             }
         }
@@ -272,6 +286,9 @@ public final class DecisionTable {
         if (action == Proposal.Action.SET) {
             return String.join("\n", proposal.getReplaced());
         }
+        if (action == Proposal.Action.SET_CELL) {
+            return proposal.getSheetChange().getWas();
+        }
         return "";
     }
 
@@ -287,7 +304,44 @@ public final class DecisionTable {
         if (action == Proposal.Action.SET || action == Proposal.Action.ADD) {
             return proposal.getValueText();
         }
+        if (action == Proposal.Action.ADD_TEST) {
+            return nonNull(proposal.getTest().getFile());
+        }
+        if (action == Proposal.Action.SET_CELL) {
+            return proposal.getValueText();
+        }
+        if (action == Proposal.Action.ADD_ROW) {
+            return proposal.getSheetChange().cellsText();
+        }
+        if (action == Proposal.Action.REUSE && proposal.getReuse().getCandidate() != null
+                && proposal.getReuse().getCandidate().getWhere()
+                        == de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where
+                                .LIBRARY) {
+            return "the pattern library: " + proposal.getReuse().getCandidate().getSource();
+        }
+        if (action == Proposal.Action.REUSE && proposal.getReuse().getCandidate() != null) {
+            return proposal.getReuse().isImportedAlready() ? "used as it is, imported from "
+                    + proposal.getReuse().getCandidate().getSource()
+                    : proposal.getReuse().getCandidate().getSource() + ", "
+                            + proposal.getReuse().getMethod().getLabel();
+        }
+        if (action == Proposal.Action.RUN) {
+            return nonNull(proposal.getStep().getActionLabel());
+        }
         return "";
+    }
+
+    /**
+     * An accepted step card's decision (1.159.0, C6): a step run is not a change to the ontology,
+     * so it is never checked as one still in effect.
+     */
+    public static final String RAN = "ran";
+
+    /** As {@link #decision(Proposal.Status)} words it; an accepted step card "ran" (C6). */
+    static String decision(Proposal proposal) {
+        return proposal.getAction() == Proposal.Action.RUN
+                && proposal.getStatus() == Proposal.Status.ACCEPTED ? RAN
+                : decision(proposal.getStatus());
     }
 
     /** As the Markdown words it, without the reason a proposal cannot be applied. */

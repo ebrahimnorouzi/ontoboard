@@ -183,10 +183,19 @@ public final class SparqlQuery {
         return run(ontology, sparql, false);
     }
 
-    private static Answer run(OWLOntology ontology, String sparql, boolean withImports) {
+    private static Answer run(final OWLOntology ontology, String sparql,
+            final boolean withImports) {
         if (ontology == null) {
             throw new IllegalArgumentException("no ontology to query");
         }
+        return runOn(() -> datasetOf(ontology, withImports), sparql);
+    }
+
+    /**
+     * The same, asked of a dataset made only once the query is read (E1, 1.159.0): a caller
+     * asking several queries of one ontology makes the dataset once.
+     */
+    public static Answer runOn(java.util.function.Supplier<Dataset> data, String sparql) {
         if (sparql == null || sparql.trim().isEmpty()) {
             throw new RobotException("There is no query to run.");
         }
@@ -200,7 +209,7 @@ public final class SparqlQuery {
             throw new RobotException(describe(cannotParse), cannotParse);
         }
 
-        Dataset dataset = datasetOf(ontology, withImports);
+        Dataset dataset = data.get();
         QueryExecution execution = QueryExecutionFactory.create(query, dataset);
         try {
             if (query.isAskType()) {

@@ -94,6 +94,16 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | See an answer before it is written | Yes | **Show on the board** draws its classes and lines dashed, to accept, reject or rename there |
 | Ask about a failed build or check | Partly | **Ask the assistant** on results, the release's refusals and failed project scripts; not on the Sheets tab's findings, *Find terms* or competency questions |
 | A record of what was decided | Yes | A table beside each saved conversation, and a summary of them all in the column's *History* |
+| A model on your own machine | Yes | Ollama or LM Studio; **Local models only** keeps the ontology away from cloud models |
+| See exactly what is sent | Yes | **What is sent**, beside **Send**: the destination, the context and your message |
+| Your API key kept off the disk | Partly | In memory for the session, or in an environment variable; **Remember the key** stores it as plain text in Protégé's preferences |
+
+## 10. Installing
+
+| Asked for | Status | Where, or what is missing |
+|---|---|---|
+| Install and update from Protégé's plugin installer | Yes | Paste the address in [Getting started](getting-started.md#install) into **Plugin registry**; **File → Check for plugins…** offers each release |
+| Listed in Protégé's default plugin list | No | Not submitted yet ([how](protege-registry.md)) |
 
 ## Not supported
 

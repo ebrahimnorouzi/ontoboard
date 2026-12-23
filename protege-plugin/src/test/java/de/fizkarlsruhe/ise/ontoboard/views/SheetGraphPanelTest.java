@@ -107,6 +107,19 @@ class SheetGraphPanelTest {
         return sheets;
     }
 
+    /**
+     * The sheets' graph is painted by the board's own canvas (1.159.0, the look phase): its boxes
+     * have the board's styles, and on a plain canvas a box on Cards had no shadow at all.
+     */
+    @Test
+    void theSheetsGraphIsPaintedByTheBoardsCanvas() throws Exception {
+        SheetGraphPanel panel = onTheEventThread(
+                () -> new SheetGraphPanel(() -> null, row -> { }, () -> "pizzas"));
+        assertTrue(panel.board().getCanvas()
+                instanceof de.fizkarlsruhe.ise.ontoboard.canvas.BoardCanvas,
+                "painted by " + panel.board().getCanvas().getClass().getName());
+    }
+
     static SheetGraph built(Map<String, List<List<String>>> sheets) throws Exception {
         OWLOntology context = pizzeria();
         return SheetGraph.build(sheets, context, TemplateSheet.prefixesOf(context));
@@ -229,6 +242,11 @@ class SheetGraphPanelTest {
         });
     }
 
+    /**
+     * A build that finishes after a newer one was asked for is dropped. Looked at once the drop
+     * has happened, not 300 ms after the older build returned: its result could reach the event
+     * thread later than that, and the drop then went untested (1.159.0, Task 2's sweep).
+     */
     @Test
     void aNewerRequestDropsAnOlderResult() throws Exception {
         Map<String, List<List<String>>> older = sheets();
@@ -237,7 +255,7 @@ class SheetGraphPanelTest {
         SheetGraph olderGraph = built(older);
         SheetGraph newerGraph = built(sheets());
         CountDownLatch release = new CountDownLatch(1);
-        CountDownLatch olderReturned = new CountDownLatch(1);
+        CountDownLatch dropped = new CountDownLatch(1);
         AtomicInteger asked = new AtomicInteger();
         SheetGraphPanel panel = shown(() -> {
             if (asked.incrementAndGet() == 1) {
@@ -246,20 +264,19 @@ class SheetGraphPanelTest {
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
                 }
-                olderReturned.countDown();
                 return olderGraph;
             }
             return newerGraph;
         }, new ArrayList<SheetGraph.SheetRow>());
 
         onTheEventThread(() -> {
+            panel.whenDropped(dropped::countDown);
             panel.redraw();
             return null;
         });
         drawn(panel);
         release.countDown();
-        assertTrue(olderReturned.await(60, TimeUnit.SECONDS));
-        Thread.sleep(300);
+        assertTrue(dropped.await(60, TimeUnit.SECONDS), "the older result was not dropped");
 
         onTheEventThread(() -> {
             assertNull(panel.graph().getCellForId(EX + "stale"),
@@ -293,6 +310,70 @@ class SheetGraphPanelTest {
         });
     }
 
+    /** 300 pizzas and 300 toppings: more than 500 boxes together, fewer than 500 each. */
+    private static Map<String, List<List<String>>> twoLargeSheets() {
+        Map<String, List<List<String>>> large = sheets();
+        for (String sheet : new String[] {"pizzas", "toppings"}) {
+            for (int i = 0; i < 300; i++) {
+                large.get(sheet).add(new ArrayList<String>(java.util.Arrays.asList(
+                        "ex:" + sheet + i, sheet + " " + i,
+                        sheet.equals("pizzas") ? "ex:Pizza" : "ex:Topping")));
+            }
+        }
+        return large;
+    }
+
+    /**
+     * S8 (1.159.0; 1.157.0's minor): drawn in place of all the sheets, the sheet the editor showed
+     * stayed drawn when another tab was shown, and "Choose another sheet above" meant this pane's
+     * list. The sheet shown now is drawn, and the pane says how to draw another.
+     */
+    @Test
+    void aboveFiveHundredBoxesTheDrawingFollowsTheSheetShown() throws Exception {
+        SheetGraph graph = built(twoLargeSheets());
+        final java.util.concurrent.atomic.AtomicReference<String> here =
+                new java.util.concurrent.atomic.AtomicReference<String>("pizzas");
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>(),
+                here::get);
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            assertNotNull(panel.graph().getCellForId(EX + "pizzas1"), panel.said());
+            here.set("toppings");
+            panel.sheetShown();
+            assertNotNull(panel.graph().getCellForId(EX + "toppings1"),
+                    "the sheet shown now: " + panel.said());
+            assertNull(panel.graph().getCellForId(EX + "pizzas1"), "not the one before");
+            String said = panel.said();
+            assertTrue(said.contains("toppings") && said.contains("tab")
+                    && said.contains("this pane's list"), said);
+            return null;
+        });
+    }
+
+    /** S8: a sheet chosen in the pane's own list is the person's choice: another tab leaves it. */
+    @Test
+    void aSheetChosenInThePanesListStaysWhenAnotherIsShown() throws Exception {
+        SheetGraph graph = built(twoLargeSheets());
+        final java.util.concurrent.atomic.AtomicReference<String> here =
+                new java.util.concurrent.atomic.AtomicReference<String>("toppings");
+        SheetGraphPanel panel = shown(() -> graph, new ArrayList<SheetGraph.SheetRow>(),
+                here::get);
+        drawn(panel);
+
+        onTheEventThread(() -> {
+            sheetChooser(panel).setSelectedItem("pizzas");
+            here.set("pizzas");
+            panel.sheetShown();
+            here.set("toppings");
+            panel.sheetShown();
+            assertEquals("pizzas", sheetChooser(panel).getSelectedItem());
+            assertNotNull(panel.graph().getCellForId(EX + "pizzas1"));
+            assertNull(panel.graph().getCellForId(EX + "toppings1"), panel.said());
+            return null;
+        });
+    }
+
     /**
      * 1.157.0's review, finding 2: a sheet chosen above was drawn whole, however large - projected,
      * laid out and routed on the event thread each time the pane drew - and a sheet of thousands
@@ -315,7 +396,7 @@ class SheetGraphPanelTest {
             String said = panel.said();
             assertTrue(said.contains("pizzas") && said.contains(Counted.of(boxes, "box", "boxes"))
                     && said.contains("500") && said.contains("not drawn"), said);
-            assertTrue(said.contains("Choose another sheet above"), said);
+            assertTrue(said.contains("Choose another sheet in this pane's list"), said);
             assertFalse(said.contains("Show the ontology"), "it is off: " + said);
             return null;
         });

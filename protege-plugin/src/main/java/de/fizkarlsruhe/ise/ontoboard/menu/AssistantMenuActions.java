@@ -27,9 +27,21 @@ public final class AssistantMenuActions {
     /**
      * Brings the OntoBoard tab forward with its Assistant column: brought to the front where the
      * tab has it, and where it was closed, placed again as Window &gt; Views places a view - the
-     * person shows where. The column, or null until it is placed.
+     * person shows where. The column, or null until it is placed: the one in that tab, where
+     * another tab has a column too (F7, N6, 1.159.0).
      */
     static AssistantSessions.Column showTheColumn(TabbedWorkspace workspace, Object editorKit) {
+        WorkspaceTab selected = workspace.getSelectedTab();
+        if (selected != null && tabToShow(editorKit, selected, null) == selected) {
+            // Asked from a tab with a column of its own - the Sheets tab (C5, 1.159.0): that
+            // column, where the person is working; the OntoBoard tab is not brought forward.
+            String viewId = viewId(workspace);
+            if (viewId != null && selected instanceof WorkspaceViewsTab
+                    && ((WorkspaceViewsTab) selected).getViewsPane().containsView(viewId)) {
+                ((WorkspaceViewsTab) selected).bringViewToFront(viewId);
+            }
+            return AssistantSessions.columnIn(editorKit, selected);
+        }
         WorkspaceTab board = boardTab(workspace);
         if (board == null) {
             return null;
@@ -47,7 +59,17 @@ public final class AssistantMenuActions {
             // has none - asked twice, it would place a second column.
             workspace.getViewManager().showView(viewId);
         }
-        return AssistantSessions.columnOf(editorKit);
+        return AssistantSessions.columnIn(editorKit, board);
+    }
+
+    /**
+     * Which tab's column a menu item shows (C5, 1.159.0): the selected tab's, where it holds one
+     * - the Sheets tab - and the OntoBoard tab's from any other. A column the person closed in
+     * the Sheets tab stays closed: the OntoBoard tab's is shown.
+     */
+    static <T> T tabToShow(Object editorKit, T selected, T board) {
+        return selected != null && AssistantSessions.columnInside(editorKit, selected) != null
+                ? selected : board;
     }
 
     /** The OntoBoard tab, opened where it is not. */
@@ -73,6 +95,30 @@ public final class AssistantMenuActions {
             }
         }
         return null;
+    }
+
+    /**
+     * OntoBoard &gt; Assistant &gt; What next? (1.159.0, C6): the project's next step, worked out
+     * by OntoBoard and worded in the column; with no model set up, the step and its button there.
+     */
+    public static final class WhatNext extends ProtegeOWLAction {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void initialise() {
+        }
+
+        @Override
+        public void dispose() {
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent event) {
+            AssistantSessions.Column column = showTheColumn(getOWLWorkspace(), getOWLEditorKit());
+            if (column != null) {
+                column.whatNext();
+            }
+        }
     }
 
     /** OntoBoard &gt; Assistant &gt; Show the assistant. */

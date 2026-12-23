@@ -3,6 +3,8 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.chat;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -120,6 +122,58 @@ public final class Turn {
     public synchronized void fail(String why) {
         finished = true;
         error = why == null || why.trim().isEmpty() ? "Failed." : why;
+    }
+
+    /** The task whose prompt asked this turn's question (1.159.0, Phase 2), or null. */
+    private volatile de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse task;
+
+    public void setTask(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse task) {
+        this.task = task;
+    }
+
+    public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse getTask() {
+        return task;
+    }
+
+    /** The terms to reuse this turn sent (1.159.0, C3): the only terms its reuse cards name. */
+    private volatile List<ReuseCandidates.Candidate> candidates =
+            Collections.<ReuseCandidates.Candidate>emptyList();
+
+    public void setCandidates(List<ReuseCandidates.Candidate> sent) {
+        this.candidates = sent == null ? Collections.<ReuseCandidates.Candidate>emptyList()
+                : Collections.unmodifiableList(new ArrayList<ReuseCandidates.Candidate>(sent));
+    }
+
+    public List<ReuseCandidates.Candidate> getCandidates() {
+        return candidates;
+    }
+
+    /** The steps this turn offered (1.159.0, C6): the only steps its step cards run. */
+    private volatile List<ProposedStep> steps = Collections.<ProposedStep>emptyList();
+
+    public void setSteps(List<ProposedStep> offered) {
+        this.steps = offered == null ? Collections.<ProposedStep>emptyList()
+                : Collections.unmodifiableList(new ArrayList<ProposedStep>(offered));
+    }
+
+    public List<ProposedStep> getSteps() {
+        return steps;
+    }
+
+    /**
+     * The rows of sheets this turn's chips read, each by what identified it then (E1, 1.159.0):
+     * its sheet cards change those rows wherever they are.
+     */
+    private volatile java.util.Map<String, Object> rowsRead =
+            Collections.<String, Object>emptyMap();
+
+    public void setRowsRead(java.util.Map<String, Object> read) {
+        this.rowsRead = read == null ? Collections.<String, Object>emptyMap()
+                : Collections.unmodifiableMap(new java.util.LinkedHashMap<String, Object>(read));
+    }
+
+    public java.util.Map<String, Object> getRowsRead() {
+        return rowsRead;
     }
 
     public String getMessage() {

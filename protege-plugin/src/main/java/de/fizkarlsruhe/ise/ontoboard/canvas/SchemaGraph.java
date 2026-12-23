@@ -160,6 +160,30 @@ public class SchemaGraph extends mxGraph {
     @Override
     protected mxGraphView createGraphView() {
         return new mxGraphView(this) {
+            /** On Cards, a rounded box's corner is the same whatever its size (1.159.0). */
+            @Override
+            public void updateVertexState(mxCellState state,
+                    com.mxgraph.model.mxGeometry geometry) {
+                super.updateVertexState(state, geometry);
+                BoardCanvas.giveCorner(state, getScale());
+            }
+
+            /**
+             * A box's bounds take in its soft shadow (1.159.0), on every side: moving the box
+             * repaints them, and a picture of the board is framed round them. JGraphX counts its
+             * own shadow only to the right and below.
+             */
+            @Override
+            public mxRectangle updateBoundingBox(mxCellState state) {
+                mxRectangle box = super.updateBoundingBox(state);
+                if (box != null
+                        && mxUtils.isTrue(state.getStyle(), SchemaStyles.SOFT_SHADOW, false)) {
+                    box.grow((BoardCanvas.REACH + BoardCanvas.DROP) * getScale());
+                    state.setBoundingBox(box);
+                }
+                return box;
+            }
+
             @Override
             public void updateEdgeState(mxCellState state, com.mxgraph.model.mxGeometry geometry) {
                 super.updateEdgeState(state, geometry);
@@ -305,19 +329,25 @@ public class SchemaGraph extends mxGraph {
         return new java.awt.Dimension((int) Math.max(w, made[0]), (int) Math.max(h, made[1]));
     }
 
-    /** A free place for a new box: under its anchor when it has one drawn (N10). */
-    private java.awt.Point placeFor(String id, java.util.List<java.awt.Rectangle> taken, int w,
-            int h) {
+    /**
+     * A free place for a new box: under its anchor when it has one drawn (N10), in the frames the
+     * anchor stands in (1.159.0, Task 8); otherwise the first slot clear of every box and frame.
+     */
+    private java.awt.Point placeFor(String id, java.util.List<java.awt.Rectangle> taken,
+            java.util.List<java.awt.Rectangle> frames, int w, int h) {
         String anchor = anchors.get(id);
         Object at = anchor == null ? null : cellsById.get(anchor);
         com.mxgraph.model.mxGeometry box = at == null ? null : getModel().getGeometry(at);
         if (box != null) {
-            java.awt.Point below = CanvasPlacement.below(taken, box.getRectangle(), w, h);
+            java.awt.Point below = CanvasPlacement.below(taken, frames, box.getRectangle(), w, h);
             if (below != null) {
                 return below;
             }
         }
-        return CanvasPlacement.freeSlot(taken, w, h);
+        java.util.List<java.awt.Rectangle> clearOf =
+                new java.util.ArrayList<java.awt.Rectangle>(frames);
+        clearOf.addAll(taken);
+        return CanvasPlacement.freeSlot(clearOf, w, h);
     }
 
     /**
@@ -450,15 +480,19 @@ public class SchemaGraph extends mxGraph {
             // EVERY BOX ALREADY SPOKEN FOR, so a term with no position goes somewhere free: the
             // frames, the stored positions, and the boxes already on the board. Frames count - a
             // box that is not in a frame has no business inside one, and on Windows a pattern's
-            // frame came back with boxes piled on it when frames were free space.
-            java.util.List<java.awt.Rectangle> taken = new java.util.ArrayList<java.awt.Rectangle>();
+            // frame came back with boxes piled on it when frames were free space. Kept apart from
+            // the boxes, because a box placed under another goes in the frames that one stands in
+            // (1.159.0, Task 8): see placeFor.
+            java.util.List<java.awt.Rectangle> frames =
+                    new java.util.ArrayList<java.awt.Rectangle>();
             for (CanvasLayout.FrameLayout frame : layout.frames) {
                 if (frame != null && frame.id != null) {
-                    taken.add(new java.awt.Rectangle((int) frame.x, (int) frame.y,
+                    frames.add(new java.awt.Rectangle((int) frame.x, (int) frame.y,
                             (int) (frame.w <= 0 ? 320 : frame.w),
                             (int) (frame.h <= 0 ? 220 : frame.h)));
                 }
             }
+            java.util.List<java.awt.Rectangle> taken = new java.util.ArrayList<java.awt.Rectangle>();
             Set<String> drawnNow = new HashSet<String>();
             for (CanvasNode node : projection.getNodes()) {
                 drawnNow.add(node.getId());
@@ -572,7 +606,7 @@ public class SchemaGraph extends mxGraph {
                         y = stored.y;
                     } else {
                         java.awt.Dimension room = roomFor(node, style, w, h);
-                        java.awt.Point free = placeFor(node.getId(), taken, room.width,
+                        java.awt.Point free = placeFor(node.getId(), taken, frames, room.width,
                                 room.height);
                         x = free.x;
                         y = free.y;
@@ -1543,14 +1577,31 @@ public class SchemaGraph extends mxGraph {
         }
         drawState(canvas, getView().getState(cell), true);
         int count = getModel().getChildCount(cell);
-        for (int pass = 0; pass < 2; pass++) {
+        // A filled frame, then the lines, then the boxes: see isFilledFrame.
+        for (int pass = 0; pass < 3; pass++) {
             for (int i = 0; i < count; i++) {
                 Object child = getModel().getChildAt(cell, i);
-                if (getModel().isEdge(child) == (pass == 0)) {
+                boolean frame = isFilledFrame(child);
+                boolean edge = getModel().isEdge(child);
+                if (pass == 0 ? frame : pass == 1 ? edge : !edge && !frame) {
                     drawCell(canvas, child);
                 }
             }
         }
+    }
+
+    /**
+     * Whether this cell is a frame with a fill, as on Cards, where a frame is a white panel
+     * (1.159.0). It is drawn before the lines, so that it stays behind every line and every box:
+     * the board draws its lines before its boxes, a frame among them, and the panel hid every
+     * line inside it. A frame without a fill, Classic's, is drawn among the boxes, as in 1.158.0.
+     */
+    public boolean isFilledFrame(Object cell) {
+        if (!getModel().isVertex(cell) || !SchemaStyles.FRAME.equals(baseStyleOf(cell))) {
+            return false;
+        }
+        Object fill = getCellStyle(cell).get(mxConstants.STYLE_FILLCOLOR);
+        return fill != null && !mxConstants.NONE.equals(fill);
     }
 
     /**
@@ -1902,7 +1953,9 @@ public class SchemaGraph extends mxGraph {
         // came from stops mattering the moment the reasoner says it can have no instances, and a
         // modelling error visible only to somebody who knows which shade of blue to look for is
         // not visible.
-        // Outlined by kind, the stylesheet's outline for the kind shows (1.157.0, H6).
+        // Outlined by kind, the stylesheet's outline for the kind shows (1.157.0, H6). So does it
+        // on a class expression's box or a literal's, which has no namespace, and so no colour or
+        // fill of one (1.159.0, N3).
         // What the assistant proposes takes the outline from everything else, as an unsatisfiable
         // class takes it from the namespace: while the preview shows, that it is not yet stated is
         // what matters about it (N10, 1.158.0).

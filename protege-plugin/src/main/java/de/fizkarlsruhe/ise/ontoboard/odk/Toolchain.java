@@ -305,7 +305,7 @@ public final class Toolchain {
                                 + (isWindows() ? "'choco install make' or 'scoop install make'."
                                         : "'apt install make' or 'brew install make'.")));
 
-        boolean shell = ProcessRunner.isAvailable(runner, "sh", "--version");
+        boolean shell = ProcessRunner.isShellAvailable(runner);
         tools.add(new Tool("POSIX shell", shell ? State.PRESENT : State.ABSENT,
                 shell ? "on the PATH" : "not found",
                 shell || !isWindows() ? ""

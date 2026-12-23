@@ -5,13 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
+import de.fizkarlsruhe.ise.ontoboard.assistant.StandInModel;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.NameResolver;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ChatRequest;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ModelClient;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
-import de.fizkarlsruhe.ise.ontoboard.assistant.connect.StreamListener;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLine;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.TermLines;
@@ -51,7 +48,21 @@ class AssistantPanelTest {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Swing needs a display");
     }
 
+    /** How many times the column asked about the project's questions (1.159.0, C4). */
+    private int questionsAsked;
+    private int whatNextAsked;
+
     private class TestHost implements AssistantPanel.Host {
+        @Override
+        public void explainQuestions() {
+            questionsAsked++;
+        }
+
+        @Override
+        public void whatNext() {
+            whatNextAsked++;
+        }
+
         @Override
         public List<TermLine> lines() {
             return TermLines.of(pizza, selected);
@@ -152,26 +163,9 @@ class AssistantPanelTest {
                 return null;
             }
         }, worker, Runnable::run);
-        session.setClientFactory((connection, key) -> new ModelClient() {
-            @Override
-            public List<String> listModels() {
-                return Collections.emptyList();
-            }
-
-            @Override
-            public Reply chat(ChatRequest request, StreamListener listener) {
-                StringBuilder text = new StringBuilder();
-                for (String delta : deltas) {
-                    listener.onText(delta);
-                    text.append(delta);
-                }
-                return new Reply(text.toString(), 1, 1, "stop", 1);
-            }
-
-            @Override
-            public void stop() {
-            }
-        });
+        StandInModel model = new StandInModel();
+        model.deltas = deltas;
+        session.setClientFactory((connection, key) -> model);
         session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA).withModel("m"), "");
         session.setProposalApplier(changes -> {
             applied.add(changes);
@@ -467,6 +461,45 @@ class AssistantPanelTest {
         assertFalse(cards.get(1).contains("Cannot be applied"), cards.get(1));
     }
 
+    /**
+     * N6 (1.159.0): a card's title cut short at the column's width - a new class with a long
+     * name, whose parent is the part that is cut - can be read whole on hover.
+     */
+    @Test
+    void aLongCardTitleIsReadableWhole() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: stuffed crust base"
+                + " with a ring of mozzarella\nparent: Pizza\n```";
+
+        String[] title = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Bases.");
+            JLabel label = titleOf(panel.cards().get(0));
+            return new String[] {label.getText(), label.getToolTipText()};
+        });
+
+        assertTrue(title[0].startsWith("Add the class stuffed crust base"), title[0]);
+        assertEquals(title[0], title[1], "the whole title, on hover");
+    }
+
+    /** The card's title: the label that says what the card does. */
+    private static JLabel titleOf(Container card) {
+        for (Component part : card.getComponents()) {
+            String text = part instanceof JLabel ? ((JLabel) part).getText() : null;
+            if (text != null && text.startsWith("Add the class")) {
+                return (JLabel) part;
+            }
+            if (part instanceof Container) {
+                JLabel found = titleOf((Container) part);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     /** Two synonyms for vegetarian pizza: an answer with two open changes. */
     private static final String TWO_SYNONYMS = "```ontoboard-proposal\naction: add\n"
             + "subject: vegetarian pizza\nproperty: synonym\nvalue: veggie pie\n```\n"
@@ -652,9 +685,148 @@ class AssistantPanelTest {
         assertEquals(Arrays.asList("Accept all (off)", "Reject all", "says why"), seen);
     }
 
+    /**
+     * S8 (1.159.0): an answer of sheet cards is accepted together in the Sheets tab, whose Undo
+     * takes it back. The bar says so, and never that Edit &gt; Undo does.
+     */
+    @Test
+    void anAnswerOfSheetCardsSaysTheSheetsTabsUndoTakesItBack() throws Exception {
+        String reply = "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas: nothing called this\nvalue: mushroom\n```\n"
+                + "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 3\n"
+                + "heading: Label\nwas: funghi\nvalue: funghi pizza\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("The sheet.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            String text = conversation.text();
+            List<String> found = new ArrayList<String>();
+            found.add(text.contains("2 changes in this answer") ? "bar" : text);
+            found.add(text.contains("Edit > Undo takes all of it back") ? text : "not Edit > Undo");
+            found.add(text.contains("One change in the Sheets tab: its Undo takes all of it back;"
+                    + " Edit > Undo does not.") ? "the Sheets tab's Undo" : text);
+            for (AbstractButton button : buttons(conversation)) {
+                if ("Accept all".equals(button.getText())) {
+                    String tip = button.getToolTipText();
+                    found.add(tip.contains("Undo in the Sheets tab takes all of it back")
+                            && !tip.contains("Edit > Undo takes") ? "its tip too" : tip);
+                }
+            }
+            return found;
+        });
+
+        assertEquals(Arrays.asList("bar", "not Edit > Undo", "the Sheets tab's Undo",
+                "its tip too"), seen);
+    }
+
+    /**
+     * S8 (1.159.0): with changes to the ontology, Accept all leaves a sheet card to its own card.
+     * The bar says both.
+     */
+    @Test
+    void anAnswerOfBothSaysTheSheetCardIsAcceptedOnItsOwn() throws Exception {
+        String reply = "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas: nothing called this\nvalue: mushroom\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```\n"
+                + "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie\n```";
+
+        String text = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Both.");
+            return find(panel, ConversationPanel.class).text();
+        });
+
+        assertTrue(text.contains("3 changes in this answer"), text);
+        assertTrue(text.contains("The changes to the ontology go in as one change: one Edit > Undo"
+                + " takes all of it back. A sheet card is accepted on its own card."), text);
+    }
+
+    /**
+     * N3 (1.159.0, C6): a step card runs on its own card, never with Accept all: the bar counts
+     * only the changes it applies, and the card says what Accept runs.
+     */
+    @Test
+    void aStepCardsWordsAreInTheCardsOwnFontNotAQuerys() throws Exception {
+        // N6 (seen in a probe): the step's words came in the monospaced face of a test's query.
+        String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
+                + "reason: The build failed.\n```";
+
+        Object family = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .projectState("The last build failed.", Arrays.asList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep
+                                    .offered("failed-build", "Make the build pass",
+                                            "The last build failed at make test.",
+                                            "de.fizkarlsruhe.ise.ontoboard.menu.BuildAction",
+                                            "Build..."))));
+            panel.showSession(session);
+            session.send("What next?");
+            ProposalCard card = find(panel, ProposalCard.class);
+            javax.swing.text.AttributeSet words = card.changePane().getStyledDocument()
+                    .getCharacterElement(0).getAttributes();
+            return words.isDefined(javax.swing.text.StyleConstants.FontFamily)
+                    ? words.getAttribute(javax.swing.text.StyleConstants.FontFamily) : "the card's";
+        });
+
+        assertEquals("the card's", family);
+    }
+
+    @Test
+    void aStepCardIsNotCountedAmongTheChangesAcceptAllApplies() throws Exception {
+        String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
+                + "reason: The build failed.\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```\n"
+                + "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .projectState("The last build failed.", Arrays.asList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep
+                                    .offered("failed-build", "Make the build pass",
+                                            "The last build failed at make test.",
+                                            "de.fizkarlsruhe.ise.ontoboard.menu.BuildAction",
+                                            "Build..."))));
+            panel.showSession(session);
+            session.send("What next?");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            String text = conversation.text();
+            List<String> found = new ArrayList<String>();
+            found.add(text.contains("2 changes in this answer") ? "two" : text);
+            found.add(text.contains("Run \"Make the build pass\"") ? "the step" : text);
+            found.add(text.contains("Accept runs Build..., as its menu item does") ? "what runs"
+                    : text);
+            String tip = null;
+            for (AbstractButton button : buttons(conversation)) {
+                if ("Accept".equals(button.getText()) && button.getToolTipText() != null
+                        && button.getToolTipText().startsWith("Run ")) {
+                    tip = button.getToolTipText();
+                }
+            }
+            found.add(tip != null && tip.contains("Edit > Undo does not take a run back")
+                    ? "its tip" : String.valueOf(tip));
+            return found;
+        });
+
+        assertEquals(Arrays.asList("two", "the step", "what runs", "its tip"), seen);
+    }
+
     /** A host whose window has a board, or not, and that records what is shown on it. */
     private final class BoardHost extends TestHost {
-        final boolean board;
+        /** Whether the window has a board: a board opened or closed changes it. */
+        boolean board;
         final List<String> shownOnBoard = new ArrayList<String>();
         String refusal;
 
@@ -715,6 +887,48 @@ class AssistantPanelTest {
         });
 
         assertEquals(Arrays.asList("no button", "[Bases.]", "says why"), seen);
+    }
+
+    /**
+     * N6 (1.159.0): "Show on the board" follows a board opened after the answer came, and goes
+     * with the board closed; the column is told. It was decided at the bar's last refresh: no
+     * button once the board opened, and a button answering "No board is open" once it closed.
+     */
+    @Test
+    void showOnTheBoardFollowsABoardOpenedAfterTheAnswer() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-class\nsubject: thin base\n"
+                + "parent: Pizza\n```\n```ontoboard-proposal\naction: add-axiom\naxiom: Margherita"
+                + " SubClassOf hasTopping some MeatTopping\n```";
+
+        List<String> seen = onEdt(() -> {
+            BoardHost host = new BoardHost(false);
+            AssistantPanel panel = new AssistantPanel(host);
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Bases.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            List<String> found = new ArrayList<String>();
+            found.add(showOnTheBoard(conversation));
+            host.board = true;
+            panel.boardsChanged();
+            found.add(showOnTheBoard(conversation));
+            host.board = false;
+            panel.boardsChanged();
+            found.add(showOnTheBoard(conversation));
+            return found;
+        });
+
+        assertEquals(Arrays.asList("no button", "Show on the board", "no button"), seen);
+    }
+
+    /** The bar's "Show on the board", if it is shown. */
+    private static String showOnTheBoard(ConversationPanel conversation) {
+        for (AbstractButton button : buttons(conversation)) {
+            if ("Show on the board".equals(button.getText()) && shown(button, conversation)) {
+                return button.getText();
+            }
+        }
+        return "no button";
     }
 
     /** 1.139.0 review M6: "Write as OWL…" while an answer was coming dropped the sentence. */
@@ -1078,6 +1292,150 @@ class AssistantPanelTest {
                 + heights[1] + " px");
     }
 
+    /** A sheet change's notice, as the Sheets tab's assistant column showed it in E4. */
+    private static final String SHEET_NOTICE = "Changed Kind in row 4 of pizza-extras (row 3 when"
+            + " the assistant read it) to \"named pizza\". Undo in the Sheets tab takes it back"
+            + " (edit of pizza-extras row 4 column 3). Edit > Undo does not reach it, and saving"
+            + " is yours: Save in the Sheets tab writes the sheet.";
+
+    /**
+     * E4 (1.159.0): at the column the Sheets tab gives the assistant on a 1152 x 720 screen
+     * (277 x 511), a sheet change's notice - six lines there - and the term lines, sized while
+     * the column was taller, left the conversation no height at all: the cards "Ask the
+     * assistant for a fix" brings could not be seen. The conversation keeps room for a card
+     * before the term lines keep theirs: all the room there is, in a column too short for both.
+     */
+    @Test
+    void aLongNoticeLeavesTheConversationRoomForACard() throws Exception {
+        hostSelected = null;
+        AssistantSession session = session(Collections.<String>emptyList());
+        int[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            panel.showSession(session);
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                panel.onContextChanged(chips(7));
+                column(frame, 277, 900);
+                settled(frame);
+                painted(panel);
+                javax.swing.JSplitPane split = find(panel, javax.swing.JSplitPane.class);
+                split.setDividerLocation(300);
+                settled(frame);
+                column(frame, 277, 511);
+                settled(frame);
+                panel.onNotice(SHEET_NOTICE);
+                settled(frame);
+                int[] shortColumn = shares(panel, split);
+                column(frame, 277, 620);
+                settled(frame);
+                int[] roomier = shares(panel, split);
+                return new int[] {shortColumn[0], shortColumn[1], roomier[0], roomier[1],
+                    panel.getFontMetrics(panel.getFont()).getHeight()};
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        int line = seen[4];
+        assertTrue(seen[0] > 0 && (seen[0] >= 5 * line || seen[1] == 0), "in 511 px the"
+                + " conversation shows " + seen[0] + " px and the term lines " + seen[1]
+                + " px; five lines are " + 5 * line + " px");
+        assertTrue(seen[2] >= 5 * line && seen[3] > 0, "in 620 px the conversation shows "
+                + seen[2] + " px and the term lines " + seen[3] + " px; five lines are "
+                + 5 * line + " px");
+    }
+
+    /** How much the conversation and the term lines show. */
+    private static int[] shares(AssistantPanel panel, javax.swing.JSplitPane split) {
+        return new int[] {
+            shownHeight(((javax.swing.JScrollPane) split.getBottomComponent()).getViewport(),
+                    panel),
+            shownHeight(((javax.swing.JScrollPane) split.getTopComponent()).getViewport(), panel)};
+    }
+
+    /**
+     * E4 (1.159.0): the notice is at most three lines high in the column - a longer one scrolls,
+     * all of it kept - and so from its first showing: measured before it had ever been laid out,
+     * it wrapped as if it were no wider than its border, thousands of pixels high.
+     */
+    @Test
+    void aLongNoticeScrollsAfterThreeLines() throws Exception {
+        hostSelected = null;
+        AssistantSession session = session(Collections.<String>emptyList());
+        Object[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            panel.showSession(session);
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                column(frame, 277, 511);
+                panel.onNotice(SHEET_NOTICE);
+                frame.validate();
+                javax.swing.JTextArea notice = area(panel, "notice");
+                javax.swing.JScrollPane box = (javax.swing.JScrollPane)
+                        SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, notice);
+                java.awt.Insets insets = notice.getInsets();
+                int line = notice.getFontMetrics(notice.getFont()).getHeight();
+                int most = 3 * line + insets.top + insets.bottom;
+                javax.swing.JScrollBar bar = box == null ? null : box.getVerticalScrollBar();
+                return new Object[] {shownHeight(notice, panel), most, notice.getText(),
+                    box != null, bar == null ? 0 : bar.getMaximum() - bar.getVisibleAmount(),
+                    box == null ? -1 : box.getViewport().getViewPosition().y};
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        int shown = (Integer) seen[0];
+        int most = (Integer) seen[1];
+        assertTrue(shown > 0 && shown <= most, "the notice shows " + shown + " px; three lines"
+                + " are " + most + " px");
+        assertEquals(SHEET_NOTICE, seen[2], "the notice keeps all it says");
+        assertTrue((Boolean) seen[3], "a longer notice scrolls");
+        assertTrue((Integer) seen[4] > 0, "the rest of it is reached by scrolling");
+        assertEquals(0, seen[5], "it shows its beginning");
+    }
+
+    /** The frame's content this size, the window's borders aside. */
+    private static void column(java.awt.Window frame, int width, int height) {
+        java.awt.Insets insets = frame.getInsets();
+        frame.setSize(width + insets.left + insets.right, height + insets.top + insets.bottom);
+        frame.validate();
+    }
+
+    /**
+     * The panel painted once, as a screen shows it: a split pane shares a resize out by its
+     * parts' least heights only once it has been painted.
+     */
+    private static void painted(javax.swing.JComponent panel) {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
+                Math.max(1, panel.getWidth()), Math.max(1, panel.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        try {
+            panel.paint(g);
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /** How much of {@code part} is on screen in {@code root}: every ancestor clips it. */
+    private static int shownHeight(Component part, Component root) {
+        java.awt.Rectangle shown = new java.awt.Rectangle(0, 0, part.getWidth(), part.getHeight());
+        for (Component at = part; at != root && at.getParent() != null; at = at.getParent()) {
+            shown.translate(at.getX(), at.getY());
+            Container up = at.getParent();
+            shown = shown.intersection(new java.awt.Rectangle(0, 0, up.getWidth(), up.getHeight()));
+            if (shown.isEmpty()) {
+                return 0;
+            }
+        }
+        return shown.height;
+    }
+
     private static void invalidateAll(Component component) {
         component.invalidate();
         if (component instanceof Container) {
@@ -1351,5 +1709,234 @@ class AssistantPanelTest {
             }
         }
         return out.toString();
+    }
+
+    /**
+     * A test card (1.159.0, C4) names the file it writes and says how it is asked; accepted, it
+     * writes the file and offers an Undo of its own, which removes it.
+     */
+    @Test
+    void aTestCardNamesItsFileAndUndoesIt() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\n```";
+        final java.util.Map<String, String> files = new java.util.LinkedHashMap<String, String>();
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.setTestWriter(new de.fizkarlsruhe.ise.ontoboard.assistant.session.TestWriter() {
+                @Override
+                public Written write(String question, String text) {
+                    String path = "src/sparql/" + de.fizkarlsruhe.ise.ontoboard.robot
+                            .QuestionTests.fileNameFor(question);
+                    files.put(path, text);
+                    return new Written(path, "Saved as " + path + ".");
+                }
+
+                @Override
+                public String textAt(String path) {
+                    return files.get(path);
+                }
+
+                @Override
+                public void remove(String path) {
+                    files.remove(path);
+                }
+            });
+            panel.showSession(session);
+            session.send("Write a test.");
+            ProposalCard card = panel.cards().get(0);
+            String offered = card.text();
+            boolean undoBefore = card.undoButton().isVisible();
+            card.acceptButton().doClick();
+            ProposalCard accepted = panel.cards().get(0);
+            String afterAccept = accepted.text() + " | undo " + accepted.undoButton().isVisible()
+                    + " | files " + files.keySet();
+            accepted.undoButton().doClick();
+            ProposalCard undone = panel.cards().get(0);
+            return new String[] {offered, Boolean.toString(undoBefore), afterAccept,
+                undone.text() + " | accept " + undone.acceptButton().isVisible() + " | files "
+                        + files.keySet()};
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(seen[0].contains(
+                        "src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq"),
+                        "the file named: " + seen[0]),
+                () -> assertTrue(seen[0].contains("asserted axioms"), "how it is asked: " + seen[0]),
+                () -> assertEquals("false", seen[1], "no Undo before Accept"),
+                () -> assertTrue(seen[2].contains("Accepted") && seen[2].contains("undo true")
+                        && seen[2].contains(".rq"), "accepted, written, Undo shown: " + seen[2]),
+                () -> assertTrue(seen[3].contains("accept true") && seen[3].contains("files []"),
+                        "undone: removed, open again: " + seen[3]));
+    }
+
+    /**
+     * C3 (1.159.0): a reuse card shows the term, where OntoBoard found it and the method, and
+     * its Accept says it opens Import terms, whose files stay in the project.
+     */
+    @Test
+    void aReuseCardSaysWhatAcceptOpens() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                                "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            ProposalCard card = panel.cards().get(0);
+            return new String[] {card.text(), String.valueOf(card.acceptButton()
+                    .getToolTipText())};
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(seen[0].contains("pizza topping"), seen[0]),
+                () -> assertTrue(seen[0].contains("<http://example.org/kitchen#pizza_topping>"),
+                        seen[0]),
+                () -> assertTrue(seen[0].contains("https://example.org/kitchen.owl"), seen[0]),
+                () -> assertTrue(seen[0].contains("MIREOT"), seen[0]),
+                () -> assertTrue(seen[1].contains("Import terms"), seen[1]),
+                () -> assertTrue(seen[1].contains("files"), seen[1]));
+    }
+
+    /** C3 (1.159.0): a pattern's term: its Accept opens the pattern library at the pattern. */
+    @Test
+    void aLibraryCardSaysItOpensThePatternLibrary() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/price#Price\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("price",
+                                "http://example.org/price#Price", "Class", null, "price",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LIBRARY))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            ProposalCard card = panel.cards().get(0);
+            return new String[] {card.text(), String.valueOf(card.acceptButton()
+                    .getToolTipText())};
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(seen[0].contains("in the pattern library: price"), seen[0]),
+                () -> assertTrue(seen[1].contains("pattern library"), seen[1]),
+                () -> org.junit.jupiter.api.Assertions.assertFalse(
+                        seen[0].contains("Import terms brings it"), seen[0]));
+    }
+
+    /**
+     * R7 (1.159.0), from the Claude probe: Accept all leaves reuse cards out - each opens Import
+     * terms - so an answer of two reuse cards has no bar offering it, nor one Edit > Undo.
+     */
+    @Test
+    void twoReuseCardsHaveNoAcceptAll() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\n```\n"
+                + "```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#has_topping\nmethod: MIREOT\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(
+                            new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("pizza topping",
+                                    "http://example.org/kitchen#pizza_topping", "Class",
+                                    "A food put on a pizza base.",
+                                    "https://example.org/kitchen.owl", de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED),
+                            new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("has topping",
+                                    "http://example.org/kitchen#has_topping", "Object property",
+                                    "A pizza's relation to what is put on it.",
+                                    "https://example.org/kitchen.owl", de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            return barOf(panel);
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("2", seen[0], "two reuse cards"),
+                () -> org.junit.jupiter.api.Assertions.assertFalse(
+                        seen[1].contains("changes in this answer"), seen[1]),
+                () -> assertEquals("", seen[2], "no Accept all, no Reject all"));
+    }
+
+    /**
+     * R7 (1.159.0): Accept all leaves test cards out too - a test is a file, which Edit > Undo
+     * does not take back - so two test cards have no bar either.
+     */
+    @Test
+    void twoTestCardsHaveNoAcceptAll() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\n```\n"
+                + "```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of Margherita has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: Margherita\nproperty: hasTopping\n```";
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Write tests.");
+            return barOf(panel);
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("2", seen[0], "two test cards"),
+                () -> org.junit.jupiter.api.Assertions.assertFalse(
+                        seen[1].contains("changes in this answer"), seen[1]),
+                () -> assertEquals("", seen[2], "no Accept all, no Reject all"));
+    }
+
+    /** How many cards, what the conversation says, and the "... all" buttons a person sees. */
+    private static String[] barOf(AssistantPanel panel) {
+        ConversationPanel conversation = find(panel, ConversationPanel.class);
+        StringBuilder all = new StringBuilder();
+        for (AbstractButton button : buttons(conversation)) {
+            if (button.getText().endsWith(" all") && shown(button, conversation)) {
+                all.append(button.getText()).append(';');
+            }
+        }
+        return new String[] {String.valueOf(panel.cards().size()), conversation.text(),
+            all.toString()};
+    }
+
+    /**
+     * More offers the project's competency questions (1.159.0, C4): which the ontology cannot
+     * answer yet, asked with their states.
+     */
+    @Test
+    void moreOffersTheQuestions() throws Exception {
+        String item = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            for (javax.swing.JMenuItem offered : panel.chips().scopeItems()) {
+                if (offered.getText().startsWith("Competency questions")) {
+                    offered.doClick();
+                    return offered.getText();
+                }
+            }
+            return null;
+        });
+        assertTrue(item != null, "a Competency questions item in More");
+        assertEquals(1, questionsAsked, "it asks about them");
+    }
+
+    /** N4 (1.159.0, C6): More offers What next?, the project's next step worded. */
+    @Test
+    void moreOffersWhatNext() throws Exception {
+        String item = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            for (javax.swing.JMenuItem offered : panel.chips().scopeItems()) {
+                if (offered.getText().startsWith("What next?")) {
+                    offered.doClick();
+                    return offered.getText();
+                }
+            }
+            return null;
+        });
+        assertTrue(item != null, "a What next? item in More");
+        assertEquals(1, whatNextAsked, "it asks what comes next");
     }
 }

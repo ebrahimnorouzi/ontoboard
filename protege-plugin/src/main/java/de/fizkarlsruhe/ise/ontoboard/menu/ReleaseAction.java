@@ -129,8 +129,7 @@ public class ReleaseAction extends OntoBoardAction {
         boolean odk = editFile != null && OdkRelease.isOdkProject(editFile);
         String older = odk ? null : carriedOverFirst(editFile);
         if (older != null) {
-            javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(), wrapped(older),
-                    "Cannot release", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            refuse(older);
             return false;
         }
         // A release is made from what is open, so unsaved changes went into it while the edit
@@ -396,35 +395,27 @@ public class ReleaseAction extends OntoBoardAction {
         return true;
     }
 
-    /** A long sentence as a message a dialog shows at a readable width. */
     /** The title of a refusal before the release runs, and its chip's name (N13). */
     private static final String CANNOT_RELEASE = "Cannot release";
 
     /**
      * A refusal before the release runs, as it always said it - and beside OK, where there is an
      * assistant to ask, "Ask the assistant" (N13, 1.158.0): pressed, the refusal closes and the
-     * column is asked why, the refusal as a chip.
+     * column is asked why, the refusal as a chip. Every command's refusal is built the same way
+     * since 1.159.0 (Task 9): {@link ResultDialog#refusal}.
      */
     static javax.swing.JOptionPane refusal(String refusal, ResultDialog.Asking asking,
             java.util.function.Supplier<java.util.Collection<String>> keys) {
-        javax.swing.JOptionPane pane = new javax.swing.JOptionPane(wrapped(refusal),
-                javax.swing.JOptionPane.INFORMATION_MESSAGE);
-        if (asking != null) {
-            pane.setOptions(new Object[] {ResultDialog.askAbout(pane, CANNOT_RELEASE, refusal,
-                    asking, keys), "OK"});
-            pane.setInitialValue("OK");
-        }
-        return pane;
+        return ResultDialog.refusal(CANNOT_RELEASE, wrapped(refusal), refusal, asking, keys);
     }
 
     /** Says a refusal before the release runs, over the workspace (N13: it can be asked about). */
     private void refuse(String refusal) {
-        javax.swing.JDialog dialog = refusal(refusal, ResultDialog.asker(getOWLWorkspace()),
-                ResultContext::knownKeys).createDialog(getOWLWorkspace(), CANNOT_RELEASE);
-        dialog.setVisible(true);
-        dialog.dispose();
+        ResultDialog.say(getOWLWorkspace(), CANNOT_RELEASE, refusal(refusal,
+                ResultDialog.asker(getOWLWorkspace()), ResultContext::knownKeys));
     }
 
+    /** A long sentence as a message a dialog shows at a readable width. */
     static javax.swing.JComponent wrapped(String message) {
         javax.swing.JTextArea text = new javax.swing.JTextArea(message);
         text.setEditable(false);
@@ -891,9 +882,28 @@ public class ReleaseAction extends OntoBoardAction {
             java.util.function.Predicate<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> goOn,
             OperationResult.Builder result,
             java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> found) {
+        return whatTheReasonerSays(ontology, reasoner, limitMillis, stopped, goOn, result, found,
+                de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict::check);
+    }
+
+    /**
+     * Who is asked about the ontology: the release's reasoner, or in a test one that cannot finish
+     * - a "did not finish" is never tested with a small limit given to a real one (1.159.0, N1).
+     */
+    interface Asker {
+        de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict ask(OWLOntology ontology, String reasoner,
+                long limitMillis, java.util.function.BooleanSupplier stopped);
+    }
+
+    /** The same, asking {@code asker}. */
+    static String whatTheReasonerSays(OWLOntology ontology, String reasoner, long limitMillis,
+            java.util.function.BooleanSupplier stopped,
+            java.util.function.Predicate<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> goOn,
+            OperationResult.Builder result,
+            java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict> found,
+            Asker asker) {
         de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict verdict =
-                de.fizkarlsruhe.ise.ontoboard.odk.ReleaseVerdict.check(ontology, reasoner,
-                        limitMillis, stopped);
+                asker.ask(ontology, reasoner, limitMillis, stopped);
         if (found != null) {
             found.accept(verdict);
         }
@@ -1032,6 +1042,15 @@ public class ReleaseAction extends OntoBoardAction {
 
     @Override
     protected OperationResult run(OWLOntology ontology) {
+        OperationResult released = release(ontology);
+        // Kept for the next step (C6, 1.159.0): a failed Release is the step until one passes.
+        // One the person stopped is not kept (E1, M1).
+        RunRecords.forThisPerson().recordRelease(fileOf(ontology), released,
+                System.currentTimeMillis(), BackgroundRun.abandoned());
+        return released;
+    }
+
+    private OperationResult release(OWLOntology ontology) {
         if (odkStart != null) {
             return releaseWithOdk();
         }

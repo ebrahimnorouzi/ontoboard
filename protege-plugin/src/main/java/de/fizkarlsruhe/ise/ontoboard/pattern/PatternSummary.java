@@ -18,6 +18,54 @@ public final class PatternSummary {
     private PatternSummary() {
     }
 
+    /**
+     * The pane the details are shown in: HTML, read only, whose text never holds it wider than
+     * the pane it is in (R7, 1.159.0).
+     *
+     * <p>Swing breaks text only at spaces, and an address has none. An ontology IRI or a
+     * reference's address held the details of 125 of the 162 patterns wider than the library's
+     * pane, which scrolled sideways, and in DejaVu Sans on Linux cut them off. Here a run of text
+     * asks for no width of its own, so a word longer than the line is broken where the line
+     * ends, as a browser breaks an address it cannot otherwise fit. Words that fit still break at
+     * their spaces, and the text is the text: nothing is inserted to break at, so an address
+     * copied from the pane is the address.
+     */
+    public static javax.swing.JEditorPane pane() {
+        javax.swing.JEditorPane pane = new javax.swing.JEditorPane();
+        pane.setEditorKit(new Wrapping());
+        pane.setEditable(false);
+        pane.setBorder(javax.swing.BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        return pane;
+    }
+
+    /** HTML whose text asks for no width of its own: see {@link #pane()}. */
+    private static final class Wrapping extends javax.swing.text.html.HTMLEditorKit {
+        private static final long serialVersionUID = 1L;
+
+        /** Swing's own views, but a run of text that may be broken anywhere the line ends. */
+        private static final javax.swing.text.ViewFactory VIEWS = new HTMLFactory() {
+            @Override
+            public javax.swing.text.View create(javax.swing.text.Element element) {
+                if (element.getAttributes().getAttribute(
+                        javax.swing.text.StyleConstants.NameAttribute)
+                        == javax.swing.text.html.HTML.Tag.CONTENT) {
+                    return new javax.swing.text.html.InlineView(element) {
+                        @Override
+                        public float getMinimumSpan(int axis) {
+                            return axis == X_AXIS ? 0 : super.getMinimumSpan(axis);
+                        }
+                    };
+                }
+                return super.create(element);
+            }
+        };
+
+        @Override
+        public javax.swing.text.ViewFactory getViewFactory() {
+            return VIEWS;
+        }
+    }
+
     /** The details pane, as HTML. */
     public static String asHtml(DesignPattern pattern, PatternLibrary.Contents contents) {
         return asHtml(pattern, contents, null);

@@ -1,6 +1,11 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
 import de.fizkarlsruhe.ise.ontoboard.Counted;
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.SheetRowsChip;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
+import de.fizkarlsruhe.ise.ontoboard.menu.ResultContext;
+import de.fizkarlsruhe.ise.ontoboard.menu.ResultDialog;
 import de.fizkarlsruhe.ise.ontoboard.menu.TemplateAction;
 import de.fizkarlsruhe.ise.ontoboard.prov.Provenance;
 import de.fizkarlsruhe.ise.ontoboard.prov.ProvenanceSettings;
@@ -89,7 +94,13 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     private volatile Map<String, List<List<String>>> graphRows =
             new LinkedHashMap<String, List<List<String>>>();
     private volatile OWLOntology graphOntology;
-    private final JLabel status = new JLabel(" ");
+    /**
+     * What the editor last did, read whole (S8, 1.159.0; S1's minor, and 1.157.0's on Linux): a
+     * long message takes a second line rather than being cut - at the window's opening size "0
+     * with an obvious correction." could not be read beside Declare kg:.
+     */
+    private final de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine status =
+            new de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine();
     private final JPanel fixes = new JPanel();
     private final JTextField search = new JTextField(16);
     private final Map<String, SheetTableModel> models =
@@ -109,6 +120,52 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     private static final Logger LOGGER = LoggerFactory.getLogger(SheetEditorView.class);
 
     private SheetBook book = SheetBook.empty();
+
+    /**
+     * This editor as the assistant reads and changes it (C5, 1.159.0), registered with the
+     * window while the view is open. Every change the assistant makes to a sheet comes through
+     * here, into this book, where it shows, is unsaved and is one undo away.
+     */
+    private final SheetBookEditing editing = new SheetBookEditing(new SheetBookEditing.Editor() {
+        @Override
+        public SheetBook book() {
+            return book;
+        }
+
+        @Override
+        public String shownSheet() {
+            return SheetEditorView.this.shownSheet();
+        }
+
+        @Override
+        public List<Integer> selectedRows() {
+            List<Integer> rows = new ArrayList<Integer>();
+            String shown = SheetEditorView.this.shownSheet();
+            SheetTable table = selectedTableOrNull();
+            SheetTableModel model = shown == null ? null : models.get(shown);
+            if (table == null || model == null) {
+                return rows;
+            }
+            for (int row : table.getSelectedRows()) {
+                rows.add(model.sheetRowOf(table.convertRowIndexToModel(row)));
+            }
+            return rows;
+        }
+
+        @Override
+        public void changed(String sheet) {
+            SheetTableModel model = models.get(sheet);
+            if (model != null) {
+                model.fireTableDataChanged();
+            }
+            recheck();
+        }
+
+        @Override
+        public IriGenerator identifiers(String sheet) {
+            return minterFor(sheet);
+        }
+    });
     private File folder;
 
     /**
@@ -130,6 +187,16 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     /** Whether somebody picked the open folder; an ontology switch never takes that away. */
     private boolean chosenByHand;
 
+    /** The ontology the status line asked somebody to save, until it is saved (S8, 1.159.0). */
+    private OWLOntology toBeSaved;
+
+    /** The status line's advice to save it, and what the advice becomes once it is saved. */
+    private String adviceToSave;
+    private String adviceOnceSaved;
+
+    /** Whether a click in the graph is showing its row's tab, which leaves the graph as drawn. */
+    private boolean goingToARow;
+
     /**
      * Hears the active ontology change.
      *
@@ -143,6 +210,15 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 activeOntologyChanged();
             } else {
                 SwingUtilities.invokeLater(this::activeOntologyChanged);
+            }
+        } else if (event.isType(EventType.ONTOLOGY_SAVED)) {
+            // S8 (1.159.0): which ontology was saved the event does not say; those Protégé still
+            // holds unsaved do.
+            Runnable heard = () -> ontologySaved(getOWLModelManager().getDirtyOntologies());
+            if (SwingUtilities.isEventDispatchThread()) {
+                heard.run();
+            } else {
+                SwingUtilities.invokeLater(heard);
             }
         }
     };
@@ -178,6 +254,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             buildView();
             getOWLModelManager().addListener(ontologyListener);
             getOWLModelManager().addOntologyChangeListener(ontologyChanges);
+            AssistantSessions.register(getOWLEditorKit(), editing);
         } catch (RuntimeException | Error broke) {
             ViewHealth.failed(getClass().getSimpleName(), broke);
             throw broke;
@@ -194,6 +271,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         centre.add(sheets, BorderLayout.CENTER);
         add(centre, BorderLayout.CENTER);
         makeGraphPane();
+        // S8 (1.159.0; 1.157.0's minor): where the pane draws the sheet in front in place of them
+        // all, it follows the tab shown. A box clicked shows its row's tab and leaves the drawing
+        // it was clicked in.
+        sheets.addChangeListener(event -> {
+            if (!goingToARow && graphShowing()) {
+                graphPane.sheetShown();
+            }
+        });
 
         JPanel bottom = new JPanel(new BorderLayout());
         fixes.setLayout(new javax.swing.BoxLayout(fixes, javax.swing.BoxLayout.X_AXIS));
@@ -401,13 +486,13 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     protected void disposeOWLView() {
         getOWLModelManager().removeListener(ontologyListener);
         getOWLModelManager().removeOntologyChangeListener(ontologyChanges);
+        AssistantSessions.unregister(getOWLEditorKit(), editing);
         // Unsaved edits are deliberately not written here: closing a view is not consent.
     }
 
     /** The file row: where the sheets come from and where they go. */
     private JComponent toolbar() {
-        JToolBar bar = new JToolBar();
-        bar.setFloatable(false);
+        JToolBar bar = wrapping(new JToolBar());
         final JButton project = button("Project templates ▾",
                 "Every place this project's templates may be, with how many sheets each holds - "
                         + "choose one, reload the open folder, or open another", null);
@@ -488,8 +573,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
      * five releases was every one past "Fill down".
      */
     private JComponent dataBar() {
-        JToolBar bar = new JToolBar();
-        bar.setFloatable(false);
+        JToolBar bar = wrapping(new JToolBar());
         bar.add(button("Add row", "A new empty row at the end", new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent event) {
@@ -539,7 +623,23 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                     }
                 }));
         bar.addSeparator();
-        bar.add(new JLabel(" Find "));
+        bar.add(findGroup());
+        return bar;
+    }
+
+    /**
+     * Find, its box and Next, as one piece: when the data row wraps (see {@link #wrapping}) they
+     * go on to the next line together, never the word at the end of one line and its box at the
+     * start of the next, as they did when each wrapped alone. A toolbar of its own, so that Next
+     * is drawn as the row's other buttons are under any look and feel, with no border and no
+     * background, so that it does not show as one.
+     */
+    private JToolBar findGroup() {
+        JToolBar find = new JToolBar();
+        find.setFloatable(false);
+        find.setBorder(BorderFactory.createEmptyBorder());
+        find.setOpaque(false);
+        find.add(new JLabel(" Find "));
         search.setToolTipText("Any text, in any sheet. Enter finds the next one and wraps "
                 + "round.");
         search.addActionListener(new ActionListener() {
@@ -548,14 +648,35 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 findNext();
             }
         });
-        bar.add(search);
-        bar.add(button("Next", "The next cell containing that text, in any sheet",
+        find.add(search);
+        find.add(button("Next", "The next cell containing that text, in any sheet",
                 new ActionListener() {
                     @Override
                     public void actionPerformed(ActionEvent event) {
                         findNext();
                     }
                 }));
+        return find;
+    }
+
+    /**
+     * A toolbar row whose buttons go on to a second line when the editor is narrower than they
+     * are, and which is as tall as its lines - {@code canvas/WrapLayout}, as the board's toolbar
+     * has had since 1.136.0. {@code JToolBar}'s own layout keeps one line and leaves the rest past
+     * the edge, unpainted.
+     *
+     * <p>Since 1.159.0 the Sheets tab gives the assistant's column 28% of its width. In a window
+     * 1,024 pixels wide the editor then has about 730, and with DejaVu Sans, the font Linux draws
+     * with, both rows are 30 to 40 pixels longer than that.
+     *
+     * <p>No gaps, as {@code JToolBar}'s own layout had none, so the rows are as tall and their
+     * buttons as close together as before. What changed is the Find box: it keeps its own width
+     * instead of filling the rest of the row, as the board's has since 1.136.0.
+     */
+    private static JToolBar wrapping(JToolBar bar) {
+        bar.setFloatable(false);
+        bar.setLayout(new de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout(
+                java.awt.FlowLayout.LEFT, 0, 0));
         return bar;
     }
 
@@ -966,6 +1087,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 }
             }
         }
+        // S4 (1.159.0, C5): the findings asked about - those of the rows chosen, or else of every
+        // row of the sheet shown with one - where there is an assistant to ask.
+        if (!all.isEmpty() && asking() != null) {
+            fixes.add(button("Ask the assistant",
+                    "Ask the assistant about the findings: those of the rows chosen, or else of "
+                            + "every row of this sheet that has one",
+                    event -> askAboutTheFindings()));
+        }
         fixes.revalidate();
         fixes.repaint();
 
@@ -1006,9 +1135,41 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         getOWLModelManager().setDirty(graph);
         book.against(graph, "the open ontology");
         recheck();
-        say("Declared " + prefix + ": in " + de.fizkarlsruhe.ise.ontoboard.sheet
-                .PrefixDeclaration.graphNameOf(graph) + " - save it, File > Save, to keep it. "
-                + statusText());
+        declared(graph, prefix);
+    }
+
+    /**
+     * Says the prefix is declared and the ontology wants saving (E2, 1.156.0), and keeps that
+     * advice until the ontology is saved (S8, 1.159.0).
+     */
+    void declared(OWLOntology graph, String prefix) {
+        String name = de.fizkarlsruhe.ise.ontoboard.sheet.PrefixDeclaration.graphNameOf(graph);
+        toBeSaved = graph;
+        adviceToSave = "Declared " + prefix + ": in " + name + " - save it, File > Save, to keep "
+                + "it.";
+        adviceOnceSaved = "Declared " + prefix + ": in " + name + ", which is saved.";
+        say(adviceToSave + " " + statusText());
+    }
+
+    /**
+     * Hears a save (S8, 1.159.0; 1.157.0's minor): after Declare the status line said "save it,
+     * File > Save" - and still did after File > Save. Once the ontology declared in is not among
+     * those still unsaved, the advice says it is saved, while it is what the status line says;
+     * something said since is left as it is.
+     *
+     * @param stillUnsaved the ontologies Protégé still holds unsaved
+     */
+    void ontologySaved(java.util.Set<OWLOntology> stillUnsaved) {
+        if (toBeSaved == null || stillUnsaved.contains(toBeSaved)) {
+            return;
+        }
+        String now = statusText();
+        if (now.startsWith(adviceToSave)) {
+            say(adviceOnceSaved + now.substring(adviceToSave.length()));
+        }
+        toBeSaved = null;
+        adviceToSave = null;
+        adviceOnceSaved = null;
     }
 
     private void applyKind(SheetAudit.Kind kind) {
@@ -1170,18 +1331,22 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     }
 
     /**
-     * Mints one identifier into one cell, from the right-click menu.
-     *
-     * <p>Using whatever the dialog was last told to use, so the two ways of minting into one
-     * sheet do not quietly disagree about its shape.
+     * What mints one identifier into a sheet: whatever the Generate IRIs dialog was last told to
+     * use, so the ways of minting into one sheet - the right-click menu, and a row the assistant
+     * added (1.159.0, S5) - do not quietly disagree about its shape.
      */
-    private void generateOneIdentifier(String sheetName, int sheetRow, int column) {
-        IriGenerator minting = lastChosen == null
+    private IriGenerator minterFor(String sheetName) {
+        return lastChosen == null
                 ? IriGenerator.forSheet(book, sheetName, ontologyOrNull(), ontologyFileOrNull(),
                         IriGenerator.editorName(ontologyFileOrNull()))
                 : IriGenerator.using(lastChosen, book, ontologyOrNull(), ontologyFileOrNull(),
                         IriGenerator.editorName(ontologyFileOrNull()), sheetName,
                         IriGenerator.Moment.now());
+    }
+
+    /** Mints one identifier into one cell, from the right-click menu. */
+    private void generateOneIdentifier(String sheetName, int sheetRow, int column) {
+        IriGenerator minting = minterFor(sheetName);
         if (!minting.canMint()) {
             JOptionPane.showMessageDialog(this, wrap(minting.getRefusal()),
                     "No identifier to give", JOptionPane.WARNING_MESSAGE);
@@ -1547,10 +1712,15 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     /** Goes to a row of a sheet: its tab, and the row's identifier (N29). */
     private void goToRow(SheetGraph.SheetRow row) {
-        for (int at = 0; at < sheets.getTabCount(); at++) {
-            if (sheets.getTitleAt(at).equals(row.sheet())) {
-                sheets.setSelectedIndex(at);
+        goingToARow = true;
+        try {
+            for (int at = 0; at < sheets.getTabCount(); at++) {
+                if (sheets.getTitleAt(at).equals(row.sheet())) {
+                    sheets.setSelectedIndex(at);
+                }
             }
+        } finally {
+            goingToARow = false;
         }
         SheetTable table = tableFor(row.sheet());
         if (table == null || row.row() < SheetBook.FIRST_DATA_ROW) {
@@ -1609,7 +1779,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     // ---------------------------------------------------------------- create what it refers to
 
     /** Offers to create the thing a cell refers to, when it refers to nothing. */
-    private final class RightClick extends MouseAdapter {
+    final class RightClick extends MouseAdapter {
         private final SheetTable table;
         private final SheetTableModel model;
 
@@ -1638,6 +1808,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 return;
             }
             table.changeSelection(row, column, false, false);
+            JPopupMenu menu = menu(row, column);
+            if (menu.getComponentCount() > 0) {
+                menu.show(table, event.getX(), event.getY());
+            }
+        }
+
+        /** The menu a right-click on this cell shows: empty where it has nothing to offer. */
+        JPopupMenu menu(int row, int column) {
             final int modelColumn = table.convertColumnIndexToModel(column);
             final int sheetRow = model.sheetRowOf(row);
             final String sheetName = model.getSheetName();
@@ -1733,10 +1911,42 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                                 JOptionPane.INFORMATION_MESSAGE);
                     }
                 }));
+                // S4 (1.159.0, C5): the row, with its findings, asked about.
+                final ResultDialog.Asking asking = asking();
+                if (asking != null) {
+                    menu.add(item("Ask the assistant about this finding", new ActionListener() {
+                        @Override
+                        public void actionPerformed(ActionEvent event) {
+                            askAbout(asking, sheetName,
+                                    java.util.Collections.singletonList(sheetRow));
+                        }
+                    }));
+                    // S7 (1.159.0, C5): a fix asked for, where OntoBoard has none of its own.
+                    if (!finding.isFixable()) {
+                        menu.add(item("Ask the assistant for a fix", new ActionListener() {
+                            @Override
+                            public void actionPerformed(ActionEvent event) {
+                                askForAFix(asking, sheetName, sheetRow);
+                            }
+                        }));
+                    }
+                }
             }
-            if (menu.getComponentCount() > 0) {
-                menu.show(table, event.getX(), event.getY());
+            // S6 (1.159.0, C5): rows like this one - or like the rows chosen, when it is among
+            // them - asked for.
+            final ResultDialog.Asking askingRows = asking();
+            if (askingRows != null && sheetRow >= SheetBook.FIRST_DATA_ROW) {
+                if (menu.getComponentCount() > 0) {
+                    menu.addSeparator();
+                }
+                menu.add(item("Ask the assistant for rows like this", new ActionListener() {
+                    @Override
+                    public void actionPerformed(ActionEvent event) {
+                        askForRows(askingRows, sheetName, sheetRow);
+                    }
+                }));
             }
+            return menu;
         }
     }
 
@@ -1851,9 +2061,114 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         status.setText(text);
     }
 
+    // ---------------------------------------------------------------- asking the assistant
+
+    /**
+     * The assistant to ask (S4): the workspace's, found through the editor kit - the view is not
+     * yet inside the workspace when it first opens a folder. Null outside Protégé.
+     */
+    private java.util.function.Supplier<ResultDialog.Asking> askers = () -> {
+        try {
+            return ResultDialog.asker(getOWLWorkspace());
+        } catch (RuntimeException noWorkspace) {
+            return null;
+        }
+    };
+
+    /** The assistant to ask; null where there is none, and then nothing offers to ask (S4). */
+    ResultDialog.Asking asking() {
+        return askers.get();
+    }
+
+    /** For a test: the assistant to ask, or null for none (S4). */
+    void askWith(final ResultDialog.Asking asking) {
+        askers = () -> asking;
+    }
+
+    /**
+     * The fixes bar's Ask (S4): the findings of the rows chosen in the sheet shown, or else of
+     * every row of it with one - or, where it has none, of the first sheet that has.
+     */
+    private void askAboutTheFindings() {
+        ResultDialog.Asking asking = asking();
+        if (asking == null) {
+            return;
+        }
+        String sheet = shownSheet();
+        List<Integer> rows = rowsWithFindings(sheet, editing.selectedRows());
+        if (rows.isEmpty()) {
+            rows = rowsWithFindings(sheet, null);
+        }
+        for (SheetBook.Sheet each : book.getSheets()) {
+            if (!rows.isEmpty()) {
+                break;
+            }
+            sheet = each.getName();
+            rows = rowsWithFindings(sheet, null);
+        }
+        if (!rows.isEmpty()) {
+            askAbout(asking, sheet, rows);
+        }
+    }
+
+    /** The rows of {@code sheet} with a finding, in order: those among {@code among}, or all. */
+    private List<Integer> rowsWithFindings(String sheet, List<Integer> among) {
+        java.util.TreeSet<Integer> rows = new java.util.TreeSet<Integer>();
+        if (sheet != null && models.containsKey(sheet)) {
+            for (SheetAudit.Finding finding : book.audit(sheet)) {
+                if (among == null || among.contains(finding.getRow())) {
+                    rows.add(finding.getRow());
+                }
+            }
+        }
+        return new ArrayList<Integer>(rows);
+    }
+
+    /** Asks the assistant about these rows of {@code sheet}, the rows a chip (S4). */
+    private void askAbout(ResultDialog.Asking asking, String sheet, List<Integer> rows) {
+        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
+                ResultContext.knownKeys())), Questions.explainFindings(asking.prompts()));
+        say("Asked the assistant about " + Counted.of(rows.size(), "row", "rows") + " of "
+                + sheet + ": the answer comes in its column.");
+    }
+
+    /**
+     * Asks the assistant for rows like {@code sheetRow} of {@code sheet} - or like the rows chosen,
+     * when it is among them (S6): the rows a chip, asked with the fill prompt.
+     */
+    private void askForRows(ResultDialog.Asking asking, String sheet, int sheetRow) {
+        List<Integer> chosen = sheet.equals(shownSheet()) ? editing.selectedRows()
+                : java.util.Collections.<Integer>emptyList();
+        List<Integer> rows = chosen.contains(sheetRow)
+                ? new ArrayList<Integer>(new java.util.TreeSet<Integer>(chosen))
+                : java.util.Collections.singletonList(sheetRow);
+        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
+                ResultContext.knownKeys())), Questions.fillSheet(asking.prompts()));
+        say("Asked the assistant for rows like " + (rows.size() == 1 ? "row " + sheetRow
+                : Counted.of(rows.size(), "row", "rows")) + " of " + sheet
+                + ": its cards come in its column.");
+    }
+
+    /**
+     * Asks the assistant for fixes for the findings of a row that OntoBoard cannot fix itself
+     * (S7): the row a chip, asked with the clean prompt.
+     */
+    private void askForAFix(ResultDialog.Asking asking, String sheet, int sheetRow) {
+        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet,
+                java.util.Collections.singletonList(sheetRow), ResultContext.knownKeys())),
+                Questions.cleanSheet(asking.prompts()));
+        say("Asked the assistant for a fix for row " + sheetRow + " of " + sheet
+                + ": its cards come in its column.");
+    }
+
     /** What the status line says, so a test can read it without a screen. */
     String statusText() {
         return status.getText();
+    }
+
+    /** For tests: the status line itself. */
+    javax.swing.JComponent statusLine() {
+        return status;
     }
 
     /** How many sheets are open, for the same reason. */

@@ -23,6 +23,62 @@ class ImportTermsActionTest {
      * anything is written.
      */
     @Test
+    void aReuseCardsMethodIsTheFormsFirstChoice() {
+        // In an ODK project the form offers ODK's kinds (1.159.0, C3): the nearest, and for
+        // MIREOT, which ODK has no kind for, the module kept as it is extracted here (R7).
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT)),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_TOP,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.TOP)),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_STAR,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.STAR)),
+                () -> assertEquals(
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.ONLY_THESE,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.SUBSET)),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.CUSTOM,
+                        ImportTermsAction.kindFor(
+                                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.MIREOT)));
+    }
+
+    /**
+     * R7 (1.159.0): a MIREOT card in an ODK project is extracted by MIREOT and kept as it is
+     * (custom), as the card says, and the form says so. A kind the person chooses there is
+     * theirs, with its own extraction. Found in the Claude probe: the card said MIREOT and the
+     * form ran BOT, which brings the very domain the model chose MIREOT to leave out.
+     */
+    @Test
+    void aMireotCardIsExtractedByMireotAndKeptAsItIs() {
+        de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method mireot =
+                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.MIREOT;
+        de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method bot =
+                de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT;
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(mireot, ImportTermsAction.extractionFor(
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.CUSTOM, mireot)),
+                () -> assertEquals(bot, ImportTermsAction.extractionFor(
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.CUSTOM, bot),
+                        "custom chosen by hand is extracted as before"),
+                () -> assertEquals(bot, ImportTermsAction.extractionFor(
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.MODULE, mireot),
+                        "another kind chosen in the form is the person's"),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.TOP,
+                        ImportTermsAction.extractionFor(
+                                de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_TOP,
+                                mireot)),
+                () -> assertTrue(ImportTermsAction.formText(true, mireot).contains("MIREOT"),
+                        ImportTermsAction.formText(true, mireot)),
+                () -> assertFalse(ImportTermsAction.formText(true, bot).contains("MIREOT"),
+                        ImportTermsAction.formText(true, bot)),
+                () -> assertFalse(ImportTermsAction.formText(false, mireot).contains("custom"),
+                        "ROBOT's form has its own Method choice"));
+    }
+
+    @Test
     void filterWithoutBaseIrisIsRefusedWithOdksReason() {
         for (de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind kind : new de.fizkarlsruhe.ise
                 .ontoboard.odk.ImportProducts.Kind[] {

@@ -27,6 +27,15 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
 
     public CollaborativeGraphComponent(mxGraph graph) {
         super(graph);
+        // The view gives the keyboard to this component; its control holds it at times as well.
+        addFocusListener(focusGone);
+        getGraphControl().addFocusListener(focusGone);
+    }
+
+    /** The board's canvas, which paints the soft shadows of the style Cards (1.159.0). */
+    @Override
+    public com.mxgraph.swing.view.mxInteractiveCanvas createCanvas() {
+        return new BoardCanvas();
     }
 
     /** Starts drawing {@code cursors}; null stops it. Repainting is the caller's business. */
@@ -61,6 +70,51 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
     /** True while a mouse button is down on the board; the panning handler, told of all, says. */
     private transient boolean pressed;
 
+    /**
+     * Each ends a press the board saw and whose release it will never see (F12, 1.159.0, Task 8):
+     * a release anywhere in the application, the board's window deactivated, the focus gone from
+     * the board. A dialog the press opened takes the window's focus, and its modality filters the
+     * release away before it is dispatched; a popup's window is given the release. Only a movement
+     * over the board said so before, and an answer of the assistant waited until the mouse happened
+     * to come back.
+     */
+    private final transient java.awt.event.AWTEventListener releasedAnywhere = event -> {
+        if (event.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED) {
+            pressed = false;
+        }
+    };
+    private final transient java.awt.event.WindowAdapter windowLeft =
+            new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowDeactivated(java.awt.event.WindowEvent event) {
+                    pressed = false;
+                }
+
+                @Override
+                public void windowLostFocus(java.awt.event.WindowEvent event) {
+                    pressed = false;
+                }
+            };
+    private final transient java.awt.event.FocusListener focusGone =
+            new java.awt.event.FocusAdapter() {
+                /**
+                 * Gone from the board, not within it - to its control, or a box's name being typed
+                 * there: that is no sign the button went up, and what is being dragged would be
+                 * dropped as far off as an answer moved the board (Task 19).
+                 */
+                @Override
+                public void focusLost(java.awt.event.FocusEvent event) {
+                    java.awt.Component to = event.getOppositeComponent();
+                    if (to == null || !javax.swing.SwingUtilities.isDescendingFrom(to,
+                            CollaborativeGraphComponent.this)) {
+                        pressed = false;
+                    }
+                }
+            };
+
+    /** The window {@link #windowLeft} is told by, while the board is on one. */
+    private transient java.awt.Window listenedTo;
+
     /** What waits until nobody has the board in hand, in order; and what looks whether so. */
     private final transient java.util.List<Runnable> waiting = new java.util.ArrayList<Runnable>();
     private transient javax.swing.Timer looking;
@@ -78,7 +132,8 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
      * or the end of the typing, in the order asked for (Task 19, 1.158.0). For what moves the board
      * whenever it happens to come - an answer of the assistant, minutes after the question, with
      * its bar above the board: what is being dragged would be dropped as far off as the board had
-     * moved. On the event thread.
+     * moved. On the event thread. On a board taken off its window, what waits waits until it is put
+     * on one again (1.159.0, Task 8).
      */
     public void whenFree(Runnable then) {
         if (waiting.isEmpty() && !isInUse()) {
@@ -86,13 +141,26 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
             return;
         }
         waiting.add(then);
-        if (looking == null) {
+        look();
+    }
+
+    /**
+     * Looks every 150 ms whether what waits can run - while the board is on a window: taken away,
+     * it waits for {@link #addNotify}, and a board closed for good is never put on one again.
+     */
+    private void look() {
+        if (looking == null && isDisplayable()) {
             looking = new javax.swing.Timer(150, event -> runWhatWaited());
             looking.start();
         }
     }
 
-    private void runWhatWaited() {
+    /**
+     * For a test: package-private, so that a test can look while a button is down rather than
+     * sleep and hope the timer looked meanwhile (1.159.0, Task 2's sweep). Runs what waited,
+     * unless somebody has the board in hand; the timer calls it every 150 ms.
+     */
+    void runWhatWaited() {
         if (looking == null || isInUse()) {
             return;
         }
@@ -102,6 +170,64 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
         waiting.clear();
         for (Runnable then : waited) {
             then.run();
+        }
+    }
+
+    /** For a test: whether the timer looks, every 150 ms, whether what waits can run (Task 8). */
+    boolean isLooking() {
+        return looking != null;
+    }
+
+    /**
+     * On a window, the board hears of the end of a press however it ends, and looks again whether
+     * what waits can run: a view docked elsewhere is taken away and put back (1.159.0, Task 8).
+     */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        stopListening();
+        listenedTo = javax.swing.SwingUtilities.getWindowAncestor(this);
+        if (listenedTo != null) {
+            listenedTo.addWindowListener(windowLeft);
+            listenedTo.addWindowFocusListener(windowLeft);
+        }
+        try {
+            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(releasedAnywhere,
+                    java.awt.AWTEvent.MOUSE_EVENT_MASK);
+        } catch (SecurityException refused) {
+            // Left to the window and the focus to say, under a security manager that refuses it.
+        }
+        if (!waiting.isEmpty()) {
+            look();
+        }
+    }
+
+    /**
+     * Taken away - its view closed, or moved - the board stops looking and listening, and nobody
+     * holds it any more; what waits is kept (1.159.0, Task 8). The timer went on polling a dead
+     * view every 150 ms.
+     */
+    @Override
+    public void removeNotify() {
+        super.removeNotify();
+        stopListening();
+        if (looking != null) {
+            looking.stop();
+            looking = null;
+        }
+        pressed = false;
+    }
+
+    private void stopListening() {
+        if (listenedTo != null) {
+            listenedTo.removeWindowListener(windowLeft);
+            listenedTo.removeWindowFocusListener(windowLeft);
+            listenedTo = null;
+        }
+        try {
+            java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(releasedAnywhere);
+        } catch (SecurityException refused) {
+            // Never added, then.
         }
     }
 
@@ -351,6 +477,38 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
             @Override
             public javax.swing.JToolTip createToolTip() {
                 return new BoardToolTip(this);
+            }
+
+            /**
+             * A filled frame first, then the lines, then the boxes (1.159.0): JGraphX draws the
+             * lines before every other cell, a frame among them, and Cards' white panel hid the
+             * lines inside it. See {@link SchemaGraph#isFilledFrame}.
+             */
+            @Override
+            protected void drawChildren(Object cell, boolean edges, boolean others) {
+                if (!(getGraph() instanceof SchemaGraph) || edges == others) {
+                    super.drawChildren(cell, edges, others);
+                    return;
+                }
+                SchemaGraph board = (SchemaGraph) getGraph();
+                com.mxgraph.model.mxIGraphModel model = board.getModel();
+                int count = model.getChildCount(cell);
+                if (edges) {
+                    for (int i = 0; i < count; i++) {
+                        Object child = model.getChildAt(cell, i);
+                        if (board.isFilledFrame(child)) {
+                            drawCell(canvas, child);
+                        }
+                    }
+                    super.drawChildren(cell, true, false);
+                } else {
+                    for (int i = 0; i < count; i++) {
+                        Object child = model.getChildAt(cell, i);
+                        if (!model.isEdge(child) && !board.isFilledFrame(child)) {
+                            drawCell(canvas, child);
+                        }
+                    }
+                }
             }
 
             @Override

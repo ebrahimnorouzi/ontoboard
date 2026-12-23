@@ -585,14 +585,29 @@ final class OdkUpdateForm {
                 result.note("The edit file was rewritten on disk, and the ontology was read "
                         + "again from it.");
             } else {
+                // N5 (1.159.0): a module that calls itself by another IRI than the one imported -
+                // ODK's placeholder for the patterns' definitions does, in ODK's own spelling - is
+                // not found by Protégé's reload, which looks an import up by the IRIs it has
+                // loaded. It holds no axiom either, and was called empty, which is not why.
+                List<String> misnamed = misnamedModulesNamedIn(notRead, root, served);
                 // D4 (1.156.0): where Protégé could not load a module that has nothing in it -
                 // ODK's filter without base IRIs builds one - that is said instead.
-                String empty = emptyModulesNamedIn(notRead, root, served);
-                result.warn("The edit file was rewritten on disk, and reading it again did "
-                        + "not work: " + (empty == null ? notRead : empty) + ". What is open is "
-                        + "behind the file now. Close the project and open it again before you "
-                        + "edit - saving what is open would write the old import declarations "
-                        + "back.");
+                String empty = misnamed.isEmpty() ? emptyModulesNamedIn(notRead, root, served)
+                        : null;
+                if (!misnamed.isEmpty()) {
+                    result.warn("The edit file was rewritten on disk, and reading it again did "
+                            + "not work: " + String.join("; ", misnamed) + ", so Protégé's reload "
+                            + "cannot find " + (misnamed.size() == 1 ? "it" : "them") + ". Close "
+                            + "the project and open it again. Do not save first, or the "
+                            + (misnamed.size() == 1 ? "import is" : "imports are") + " taken out "
+                            + "of the edit file.");
+                } else {
+                    result.warn("The edit file was rewritten on disk, and reading it again did "
+                            + "not work: " + (empty == null ? notRead : empty) + ". What is open "
+                            + "is behind the file now. Close the project and open it again before "
+                            + "you edit - saving what is open would write the old import "
+                            + "declarations back.");
+                }
             }
         } else if (editWrittenAsItWas && session != null && session.isOpen(editFile)) {
             // No change, so it is not listed and nothing is read again - but whoever has
@@ -608,6 +623,52 @@ final class OdkUpdateForm {
                 + (way.inContainer() ? " with ODK's own update, in its container."
                         : ", by OntoBoard itself.")
                 + (migration == null ? "" : " The project is an ODK project now.")).build();
+    }
+
+    /**
+     * The modules a reload's "could not load" names that call themselves by another IRI than the
+     * one the edit file imports them by, each said as "src/patterns/definitions.owl calls itself
+     * &lt;A&gt;, and the edit file imports &lt;B&gt;" (N5, 1.159.0); none when the failure is
+     * another. A module is found by its ontology IRI or its version IRI, so one whose version IRI
+     * is the imported one is not named. Each is read on its own, its imports left out; one that
+     * cannot be read is not named.
+     */
+    static List<String> misnamedModulesNamedIn(String failure, File root,
+            Map<String, File> served) {
+        List<String> misnamed = new ArrayList<String>();
+        if (failure == null
+                || !failure.toLowerCase(java.util.Locale.ROOT).contains("could not load")) {
+            return misnamed;
+        }
+        for (Map.Entry<String, File> each : served.entrySet()) {
+            File module = each.getValue();
+            if (module == null || !module.isFile() || !failure.contains(each.getKey())) {
+                continue;
+            }
+            try {
+                org.semanticweb.owlapi.model.OWLOntologyID id =
+                        org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager()
+                                .loadOntologyFromOntologyDocument(
+                                        new org.semanticweb.owlapi.io.FileDocumentSource(module),
+                                        new org.semanticweb.owlapi.model
+                                                .OWLOntologyLoaderConfiguration()
+                                                .setMissingImportHandlingStrategy(org.semanticweb
+                                                        .owlapi.model.MissingImportHandlingStrategy
+                                                        .SILENT))
+                                .getOntologyID();
+                if (!id.getOntologyIRI().isPresent()
+                        || id.getOntologyIRI().get().toString().equals(each.getKey())
+                        || (id.getVersionIRI().isPresent()
+                                && id.getVersionIRI().get().toString().equals(each.getKey()))) {
+                    continue;
+                }
+                misnamed.add(relative(root, module) + " calls itself <" + id.getOntologyIRI().get() + ">, and the edit file"
+                        + " imports <" + each.getKey() + ">");
+            } catch (Exception | LinkageError unreadable) {
+                // Not named: what it calls itself was not seen.
+            }
+        }
+        return misnamed;
     }
 
     /**
@@ -637,8 +698,7 @@ final class OdkUpdateForm {
                                         .setMissingImportHandlingStrategy(org.semanticweb.owlapi
                                                 .model.MissingImportHandlingStrategy.SILENT));
                 if (!ImportsAction.stateOf(read).isEmpty()) {
-                    empty.add(root.getAbsoluteFile().toPath().relativize(
-                            module.getAbsoluteFile().toPath()).toString().replace('\\', '/'));
+                    empty.add(relative(root, module));
                 }
             } catch (Exception | LinkageError unreadable) {
                 // Not called empty: what it holds was not seen.
@@ -727,8 +787,14 @@ final class OdkUpdateForm {
         return message.endsWith(".") ? message.substring(0, message.length() - 1) : message;
     }
 
-    private static String relative(File root, File file) {
-        return root.toPath().relativize(file.getAbsoluteFile().toPath()).toString()
+    /**
+     * A file of the project as a path from its top, with {@code /}. Both are normalized first:
+     * the catalog serves ODK's patterns from {@code ../patterns}, and Java 8's relativize - the
+     * Java of Protégé 5.5.0 - keeps the "..", where Java 11's resolves it (1.159.0, R3).
+     */
+    static String relative(File root, File file) {
+        return root.getAbsoluteFile().toPath().normalize()
+                .relativize(file.getAbsoluteFile().toPath().normalize()).toString()
                 .replace('\\', '/');
     }
 }

@@ -1,6 +1,9 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mxgraph.util.mxConstants;
 import com.mxgraph.view.mxGraph;
@@ -15,8 +18,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The board's look as a setting (1.155.0): each kind of box and line has a colour, a shape or a
- * dash, with defaults, and the stylesheet is built from them. The defaults are 1.154.0's board,
- * style for style.
+ * dash, with defaults, and the stylesheet is built from them. The style Classic is 1.154.0's board,
+ * style for style; the defaults paint the same colours, shapes and dashes as cards (1.159.0).
  */
 class BoardLookTest {
 
@@ -89,10 +92,22 @@ class BoardLookTest {
         return out.toByteArray();
     }
 
-    @Test
-    void theDefaultLookIsTheBoardOf1154() throws Exception {
+    /** The board as 1.158.0 drew it, chosen as the style Classic (1.159.0, the look phase). */
+    static BoardLook classic() {
+        return BoardLook.defaults().with(BoardLook.STYLE, "classic");
+    }
+
+    private static Map<String, Map<String, Object>> stylesOf(BoardLook look) {
         mxGraph graph = new mxGraph();
-        SchemaStyles.install(graph);
+        SchemaStyles.install(graph, look);
+        return graph.getStylesheet().getStyles();
+    }
+
+    /** Classic (1.159.0) is the board as Phase 1 left it: 1.154.0's styles, each still the same. */
+    @Test
+    void theClassicLookIsTheBoardOf1154() throws Exception {
+        mxGraph graph = new mxGraph();
+        SchemaStyles.install(graph, classic());
         String actual = dump(graph.getStylesheet());
         Files.write(new File("target/styles-actual.tsv").toPath(), actual.getBytes(StandardCharsets.UTF_8));
 
@@ -101,10 +116,92 @@ class BoardLookTest {
 
     @Test
     void theDefaultsInstalledByNameAreTheSameBoard() throws Exception {
-        mxGraph graph = new mxGraph();
-        SchemaStyles.install(graph, BoardLook.defaults());
+        mxGraph byName = new mxGraph();
+        SchemaStyles.install(byName, BoardLook.defaults());
+        mxGraph plain = new mxGraph();
+        SchemaStyles.install(plain);
 
-        assertEquals(golden(), as1154(dump(graph.getStylesheet())));
+        assertEquals(dump(plain.getStylesheet()), dump(byName.getStylesheet()));
+    }
+
+    /** The look phase (1.159.0): the board is painted as cards unless a look asks for classic. */
+    @Test
+    void theStyleIsCardsUnlessAskedForClassic() {
+        Map<String, String> asksForClassic = java.util.Collections.singletonMap(BoardLook.STYLE, "classic");
+        Map<String, String> asksForCards = java.util.Collections.singletonMap(BoardLook.STYLE, "cards");
+        assertAll(
+                () -> assertEquals("cards", BoardLook.defaults().get(BoardLook.STYLE)),
+                () -> assertTrue(BoardLook.cards(BoardLook.defaults()), "the defaults are cards"),
+                () -> assertFalse(BoardLook.cards(classic())),
+                () -> assertEquals(asksForClassic, classic().changes(),
+                        "a person's Classic is kept as the one change"),
+                () -> assertEquals("classic", BoardLook.effective(null, asksForClassic)
+                        .get(BoardLook.STYLE), "a project's"),
+                () -> assertEquals("cards", BoardLook.effective(asksForClassic, asksForCards)
+                        .get(BoardLook.STYLE), "a project's over a person's"),
+                () -> assertEquals(BoardLook.defaults(), BoardLook.defaults().with(BoardLook.STYLE,
+                        "glass"), "a style no board paints is not taken"));
+    }
+
+    /**
+     * Cards (1.159.0) changes how the board is painted, never where anything is: against Classic
+     * only the painting keys differ - no key a box's size, a line's route or a label's place is
+     * measured from - and each where it should.
+     */
+    @Test
+    void cardsChangesHowThingsArePaintedNeverWhereTheyAre() {
+        final Map<String, Map<String, Object>> cards = stylesOf(BoardLook.defaults()
+                .with(BoardLook.STYLE, "cards"));
+        Map<String, Map<String, Object>> classic = stylesOf(classic());
+        java.util.Set<String> painting = new java.util.HashSet<String>(java.util.Arrays.asList(
+                mxConstants.STYLE_SHADOW, SchemaStyles.SOFT_SHADOW, SchemaStyles.CORNER,
+                SchemaStyles.ROUND_CHIP, mxConstants.STYLE_LABEL_BORDERCOLOR,
+                mxConstants.STYLE_DASHED, mxConstants.STYLE_FILLCOLOR,
+                mxConstants.STYLE_STROKECOLOR));
+        assertEquals(classic.keySet(), cards.keySet(), "the same styles");
+        for (String style : classic.keySet()) {
+            java.util.Set<String> keys = new java.util.TreeSet<String>(classic.get(style).keySet());
+            keys.addAll(cards.get(style).keySet());
+            for (String key : keys) {
+                Object was = classic.get(style).get(key);
+                Object now = cards.get(style).get(key);
+                if (was == null ? now != null : !was.equals(now)) {
+                    assertTrue(painting.contains(key), "only painting changes, not " + style + " "
+                            + key + ": " + was + " -> " + now);
+                }
+            }
+        }
+        final Map<String, Object> cls = cards.get(SchemaStyles.CLASS);
+        assertAll(
+                () -> assertEquals(Boolean.FALSE, cls.get(mxConstants.STYLE_SHADOW), "no flat copy"),
+                () -> assertEquals(Boolean.TRUE, cls.get(SchemaStyles.SOFT_SHADOW), "a soft shadow"),
+                () -> assertEquals(SchemaStyles.CARD_CORNER, cls.get(SchemaStyles.CORNER), "one corner"),
+                () -> assertEquals(Boolean.TRUE, cards.get(SchemaStyles.IMPORTED)
+                        .get(SchemaStyles.SOFT_SHADOW), "the key's imported class, as the board's"),
+                () -> assertEquals(Boolean.TRUE, cards.get(SchemaStyles.INDIVIDUAL)
+                        .get(SchemaStyles.SOFT_SHADOW)),
+                () -> assertEquals(Boolean.TRUE, cards.get(SchemaStyles.OBJECT_PROPERTY_NODE)
+                        .get(SchemaStyles.SOFT_SHADOW)),
+                () -> assertEquals(null, cards.get(SchemaStyles.EXPRESSION).get(SchemaStyles.SOFT_SHADOW),
+                        "scaffolding stays flat"),
+                () -> assertEquals(null, cards.get(SchemaStyles.FRAME).get(SchemaStyles.SOFT_SHADOW),
+                        "a frame lies flat"),
+                () -> assertEquals("#FFFFFF", cards.get(SchemaStyles.FRAME).get(mxConstants.STYLE_FILLCOLOR),
+                        "a frame is a white panel"),
+                () -> assertEquals(Boolean.FALSE, cards.get(SchemaStyles.FRAME).get(mxConstants.STYLE_DASHED),
+                        "with a solid outline"),
+                () -> assertEquals("#FFEEDD", stylesOf(BoardLook.defaults().with("obFrame.fill", "#FFEEDD"))
+                        .get(SchemaStyles.FRAME).get(mxConstants.STYLE_FILLCOLOR), "a frame's own fill"),
+                () -> assertEquals(mxConstants.NONE, cards.get(SchemaStyles.STICKY_NOTE)
+                        .get(mxConstants.STYLE_STROKECOLOR), "a sticky note has no outline"),
+                () -> assertEquals(Boolean.TRUE, cards.get(SchemaStyles.STICKY_NOTE)
+                        .get(SchemaStyles.SOFT_SHADOW), "and a soft shadow"),
+                () -> assertEquals(null, cards.get(SchemaStyles.STICKY_NOTE).get(SchemaStyles.CORNER),
+                        "and its square corners"),
+                () -> assertEquals(Boolean.TRUE, cards.get(SchemaStyles.SUBCLASS).get(SchemaStyles.ROUND_CHIP),
+                        "a line's label on a round chip"),
+                () -> assertEquals(Boolean.TRUE, cards.get(SchemaStyles.INFERRED_TYPE)
+                        .get(SchemaStyles.ROUND_CHIP), "every line's"));
     }
 
     @Test

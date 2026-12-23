@@ -90,6 +90,15 @@ final class FindTermsWindow {
         default boolean largeBranch(String label, int terms) {
             return true;
         }
+
+        /** Whether there is an assistant to ask (1.159.0, C3). */
+        default boolean canAsk() {
+            return false;
+        }
+
+        /** Asks the assistant which terms found for these words to reuse (1.159.0, C3). */
+        default void ask(String words) {
+        }
     }
 
     /** A node of a tab's tree: a term, or the last node, of the terms with no place in it. */
@@ -313,6 +322,8 @@ final class FindTermsWindow {
     private final JButton chooseBranch = new JButton("Choose the branch");
     private final JButton importButton = new JButton();
     private final JButton close = new JButton("Close");
+    /** Asks the assistant which of the terms found to reuse (1.159.0, C3). */
+    private final JButton ask = new JButton(ResultDialog.ASK);
     private final Timer pause;
 
     private TermSearch index;
@@ -481,10 +492,20 @@ final class FindTermsWindow {
         middle.add(left, BorderLayout.CENTER);
         middle.add(side, BorderLayout.EAST);
 
+        // C3 (1.159.0): the assistant asked which terms found for the words typed to reuse -
+        // from this source, the project's imports and the pattern library. Offered where there
+        // is an assistant to ask, once there are words to ask about.
+        ask.setVisible(actions.canAsk());
+        ask.setEnabled(false);
+        ask.setToolTipText("Asks the assistant which terms to reuse for what you typed: from this"
+                + " source, the terms your project imports already and the pattern library. It"
+                + " answers in its column; nothing is imported until you accept a card.");
+        ask.addActionListener(e -> actions.ask(search.getText().trim()));
         importButton.setEnabled(false);
         importButton.addActionListener(e -> actions.importChosen());
         close.addActionListener(e -> actions.close());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        buttons.add(ask);
         buttons.add(importButton);
         buttons.add(close);
 
@@ -549,6 +570,12 @@ final class FindTermsWindow {
         refilter();
         foldSuggestions(true);
         chosenChanged();
+        updateAsk();
+    }
+
+    /** Ask the assistant, once a source is shown and there are words to ask about (C3). */
+    private void updateAsk() {
+        ask.setEnabled(index != null && source != null && !search.getText().trim().isEmpty());
     }
 
     /** Folds the suggestions under the Ontology box away, or opens them again. */
@@ -659,6 +686,10 @@ final class FindTermsWindow {
 
     JButton suggestionsButton() {
         return suggestions;
+    }
+
+    JButton askButton() {
+        return ask;
     }
 
     JButton closeButton() {
@@ -878,6 +909,7 @@ final class FindTermsWindow {
     }
 
     private void typed() {
+        updateAsk();
         if (index != null && index.size() >= FILTER_AT_ONCE_BELOW) {
             pause.restart();
         } else {

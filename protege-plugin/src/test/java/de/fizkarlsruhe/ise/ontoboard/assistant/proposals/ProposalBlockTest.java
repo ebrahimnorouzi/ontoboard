@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** The line format the fixed rules ask for, read as models actually write it. */
@@ -144,5 +146,83 @@ class ProposalBlockTest {
         assertTrue(shown.contains("After."), shown);
         assertFalse(shown.contains("subject: x"), shown);
         assertTrue(shown.contains("action: se"), shown);
+    }
+
+    /**
+     * A test card (1.159.0, C4): the question, a template and its terms by name - or SPARQL
+     * over several lines instead.
+     */
+    @Test
+    void anAddTestBlockIsRead() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\nreason: It is not asked yet.\n"
+                + "```\n```ontoboard-proposal\naction: add-test\nquestion: Nothing is a city\n"
+                + "sparql: SELECT ?term WHERE {\n  ?term a <http://example.org/City> .\n}\n"
+                + "reason: Written by hand.\n```\n");
+        assertEquals(2, read.size());
+        Proposal template = read.get(0);
+        Proposal sparql = read.get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Action.ADD_TEST, template.getAction()),
+                () -> assertEquals("Every kind of vegetarian pizza has some topping",
+                        template.getTest().getQuestion()),
+                () -> assertEquals("Every kind of <class> has some <property>",
+                        template.getTest().getTemplateText()),
+                () -> assertEquals("vegetarian pizza", template.getTest().getClassName()),
+                () -> assertEquals("hasTopping", template.getPropertyText()),
+                () -> assertEquals("SELECT ?term WHERE {\n?term a <http://example.org/City> .\n}",
+                        sparql.getTest().getSparql()),
+                () -> assertEquals("Written by hand.", sparql.getReason()));
+    }
+
+    /** C3 (1.159.0): a reuse card's term and method, which are keys in a reuse block only. */
+    @Test
+    void aReuseBlockIsRead() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT\n"
+                + "reason: It is what a topping is.\n```\n```ontoboard-proposal\naction: set\n"
+                + "subject: pizza\nproperty: comment\nvalue: Tasty.\nterm: none\n```\n");
+        assertEquals(2, read.size());
+        Proposal reuse = read.get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Action.REUSE, reuse.getAction()),
+                () -> assertEquals("http://example.org/kitchen#pizza_topping",
+                        reuse.getReuse().getTerm()),
+                () -> assertEquals("MIREOT", reuse.getReuse().getMethodText()),
+                () -> assertEquals("It is what a topping is.", reuse.getReason()),
+                () -> assertEquals("Tasty.\nterm: none", read.get(1).getValue(),
+                        "\"term:\" continues another card's value"));
+    }
+
+    /**
+     * S5 (1.159.0, C5): a sheet card - its sheet, row, heading and what the cell held; a new row's
+     * cells, one "cell <heading>:" line each, the heading as written, even one called "value".
+     */
+    @Test
+    void aSheetCardsCellsKeepTheirHeadings() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: add-row\n"
+                + "sheet: pizzas\ncell Label: hawaii\ncell Has Topping: tomato\n"
+                + "  and pineapple\ncell value: 9\nreason: On the menu.\n```\n"
+                + "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas:\nvalue: tomato\n```\n");
+        assertEquals(Proposal.Action.ADD_ROW, read.get(0).getAction());
+        ProposedSheetChange row = read.get(0).getSheetChange();
+        assertEquals("pizzas", row.getSheet());
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("Label", "hawaii");
+        cells.put("Has Topping", "tomato\nand pineapple");
+        cells.put("value", "9");
+        assertEquals(cells, row.getCells());
+        assertEquals("On the menu.", read.get(0).getReason());
+
+        assertEquals(Proposal.Action.SET_CELL, read.get(1).getAction());
+        ProposedSheetChange cell = read.get(1).getSheetChange();
+        assertEquals("pizzas", cell.getSheet());
+        assertEquals(4, cell.getRow());
+        assertEquals("Toppings", cell.getHeading());
+        assertEquals("", cell.getWas());
+        assertEquals("tomato", read.get(1).getValue());
     }
 }

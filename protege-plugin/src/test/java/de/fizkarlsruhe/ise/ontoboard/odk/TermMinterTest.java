@@ -418,15 +418,18 @@ class TermMinterTest {
     /**
      * The wait the person sees: a dialog, up while the reading lasts and gone after it, every
      * word of it shown - plain labels, one a line as in BackgroundRun's window, each at least as
-     * wide as its text.
+     * wide as its text. The reading lasts until the dialog has been looked at, not a second and a
+     * half: a busy event thread, or a watcher that came late, missed a dialog that was up for
+     * little more than a second (1.159.0, Task 2's sweep).
      */
     @Test
     void theWaitIsADialogThePersonCanSee() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
                 "Swing needs a display");
+        java.util.concurrent.CountDownLatch looked = new java.util.concurrent.CountDownLatch(1);
         Thread reading = new Thread(() -> {
             try {
-                Thread.sleep(1500);
+                looked.await(20, java.util.concurrent.TimeUnit.SECONDS);
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             }
@@ -436,26 +439,32 @@ class TermMinterTest {
         javax.swing.JDialog[] seen = new javax.swing.JDialog[1];
         java.util.List<String> cut = new java.util.ArrayList<String>();
         Thread watching = new Thread(() -> {
-            for (int look = 0; look < 30 && seen[0] == null; look++) {
-                for (java.awt.Window window : java.awt.Window.getWindows()) {
-                    if (window instanceof javax.swing.JDialog && window.isShowing()
-                            && ((javax.swing.JDialog) window).getTitle().contains("releases")) {
-                        seen[0] = (javax.swing.JDialog) window;
+            try {
+                for (int look = 0; look < 200 && seen[0] == null; look++) {
+                    for (java.awt.Window window : java.awt.Window.getWindows()) {
+                        if (window instanceof javax.swing.JDialog && window.isShowing()
+                                && ((javax.swing.JDialog) window).getTitle()
+                                        .contains("releases")) {
+                            seen[0] = (javax.swing.JDialog) window;
+                        }
+                    }
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException stopped) {
+                        return;
                     }
                 }
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException stopped) {
-                    return;
+                if (seen[0] != null) {
+                    try {
+                        javax.swing.SwingUtilities.invokeAndWait(
+                                () -> cut.addAll(labelsCutShort(seen[0].getContentPane())));
+                    } catch (Exception failed) {
+                        cut.add("could not look: " + failed);
+                    }
                 }
-            }
-            if (seen[0] != null) {
-                try {
-                    javax.swing.SwingUtilities.invokeAndWait(
-                            () -> cut.addAll(labelsCutShort(seen[0].getContentPane())));
-                } catch (Exception failed) {
-                    cut.add("could not look: " + failed);
-                }
+            } finally {
+                // Looked at, or given up on: the reading ends, and the dialog with it.
+                looked.countDown();
             }
         });
         watching.start();
@@ -762,6 +771,39 @@ class TermMinterTest {
         assertTrue(TermMinter.releasedIdentifiers(rangesFile, ranges)
                 .contains("https://example.org/DEMO_0001001"), "a release made since counts");
         assertEquals(before + 2, TermMinter.tagFilesRead(), "and only the new one was read");
+    }
+
+    /**
+     * N7 (1.159.0): the releases' files are read through one git process when an identifier is
+     * minted, as History's are since 1.158.0 (N2). Each started a process of its own, and on a
+     * busy machine one took 4 to 17 s to start. Counted as {@code GitTags} counts what it starts,
+     * less the one process that lists what the tags hold.
+     */
+    @Test
+    void releasesAreReadThroughOneGitProcess(@TempDir Path dir) throws Exception {
+        ReleaseHistoryTest.assumeGit();
+        File root = dir.toFile();
+        File rangesFile = TermMinter.findRangesFile(demoProject(root));
+        IdRanges ranges = IdRanges.parse(new String(Files.readAllBytes(rangesFile.toPath()),
+                StandardCharsets.UTF_8));
+        ReleaseHistoryTest.git(root, "init", "-q");
+        // Numbers no other test releases: what a tag holds is remembered by its blob all session.
+        taggedRelease(root, "1.0.0", "DEMO_0009101");
+        taggedRelease(root, "1.1.0", "DEMO_0009101", "DEMO_0009102");
+        taggedRelease(root, "1.2.0", "DEMO_0009101", "DEMO_0009102", "DEMO_0009103");
+        int read = TermMinter.tagFilesRead();
+        int started = GitTags.started();
+        int listed = GitTags.holdingAsked();
+
+        java.util.Set<String> released = TermMinter.releasedIdentifiers(rangesFile, ranges,
+                new File(root, "no-github-cache"));
+
+        assertEquals(new java.util.TreeSet<String>(Arrays.asList(
+                "https://example.org/DEMO_0009101", "https://example.org/DEMO_0009102",
+                "https://example.org/DEMO_0009103")), new java.util.TreeSet<String>(released));
+        assertEquals(read + 3, TermMinter.tagFilesRead(), "each release's file, read from git");
+        assertEquals(1, (GitTags.started() - started) - (GitTags.holdingAsked() - listed),
+                "the three files through one git process");
     }
 
     // ---------- a release whose file git does not hold (ODK v1.6.1) ----------

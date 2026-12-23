@@ -644,6 +644,21 @@ public final class EdgeRouter {
     static Map<String, Route> routeAmong(List<Box> boxes, List<Box> frames,
             List<Box> names, List<Link> fixed, Map<String, Route> routed, List<Link> links,
             long deadline, long wallCap, java.util.Collection<String> noWay) {
+        return routeAmong(boxes, frames, names, fixed, routed, links, deadline, wallCap,
+                ONE_SHOWN_LINE, noWay);
+    }
+
+    /**
+     * The same, each line begun given {@code oneLine} of processor time and {@link #WALL_SLACK}
+     * times as much on the wall clock, where a click gives it {@link #ONE_SHOWN_LINE} (1.159.0,
+     * F14): so a test that counts the router's steps can give every line all the time it needs,
+     * and the steps alone decide what is routed, however slow the machine.
+     *
+     * @param oneLine how long each line's search may take, in nanoseconds of {@link #now()}
+     */
+    static Map<String, Route> routeAmong(List<Box> boxes, List<Box> frames,
+            List<Box> names, List<Link> fixed, Map<String, Route> routed, List<Link> links,
+            long deadline, long wallCap, long oneLine, java.util.Collection<String> noWay) {
         final Map<String, Box> byId = new HashMap<String, Box>();
         Map<String, Integer> numbers = new HashMap<String, Integer>();
         for (Box box : boxes) {
@@ -746,8 +761,8 @@ public final class EdgeRouter {
                 int owner = link.hierarchy ? numbers.get(link.target) : -1;
                 Drawn line = new Drawn(link, byId.get(link.source), byId.get(link.target), owner,
                         Collections.<double[]>emptyList());
-                grid.wallCap = System.nanoTime() + wallTimeFor(ONE_SHOWN_LINE);
-                if (grid.give(line, frames, now() + ONE_SHOWN_LINE, drawn, boxes)) {
+                grid.wallCap = System.nanoTime() + WALL_SLACK * Math.max(0L, oneLine);
+                if (grid.give(line, frames, now() + oneLine, drawn, boxes)) {
                     drawn.add(line);
                     searched.add(line);
                     added.add(line);
