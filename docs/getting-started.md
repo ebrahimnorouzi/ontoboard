@@ -36,8 +36,9 @@ is carried over with *OntoBoard > Project > Update project files...*.
 **The board** shows every class, property and individual: imported design patterns in frames
 along the top, the classes as a tree read left to right, the properties in frames of their own.
 Select a term to bring its relations forward. Press **Tab** for a new subclass, double-click empty
-space for a new class, right-click a term to relate it, collapse it or hide it. The mouse wheel or
-a pinch zooms. [What the board draws](canvas.md) lists everything it shows.
+space for a new class, right-click a term to relate it, collapse it or hide it. A mouse wheel, a
+pinch or Ctrl/Cmd + scroll zooms; two fingers on a trackpad move the board. [What the board
+draws](canvas.md) lists everything it shows.
 
 **Relate two classes.** Right-click a node, *Relate to another term…*, pick a target and a
 property; the dialog explains how the arrow is read. The axioms appear in Protégé at once and

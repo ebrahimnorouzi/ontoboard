@@ -5,23 +5,29 @@
 
 # The assistant
 
-The OntoBoard tab has an **Assistant** column to the right of the board. Ask it about the selected
-term or your ontology, or have it explain a reasoner problem in plain language. It works with a
+The OntoBoard tab has an **Assistant** column to the right of the board, and the **Sheets** tab has
+one beside the sheet editor. Ask it about the selected term or your ontology, or have it explain a
+reasoner problem in plain language. It works with a
 cloud model (you bring an API key) or with an open-source model on your own machine through
 [Ollama](https://ollama.com).
 
 It can also **suggest changes**: a definition, a better label or comment, OWL written from a
-sentence of yours, and the repair of a reasoner problem. Each suggestion is a card in the
-conversation. **Nothing changes until you press Accept**, and an accepted change is one
-*Edit → Undo* to take back.
+sentence of yours, the repair of a reasoner problem, a term to reuse from another ontology, a test
+for a competency question, rows and fixes for a sheet, and the project's next step. Each
+suggestion is a card in the conversation. **Nothing changes until you press Accept**, and each
+kind of card says what takes it back: for a change to the ontology, one *Edit → Undo*
+([every card's Undo](#taking-a-change-back)).
 
 *OntoBoard → Assistant* has it from anywhere in Protégé:
 
-- **Show the assistant** brings the OntoBoard tab forward with its Assistant column. Where the
-  column was closed, Protégé lets you place it again.
+- **Show the assistant** brings the OntoBoard tab forward with its Assistant column, or, asked
+  from the Sheets tab, shows that tab's column. Where the column was closed, Protégé lets you place
+  it again.
 - **Set up a model...** opens the assistant's Settings at the model.
 - **Ask about the selected term...** opens the question box with the term selected on the board,
   or in a hierarchy, as the question's first chip.
+- **What next?** works out where the project stands and names its one next step, with or without a
+  model ([below](#what-next)).
 
 ## Setting up a model
 
@@ -109,8 +115,11 @@ Manchester syntax (`'cheese topping'`), so an axiom the model copies back is the
 
 Your messages are on the right, the assistant's on the left; each answer names the model, the time
 and the tokens. The line above the input says what is happening ("Waiting for qwen2.5:7b…",
-"Checking 1 proposal with HermiT…"), and **Stop** ends an answer, keeping what arrived. The
-conversation is kept per ontology until **Clear** or until Protégé closes.
+"Checking 1 proposal with HermiT…"), and **Stop** ends an answer, keeping what arrived. An answer
+cut at the model's length limit says so, with the limit and where to raise it, and a model that
+declines to answer is said too. The conversation is kept per ontology until **Clear** or until
+Protégé closes. The OntoBoard tab's column and the Sheets tab's show the same conversation: a
+question, a card or a chip added in one is in the other, and so are Settings changed in either.
 
 ### Saving conversations in the project
 
@@ -308,6 +317,112 @@ does not take it back: the card's own **Undo** removes the file, if it is as the
 *Write a test from a question...* asks its test without holding Protégé, and a test that does not
 pass can be asked about with **Ask the assistant**.
 
+## Terms to reuse
+
+Before you make a term, another ontology may have it already. The assistant chooses terms to reuse
+only among those OntoBoard found; it never names one itself. Ask it from two places:
+
+- ***Find terms in another ontology*** has **Ask the assistant** beside **Import**. For the words
+  you typed, OntoBoard looks in what the project imports already, in the source shown, and in the
+  patterns that have a term of that name.
+- **The pattern library**'s details have **Ask the assistant** too. The selected pattern's terms
+  are the ones to choose from, and the library closes so that you can use the column.
+
+The question carries a **Terms to reuse** chip, each term with its label, IRI, kind, definition and
+where it was found, and the ontology's class hierarchy, so that the assistant can say where a term
+would sit. A term the project imports already comes first, and is offered to be used as it is.
+
+The answer comes as **reuse cards**. Each names a term, with its IRI and where it was found, and
+how to bring it in: BOT by default, or TOP, STAR, MIREOT or SUBSET. A term that was not among
+those found is not offered. A reuse card imports nothing itself. **Accept** opens *Import terms*
+with the term, its source and the method filled in. In an ODK project the form opens at the
+nearest ODK kind; a MIREOT card opens at *custom*, cut by MIREOT, since ODK has no MIREOT kind.
+You press **Import** there, and *Import terms* says what it wrote. The card counts as accepted once
+you do, and stays open if you close the form. A pattern's term opens the pattern library at its
+pattern, with the term selected, for its **Import terms**.
+
+An answer may reuse a term and use it at once: "reuse pizza topping; vegetarian pizza has some
+pizza topping". The change that uses the term waits for the import: its Accept says what it waits
+for until the project's imports bring the term, and then applies it. Rejecting the reuse card
+leaves such a change nothing to apply, and it says why. **Accept all** leaves reuse cards, and the
+changes waiting for them, to be accepted on their own.
+
+## Sheets
+
+The **Sheets** tab has the assistant's column beside the sheet editor. You can close it there for
+good; the OntoBoard tab keeps its column.
+
+- **About a finding:** a marked cell's right-click has **Ask the assistant about this finding**,
+  after *Why is this marked?*. **Ask the assistant**, beside the status line, asks about the
+  findings of the rows you chose, or of every row with one. *Check sheets...* offers it on its
+  result too.
+- **For new rows:** a data row's right-click has **Ask the assistant for rows like this**. The row,
+  or the rows chosen with it, go with the question, and the assistant proposes at most five rows.
+- **For a fix:** a marked cell whose finding OntoBoard cannot fix itself, such as a wording, a near
+  duplicate or a name two terms share, has **Ask the assistant for a fix**.
+
+The question carries a **Rows of ⟨sheet⟩** chip: what each column means, read from its template,
+then the rows asked about with the check's findings in them. It holds at most 6,000 characters and
+says what it left out ("and 1374 more rows, not sent."). Only those rows are read, and keys are
+taken out of the cells.
+
+The answer comes as **sheet cards**: *set a cell* (the sheet, the row, the column, what the cell
+held and what it should hold) or *add a row*. A card is checked as the editor checks a fix: the
+sheet and the column must be there, the cell must still hold what the assistant read, and every
+name it writes must name one thing the sheets or the ontology have. A card changes data rows only,
+never the headings or the template, and never writes an identifier: **Accept** gives an added row
+its identifier as *Generate IRIs...* would.
+
+**Accept** makes the change in the sheet editor as one change, which the Sheets tab's **Undo**
+takes back, and the sheets are checked again. Nothing is written to the file until you press
+**Save**. With no sheet editor open, Accept offers to open the Sheets tab. **Accept all** makes an
+answer's sheet cards as one change, and its bar says that the Sheets tab's Undo takes them back,
+not *Edit → Undo*. In an answer that also changes the ontology, each sheet card is accepted on its
+own card. The decisions' table records a sheet card as *Change a sheet*: where, what was there and
+what is there now.
+
+## What next?
+
+**What next?**, under the column's **More ▾** and under *OntoBoard → Assistant*, works out where
+the project stands without holding Protégé, and asks the assistant about it with a **Project
+state** chip. OntoBoard decides the step, not the model, in this order:
+
+1. the guide's next step, while one is not done;
+2. **Make the build pass**, or **Finish the release**, when the last *Build* or *Release* here
+   failed;
+3. **Answer the questions**: a competency question whose test does not pass;
+4. **Turn your questions into tests**: a question with no test;
+5. **Define your terms**: the ontology's own terms that have no definition;
+6. **Import the terms you chose**: a term a reuse card proposed, whose import was not made;
+7. **Clean the sheets**: findings in the project's sheets;
+8. **Release the changes**: files changed since the newest release;
+9. otherwise, **Nothing waits**.
+
+The assistant says the step in its own words and offers its button as a **step card**. **Accept**
+runs the step as its button does: *Build...*, *Release...*, *Write a test from a question...* and
+the rest. A step card runs only the step OntoBoard offered with that question; any other is
+refused. The assistant may add cards for the step, such as a definition, one term at a time, or a
+test for a question that has none. Asked again after the project changed, it says what the state
+is now.
+
+With no model set up, the column shows the step and its button above **Set up a model...**, so
+What next? works without a model too. The guide's button and a step card run a step the same way.
+
+The state is worked out again when the ontology, the edit file, git's index or HEAD, the tests,
+the requirements or the import modules change. The last *Build* and *Release* are those run on
+this computer: OntoBoard keeps each one's result in your own Protégé preferences.
+
+## Taking a change back
+
+| Card | What Accept does | What takes it back |
+|---|---|---|
+| A label, definition, comment, synonym or example; an axiom; a new class or relation | changes the ontology | *Edit → Undo* |
+| **Accept all** over changes to the ontology | changes the ontology, as one change | one *Edit → Undo* |
+| A test card | writes `src/sparql/<name>.rq` | the card's own **Undo**, which removes the file if it is as the card wrote it |
+| A reuse card | opens *Import terms*, filled in, where you press **Import** | not *Edit → Undo*: the files *Import terms* wrote stay in the project, as after any import |
+| A sheet card, or **Accept all** over sheet cards | changes the sheet in the editor, unsaved | the Sheets tab's **Undo** |
+| A step card | runs the step | nothing: a run is not undone, and its row in the decisions' table says *ran* |
+
 ## Roles
 
 - **Ontology expert:** OWL, BFO and OBO conventions, and the quantifier traps.
@@ -326,10 +441,13 @@ missing terms; it writes every change as a proposal.
 
 ## Task prompts
 
-Each button that asks the assistant something asks it in words of its own, its **task prompt**:
-explaining an inconsistency, an unsatisfiable class, a result or one of its rows; suggesting a
-definition, a better wording or a better axiom; writing a sentence as OWL; and revising a
-suggestion. A question you type has none: your words are the prompt.
+Each button that asks the assistant something asks it in words of its own, its **task prompt**.
+There are 15: explaining an inconsistency, an unsatisfiable class, a result, one of its rows or a
+sheet's findings; suggesting a definition, a better wording or a better axiom; writing a sentence
+as OWL; revising a suggestion; saying which competency questions the ontology cannot answer yet;
+choosing terms to reuse among those OntoBoard found; proposing rows for a sheet, or fixes for its
+findings; and saying what comes next in the project. A question you type has none: your words are
+the prompt.
 
 Settings → **Tasks** shows each task's prompt, and you can change it. **Save** keeps it,
 **Discard** drops what you typed, and **Reset** brings OntoBoard's own prompt back. An edited
@@ -362,7 +480,13 @@ those a project edited (`generate --prompts <the project's ontology>`). See
 ## Limits
 
 - It adds classes and relations (object properties), not individuals, data properties or
-  annotation properties, and it does not import terms.
+  annotation properties, and it imports nothing itself: a reuse card opens *Import terms*, where
+  you press *Import*.
+- A sheet card sets a cell or adds a row; it does not delete a row, or change a sheet's headings,
+  template or identifiers.
+- A step card's run is not undone.
+- *What next?* sees only the *Build* and *Release* run on this computer, not those run in CI or by
+  a colleague.
 - It reads the axioms Manchester syntax writes for a single axiom; anything else is refused.
 - Its answers come from a model and can be wrong; check them against the ontology and the
   reasoner.

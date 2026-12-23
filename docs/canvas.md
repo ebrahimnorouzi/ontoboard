@@ -159,6 +159,11 @@ terms and rules off and on.
   without leaving the board.
 - **Keys**: **Tab** makes a subclass of the selected class, **Enter** a sibling; double-click empty
   board for a new class. *?* → *Keyboard shortcuts* lists them all.
+- **Move and zoom**: two fingers on a trackpad or a Magic Mouse move the board; a pinch, Ctrl or
+  Cmd + scroll, or a notch of a mouse wheel zooms about the pointer; Shift + scroll moves the board
+  sideways. *More → Board settings... → Your pointing device* is **Auto**, which reads each scroll
+  as it comes, **Mouse**, where the wheel always zooms, or **Trackpad or Magic Mouse**, where two
+  fingers always move the board. The choice is yours alone, kept in your Protégé preferences.
 - **Relate two terms**: *Choose target*, and the property of *Create relation*, open a chooser. Type
   to search the label, the identifier or the IRI; each term says where it comes from, and the tree
   beside the list shows it under its parents. Nothing is chosen for you: *OK* asks until you

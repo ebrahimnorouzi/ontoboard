@@ -5,7 +5,42 @@ The defects fixed in each release, newest first. Each release's notes on
 
 ## 1.159.0
 
+- On a Mac, a two-finger scroll on a trackpad or a Magic Mouse zoomed the board in and out: every small step of the scroll, and its momentum, zoomed. Two fingers now move the board, and a pinch, Cmd or Ctrl + scroll, or a mouse wheel zooms; *Board settings → Your pointing device* can say which you use.
+- A zoom slid the board sideways when its terms reached above or to the left of where the board began.
+- The keyboard shortcuts' *OK* lay below the bottom of a 720-pixel screen.
 - After *Arrange*, the board's status line was cut, and "The 61 terms inside frames stay where they are" showed only in its tooltip: *Hierarchical* and *Circle* looked as if they did nothing.
+- A class expression's or a literal's box took one of the five namespace colours, so that real namespaces came to share one sooner, and the key and *Board settings* listed such boxes as namespaces.
+- Both OntoBoard tabs took their shipped arrangement again at every start: a divider moved or a view closed lasted one session.
+- *Start here: the guide...* read the project when it opened - git for the release tags and a walk over the ontology, twice - and again whenever it got the focus back, and Protégé did not answer meanwhile. Its steps now show at once, and the ticks follow.
+- Under every answer of the assistant, a term that is both a class and an individual, such as four of PMDco's units of measurement, was drawn dashed, as if the answer changed it.
+- *Edit → Redo* of an accepted answer brought its classes back beside their parents, not where they had been, and a board that arranges itself was laid out again around them.
+- After a press that opened a dialog or a menu, an answer was not drawn on the board until the mouse next moved over it.
+- A subclass the assistant proposed under a class in a pattern's frame was drawn below the whole frame, far from its parent.
+- An answer that came while no board was open was drawn only after *Show on the board*. With boards in two tabs, the older one kept a preview that no longer changed, and closing the newer left none.
+- After an answer's classes were accepted, the status line still said "Showing all 85 terms" of a board of 88, and a label put on a line during the preview jumped back at the next save.
+- Asking about a release's refusal after a failed build sent the build's failure with it, and with every later question.
+- With Assistant columns in two tabs, a result's question went to the one placed last, and closing either column took both away.
+- An ontology removed and its file opened again got the removed one's conversation, whose *Accept* changed the removed ontology.
+- After *Accept all*, when one listener failed, the later cards stayed open, and a second *Accept all* could write their changes again.
+- Closing a result that was asked about waited until every result opened after it was closed too.
+- An answer cut at the model's length limit stopped mid-sentence, and nothing said so; a model that declined to answer was not said either.
+- A narrow column cut a long card title with no way to read it whole; it now shows on hover.
+- The connection form saved the model chosen before when *Save* was pressed with the cursor still in the *Model* box.
+- A stop pressed before the connection was made was lost: a download, a model request or an import went on waiting, for up to its whole timeout.
+- *History* of a project opened from GitHub said "No releases yet" for a project with 23, when git refused the clone because another account owns it, as one made by Protégé run as administrator is. It now says why, and gives git's own `safe.directory` line to copy; *Open from GitHub...*'s pull, the git view, *Release* and *Pull request* say so too, where they spoke of local commits or "git status failed (exit 128)".
+- A release check or *History* that was stopped, or ran out of time, left reasoners running in the background without a word. Every reasoner it made is now stopped, and one that does not stop is named.
+- *History*'s status line was cut at the window's edge, after HermiT's "did not finish".
+- *Imports graph* named an edit file with no IRI `urn:ontoboard:anonymous:<n>` instead of by its file, and drew that file's own imports a level too high, with no line to them.
+- *Imports graph* opened on two and a half of PMDco's seven imports, without the project's own box.
+- A new term's identifier was checked against each release's file by a git process of its own; on a busy machine one took 4 to 17 seconds to start.
+- A build that emptied a class named only the class's own parents, never the axiom that emptied it, such as a parent accepted a moment before.
+- After turning DOSDP patterns on, *Update project files...* said `src/patterns/definitions.owl` was empty, though the cause was the IRI that ODK's file calls itself; it now names both IRIs and what to do. On Protégé 5.5.0's Java it named the file `src/ontology/../patterns/definitions.owl`.
+- *Check requirements* and *Build* said there was no POSIX shell where `/bin/sh` is dash, as on Debian and Ubuntu.
+- The pattern library's details of 125 of the 162 patterns were wider than their pane, which scrolled sideways, and on Linux were cut off; a row's grey second line was hard to read on the selection's blue.
+- *Find terms* kept the source it showed last in memory after its window closed. Its window's X only hid it, and a load still running went on.
+- The sheet editor's status line was cut short, and after *Declare* it went on saying "save it, File > Save" once the ontology was saved.
+- Above 500 boxes, the sheets' graph drew a sheet other than the one whose tab was shown.
+- A suggestion list with a line wider than its window hid its last entry under the bar across.
 
 ## 1.158.0
 

@@ -14,13 +14,16 @@ What OntoBoard does not do today, and the constraints of what it does.
   mapping is an annotation only. A project's DOSDP patterns are built as ODK builds them, but
   nothing in OntoBoard writes or edits a pattern file.
 - **The [assistant](assistant.md) suggests; you decide.** It answers questions, explains reasoner
-  problems and suggests changes as cards, new classes and relations among them; it does not add
-  individuals, data properties or annotation properties, and it does not import terms.
-  On Protégé 5.5.0 on macOS it can reach only local models. A reasoner problem it explained is
-  checked again by running the reasoner, which takes as long as the reasoner does. *Ask the
-  assistant* is on results, the release's refusals and failed project scripts, not yet on the
-  Sheets tab's findings, *Find terms* or competency questions. A result dialog it was asked about
-  stays where it was, and on a small screen can cover part of the column until it is moved.
+  problems and suggests changes as cards: new classes and relations, terms to reuse, tests for
+  competency questions, rows and fixes for a sheet, and the project's next step. It does not add
+  individuals, data properties or annotation properties, and it imports nothing itself: a reuse
+  card opens *Import terms*, where you press *Import*. A sheet card sets a cell or adds a row; it
+  does not delete a row or change a sheet's headings, template or identifiers. A step card's run
+  is not undone, and *What next?* sees only the *Build* and *Release* run on this computer. On
+  Protégé 5.5.0 on macOS it can reach only local models. A reasoner problem it explained is
+  checked again by running the reasoner, which takes as long as the reasoner does. A result dialog
+  it was asked about stays where it was, and on a small screen can cover part of the column until
+  it is moved.
 - **Turning an ontology into an ODK repository records earlier versions as published.** They are
   not rebuilt and their imports are not turned into modules; the current version is released only
   when ODK's test passes on it - see [working with ODK](odk-workflow.md#with-its-history-turn-an-ontology-into-an-odk-repository-since-11330).
