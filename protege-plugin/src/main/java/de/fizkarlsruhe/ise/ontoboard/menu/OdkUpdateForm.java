@@ -662,9 +662,7 @@ final class OdkUpdateForm {
                                 && id.getVersionIRI().get().toString().equals(each.getKey()))) {
                     continue;
                 }
-                misnamed.add(root.getAbsoluteFile().toPath().relativize(
-                        module.getAbsoluteFile().toPath()).toString().replace('\\', '/')
-                        + " calls itself <" + id.getOntologyIRI().get() + ">, and the edit file"
+                misnamed.add(relative(root, module) + " calls itself <" + id.getOntologyIRI().get() + ">, and the edit file"
                         + " imports <" + each.getKey() + ">");
             } catch (Exception | LinkageError unreadable) {
                 // Not named: what it calls itself was not seen.
@@ -700,8 +698,7 @@ final class OdkUpdateForm {
                                         .setMissingImportHandlingStrategy(org.semanticweb.owlapi
                                                 .model.MissingImportHandlingStrategy.SILENT));
                 if (!ImportsAction.stateOf(read).isEmpty()) {
-                    empty.add(root.getAbsoluteFile().toPath().relativize(
-                            module.getAbsoluteFile().toPath()).toString().replace('\\', '/'));
+                    empty.add(relative(root, module));
                 }
             } catch (Exception | LinkageError unreadable) {
                 // Not called empty: what it holds was not seen.
@@ -790,8 +787,14 @@ final class OdkUpdateForm {
         return message.endsWith(".") ? message.substring(0, message.length() - 1) : message;
     }
 
-    private static String relative(File root, File file) {
-        return root.toPath().relativize(file.getAbsoluteFile().toPath()).toString()
+    /**
+     * A file of the project as a path from its top, with {@code /}. Both are normalized first:
+     * the catalog serves ODK's patterns from {@code ../patterns}, and Java 8's relativize - the
+     * Java of Protégé 5.5.0 - keeps the "..", where Java 11's resolves it (1.159.0, R3).
+     */
+    static String relative(File root, File file) {
+        return root.getAbsoluteFile().toPath().normalize()
+                .relativize(file.getAbsoluteFile().toPath().normalize()).toString()
                 .replace('\\', '/');
     }
 }

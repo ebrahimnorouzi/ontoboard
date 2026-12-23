@@ -604,6 +604,21 @@ class OdkUpdateFormTest {
         assertFalse(log.contains("empty"), log);
     }
 
+    /**
+     * R3 (1.159.0): a file the catalog serves from above the edit file's folder - ODK's
+     * {@code ../patterns/definitions.owl} - is said by its own path on every Java. Java 8's
+     * relativize keeps the "..", and Protégé 5.5.0 runs on Java 8: N5's message said
+     * src/ontology/../patterns/definitions.owl there, where Java 11 said src/patterns/....
+     */
+    @Test
+    void aFileServedFromAboveTheEditFilesFolderIsSaidByItsOwnPath() {
+        File ontology = new File(root, "src/ontology");
+        assertEquals("src/patterns/definitions.owl",
+                OdkUpdateForm.relative(root, new File(ontology, "../patterns/definitions.owl")));
+        assertEquals("src/ontology/imports/ro_import.owl",
+                OdkUpdateForm.relative(root, new File(ontology, "imports/ro_import.owl")));
+    }
+
     // ------------------------------------------------------------------ the imports it would take out
 
     private static final String WHOLE = "https://example.invalid/whole.owl";
