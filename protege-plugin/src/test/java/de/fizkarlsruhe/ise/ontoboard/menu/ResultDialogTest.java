@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
+import javax.swing.JFrame;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -116,7 +117,7 @@ class ResultDialogTest {
     /**
      * Pressed, Ask the assistant sends the result as the dialog shows it - capped, saying what it
      * left out - with the question about a result. The dialog then goes on modeless and stays open;
-     * showing it still returns only when it is closed, as before.
+     * what waits on it goes on only once it is closed, as before.
      */
     @Test
     void askingSendsWhatTheDialogShowsAndLeavesItOpenModeless() throws Exception {
@@ -124,10 +125,8 @@ class ResultDialogTest {
         OperationResult result = failedBuild();
         Asked asked = new Asked();
         AtomicBoolean returned = new AtomicBoolean();
-        SwingUtilities.invokeLater(() -> {
-            ResultDialog.show(null, result, asked, NO_KEYS);
-            returned.set(true);
-        });
+        SwingUtilities.invokeLater(() -> ResultDialog.show(null, result, asked, NO_KEYS,
+                () -> returned.set(true)));
         try {
             JDialog dialog = shownDialog("OntoBoard: Build");
             assertTrue(onTheEventThread(dialog::isModal), "modal until asked");
@@ -152,13 +151,13 @@ class ResultDialogTest {
             assertTrue(onTheEventThread(dialog::isVisible), "still open, beside the column");
             assertFalse(onTheEventThread(() -> button(dialog, "Ask the assistant").isEnabled()),
                     "asked once");
-            assertFalse(returned.get(), "showing it returns once it is closed, as before");
+            assertFalse(returned.get(), "what waits on it goes on once it is closed, as before");
 
             onTheEventThread(() -> {
                 button(dialog, "Close").doClick();
                 return null;
             });
-            waitFor(returned::get, "showing it to return once it was closed");
+            waitFor(returned::get, "what waited on it to go on once it was closed");
             assertFalse(onTheEventThread(dialog::isDisplayable), "and the dialog is gone");
         } finally {
             closeAll("OntoBoard: Build");
@@ -168,7 +167,7 @@ class ResultDialogTest {
     /**
      * A fix's own result is shown over the dialog its button is in (self-review): it can be asked
      * about too, and asked, both go on modeless and stay open, so the column can be used beside
-     * them. Closing the first closes both, and both return.
+     * them. Closing the first closes both, and what waits on the first goes on.
      */
     @Test
     void aFixsResultCanBeAskedAboutAndLeavesBothOpenModeless() throws Exception {
@@ -192,10 +191,8 @@ class ResultDialogTest {
                 .summary("1 import is not declared.").build();
         Asked asked = new Asked();
         AtomicBoolean returned = new AtomicBoolean();
-        SwingUtilities.invokeLater(() -> {
-            ResultDialog.show(null, imports, asked, NO_KEYS);
-            returned.set(true);
-        });
+        SwingUtilities.invokeLater(() -> ResultDialog.show(null, imports, asked, NO_KEYS,
+                () -> returned.set(true)));
         try {
             JDialog first = shownDialog("OntoBoard: Imports");
             onTheEventThread(() -> {
@@ -218,18 +215,114 @@ class ResultDialogTest {
                         each.getTitle());
                 assertTrue(onTheEventThread(each::isVisible), "still open: " + each.getTitle());
             }
-            assertFalse(returned.get(), "the first returns once it is closed");
+            assertFalse(returned.get(), "what waits on the first goes on once it is closed");
 
             onTheEventThread(() -> {
                 button(first, "Close").doClick();
                 return null;
             });
-            waitFor(returned::get, "the first to return once it was closed");
+            waitFor(returned::get, "what waited on the first to go on once it was closed");
             assertFalse(onTheEventThread(first::isDisplayable), "the first is gone");
             assertFalse(onTheEventThread(second::isDisplayable), "and the one over it");
         } finally {
             closeAll("OntoBoard: Declare it");
             closeAll("OntoBoard: Imports");
+        }
+    }
+
+    /**
+     * F9 (N6, 1.159.0): two results asked about stay open, modeless, beside the column. The first
+     * closed lets what waited on it go on at once - its command's next step - while the second is
+     * still open; it no longer waits until the second is closed too.
+     */
+    @Test
+    void aResultClosedFirstLetsItsCallerGoOnWhileAnotherStaysOpen() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a dialog needs a display");
+        Asked asked = new Asked();
+        AtomicBoolean firstWentOn = new AtomicBoolean();
+        AtomicBoolean secondWentOn = new AtomicBoolean();
+        SwingUtilities.invokeLater(() -> ResultDialog.show(null, failedBuild(), asked, NO_KEYS,
+                () -> firstWentOn.set(true)));
+        try {
+            JDialog first = shownDialog("OntoBoard: Build");
+            onTheEventThread(() -> {
+                button(first, "Ask the assistant").doClick();
+                return null;
+            });
+            SwingUtilities.invokeLater(() -> ResultDialog.show(null, warnedReport(), asked,
+                    NO_KEYS, () -> secondWentOn.set(true)));
+            JDialog second = shownDialog("OntoBoard: Quality report");
+            onTheEventThread(() -> {
+                button(second, "Ask the assistant").doClick();
+                return null;
+            });
+            onTheEventThread(() -> null);
+            assertEquals(2, asked.chips.size(), asked.questions.toString());
+            assertFalse(firstWentOn.get(), "nothing goes on while both are open");
+
+            onTheEventThread(() -> {
+                button(first, "Close").doClick();
+                return null;
+            });
+            waitFor(firstWentOn::get, "what waited on the first to go on once it was closed");
+            assertTrue(onTheEventThread(second::isVisible), "while the second is still open");
+            assertFalse(secondWentOn.get(), "and what waits on the second still waits");
+
+            onTheEventThread(() -> {
+                button(second, "Close").doClick();
+                return null;
+            });
+            waitFor(secondWentOn::get, "what waited on the second to go on once it was closed");
+        } finally {
+            closeAll("OntoBoard: Quality report");
+            closeAll("OntoBoard: Build");
+        }
+    }
+
+    /**
+     * F9 (N6): a result asked about waits beside the column. Its window closed meanwhile - Protégé
+     * closed with it open: hidden, then disposed - takes it away, and what waited on it does not go
+     * on against a window that is gone.
+     */
+    @Test
+    void aCallerDoesNotGoOnOnceItsWindowIsGone() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a dialog needs a display");
+        JFrame window = onTheEventThread(() -> {
+            JFrame frame = new JFrame("OntoBoard test: a workspace's window");
+            frame.setBounds(0, 0, 320, 200);
+            frame.setVisible(true);
+            return frame;
+        });
+        Asked asked = new Asked();
+        AtomicBoolean wentOn = new AtomicBoolean();
+        SwingUtilities.invokeLater(() -> ResultDialog.show(window, failedBuild(), asked, NO_KEYS,
+                () -> wentOn.set(true)));
+        try {
+            JDialog dialog = shownDialog("OntoBoard: Build");
+            onTheEventThread(() -> {
+                button(dialog, "Ask the assistant").doClick();
+                return null;
+            });
+            onTheEventThread(() -> null);
+            assertTrue(onTheEventThread(dialog::isVisible), "asked, it waits beside the column");
+
+            onTheEventThread(() -> {
+                window.setVisible(false);
+                return null;
+            });
+            onTheEventThread(() -> {
+                window.dispose();
+                return null;
+            });
+            onTheEventThread(() -> null);
+            assertFalse(onTheEventThread(dialog::isDisplayable), "gone with its window");
+            assertFalse(wentOn.get(), "what waited on it does not go on");
+        } finally {
+            closeAll("OntoBoard: Build");
+            onTheEventThread(() -> {
+                window.dispose();
+                return null;
+            });
         }
     }
 

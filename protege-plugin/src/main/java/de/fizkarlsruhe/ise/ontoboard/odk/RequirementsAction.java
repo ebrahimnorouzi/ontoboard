@@ -136,9 +136,9 @@ public class RequirementsAction extends ProtegeOWLAction {
                         de.fizkarlsruhe.ise.ontoboard.menu.OperationResult>() {
                     @Override
                     public void accept(de.fizkarlsruhe.ise.ontoboard.menu.OperationResult done) {
+                        // Shown again once the pull's result is closed (F9, 1.159.0).
                         de.fizkarlsruhe.ise.ontoboard.menu.ResultDialog.show(getOWLWorkspace(),
-                                done);
-                        actionPerformed(null);
+                                done, () -> actionPerformed(null));
                     }
                 });
     }

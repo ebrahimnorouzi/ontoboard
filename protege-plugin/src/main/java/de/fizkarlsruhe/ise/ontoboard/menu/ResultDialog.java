@@ -9,8 +9,6 @@ import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.SecondaryLoop;
-import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -99,25 +97,81 @@ public final class ResultDialog {
         void ask(List<ContextItem> chips, String question);
     }
 
-    /** Shows {@code result}, blocking until dismissed. */
+    /**
+     * Shows {@code result}: modal until it is closed, or until it is asked about - then it goes on
+     * modeless beside the column (N13) and this returns. A caller with something to do once it is
+     * closed gives it to {@link #show(Component, OperationResult, Runnable)}.
+     */
     public static void show(Component parent, OperationResult result) {
         show(parent, result, asker(parent), ResultContext::knownKeys);
     }
 
     /**
      * As {@link #show(Component, OperationResult)}: {@code asking} asks the assistant about the
-     * result - null offers no asking - with {@code keys} taken out first. Asked about, the dialog
-     * goes on modeless, beside the column (N13); this still returns only once it is closed, as the
-     * callers that go on after it expect.
+     * result - null offers no asking - with {@code keys} taken out first.
      */
     static void show(Component parent, OperationResult result, Asking asking,
             Supplier<Collection<String>> keys) {
+        show(parent, result, asking, keys, () -> { });
+    }
+
+    /**
+     * As {@link #show(Component, OperationResult)}, and {@code then} runs once it is closed: what
+     * the caller does next - not when the window it was shown over went first (F9, 1.159.0).
+     */
+    public static void show(Component parent, OperationResult result, Runnable then) {
+        show(parent, result, asker(parent), ResultContext::knownKeys, then);
+    }
+
+    /**
+     * As {@link #show(Component, OperationResult, Asking, Supplier)}, and then {@code then}.
+     *
+     * <p>Closed while it is modal, as most are, {@code then} runs before this returns. Asked about,
+     * it goes on modeless (N13) and this returns at once: {@code then} runs from the event of its
+     * closing. It waited in a loop nested in this call, and such loops nest: a result closed first
+     * waited until every result opened after it was closed too (F9, N6, 1.159.0).
+     */
+    static void show(Component parent, OperationResult result, Asking asking,
+            Supplier<Collection<String>> keys, final Runnable then) {
         JOptionPane pane = pane(parent, result, asking, keys);
-        JDialog dialog = pane.createDialog(parent, "OntoBoard: " + result.getOperation());
+        final JDialog dialog = pane.createDialog(parent, "OntoBoard: " + result.getOperation());
         dialog.getRootPane().putClientProperty(RESULT, Boolean.TRUE);
+        final Window over = shownOver(parent);
         dialog.setVisible(true);
-        untilClosed(dialog);
+        if (!dialog.isVisible()) {
+            closed(dialog, over, then);
+            return;
+        }
+        dialog.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentHidden(ComponentEvent event) {
+                // Going modeless hid it for a moment: that event can come once it is open again.
+                if (!dialog.isVisible()) {
+                    dialog.removeComponentListener(this);
+                    closed(dialog, over, then);
+                }
+            }
+        });
+    }
+
+    /** The window a result is shown over, when it is on screen; null where there is none. */
+    private static Window shownOver(Component parent) {
+        Window window = parent instanceof Window ? (Window) parent
+                : parent == null ? null : SwingUtilities.getWindowAncestor(parent);
+        return window != null && window.isVisible() ? window : null;
+    }
+
+    /**
+     * A result closed: it is gone, and what waited on it goes on - unless the window it was shown
+     * over went first. Protégé closed with the result open; its caller went on against a workspace
+     * being disposed (F9).
+     */
+    private static void closed(JDialog dialog, Window over, Runnable then) {
+        boolean windowGone = over != null && !over.isVisible();
         dialog.dispose();
+        if (!windowGone) {
+            then.run();
+        }
     }
 
     /**
@@ -210,8 +264,8 @@ public final class ResultDialog {
      * The dialog {@code part} is shown in, and each result dialog it is shown over - a fix's result
      * is shown over the result it fixed - made modeless where modal (N13): hidden from the inside
      * out, which ends their modal waits, then shown again at once from the outside in, where they
-     * were. Only result dialogs: they still wait until closed ({@link #untilClosed}), where another
-     * dialog's caller would go on as if it had been closed.
+     * were. Only result dialogs: what waits on one goes on once it is closed (show's {@code then}),
+     * where another dialog's caller would go on as if it had been closed.
      */
     private static void modeless(Component part) {
         List<Dialog> modal = new ArrayList<Dialog>();
@@ -230,35 +284,6 @@ public final class ResultDialog {
         for (int i = modal.size() - 1; i >= 0; i--) {
             modal.get(i).setModalityType(Dialog.ModalityType.MODELESS);
             modal.get(i).setVisible(true);
-        }
-    }
-
-    /**
-     * Waits while the dialog is still open after its modal wait ended - asked about, it went on
-     * modeless (N13) - events going on meanwhile, so that showing it returns once it is closed.
-     */
-    private static void untilClosed(final Dialog dialog) {
-        if (!dialog.isVisible()) {
-            return;
-        }
-        final SecondaryLoop loop = Toolkit.getDefaultToolkit().getSystemEventQueue()
-                .createSecondaryLoop();
-        ComponentAdapter closed = new ComponentAdapter() {
-            @Override
-            public void componentHidden(ComponentEvent event) {
-                // Going modeless hid it for a moment: that event can come once it is open again.
-                if (!dialog.isVisible()) {
-                    loop.exit();
-                }
-            }
-        };
-        dialog.addComponentListener(closed);
-        try {
-            if (dialog.isVisible()) {
-                loop.enter();
-            }
-        } finally {
-            dialog.removeComponentListener(closed);
         }
     }
 
