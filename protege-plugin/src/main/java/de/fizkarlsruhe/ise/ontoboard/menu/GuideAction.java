@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
@@ -53,6 +54,29 @@ public class GuideAction extends ProtegeOWLAction {
     private JButton next;
     private Map<String, Guide.State> states;
 
+    /** Where the guide's facts come from: the open project, but in tests. */
+    private final transient Project project;
+    /** Works the facts out off the event thread and keeps them until the project changes. */
+    private transient ProjectStateCache factsCache;
+    /** Rebuilt and waiting for the facts: their next step is selected when they arrive. */
+    private boolean selectNextOnArrival;
+
+    /** The menu item's: the guide reads the open project. */
+    public GuideAction() {
+        this(null, null);
+    }
+
+    /**
+     * For tests: the guide's facts from {@code project}, worked out by {@code cache}.
+     *
+     * @param project null for the open project
+     * @param cache null for one of its own, off the event thread
+     */
+    GuideAction(Project project, ProjectStateCache cache) {
+        this.project = project != null ? project : new OpenProject();
+        this.factsCache = cache;
+    }
+
     @Override
     public void initialise() {
     }
@@ -65,7 +89,24 @@ public class GuideAction extends ProtegeOWLAction {
     public void actionPerformed(ActionEvent event) {
         dialog = new JDialog(javax.swing.SwingUtilities.getWindowAncestor(getOWLWorkspace()),
                 "OntoBoard guide", java.awt.Dialog.ModalityType.MODELESS);
+        dialog.setContentPane(content());
+        dialog.setSize(1020, 640);
+        dialog.setLocationRelativeTo(getOWLWorkspace());
+        // Coming back to the guide after doing a step is when its tick should appear.
+        dialog.addWindowFocusListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowGainedFocus(java.awt.event.WindowEvent event) {
+                refreshProgress();
+            }
+        });
+        dialog.setVisible(true);
+    }
 
+    /**
+     * The guide's content (1.159.0, C6): its steps at once, and their ticks once the project's
+     * facts have been worked out off the event thread - at once when nothing changed since.
+     */
+    JPanel content() {
         JLabel title = new JLabel("From an idea to a released ontology, step by step");
         title.setFont(title.getFont().deriveFont(Font.BOLD, 16f));
         JLabel subtitle = new JLabel("<html>OntoBoard runs what the Ontology Development Kit "
@@ -127,34 +168,20 @@ public class GuideAction extends ProtegeOWLAction {
         content.add(pathScroll, BorderLayout.WEST);
         content.add(right, BorderLayout.CENTER);
         content.add(why, BorderLayout.SOUTH);
-        dialog.setContentPane(content);
-        dialog.setSize(1020, 640);
-        dialog.setLocationRelativeTo(getOWLWorkspace());
-        // Coming back to the guide after doing a step is when its tick should appear.
-        dialog.addWindowFocusListener(new java.awt.event.WindowAdapter() {
-            @Override
-            public void windowGainedFocus(java.awt.event.WindowEvent event) {
-                refreshProgress();
-            }
-        });
         rebuild();
-        dialog.setVisible(true);
+        return content;
     }
 
-    /** The steps for where the user is starting, with the next one to do selected. */
-    private void rebuild() {
-        List<Guide.Step> steps = Guide.steps((Guide.Start) start.getSelectedItem(),
-                Guide.factsOf(editFile(), activeOntology()));
-        show(steps);
+    /**
+     * The steps for where the user is starting, shown at once; their ticks follow, and with them
+     * the next step to do is selected - unless somebody chose a step meanwhile.
+     */
+    void rebuild() {
+        show(Guide.steps((Guide.Start) start.getSelectedItem()));
+        states = null;
+        selectNextOnArrival = true;
+        path.setSelectedIndex(0);
         refreshProgress();
-        int nextStep = 0;
-        for (int at = 0; at < steps.size(); at++) {
-            if (states.get(steps.get(at).getId()) == Guide.State.NEXT) {
-                nextStep = at;
-                break;
-            }
-        }
-        path.setSelectedIndex(nextStep);
     }
 
     /** Puts the steps into the list. */
@@ -167,8 +194,21 @@ public class GuideAction extends ProtegeOWLAction {
         path.setModel(model);
     }
 
-    private void refreshProgress() {
-        Guide.Facts facts = Guide.factsOf(editFile(), activeOntology());
+    /**
+     * Asks for the project's facts (1.159.0, C6): worked out off the event thread by N1's cache
+     * and kept until the project changes, so coming back to an unchanged project ticks at once.
+     */
+    void refreshProgress() {
+        if (factsCache == null) {
+            factsCache = ProjectStateCache.offTheEventThread();
+        }
+        final Supplier<Guide.Facts> read = project.facts();
+        factsCache.get(project.key(), () -> ProjectState.builder(read.get()).make(),
+                state -> apply(state.getGuide()));
+    }
+
+    /** The project's facts arrived: the steps that fit it, their ticks, and its next step. */
+    private void apply(Guide.Facts facts) {
         // One step depends on the project that is open - a project made by 1.135 or before
         // is carried over first. Once it has been, or another project is open, the step is
         // read again; where somebody stands in the list stays.
@@ -185,36 +225,32 @@ public class GuideAction extends ProtegeOWLAction {
             steps.add(path.getModel().getElementAt(at));
         }
         states = Guide.progress(steps, facts);
+        if (selectNextOnArrival) {
+            selectNextOnArrival = false;
+            // Only from where the guide put it: a step chosen while the facts were read stays.
+            if (path.getSelectedIndex() <= 0) {
+                for (int at = 0; at < steps.size(); at++) {
+                    if (states.get(steps.get(at).getId()) == Guide.State.NEXT) {
+                        path.setSelectedIndex(at);
+                        break;
+                    }
+                }
+            }
+        }
         path.repaint();
         describe();
     }
 
     private void describe() {
         Guide.Step step = path.getSelectedValue();
-        if (step == null || states == null) {
+        if (step == null) {
             return;
         }
-        Guide.State state = states.get(step.getId());
-        String standing;
-        switch (state) {
-            case DONE:
-                standing = "<span style='color:#2E7D32'><b>Done</b></span> - "
-                        + escape(step.getDoneWhen());
-                break;
-            case NEXT:
-                standing = "<span style='color:#1F5FAF'><b>You are here</b></span> - this is "
-                        + "the next step for the project you have open.";
-                break;
-            case OPTIONAL:
-                standing = "<b>Optional</b> - " + escape(step.getDoneWhen());
-                break;
-            case EVERY_TIME:
-                standing = "<b>Every time</b> - " + escape(step.getDoneWhen());
-                break;
-            default:
-                standing = "<b>Later</b> - done when: " + escape(step.getDoneWhen());
-                break;
-        }
+        Guide.State state = states == null ? null : states.get(step.getId());
+        // The facts are read off the event thread; the step can be read meanwhile.
+        String standing = state == null
+                ? "<span style='color:#707070'>Reading how far the project is...</span>"
+                : standing(step, state);
         int index = path.getSelectedIndex();
         details.setText("<html><body style='font-family:sans-serif;font-size:12px'>"
                 + "<h2 style='margin:0'>" + (index + 1) + ". " + escape(step.getTitle()) + "</h2>"
@@ -235,6 +271,24 @@ public class GuideAction extends ProtegeOWLAction {
         doIt.setText(step.getActionLabel());
         back.setEnabled(index > 0);
         next.setEnabled(index + 1 < path.getModel().getSize());
+    }
+
+    /** How a step stands, in a line. */
+    private static String standing(Guide.Step step, Guide.State state) {
+        switch (state) {
+            case DONE:
+                return "<span style='color:#2E7D32'><b>Done</b></span> - "
+                        + escape(step.getDoneWhen());
+            case NEXT:
+                return "<span style='color:#1F5FAF'><b>You are here</b></span> - this is "
+                        + "the next step for the project you have open.";
+            case OPTIONAL:
+                return "<b>Optional</b> - " + escape(step.getDoneWhen());
+            case EVERY_TIME:
+                return "<b>Every time</b> - " + escape(step.getDoneWhen());
+            default:
+                return "<b>Later</b> - done when: " + escape(step.getDoneWhen());
+        }
     }
 
     /**
@@ -409,6 +463,59 @@ public class GuideAction extends ProtegeOWLAction {
         java.net.URI physical = getOWLModelManager().getOntologyPhysicalURI(ontology);
         return physical != null && "file".equals(physical.getScheme()) ? new File(physical)
                 : null;
+    }
+
+    /** The list of steps, for tests. */
+    JList<Guide.Step> path() {
+        return path;
+    }
+
+    /** How each step stands; null until the project's facts arrived. For tests. */
+    Map<String, Guide.State> states() {
+        return states;
+    }
+
+    /** The chosen step's description, as HTML. For tests. */
+    String details() {
+        return details.getText();
+    }
+
+    /** Where the guide's facts come from (1.159.0, C6): the open project, or a test's. */
+    interface Project {
+        /** On the event thread: what the facts read, as a key; a new key reads them again. */
+        Object key();
+
+        /** On the event thread: what reads the facts, run on a worker. */
+        Supplier<Guide.Facts> facts();
+    }
+
+    /** The open project: its edit file and ontology, taken on the event thread. */
+    private final class OpenProject implements Project {
+        @Override
+        public Object key() {
+            OWLOntology ontology = activeOntology();
+            // The axiom count stands for the ontology's changes: the guide reads its patterns
+            // and own classes, which an edit adds or takes away. The ontology itself tells an
+            // unsaved one from another.
+            return ProjectStateCache.keyOf(editFile(),
+                    ontology == null ? 0L : ontology.getAxiomCount(),
+                    System.identityHashCode(ontology));
+        }
+
+        @Override
+        public Supplier<Guide.Facts> facts() {
+            final File edit = editFile();
+            final OWLOntology ontology = activeOntology();
+            return () -> {
+                try {
+                    return Guide.factsOf(edit, ontology);
+                } catch (RuntimeException editedMeanwhile) {
+                    // Edited while read: its own facts wait for the next look, which the edit's
+                    // new key asks for.
+                    return Guide.factsOf(edit, null);
+                }
+            };
+        }
     }
 
     private static String escape(String text) {
