@@ -54,6 +54,9 @@ class HttpsOpenerTest {
     /** Holds the silent server's answer back until the test is over. */
     private final java.util.concurrent.CountDownLatch release =
             new java.util.concurrent.CountDownLatch(1);
+    /** Counted down when the silent server holds a request. */
+    private final java.util.concurrent.CountDownLatch arrived =
+            new java.util.concurrent.CountDownLatch(1);
 
     @BeforeEach
     void serve() throws IOException {
@@ -75,6 +78,7 @@ class HttpsOpenerTest {
             exchange.close();
         });
         server.createContext("/silent", exchange -> {
+            arrived.countDown();
             try {
                 release.await(30, java.util.concurrent.TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) {
@@ -99,7 +103,9 @@ class HttpsOpenerTest {
 
     /**
      * Cancel has to let go of a server that has gone quiet, not wait out a 60-second read
-     * timeout behind a window that blocks the rest of Protege.
+     * timeout behind a window that blocks the rest of Protege. Stopped once the server holds the
+     * request, not after a guessed half second: a download that had not connected by then was
+     * stopped before it waited on anything (1.159.0, Task 2's sweep).
      */
     @Test
     void stopLetsGoOfASilentServer() throws Exception {
@@ -109,7 +115,8 @@ class HttpsOpenerTest {
         try {
             java.util.concurrent.Future<Download.Opened> opening =
                     running.submit(() -> opener.open(base + "/silent"));
-            Thread.sleep(500);
+            assertTrue(arrived.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                    "the request did not reach the server");
             long stopped = System.nanoTime();
 
             opener.stop();
@@ -123,6 +130,21 @@ class HttpsOpenerTest {
         } finally {
             running.shutdownNow();
         }
+    }
+
+    /**
+     * A stop that comes after the connection is set up and before it has a socket is not lost:
+     * disconnect closes only a socket the connection already has, and the download went on as if
+     * nothing had been stopped (1.159.0, Task 2's sweep). The stop is made exactly there.
+     */
+    @Test
+    void aStopBeforeTheSocketExistsIsNotLost() {
+        HttpsOpener opener = HttpsOpener.forLoopbackTests();
+        opener.beforeConnecting = opener::stop;
+
+        IOException stopped = assertThrows(IOException.class, () -> opener.open(base + "/file"));
+
+        assertTrue(stopped.getMessage().contains("stopped"), stopped.getMessage());
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

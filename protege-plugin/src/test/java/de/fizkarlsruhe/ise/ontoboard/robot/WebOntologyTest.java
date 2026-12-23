@@ -8,8 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -18,8 +20,13 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,14 +131,25 @@ class WebOntologyTest {
         }
     }
 
+    /**
+     * Stop lets go of a server that accepted the connection and says nothing. Stopped once the
+     * server has read the request, not after a guessed 400 ms: a load that had not connected by
+     * then lost the stop, and waited out the minute (1.159.0, Task 2's sweep).
+     */
     @Test
     void stopLetsGoOfASilentServer() throws Exception {
         try (ServerSocket silent = new ServerSocket(0)) {
+            CountDownLatch requested = new CountDownLatch(1);
             Thread accepting = new Thread(() -> {
                 List<Socket> held = new ArrayList<Socket>();
                 try {
                     while (true) {
-                        held.add(silent.accept());
+                        Socket socket = silent.accept();
+                        held.add(socket);
+                        // The request's first line: the client is connected, and waits.
+                        new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                                StandardCharsets.US_ASCII)).readLine();
+                        requested.countDown();
                     }
                 } catch (IOException closed) {
                     // The test is over.
@@ -140,24 +158,80 @@ class WebOntologyTest {
             accepting.setDaemon(true);
             accepting.start();
             WebOntology.Attempt attempt = new WebOntology.Attempt(2000, 60000);
+            AtomicLong stoppedAt = new AtomicLong();
             Thread stopper = new Thread(() -> {
                 try {
-                    Thread.sleep(400);
+                    requested.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException ignored) {
                     return;
                 }
+                stoppedAt.set(System.currentTimeMillis());
                 attempt.stop();
             });
 
-            long started = System.currentTimeMillis();
             stopper.start();
             RobotException stopped = assertThrows(RobotException.class, () -> load(
                     "http://127.0.0.1:" + silent.getLocalPort() + "/onto.ttl", attempt,
                     new ArrayList<String>()));
 
+            long took = System.currentTimeMillis() - stoppedAt.get();
             assertTrue(stopped.getMessage().startsWith("Stopped"), stopped.getMessage());
-            assertTrue(System.currentTimeMillis() - started < 5000);
+            assertTrue(requested.getCount() == 0, "the server never read the request");
+            assertTrue(took < 5000, "let go " + took + " ms after the stop");
         }
+    }
+
+    /**
+     * A stop that comes before the connection is published makes none (1.159.0, Task 2's sweep):
+     * it came while "Connecting to..." was said, found no connection to close, and the load
+     * connected and asked the server all the same.
+     */
+    @Test
+    void aStopBeforeTheConnectionIsOpenedConnectsNothing() {
+        AtomicInteger asked = new AtomicInteger();
+        server.createContext("/web.ttl", exchange -> {
+            asked.incrementAndGet();
+            answer(exchange, 200, "text/turtle", TURTLE);
+        });
+        WebOntology.Attempt attempt = new WebOntology.Attempt();
+        List<String> connecting = new ArrayList<String>();
+        attempt.beforeConnecting = () -> connecting.add("a connection was made");
+        WebOntology.Progress stopWhileConnecting = what -> {
+            if (what.startsWith("Connecting to")) {
+                attempt.stop();
+            }
+        };
+
+        RobotException stopped = assertThrows(RobotException.class,
+                () -> OntologySource.loadLeavingOutMissingImports(
+                        OWLManager.createOWLOntologyManager(), IRI.create(base + "/web.ttl"),
+                        attempt, stopWhileConnecting, new ArrayList<String>()));
+
+        assertTrue(stopped.getMessage().startsWith("Stopped"), stopped.getMessage());
+        assertEquals(Collections.emptyList(), connecting, "after the stop");
+        assertEquals(0, asked.get(), "the server was asked after the stop");
+    }
+
+    /**
+     * A stop that comes after the connection is published and before it has a socket is not lost
+     * (1.159.0, Task 2's sweep): disconnect closes only a socket the connection already has, and
+     * the load asked the server and read its answer all the same. The stop is made exactly there.
+     */
+    @Test
+    void aStopBeforeTheSocketExistsIsNotLost() {
+        AtomicInteger asked = new AtomicInteger();
+        server.createContext("/web.ttl", exchange -> {
+            asked.incrementAndGet();
+            answer(exchange, 200, "text/turtle", TURTLE);
+        });
+        WebOntology.Attempt attempt = new WebOntology.Attempt();
+        attempt.beforeConnecting = attempt::stop;
+
+        RobotException stopped = assertThrows(RobotException.class,
+                () -> load(base + "/web.ttl", attempt, new ArrayList<String>()));
+
+        assertTrue(stopped.getMessage().startsWith("Stopped"), stopped.getMessage());
+        assertEquals(0, asked.get(), "the server was asked after the stop");
     }
 
     /**
@@ -268,7 +342,11 @@ class WebOntologyTest {
                 || failed.getMessage().contains("no-such-host.invalid"), failed.getMessage());
     }
 
-    /** An import is read the same way, and one that cannot be read is left out and named. */
+    /**
+     * An import is read the same way, and one that cannot be read is left out and named. The
+     * slow import answers once the test is over, not after three seconds: a load held up two
+     * seconds read that late answer within its one (1.159.0, Task 2's sweep).
+     */
     @Test
     void anImportThatCannotBeReadIsLeftOutAndSaidWhy() {
         String main = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
@@ -276,26 +354,31 @@ class WebOntologyTest {
                 + "  owl:imports <" + base + "/fine.ttl> , <" + base + "/slow.ttl> .\n";
         serve("/main.ttl", 200, "text/turtle", main);
         serve("/fine.ttl", 200, "text/turtle", TURTLE);
+        CountDownLatch over = new CountDownLatch(1);
         server.createContext("/slow.ttl", exchange -> {
             try {
-                Thread.sleep(3000);
+                over.await(30, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
                 // Answers late either way.
             }
             answer(exchange, 200, "text/turtle", TURTLE);
         });
         List<String> notes = new ArrayList<String>();
+        try {
+            long started = System.currentTimeMillis();
+            OWLOntology read = load(base + "/main.ttl", new WebOntology.Attempt(2000, 1000),
+                    notes);
 
-        long started = System.currentTimeMillis();
-        OWLOntology read = load(base + "/main.ttl", new WebOntology.Attempt(2000, 1000), notes);
-
-        assertTrue(System.currentTimeMillis() - started < 8000);
-        assertEquals(2, read.getImportsClosure().size(), "the readable import is there");
-        List<IRI> missing = OntologySource.missingImportsOf(read);
-        assertEquals(1, missing.size(), missing.toString());
-        assertEquals(base + "/slow.ttl", missing.get(0).toString());
-        assertTrue(notes.toString().contains("Its import " + base + "/slow.ttl could not be read"),
-                notes.toString());
+            assertTrue(System.currentTimeMillis() - started < 8000);
+            assertEquals(2, read.getImportsClosure().size(), "the readable import is there");
+            List<IRI> missing = OntologySource.missingImportsOf(read);
+            assertEquals(1, missing.size(), missing.toString());
+            assertEquals(base + "/slow.ttl", missing.get(0).toString());
+            assertTrue(notes.toString().contains("Its import " + base
+                    + "/slow.ttl could not be read"), notes.toString());
+        } finally {
+            over.countDown();
+        }
     }
 
     /** A catalog's local copy wins over the network: nothing is downloaded. */

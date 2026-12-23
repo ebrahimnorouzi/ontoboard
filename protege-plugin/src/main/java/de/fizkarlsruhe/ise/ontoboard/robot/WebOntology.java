@@ -101,6 +101,13 @@ public final class WebOntology {
         private volatile URLConnection open;
         private volatile String readFrom;
 
+        /**
+         * For a test: run on the loading thread just before a connection is made - where a stop
+         * that came after the connection was published and before it had a socket was lost
+         * (1.159.0, Task 2's sweep). Null otherwise.
+         */
+        Runnable beforeConnecting;
+
         /** With the usual limits, {@link #CONNECT_SECONDS} and {@link #SILENT_SECONDS}. */
         public Attempt() {
             this(CONNECT_SECONDS * 1000, SILENT_SECONDS * 1000);
@@ -438,6 +445,10 @@ public final class WebOntology {
                             public HttpURLConnection with(
                                     javax.net.ssl.SSLSocketFactory factory) throws IOException {
                                 HttpURLConnection one = opened(asked, attempt, factory);
+                                Runnable hook = attempt.beforeConnecting;
+                                if (hook != null) {
+                                    hook.run();
+                                }
                                 try {
                                     one.connect();
                                 } catch (SocketTimeoutException slow) {
@@ -446,6 +457,15 @@ public final class WebOntology {
                                             + Math.max(1, attempt.connectMillis / 1000)
                                             + " seconds. Check the address, and your network "
                                             + "connection.", slow);
+                                }
+                                // disconnect() closes only a socket the connection already
+                                // has: a stop while it was being made closed nothing, and the
+                                // answer was waited for all the same (1.159.0, Task 2's sweep).
+                                // Published again with its socket, and the stop looked at again.
+                                attempt.open = one;
+                                if (attempt.isStopped()) {
+                                    one.disconnect();
+                                    throw stoppedOn(asked.toString());
                                 }
                                 progress.said("Waiting for " + host + " to answer...");
                                 // The first word of the answer: a certificate is checked by now.
@@ -503,6 +523,11 @@ public final class WebOntology {
         connection.setRequestProperty("Accept-Encoding", "gzip");
         connection.setRequestProperty("User-Agent", "OntoBoard (a Protege plugin)");
         attempt.open = connection;
+        // Looked at again once published: a stop before this found nothing to close and is seen
+        // here, so no connection is made after it (1.159.0, Task 2's sweep).
+        if (attempt.isStopped()) {
+            throw stoppedOn(url.toString());
+        }
         return connection;
     }
 

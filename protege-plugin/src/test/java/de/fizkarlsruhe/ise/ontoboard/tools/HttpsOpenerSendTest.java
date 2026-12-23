@@ -40,6 +40,8 @@ class HttpsOpenerSendTest {
     private volatile String seenTestHeader;
     private volatile String seenBody;
     private final CountDownLatch release = new CountDownLatch(1);
+    /** Counted down when the silent server holds a request. */
+    private final CountDownLatch arrived = new CountDownLatch(1);
 
     @BeforeEach
     void serve() throws IOException {
@@ -83,6 +85,7 @@ class HttpsOpenerSendTest {
             exchange.close();
         });
         server.createContext("/silent", exchange -> {
+            arrived.countDown();
             try {
                 release.await(30, TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) {
@@ -183,7 +186,10 @@ class HttpsOpenerSendTest {
         assertTrue(refused.getMessage().contains("on your network"), refused.getMessage());
     }
 
-    /** As {@code HttpsOpenerTest.stopLetsGoOfASilentServer}, for a request with a body. */
+    /**
+     * As {@code HttpsOpenerTest.stopLetsGoOfASilentServer}, for a request with a body: stopped
+     * once the server holds the request (1.159.0, Task 2's sweep).
+     */
     @Test
     void stopLetsGoOfASilentSend() throws Exception {
         HttpsOpener opener = HttpsOpener.real();
@@ -191,7 +197,7 @@ class HttpsOpenerSendTest {
         try {
             Future<HttpsOpener.Answer> sending =
                     running.submit(() -> opener.send(post(base + "/silent", "{}")));
-            Thread.sleep(500);
+            assertTrue(arrived.await(10, TimeUnit.SECONDS), "the request did not reach the server");
             long stopped = System.nanoTime();
 
             opener.stop();
@@ -204,5 +210,21 @@ class HttpsOpenerSendTest {
         } finally {
             running.shutdownNow();
         }
+    }
+
+    /**
+     * As {@code HttpsOpenerTest.aStopBeforeTheSocketExistsIsNotLost}, for a request with a body:
+     * stopped there, nothing is sent (1.159.0, Task 2's sweep).
+     */
+    @Test
+    void aStopBeforeTheSocketExistsIsNotLost() {
+        HttpsOpener opener = HttpsOpener.real();
+        opener.beforeConnecting = opener::stop;
+
+        IOException stopped = assertThrows(IOException.class,
+                () -> opener.send(post(base + "/ok", "{}")));
+
+        assertTrue(stopped.getMessage().contains("stopped"), stopped.getMessage());
+        assertEquals(null, seenMethod, "the request was sent after the stop");
     }
 }
