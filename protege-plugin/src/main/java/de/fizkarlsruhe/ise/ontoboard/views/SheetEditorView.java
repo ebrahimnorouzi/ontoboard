@@ -94,7 +94,13 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     private volatile Map<String, List<List<String>>> graphRows =
             new LinkedHashMap<String, List<List<String>>>();
     private volatile OWLOntology graphOntology;
-    private final JLabel status = new JLabel(" ");
+    /**
+     * What the editor last did, read whole (S8, 1.159.0; S1's minor, and 1.157.0's on Linux): a
+     * long message takes a second line rather than being cut - at the window's opening size "0
+     * with an obvious correction." could not be read beside Declare kg:.
+     */
+    private final de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine status =
+            new de.fizkarlsruhe.ise.ontoboard.canvas.StatusLine();
     private final JPanel fixes = new JPanel();
     private final JTextField search = new JTextField(16);
     private final Map<String, SheetTableModel> models =
@@ -181,6 +187,16 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     /** Whether somebody picked the open folder; an ontology switch never takes that away. */
     private boolean chosenByHand;
 
+    /** The ontology the status line asked somebody to save, until it is saved (S8, 1.159.0). */
+    private OWLOntology toBeSaved;
+
+    /** The status line's advice to save it, and what the advice becomes once it is saved. */
+    private String adviceToSave;
+    private String adviceOnceSaved;
+
+    /** Whether a click in the graph is showing its row's tab, which leaves the graph as drawn. */
+    private boolean goingToARow;
+
     /**
      * Hears the active ontology change.
      *
@@ -194,6 +210,15 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 activeOntologyChanged();
             } else {
                 SwingUtilities.invokeLater(this::activeOntologyChanged);
+            }
+        } else if (event.isType(EventType.ONTOLOGY_SAVED)) {
+            // S8 (1.159.0): which ontology was saved the event does not say; those Protégé still
+            // holds unsaved do.
+            Runnable heard = () -> ontologySaved(getOWLModelManager().getDirtyOntologies());
+            if (SwingUtilities.isEventDispatchThread()) {
+                heard.run();
+            } else {
+                SwingUtilities.invokeLater(heard);
             }
         }
     };
@@ -246,6 +271,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         centre.add(sheets, BorderLayout.CENTER);
         add(centre, BorderLayout.CENTER);
         makeGraphPane();
+        // S8 (1.159.0; 1.157.0's minor): where the pane draws the sheet in front in place of them
+        // all, it follows the tab shown. A box clicked shows its row's tab and leaves the drawing
+        // it was clicked in.
+        sheets.addChangeListener(event -> {
+            if (!goingToARow && graphShowing()) {
+                graphPane.sheetShown();
+            }
+        });
 
         JPanel bottom = new JPanel(new BorderLayout());
         fixes.setLayout(new javax.swing.BoxLayout(fixes, javax.swing.BoxLayout.X_AXIS));
@@ -1102,9 +1135,41 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         getOWLModelManager().setDirty(graph);
         book.against(graph, "the open ontology");
         recheck();
-        say("Declared " + prefix + ": in " + de.fizkarlsruhe.ise.ontoboard.sheet
-                .PrefixDeclaration.graphNameOf(graph) + " - save it, File > Save, to keep it. "
-                + statusText());
+        declared(graph, prefix);
+    }
+
+    /**
+     * Says the prefix is declared and the ontology wants saving (E2, 1.156.0), and keeps that
+     * advice until the ontology is saved (S8, 1.159.0).
+     */
+    void declared(OWLOntology graph, String prefix) {
+        String name = de.fizkarlsruhe.ise.ontoboard.sheet.PrefixDeclaration.graphNameOf(graph);
+        toBeSaved = graph;
+        adviceToSave = "Declared " + prefix + ": in " + name + " - save it, File > Save, to keep "
+                + "it.";
+        adviceOnceSaved = "Declared " + prefix + ": in " + name + ", which is saved.";
+        say(adviceToSave + " " + statusText());
+    }
+
+    /**
+     * Hears a save (S8, 1.159.0; 1.157.0's minor): after Declare the status line said "save it,
+     * File > Save" - and still did after File > Save. Once the ontology declared in is not among
+     * those still unsaved, the advice says it is saved, while it is what the status line says;
+     * something said since is left as it is.
+     *
+     * @param stillUnsaved the ontologies Protégé still holds unsaved
+     */
+    void ontologySaved(java.util.Set<OWLOntology> stillUnsaved) {
+        if (toBeSaved == null || stillUnsaved.contains(toBeSaved)) {
+            return;
+        }
+        String now = statusText();
+        if (now.startsWith(adviceToSave)) {
+            say(adviceOnceSaved + now.substring(adviceToSave.length()));
+        }
+        toBeSaved = null;
+        adviceToSave = null;
+        adviceOnceSaved = null;
     }
 
     private void applyKind(SheetAudit.Kind kind) {
@@ -1647,10 +1712,15 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     /** Goes to a row of a sheet: its tab, and the row's identifier (N29). */
     private void goToRow(SheetGraph.SheetRow row) {
-        for (int at = 0; at < sheets.getTabCount(); at++) {
-            if (sheets.getTitleAt(at).equals(row.sheet())) {
-                sheets.setSelectedIndex(at);
+        goingToARow = true;
+        try {
+            for (int at = 0; at < sheets.getTabCount(); at++) {
+                if (sheets.getTitleAt(at).equals(row.sheet())) {
+                    sheets.setSelectedIndex(at);
+                }
             }
+        } finally {
+            goingToARow = false;
         }
         SheetTable table = tableFor(row.sheet());
         if (table == null || row.row() < SheetBook.FIRST_DATA_ROW) {
@@ -2094,6 +2164,11 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     /** What the status line says, so a test can read it without a screen. */
     String statusText() {
         return status.getText();
+    }
+
+    /** For tests: the status line itself. */
+    javax.swing.JComponent statusLine() {
+        return status;
     }
 
     /** How many sheets are open, for the same reason. */

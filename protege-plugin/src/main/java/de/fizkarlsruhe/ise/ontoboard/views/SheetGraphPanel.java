@@ -83,6 +83,13 @@ public final class SheetGraphPanel extends JPanel {
     private transient SheetGraph current;
     private int generation;
     private boolean choosing;
+
+    /**
+     * Whether the last drawing is the sheet in front's, in place of all of them (S8, 1.159.0),
+     * and which sheet that was: a sheet shown after it is drawn in its turn.
+     */
+    private boolean followsTheSheetShown;
+    private String drawnFor;
     private transient Runnable whenDrawn;
     private transient Runnable whenDropped;
 
@@ -155,6 +162,18 @@ public final class SheetGraphPanel extends JPanel {
         add(bottom, BorderLayout.SOUTH);
     }
 
+    /**
+     * The editor shows another sheet (S8, 1.159.0; 1.157.0's minor): drawn in place of all the
+     * sheets, the one shown before stayed drawn, and "Choose another sheet above" meant this
+     * pane's list. The sheet shown now is drawn; a sheet chosen in the list stays, as chosen.
+     */
+    public void sheetShown() {
+        if (current != null && followsTheSheetShown
+                && !java.util.Objects.equals(drawnFor, currentSheet.get())) {
+            draw();
+        }
+    }
+
     /** Builds the sheets again, off the event thread, and draws them; a newer call wins. */
     public void redraw() {
         final int mine = ++generation;
@@ -223,15 +242,19 @@ public final class SheetGraphPanel extends JPanel {
         Set<String> wanted = current.onCanvas(show, sheet);
         StringBuilder status = new StringBuilder();
         boolean inTheirPlace = false;
-        if (sheet == null && wanted.size() > MOST_BOXES) {
-            String here = currentSheet.get();
+        // S8 (1.159.0): in place of them all, the drawing is the sheet in front's, and follows it.
+        followsTheSheetShown = sheet == null && wanted.size() > MOST_BOXES;
+        drawnFor = followsTheSheetShown ? currentSheet.get() : null;
+        if (followsTheSheetShown) {
+            String here = drawnFor;
             if (here != null && current.sheets().contains(here)) {
                 wanted = current.onCanvas(show, here);
                 sheet = here;
                 inTheirPlace = true;
                 status.append("The sheets make more than " + MOST_BOXES + " boxes, too many "
                         + "to read in one graph: drawing ").append(escape(here))
-                        .append(" only. Choose another sheet above.");
+                        .append(" only. Show another sheet's tab to draw that one, or choose a "
+                                + "sheet in this pane's list.");
             }
         }
         if (wanted.size() > MOST_BOXES) {
@@ -323,9 +346,13 @@ public final class SheetGraphPanel extends JPanel {
                     .append(MOST_BOXES);
         }
         // Show the ontology adds the classes above the sheets' types: boxes of their own.
+        // "Above" was this pane's list, and read as the editor's tabs (S8, 1.159.0).
         return said.append(" - too many to read in one graph - so ")
-                .append(sheet == null ? "they are" : "it is").append(" not drawn. Choose ")
-                .append(sheet == null ? "a sheet" : "another sheet").append(" above")
+                .append(sheet == null ? "they are" : "it is").append(" not drawn. ")
+                .append(sheet == null ? "Choose a sheet in this pane's list"
+                        : inTheirPlace ? "Show another sheet's tab, or choose a sheet in this "
+                                + "pane's list"
+                        : "Choose another sheet in this pane's list")
                 .append(ontologyShown ? ", or turn off Show the ontology, which adds boxes." : ".")
                 .toString();
     }

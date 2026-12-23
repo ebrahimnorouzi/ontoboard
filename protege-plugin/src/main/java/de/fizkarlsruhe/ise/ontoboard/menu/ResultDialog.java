@@ -72,6 +72,12 @@ public final class ResultDialog {
     /** The tallest the panel grows to keep the log that room; a laptop screen still holds it. */
     private static final int TALLEST = 560;
 
+    /** About the width a results table has in the dialog: 680 px, less its borders (S8). */
+    static final int TABLE_WIDTH = 660;
+
+    /** How many rows are read for a column's width: enough to be fair, few enough to be quick. */
+    private static final int ROWS_MEASURED = 200;
+
     /** The room a scroll bar beside the header takes, so that it does not cut the text. */
     private static final int SCROLL_BAR = 20;
 
@@ -628,6 +634,7 @@ public final class ResultDialog {
             table.setComponentPopupMenu(menu);
         }
         table.setFillsViewportHeight(true);
+        fitColumns(table, TABLE_WIDTH);
         if (opening != null && hasATerm(result)) {
             table.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
             table.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -645,6 +652,52 @@ public final class ResultDialog {
             });
         }
         return table;
+    }
+
+    /**
+     * Each column as wide as its words, as far as the table's width goes (S8, 1.159.0; 1.157.0's
+     * minor): Check sheets' list gave its five columns 135 px each, and Where and What were cut
+     * beside a Why with the room of three. A column that needs less than an even share of what is
+     * left has what it needs; the wider ones share the rest evenly, cut, each cell's whole text
+     * in its tooltip. The dialog cannot be resized, so no column is given more than the table has.
+     */
+    static void fitColumns(JTable table, int width) {
+        javax.swing.table.TableColumnModel columns = table.getColumnModel();
+        int count = columns.getColumnCount();
+        if (count == 0) {
+            return;
+        }
+        final int[] needs = new int[count];
+        javax.swing.table.TableCellRenderer headings = table.getTableHeader() == null ? null
+                : table.getTableHeader().getDefaultRenderer();
+        int rows = Math.min(table.getRowCount(), ROWS_MEASURED);
+        int spacing = table.getIntercellSpacing().width + 4;
+        for (int column = 0; column < count; column++) {
+            int need = 0;
+            if (headings != null) {
+                need = headings.getTableCellRendererComponent(table,
+                        columns.getColumn(column).getHeaderValue(), false, false, -1, column)
+                        .getPreferredSize().width;
+            }
+            for (int row = 0; row < rows; row++) {
+                need = Math.max(need, table.prepareRenderer(table.getCellRenderer(row, column),
+                        row, column).getPreferredSize().width);
+            }
+            needs[column] = need + spacing;
+        }
+        Integer[] narrowestFirst = new Integer[count];
+        for (int column = 0; column < count; column++) {
+            narrowestFirst[column] = column;
+        }
+        java.util.Arrays.sort(narrowestFirst, (one, other) -> needs[one] - needs[other]);
+        int left = width;
+        int open = count;
+        for (Integer column : narrowestFirst) {
+            int given = Math.max(1, Math.min(needs[column], left / open));
+            columns.getColumn(column).setPreferredWidth(given);
+            left -= given;
+            open--;
+        }
     }
 
     private static boolean hasATerm(OperationResult result) {

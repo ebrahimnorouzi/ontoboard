@@ -376,8 +376,13 @@ public final class SuggestingEditor<T> extends AbstractCellEditor implements Tab
                 : 0;
         int width = Math.max(cell.width, Math.min(WIDEST, lineWidth + bar + around.left
                 + around.right));
+        // S8 (1.159.0; 1.157.0's minor): a line wider than the window scrolls across, and the bar
+        // that takes covered the last line - the tenth of the heading row's forms on Linux, where
+        // DejaVu made the list 607 px for a window of 560. The window is taller by the bar.
+        int across = lineWidth + bar + around.left + around.right > width
+                ? scroll.getHorizontalScrollBar().getPreferredSize().height : 0;
         int height = list.getPreferredScrollableViewportSize().height + around.top
-                + around.bottom;
+                + around.bottom + across;
         Rectangle screen = usableScreen(table.getGraphicsConfiguration());
         int x = Math.max(screen.x, Math.min(top.x, screen.x + screen.width - width));
         int y = top.y + cell.height;
