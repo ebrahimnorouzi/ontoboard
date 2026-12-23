@@ -305,19 +305,25 @@ public class SchemaGraph extends mxGraph {
         return new java.awt.Dimension((int) Math.max(w, made[0]), (int) Math.max(h, made[1]));
     }
 
-    /** A free place for a new box: under its anchor when it has one drawn (N10). */
-    private java.awt.Point placeFor(String id, java.util.List<java.awt.Rectangle> taken, int w,
-            int h) {
+    /**
+     * A free place for a new box: under its anchor when it has one drawn (N10), in the frames the
+     * anchor stands in (1.159.0, Task 8); otherwise the first slot clear of every box and frame.
+     */
+    private java.awt.Point placeFor(String id, java.util.List<java.awt.Rectangle> taken,
+            java.util.List<java.awt.Rectangle> frames, int w, int h) {
         String anchor = anchors.get(id);
         Object at = anchor == null ? null : cellsById.get(anchor);
         com.mxgraph.model.mxGeometry box = at == null ? null : getModel().getGeometry(at);
         if (box != null) {
-            java.awt.Point below = CanvasPlacement.below(taken, box.getRectangle(), w, h);
+            java.awt.Point below = CanvasPlacement.below(taken, frames, box.getRectangle(), w, h);
             if (below != null) {
                 return below;
             }
         }
-        return CanvasPlacement.freeSlot(taken, w, h);
+        java.util.List<java.awt.Rectangle> clearOf =
+                new java.util.ArrayList<java.awt.Rectangle>(frames);
+        clearOf.addAll(taken);
+        return CanvasPlacement.freeSlot(clearOf, w, h);
     }
 
     /**
@@ -450,15 +456,19 @@ public class SchemaGraph extends mxGraph {
             // EVERY BOX ALREADY SPOKEN FOR, so a term with no position goes somewhere free: the
             // frames, the stored positions, and the boxes already on the board. Frames count - a
             // box that is not in a frame has no business inside one, and on Windows a pattern's
-            // frame came back with boxes piled on it when frames were free space.
-            java.util.List<java.awt.Rectangle> taken = new java.util.ArrayList<java.awt.Rectangle>();
+            // frame came back with boxes piled on it when frames were free space. Kept apart from
+            // the boxes, because a box placed under another goes in the frames that one stands in
+            // (1.159.0, Task 8): see placeFor.
+            java.util.List<java.awt.Rectangle> frames =
+                    new java.util.ArrayList<java.awt.Rectangle>();
             for (CanvasLayout.FrameLayout frame : layout.frames) {
                 if (frame != null && frame.id != null) {
-                    taken.add(new java.awt.Rectangle((int) frame.x, (int) frame.y,
+                    frames.add(new java.awt.Rectangle((int) frame.x, (int) frame.y,
                             (int) (frame.w <= 0 ? 320 : frame.w),
                             (int) (frame.h <= 0 ? 220 : frame.h)));
                 }
             }
+            java.util.List<java.awt.Rectangle> taken = new java.util.ArrayList<java.awt.Rectangle>();
             Set<String> drawnNow = new HashSet<String>();
             for (CanvasNode node : projection.getNodes()) {
                 drawnNow.add(node.getId());
@@ -572,7 +582,7 @@ public class SchemaGraph extends mxGraph {
                         y = stored.y;
                     } else {
                         java.awt.Dimension room = roomFor(node, style, w, h);
-                        java.awt.Point free = placeFor(node.getId(), taken, room.width,
+                        java.awt.Point free = placeFor(node.getId(), taken, frames, room.width,
                                 room.height);
                         x = free.x;
                         y = free.y;
