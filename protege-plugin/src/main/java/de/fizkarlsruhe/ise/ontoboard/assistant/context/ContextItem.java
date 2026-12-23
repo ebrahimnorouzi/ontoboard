@@ -1,5 +1,8 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.context;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import org.semanticweb.owlapi.model.IRI;
 
@@ -35,9 +38,18 @@ public final class ContextItem {
     private final String title;
     private final String text;
     private final IRI subject;
+    /** A "Terms to reuse" chip's candidates (1.159.0, C3); none for every other chip. */
+    private final List<ReuseCandidates.Candidate> candidates;
 
     private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
             IRI subject) {
+        this(kind, iri, followsSelection, title, text, subject,
+                Collections.<ReuseCandidates.Candidate>emptyList());
+    }
+
+    private ContextItem(Kind kind, IRI iri, boolean followsSelection, String title, String text,
+            IRI subject, List<ReuseCandidates.Candidate> candidates) {
+        this.candidates = candidates;
         this.kind = kind;
         this.iri = iri;
         this.followsSelection = followsSelection;
@@ -82,6 +94,24 @@ public final class ContextItem {
      */
     public static ContextItem result(String title, String text) {
         return new ContextItem(Kind.RESULT, null, false, title, text);
+    }
+
+    /**
+     * "Terms to reuse" (1.159.0, C3): the candidates OntoBoard found, as a result the assistant
+     * is asked about. It carries them: the terms its reuse cards may name.
+     */
+    public static ContextItem candidates(List<ReuseCandidates.Candidate> found) {
+        List<ReuseCandidates.Candidate> all = found == null
+                ? Collections.<ReuseCandidates.Candidate>emptyList()
+                : Collections.unmodifiableList(
+                        new java.util.ArrayList<ReuseCandidates.Candidate>(found));
+        return new ContextItem(Kind.RESULT, null, false, "Terms to reuse",
+                ReuseCandidates.describe(all), null, all);
+    }
+
+    /** The candidates of a "Terms to reuse" chip; none for any other. */
+    public List<ReuseCandidates.Candidate> getCandidates() {
+        return candidates;
     }
 
     public Kind getKind() {

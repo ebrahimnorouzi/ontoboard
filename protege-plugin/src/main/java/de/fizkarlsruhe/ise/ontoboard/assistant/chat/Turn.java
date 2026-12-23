@@ -3,6 +3,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.chat;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -131,6 +132,19 @@ public final class Turn {
 
     public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse getTask() {
         return task;
+    }
+
+    /** The terms to reuse this turn sent (1.159.0, C3): the only terms its reuse cards name. */
+    private volatile List<ReuseCandidates.Candidate> candidates =
+            Collections.<ReuseCandidates.Candidate>emptyList();
+
+    public void setCandidates(List<ReuseCandidates.Candidate> sent) {
+        this.candidates = sent == null ? Collections.<ReuseCandidates.Candidate>emptyList()
+                : Collections.unmodifiableList(new ArrayList<ReuseCandidates.Candidate>(sent));
+    }
+
+    public List<ReuseCandidates.Candidate> getCandidates() {
+        return candidates;
     }
 
     public String getMessage() {

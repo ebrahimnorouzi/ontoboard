@@ -174,4 +174,23 @@ class ProposalBlockTest {
                         sparql.getTest().getSparql()),
                 () -> assertEquals("Written by hand.", sparql.getReason()));
     }
+
+    /** C3 (1.159.0): a reuse card's term and method, which are keys in a reuse block only. */
+    @Test
+    void aReuseBlockIsRead() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: MIREOT\n"
+                + "reason: It is what a topping is.\n```\n```ontoboard-proposal\naction: set\n"
+                + "subject: pizza\nproperty: comment\nvalue: Tasty.\nterm: none\n```\n");
+        assertEquals(2, read.size());
+        Proposal reuse = read.get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Action.REUSE, reuse.getAction()),
+                () -> assertEquals("http://example.org/kitchen#pizza_topping",
+                        reuse.getReuse().getTerm()),
+                () -> assertEquals("MIREOT", reuse.getReuse().getMethodText()),
+                () -> assertEquals("It is what a topping is.", reuse.getReason()),
+                () -> assertEquals("Tasty.\nterm: none", read.get(1).getValue(),
+                        "\"term:\" continues another card's value"));
+    }
 }

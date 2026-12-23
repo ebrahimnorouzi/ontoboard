@@ -51,6 +51,15 @@ public final class ProposalBlock {
     private static final Pattern ADD_TEST = Pattern.compile(
             "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?add[- _]test[\"'`]?\\s*$");
 
+    /** A reuse card's keys besides (1.159.0, C3): read only in a block whose action is reuse. */
+    private static final Pattern REUSE_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
+                    + "|reason|term|method)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern REUSE = Pattern.compile(
+            "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?reuse[\"'`]?\\s*$");
+
     private static final AtomicInteger NEXT_ID = new AtomicInteger(1);
 
     private ProposalBlock() {
@@ -81,7 +90,8 @@ public final class ProposalBlock {
         Proposal.Builder b = new Proposal.Builder(NEXT_ID.getAndIncrement());
         String key = null;
         StringBuilder value = new StringBuilder();
-        Pattern keys = ADD_TEST.matcher(body).find() ? TEST_KEY_LINE : KEY_LINE;
+        Pattern keys = ADD_TEST.matcher(body).find() ? TEST_KEY_LINE
+                : REUSE.matcher(body).find() ? REUSE_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
             Matcher matcher = keys.matcher(line);
             if (matcher.matches()) {
@@ -135,6 +145,10 @@ public final class ProposalBlock {
             b.most = value;
         } else if ("sparql".equals(key)) {
             b.sparql = raw.trim().isEmpty() ? null : raw.trim();
+        } else if ("term".equals(key)) {
+            b.term = value.isEmpty() ? null : value;
+        } else if ("method".equals(key)) {
+            b.method = value.isEmpty() ? null : value;
         }
     }
 

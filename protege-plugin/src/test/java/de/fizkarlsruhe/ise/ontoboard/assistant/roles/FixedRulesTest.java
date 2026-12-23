@@ -17,7 +17,7 @@ class FixedRulesTest {
     void theProposalExamplesAreBlocksOntoBoardReads() {
         List<Proposal> examples = ProposalBlock.parse(FixedRules.text());
 
-        assertEquals(6, examples.size());
+        assertEquals(7, examples.size());
         assertEquals(Proposal.Action.SET, examples.get(0).getAction());
         assertEquals(Proposal.Property.DEFINITION, examples.get(0).getProperty());
         assertEquals(Proposal.Action.ADD_AXIOM, examples.get(1).getAction());
@@ -32,6 +32,19 @@ class FixedRulesTest {
         assertEquals("Every kind of pizza has some topping",
                 examples.get(5).getTest().getQuestion());
         assertTrue(examples.get(5).getTest().getTemplateText() != null);
+        // C3 (1.159.0): a term to reuse, by a candidate's IRI.
+        assertEquals(Proposal.Action.REUSE, examples.get(6).getAction());
+        assertTrue(examples.get(6).getReuse().getTerm() != null
+                && examples.get(6).getReuse().getTerm().startsWith("http"));
+    }
+
+    /** C3 (1.159.0): a reuse card chooses among the terms found, and never names one. */
+    @Test
+    void theRulesSayATermToReuseIsChosenAmongThoseFound() {
+        String rules = FixedRules.text();
+
+        assertTrue(rules.contains("Terms to reuse"), rules);
+        assertTrue(rules.contains("never name another"), rules);
     }
 
     /** C1 (1.158.0): the rules name both new actions and say how a small hierarchy is written. */

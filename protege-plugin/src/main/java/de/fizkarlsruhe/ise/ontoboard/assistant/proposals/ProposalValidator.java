@@ -3,6 +3,8 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 import de.fizkarlsruhe.ise.ontoboard.assistant.chat.NameResolver;
 import de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests;
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.AssistantRendering;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import de.fizkarlsruhe.ise.ontoboard.robot.TermExtract;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -63,6 +65,19 @@ public final class ProposalValidator {
     public static Proposal validate(OWLOntology ontology, Proposal proposal) {
         return new ProposalValidator(ontology).validate(proposal);
     }
+
+    /**
+     * The terms OntoBoard found to reuse and sent with the question (1.159.0, C3): the only terms
+     * a reuse card may name.
+     */
+    public ProposalValidator withCandidates(List<ReuseCandidates.Candidate> found) {
+        candidates = found == null ? Collections.<ReuseCandidates.Candidate>emptyList()
+                : new ArrayList<ReuseCandidates.Candidate>(found);
+        return this;
+    }
+
+    private List<ReuseCandidates.Candidate> candidates =
+            Collections.<ReuseCandidates.Candidate>emptyList();
 
     /**
      * The blocks of one answer. The terms it adds are read first, so that its other blocks may
@@ -175,10 +190,13 @@ public final class ProposalValidator {
             // (1.149.0, the 1.148.0 bench reviewer's declined note).
             return proposal.invalid("OntoBoard does not know the action \""
                     + nonNull(proposal.getActionText()) + "\": it knows set, add, remove-axiom,"
-                    + " add-axiom, replace-axiom, add-class, add-relation and add-test.");
+                    + " add-axiom, replace-axiom, add-class, add-relation, add-test and reuse.");
         }
         if (proposal.getAction() == Proposal.Action.ADD_TEST) {
             return test(proposal);
+        }
+        if (proposal.getAction() == Proposal.Action.REUSE) {
+            return reuse(proposal);
         }
         if (proposal.getAction().isNewTerm()) {
             return newTerm(proposal, new HashMap<String, String>());
@@ -193,6 +211,75 @@ public final class ProposalValidator {
             return replacement(proposal);
         }
         return annotation(proposal);
+    }
+
+    /**
+     * A reuse card (1.159.0, C3): its term one of the candidates OntoBoard found and sent, named
+     * by its IRI, and a method Import terms knows. The assistant chooses among the candidates; a
+     * term it names itself is refused. A card checked once keeps its candidate, so that accepting
+     * it later needs no candidates.
+     */
+    private Proposal reuse(Proposal proposal) {
+        ProposedReuse reuse = proposal.getReuse();
+        TermExtract.Method method = methodNamed(reuse.getMethodText());
+        if (method == null) {
+            return proposal.invalid("Import terms knows no method \"" + reuse.getMethodText()
+                    + "\": BOT, TOP, STAR, MIREOT or SUBSET, and BOT when none is given.");
+        }
+        ReuseCandidates.Candidate found = reuse.getCandidate();
+        String term = reuse.getTerm() == null ? "" : reuse.getTerm().trim();
+        if (term.startsWith("<") && term.endsWith(">")) {
+            term = term.substring(1, term.length() - 1).trim();
+        }
+        if (found == null && term.isEmpty()) {
+            return proposal.invalid("It names no term: a candidate's IRI goes after \"term:\","
+                    + " as \"Terms to reuse\" lists it.");
+        }
+        if (found == null) {
+            found = candidateNamed(term);
+        }
+        if (found == null) {
+            return proposal.invalid("\"" + term + "\" is not among the terms OntoBoard found"
+                    + (candidates.isEmpty() ? "; none were sent with this question" : "")
+                    + ". A reuse card chooses one of those listed in \"Terms to reuse\": the"
+                    + " assistant never names a term itself.");
+        }
+        List<String> notes = new ArrayList<String>();
+        if (found.getWhere() == ReuseCandidates.Where.IMPORTED) {
+            notes.add("The project imports it already, from " + found.getSource() + ": use it"
+                    + " as it is; there is nothing to import.");
+        }
+        return proposal.withReuse(found, method, notes);
+    }
+
+    /** A candidate by its IRI, or by a label that only one candidate has. */
+    private ReuseCandidates.Candidate candidateNamed(String term) {
+        ReuseCandidates.Candidate byLabel = null;
+        int labelled = 0;
+        for (ReuseCandidates.Candidate candidate : candidates) {
+            if (candidate.getIri().equals(term)) {
+                return candidate;
+            }
+            if (candidate.getLabel() != null && candidate.getLabel().equalsIgnoreCase(term)) {
+                byLabel = candidate;
+                labelled++;
+            }
+        }
+        return labelled == 1 ? byLabel : null;
+    }
+
+    /** BOT when none is given; else the method by ROBOT's name, in any case. */
+    static TermExtract.Method methodNamed(String text) {
+        String name = text == null ? "" : text.trim();
+        if (name.isEmpty()) {
+            return TermExtract.Method.BOT;
+        }
+        for (TermExtract.Method method : TermExtract.Method.values()) {
+            if (method.name().equalsIgnoreCase(name) || method.getLabel().equalsIgnoreCase(name)) {
+                return method;
+            }
+        }
+        return null;
     }
 
     /**

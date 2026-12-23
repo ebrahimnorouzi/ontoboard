@@ -25,6 +25,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalChanges;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
 import java.util.ArrayList;
@@ -703,6 +704,12 @@ public final class AssistantSession {
                 connection.getKind().getId() + " " + connection.getModel());
         // Which task's prompt asked it, if one did (1.159.0, Phase 2).
         turn.setTask(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.of(message));
+        // The terms to reuse it sends are the only ones its reuse cards may name (1.159.0, C3).
+        List<ReuseCandidates.Candidate> sent = new ArrayList<ReuseCandidates.Candidate>();
+        for (ContextItem item : context()) {
+            sent.addAll(item.getCandidates());
+        }
+        turn.setCandidates(sent);
         turns.add(turn);
         // Said once: this request carries it.
         foundAgain = null;
@@ -1018,6 +1025,24 @@ public final class AssistantSession {
                     + " which Edit > Undo does not take back. Accept it on its card.");
             if (open.isEmpty()) {
                 return "Accept all applies changes to the ontology; accept a test on its card.";
+            }
+        }
+        // A reuse card opens Import terms, where the person presses Import (1.159.0, C3): on its
+        // own card, never with the others.
+        List<Proposal> imports = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction() == Proposal.Action.REUSE) {
+                imports.add(card);
+            }
+        }
+        if (!imports.isEmpty()) {
+            open.removeAll(imports);
+            notice((imports.size() == 1 ? "The reuse card is" : "The " + imports.size()
+                    + " reuse cards are") + " not accepted with the others: accepting one opens"
+                    + " Import terms, where you press Import. Accept it on its card.");
+            if (open.isEmpty()) {
+                return "Accept all applies changes to the ontology; a term to reuse is accepted"
+                        + " on its card.";
             }
         }
         String conflict = conflicts(turn);
@@ -1781,7 +1806,7 @@ public final class AssistantSession {
         // A model that declines offers nothing to accept, whatever it wrote before it stopped.
         boolean declined = "refusal".equals(stop);
         List<Proposal> proposals = declined ? new ArrayList<Proposal>()
-                : new ProposalValidator(access.ontology())
+                : new ProposalValidator(access.ontology()).withCandidates(turn.getCandidates())
                         .validateAll(ProposalBlock.parse(turn.getReply()));
         turn.setProposals(proposals);
         for (Proposal proposal : proposals) {

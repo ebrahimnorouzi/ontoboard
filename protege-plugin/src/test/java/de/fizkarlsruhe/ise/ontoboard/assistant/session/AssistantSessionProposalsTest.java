@@ -1411,4 +1411,35 @@ class AssistantSessionProposalsTest {
                 () -> assertEquals(Proposal.Status.OFFERED, card == null ? null : card.getStatus()),
                 () -> assertTrue(said.contains("test"), "the card says why: " + said));
     }
+
+    /**
+     * C3 (1.159.0): the candidates a turn sent are the terms its reuse cards may name: one found
+     * is offered, any other refused; Accept all leaves a reuse card to its own Accept.
+     */
+    @Test
+    void aReuseCardChoosesAmongTheCandidatesSent() {
+        session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(
+                Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                        .Candidate("pizza topping", "http://example.org/kitchen#pizza_topping",
+                        "Class", null, "https://example.org/kitchen.owl",
+                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where
+                                .LOADED))));
+        answerWith(block(DEFINITION) + block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping")
+                + block("action: reuse\nterm: http://example.org/kitchen#cheese"));
+        Turn turn = session.turns().get(0);
+        List<Proposal> cards = new ArrayList<Proposal>(turn.getProposals());
+        session.acceptAll(turn);
+        List<Proposal> now = session.turns().get(0).getProposals();
+        String said = String.join(" | ", heard.notices);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(3, cards.size()),
+                () -> assertEquals(Proposal.Status.OFFERED, cards.get(1).getStatus(),
+                        String.valueOf(cards.get(1).getProblem())),
+                () -> assertEquals(Proposal.Status.INVALID, cards.get(2).getStatus()),
+                () -> assertEquals(1, applied.size(), "the definition, applied"),
+                () -> assertEquals(Proposal.Status.OFFERED, now.get(1).getStatus(),
+                        "the reuse card is left to its own Accept"),
+                () -> assertTrue(said.contains("Import terms"), "the card says why: " + said));
+    }
 }

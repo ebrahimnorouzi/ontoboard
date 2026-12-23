@@ -29,6 +29,7 @@ public final class TaskPrompts {
         tasks.put("better-axiom", Arrays.asList("subject", "axiom"));
         tasks.put("revise", Arrays.asList("what", "request"));
         tasks.put("explain-questions", Collections.<String>emptyList());
+        tasks.put("suggest-reuse", Collections.<String>emptyList());
         return Collections.unmodifiableMap(tasks);
     }
 
@@ -55,6 +56,7 @@ public final class TaskPrompts {
         names.put("better-axiom", "Suggest a better axiom");
         names.put("revise", "Revise a proposal");
         names.put("explain-questions", "Say which questions the ontology cannot answer yet");
+        names.put("suggest-reuse", "Choose terms to reuse among those OntoBoard found");
         return Collections.unmodifiableMap(names);
     }
 

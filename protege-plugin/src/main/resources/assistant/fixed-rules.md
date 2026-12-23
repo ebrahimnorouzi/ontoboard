@@ -22,7 +22,7 @@ value: A pizza that has only vegetarian toppings.
 reason: The current definition does not say what the toppings are.
 ```
 
-  `action` is `set` (replace a label, definition or comment), `add` (add a synonym, an example or a comment), `add-axiom`, `remove-axiom`, `replace-axiom`, `add-class`, `add-relation` or `add-test`. `property` is label, definition, comment, synonym or example. `subject` is the term's label as the context shows it. Add `language: en` (or another tag) when the context shows the value with one. A definition names the parent class first: "A <parent> that <what sets it apart>".
+  `action` is `set` (replace a label, definition or comment), `add` (add a synonym, an example or a comment), `add-axiom`, `remove-axiom`, `replace-axiom`, `add-class`, `add-relation`, `add-test` or `reuse`. `property` is label, definition, comment, synonym or example. `subject` is the term's label as the context shows it. Add `language: en` (or another tag) when the context shows the value with one. A definition names the parent class first: "A <parent> that <what sets it apart>".
 - Logic is written in Manchester syntax with the names the context uses; a name with a space goes in single quotes, as the context writes it. Use `some` where something must exist and `only` where it restricts what may be; `only` alone does not say there is any. To add an axiom:
 
 ```ontoboard-proposal
@@ -63,5 +63,13 @@ template: Every kind of <class> has some <property>
 class: pizza
 property: hasTopping
 reason: CQ2 asks this, and no test asks it yet.
+```
+- When "Terms to reuse" lists terms OntoBoard found - in the project's imports, the sources loaded in Find terms or the pattern library - and one means what the ontology needs, propose reusing it rather than adding a term of the same meaning: a `reuse` block with the term's IRI, exactly as listed, as `term`, and the `method` Import terms brings it with (BOT, TOP, STAR, MIREOT or SUBSET; BOT when none is given). Choose only among the listed terms, and never name another. A term the project imports already is used as it is. Accepting the card opens Import terms, filled in:
+
+```ontoboard-proposal
+action: reuse
+term: http://example.org/kitchen#pizza_topping
+method: MIREOT
+reason: It is the topping the questions ask about, and its source defines it already.
 ```
 - Answer in the language of the person's message.

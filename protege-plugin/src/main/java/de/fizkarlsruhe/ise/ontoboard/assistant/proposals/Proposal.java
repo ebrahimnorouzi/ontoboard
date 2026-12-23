@@ -1,5 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import de.fizkarlsruhe.ise.ontoboard.robot.TermExtract;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -38,7 +40,9 @@ public final class Proposal {
         /** A new relation: an object property (C1, 1.158.0). */
         ADD_RELATION("add-relation"),
         /** A test for a question, written as a file in the project (1.159.0, C4). */
-        ADD_TEST("add-test");
+        ADD_TEST("add-test"),
+        /** A term to reuse, chosen among the candidates OntoBoard found (1.159.0, C3). */
+        REUSE("reuse");
 
         /** Whether the action is about logic rather than an annotation. */
         public boolean isLogic() {
@@ -191,6 +195,8 @@ public final class Proposal {
     private final String renamedFrom;
     /** A test card's question and test (1.159.0, C4); null for any other card. */
     private final ProposedTest test;
+    /** A reuse card's term and method (1.159.0, C3); null for any other card. */
+    private final ProposedReuse reuse;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -227,6 +233,9 @@ public final class Proposal {
                         ? new ProposedTest(b.question, b.templateText, b.className, b.second,
                                 b.most, b.sparql, null, null)
                         : null;
+        this.reuse = b.reuse != null ? b.reuse
+                : b.term != null || b.method != null
+                        ? new ProposedReuse(b.term, b.method, null, null) : null;
     }
 
     /** A test card's question and test (1.159.0, C4); empty for any other card. */
@@ -238,6 +247,25 @@ public final class Proposal {
     Proposal withTest(String file, String text) {
         Builder b = toBuilder();
         b.test = getTest().checked(file, text);
+        return b.build();
+    }
+
+    /** A reuse card's term and method (1.159.0, C3); empty for any other card. */
+    public ProposedReuse getReuse() {
+        return reuse != null ? reuse : ProposedReuse.NONE;
+    }
+
+    /**
+     * A reuse card checked: the candidate its term names, the method, and what the card says
+     * beside them (1.159.0, C3).
+     */
+    Proposal withReuse(ReuseCandidates.Candidate candidate, TermExtract.Method method,
+            List<String> sayAlso) {
+        Builder b = toBuilder();
+        b.reuse = getReuse().checked(candidate, method);
+        b.notes = sayAlso;
+        b.status = Status.OFFERED;
+        b.problem = null;
         return b.build();
     }
 
@@ -511,6 +539,9 @@ public final class Proposal {
         if (action == Action.ADD_TEST) {
             return "Write a test";
         }
+        if (action == Action.REUSE) {
+            return "Reuse a term";
+        }
         String what = property == null ? propertyText : property.getWord();
         // "Add an example": it said "Add a example" (C7, 1.158.0).
         String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
@@ -585,6 +616,13 @@ public final class Proposal {
             return "Write a test" + (question == null || question.isEmpty() ? ""
                     : " for \"" + question + "\"");
         }
+        // C3 (1.159.0): "Reuse "pizza topping", from https://example.org/kitchen.owl".
+        if (action == Action.REUSE) {
+            ReuseCandidates.Candidate found = getReuse().getCandidate();
+            String term = getReuse().getTerm();
+            return found != null ? "Reuse \"" + found.getLabel() + "\", from " + found.getSource()
+                    : "Reuse " + (term == null || term.isEmpty() ? "a term" : term);
+        }
         // C1 (1.158.0): "Add the class thin base, under pizza base" - the parent as written.
         if (action != null && action.isNewTerm()) {
             String name = subject == null ? "" : " " + subject;
@@ -626,6 +664,7 @@ public final class Proposal {
         b.together = together;
         b.renamedFrom = renamedFrom;
         b.test = test;
+        b.reuse = reuse;
         return b;
     }
 
@@ -662,6 +701,9 @@ public final class Proposal {
         String second;
         String most;
         String sparql;
+        ProposedReuse reuse;
+        String term;
+        String method;
 
         Builder(int id) {
             this.id = id;

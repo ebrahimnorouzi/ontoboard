@@ -474,4 +474,59 @@ class ProposalValidatorTest {
                 () -> assertTrue(String.valueOf(checked.get(1).getProblem()).contains("no property"),
                         String.valueOf(checked.get(1).getProblem())));
     }
+
+    /**
+     * C3 (1.159.0): a reuse card names one of the candidates OntoBoard found, by its IRI, and a
+     * method Import terms knows; any other term is refused, and a term the project imports
+     * already is used as it is. Checked once, the card keeps its candidate.
+     */
+    @Test
+    void aReuseCardChoosesAmongTheCandidates() {
+        java.util.List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate>
+                found = Arrays.asList(
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .Candidate("pizza topping",
+                                "http://example.org/kitchen#pizza_topping", "Class",
+                                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Where.LOADED),
+                        new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .Candidate("cheese topping",
+                                "http://example.org/foods#cheese_topping", "Class", null,
+                                "imports/foods_import.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Where.IMPORTED));
+        ProposalValidator validator = new ProposalValidator(pizza).withCandidates(found);
+        Proposal loaded = validator.validate(one(
+                "action: reuse\nterm: http://example.org/kitchen#pizza_topping\nreason: Fits."));
+        Proposal byMethod = validator.validate(one("action: reuse\n"
+                + "term: <http://example.org/kitchen#pizza_topping>\nmethod: mireot"));
+        Proposal imported = validator.validate(one(
+                "action: reuse\nterm: http://example.org/foods#cheese_topping"));
+        Proposal named = validator.validate(one(
+                "action: reuse\nterm: http://purl.obolibrary.org/obo/FOODON_00001234"));
+        Proposal method = validator.validate(one("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: everything"));
+        Proposal none = new ProposalValidator(pizza).validate(one(
+                "action: reuse\nterm: http://example.org/kitchen#pizza_topping"));
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Status.OFFERED, loaded.getStatus(),
+                        String.valueOf(loaded.getProblem())),
+                () -> assertEquals("pizza topping", loaded.getReuse().getCandidate() == null
+                        ? null : loaded.getReuse().getCandidate().getLabel()),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.BOT,
+                        loaded.getReuse().getMethod()),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.robot.TermExtract.Method.MIREOT,
+                        byMethod.getReuse().getMethod()),
+                () -> assertEquals(Proposal.Status.OFFERED, imported.getStatus(),
+                        String.valueOf(imported.getProblem())),
+                () -> assertTrue(String.join(" ", imported.getNotes()).contains("as it is"),
+                        "imported already: " + imported.getNotes()),
+                () -> invalid(named, "not among the terms OntoBoard found"),
+                () -> invalid(method, "BOT, TOP, STAR, MIREOT or SUBSET"),
+                () -> invalid(none, "not among the terms OntoBoard found"),
+                () -> assertEquals(Proposal.Status.OFFERED,
+                        ProposalValidator.validate(pizza, loaded).getStatus(),
+                        "checked again, without the candidates"));
+    }
 }

@@ -4,6 +4,7 @@ import de.fizkarlsruhe.ise.ontoboard.robot.TermSearch;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -112,6 +113,33 @@ public final class ReuseCandidates {
     }
 
     private ReuseCandidates() {
+    }
+
+    /**
+     * What the assistant is sent as "Terms to reuse": each candidate with its IRI, kind, where it
+     * was found and its definition, and that a reuse card chooses among them only.
+     */
+    public static String describe(List<Candidate> found) {
+        StringBuilder text = new StringBuilder("Terms OntoBoard found to reuse, in the project's"
+                + " imports, the sources loaded in Find terms and the pattern library. A reuse"
+                + " block chooses among these only, by the IRI shown; never name another.\n");
+        if (found == null || found.isEmpty()) {
+            return text.append("None were found.").toString();
+        }
+        for (Candidate candidate : found) {
+            text.append("- ").append(candidate.getLabel()).append(" <")
+                    .append(candidate.getIri()).append('>');
+            if (candidate.getKind() != null && !candidate.getKind().isEmpty()) {
+                text.append(", ").append(candidate.getKind().toLowerCase(Locale.ROOT));
+            }
+            text.append(", ").append(candidate.getWhere().getWords()).append(": ")
+                    .append(candidate.getSource());
+            if (candidate.getDefinition() != null) {
+                text.append(". Definition: ").append(candidate.getDefinition());
+            }
+            text.append('\n');
+        }
+        return text.toString().trim();
     }
 
     /**

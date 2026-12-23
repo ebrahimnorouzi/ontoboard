@@ -119,4 +119,26 @@ class ReuseCandidatesTest {
         }
         assertEquals(1, foods, "once: " + found);
     }
+
+    /**
+     * The chip "Terms to reuse" (1.159.0, C3): each candidate with its IRI, where it was found
+     * and its definition, and the rule that the assistant chooses among them only. It carries
+     * the candidates themselves: the terms the turn's reuse cards may name.
+     */
+    @Test
+    void theChipListsEachCandidateWithItsIri() throws OWLOntologyCreationException {
+        List<ReuseCandidates.Candidate> found = ReuseCandidates.of(Arrays.asList("topping"),
+                places(), 5);
+        de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem chip =
+                de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(found);
+        String text = chip.getText();
+        assertAll(
+                () -> assertEquals("Terms to reuse", chip.getTitle()),
+                () -> assertEquals(found, chip.getCandidates()),
+                () -> assertTrue(text.contains("<http://example.org/kitchen#pizza_topping>"),
+                        text),
+                () -> assertTrue(text.contains("A food put on a pizza base."), text),
+                () -> assertTrue(text.contains("imported already"), text),
+                () -> assertTrue(text.contains("never name another"), text));
+    }
 }

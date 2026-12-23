@@ -121,7 +121,7 @@ class TaskPromptsTest {
                         id + " uses {" + name + "}"));
             }
         }
-        assertEquals(10, TaskPrompts.ids().size(), "the ten tasks: " + TaskPrompts.ids());
+        assertEquals(11, TaskPrompts.ids().size(), "the eleven tasks: " + TaskPrompts.ids());
         assertAll(checks);
     }
 
@@ -172,7 +172,7 @@ class TaskPromptsTest {
 
     /** The tasks 1.158.0 had none of, so its golden has no request of theirs (1.159.0, C4). */
     private static final java.util.Set<String> SINCE_1158 = new java.util.HashSet<String>(
-            java.util.Arrays.asList("explain-questions"));
+            java.util.Arrays.asList("explain-questions", "suggest-reuse"));
 
     /**
      * The questions' task (1.159.0, C4) asks which questions cannot be answered yet, takes their
@@ -186,5 +186,21 @@ class TaskPromptsTest {
                         String.valueOf(asked)),
                 () -> assertTrue(asked != null && asked.contains("computed"), "the states are"),
                 () -> assertTrue(asked != null && asked.contains("add-test"), "a test card"));
+    }
+
+    /**
+     * The reuse task (1.159.0, C3) chooses among the terms OntoBoard found, by IRI, and never
+     * names another; a term imported already is used as it is.
+     */
+    @Test
+    void theReuseTaskChoosesAmongTheTermsFound() {
+        String asked = TaskPrompts.shipped("suggest-reuse");
+        assertAll(
+                () -> assertTrue(asked != null && asked.contains("Terms to reuse"),
+                        String.valueOf(asked)),
+                () -> assertTrue(asked != null && asked.contains("never name"), "only those"),
+                () -> assertTrue(asked != null && asked.contains("reuse block"), "a reuse card"),
+                () -> assertTrue(asked != null && asked.contains("as they are"),
+                        "imported already"));
     }
 }
