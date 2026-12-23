@@ -44,6 +44,13 @@ class CollabClientTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String TOKEN = "a-valid-token";
 
+    /**
+     * A peer list with nobody in it, sent after the frames a test is about: a socket's frames
+     * are handled in order, one after another, so once its onPeers has come the frames before it
+     * have been handled (1.159.0, Task 2's sweep).
+     */
+    private static final String AFTER_THE_REST = "{\"t\":\"peers\",\"peers\":[]}";
+
     private FakeBridge bridge;
     private CollabClient client;
 
@@ -195,6 +202,8 @@ class CollabClientTest {
         final List<String> disconnections = new CopyOnWriteArrayList<String>();
         final java.util.concurrent.atomic.AtomicInteger undecodable =
                 new java.util.concurrent.atomic.AtomicInteger();
+        /** The thread the first refusal was reported on, kept before the refusal itself. */
+        volatile Thread refusedOn;
 
         @Override
         public void onUndecodableOperation() {
@@ -218,6 +227,9 @@ class CollabClientTest {
 
         @Override
         public void onRefused(String reason) {
+            if (refusedOn == null) {
+                refusedOn = Thread.currentThread();
+            }
             refusals.add(reason);
         }
 
@@ -355,7 +367,9 @@ class CollabClientTest {
 
     /**
      * The distinction the whole class is built around. A rejected token cannot succeed on the
-     * hundredth attempt either, so retrying it would be a loop hammering someone's server.
+     * hundredth attempt either, so retrying it would be a loop hammering someone's server. Asked
+     * of the client as soon as the refusal is reported - nothing is left to retry on - where a
+     * sleep of a few backoffs could end before a retry came (1.159.0, Task 2's sweep).
      */
     @Test
     void aRejectedTokenStopsTheClientInsteadOfRetryingForever() throws Exception {
@@ -366,12 +380,11 @@ class CollabClientTest {
         assertTrue(recorder.refusals.get(0).contains("invalid token"),
                 recorder.refusals.get(0));
         assertEquals(1, server.connections.get());
+        assertFalse(client.retrying(), "a refusal must not be retried");
 
-        // Long enough that several shortened backoffs would have elapsed.
-        Thread.sleep(400);
-        assertEquals(1, server.connections.get(),
-                "a refusal must not be retried; the server saw " + server.connections.get()
-                        + " connections");
+        // The socket's thread reported the refusal, and handles the close after it: once that
+        // thread has ended, a close taken for a disconnection would have been reported.
+        recorder.refusedOn.join(5000);
         assertTrue(recorder.disconnections.isEmpty(),
                 "a refusal is not a disconnection: " + recorder.disconnections);
         assertNotNull(client.getRefusedReason());
@@ -515,7 +528,9 @@ class CollabClientTest {
 
     /**
      * A reconnect replays the shared log, so the same operation arrives again. Applying it twice
-     * would duplicate an axiom and leave a spurious entry in Protege's undo stack.
+     * would duplicate an axiom and leave a spurious entry in Protege's undo stack. Counted once a
+     * peer list sent after the two has arrived - a socket's frames are handled in order - not
+     * 150 ms after the first, which a late second outlasted (1.159.0, Task 2's sweep).
      */
     @Test
     void aRedeliveredOperationIsDeliveredOnlyOnce() throws Exception {
@@ -528,10 +543,10 @@ class CollabClientTest {
         for (WebSocket socket : server.getConnections()) {
             socket.send(frame);
             socket.send(frame);
+            socket.send(AFTER_THE_REST);
         }
 
-        waitUntil("the operation", () -> !recorder.operations.isEmpty());
-        Thread.sleep(150);
+        waitUntil("the frame after the two", () -> !recorder.peerLists.isEmpty());
         assertEquals(1, recorder.operations.size(),
                 "the same operation was delivered " + recorder.operations.size() + " times");
         assertTrue(client.hasSeen("remote-1"));
@@ -539,7 +554,10 @@ class CollabClientTest {
 
     /**
      * The bridge filters an operation out by authenticated user, but two Protege sessions signed
-     * in as the same account defeat that. Remembering our own ids is what covers it.
+     * in as the same account defeat that. Remembering our own ids is what covers it. Looked at
+     * once the peer list the bridge sends for the presence after the edit has arrived - behind
+     * the echo, on the same socket - not 150 ms after the edit reached the bridge, which a late
+     * echo outlasted (1.159.0, Task 2's sweep).
      */
     @Test
     void ourOwnOperationIsNotAppliedBackToUsEvenIfTheServerEchoesIt() throws Exception {
@@ -550,9 +568,10 @@ class CollabClientTest {
         waitUntil("the welcome", () -> !recorder.connectedAs.isEmpty());
 
         client.publish(anOperation("http://example.org/o#Person"));
+        client.publishPresence(5, 6, "http://example.org/o#Person");
 
-        waitUntil("the echo to arrive at the server", () -> bridge.countOf("op") == 1);
-        Thread.sleep(150);
+        waitUntil("the peer list after the echo", () -> !recorder.peerLists.isEmpty());
+        assertEquals(1, bridge.countOf("op"), "the edit reached the bridge once");
         assertTrue(recorder.operations.isEmpty(),
                 "our own edit came back and would have been applied twice: "
                         + recorder.operations);
@@ -572,6 +591,11 @@ class CollabClientTest {
         assertEquals("bob", peers.get(0).getUser());
     }
 
+    /**
+     * Looked at once a peer list sent after the two has arrived, or a refusal - a socket's frames
+     * are handled in order - not after 150 ms, by when late frames had done nothing yet (1.159.0,
+     * Task 2's sweep).
+     */
     @Test
     void aMessageThisVersionDoesNotUnderstandIsIgnoredRatherThanTreatedAsAFailure()
             throws Exception {
@@ -582,9 +606,11 @@ class CollabClientTest {
         for (WebSocket socket : server.getConnections()) {
             socket.send("{\"t\":\"somethingNewerServersSend\",\"payload\":1}");
             socket.send("not json at all");
+            socket.send(AFTER_THE_REST);
         }
 
-        Thread.sleep(150);
+        waitUntil("the frame after the two",
+                () -> !recorder.peerLists.isEmpty() || !recorder.refusals.isEmpty());
         assertTrue(client.isConnected(),
                 "an unknown message must not drop the connection - a newer server would break "
                         + "every older plugin");
@@ -617,7 +643,10 @@ class CollabClientTest {
         assertTrue(recorder.operations.isEmpty(), "nothing was applied");
     }
 
-    /** An unknown message type still reports nothing, which is the other half of the rule. */
+    /**
+     * An unknown message type still reports nothing, which is the other half of the rule. Counted
+     * once a peer list sent after it has arrived, not after 150 ms (1.159.0, Task 2's sweep).
+     */
     @Test
     void anUnknownMessageTypeIsStillSilent() throws Exception {
         FakeBridge server = listening();
@@ -626,9 +655,11 @@ class CollabClientTest {
 
         for (WebSocket socket : server.getConnections()) {
             socket.send("{\"t\":\"somethingNewerServersSend\",\"payload\":1}");
+            socket.send(AFTER_THE_REST);
         }
 
-        Thread.sleep(150);
+        waitUntil("the frame after it",
+                () -> !recorder.peerLists.isEmpty() || !recorder.refusals.isEmpty());
         assertEquals(0, recorder.undecodable.get(),
                 "a message type we do not know is not a lost edit");
     }
@@ -759,30 +790,43 @@ class CollabClientTest {
         assertFalse(client.isConnected());
     }
 
+    /**
+     * A second start() while running opens nothing: the client's own count of the sockets it
+     * made is the same straight after it, where the server's count, which comes later, was read
+     * after a guessed 150 ms (1.159.0, Task 2's sweep).
+     */
     @Test
     void startingTwiceDoesNotOpenTwoConnections() throws Exception {
         FakeBridge server = listening();
         started(server, TOKEN);
         waitUntil("the welcome", () -> !recorder.connectedAs.isEmpty());
+        int opened = client.socketsOpened();
 
         client.start();
-        Thread.sleep(150);
 
+        assertEquals(1, opened);
+        assertEquals(opened, client.socketsOpened(), "the second start() made a socket");
         assertEquals(1, server.connections.get());
     }
 
+    /**
+     * After stop() nothing is left to retry on, at once - asked of the client, where counting
+     * disconnections 400 ms later saw nothing either way: on Windows a refused connection to
+     * port 1 alone takes a second or two. The bridge drops each connection after its welcome, so
+     * the client is retrying when it is stopped (1.159.0, Task 2's sweep).
+     */
     @Test
     void stoppingEndsTheRetryLoop() throws Exception {
-        client = clientFor(settingsFor(1, TOKEN));
-        client.start();
+        bridge = new FakeBridge();
+        bridge.dropAfterWelcome = true;
+        bridge.start();
+        started(bridge, TOKEN);
         waitUntil("a failed attempt", () -> !recorder.disconnections.isEmpty());
+        assertTrue(client.retrying(), "the client was not retrying");
 
         client.stop();
-        int after = recorder.disconnections.size();
-        Thread.sleep(400);
 
-        assertEquals(after, recorder.disconnections.size(),
-                "retries continued after stop()");
+        assertFalse(client.retrying(), "retries continued after stop()");
     }
 
     @Test
@@ -792,18 +836,35 @@ class CollabClientTest {
         assertEquals(0, client.getPendingCount());
     }
 
+    /**
+     * An executor that refuses the callbacks - the view has gone - leaves the socket's thread
+     * and the client intact: the welcome is taken, and a later frame on the same connection is
+     * still read and handed on. Shown by what happens, where a sleep of 200 ms asserted only that
+     * nothing reached the listener (1.159.0, Task 2's sweep).
+     */
     @Test
     void anExecutorThatRejectsWorkDoesNotBreakTheSocketThread() throws Exception {
         FakeBridge server = listening();
+        CountDownLatch handedOn = new CountDownLatch(1);
+        CountDownLatch handedOnAgain = new CountDownLatch(2);
         client = new CollabClient(settingsFor(server.awaitPort(), TOKEN), command -> {
+            handedOn.countDown();
+            handedOnAgain.countDown();
             throw new java.util.concurrent.RejectedExecutionException("the view has gone");
         }, recorder, 40, 120, 60);
 
         client.start();
-        Thread.sleep(200);
+        assertTrue(handedOn.await(5, TimeUnit.SECONDS), "the welcome was not handed on");
+        assertTrue(client.isConnected(), "the welcome was not taken");
+        for (WebSocket socket : server.getConnections()) {
+            socket.send(AFTER_THE_REST);
+        }
+        assertTrue(handedOnAgain.await(5, TimeUnit.SECONDS),
+                "a frame after the refused callback was not read");
 
         // The point is that nothing was thrown out of the reader thread and the client is intact.
         assertTrue(recorder.connectedAs.isEmpty());
+        assertEquals(1, server.connections.get(), "the same connection read the second frame");
         client.stop();
     }
 
