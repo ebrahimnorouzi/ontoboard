@@ -188,10 +188,12 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   result; term chips stay. The dialog then stays open but no longer blocks the rest of Protégé,
   so its Fix buttons can still be pressed. Closing it lets the command that showed it go on,
   whatever other results are still open. A right-click on a row of its table, **Ask the assistant
-  about this row**, sends that row, with its term as a chip. The same button is on the release's refusals before anything runs, on the offer
-  to download DOSDP-Tools, and in *Project scripts* after a script fails, with its command and the
-  last lines of its output. With no model set up, or while an answer is still coming, the question
-  waits in the box.
+  about this row**, sends that row, with its term as a chip. The same button is on the refusals
+  before anything runs - a build's, a release's, a refresh of the imports', and a save that failed
+  before any of them - on the offer to download DOSDP-Tools, and in *Project scripts* after a
+  script fails, with its command and the last lines of its output. Asked about, *Cannot build with
+  those boxes* does not bring Build's form back in front of the answer. With no model set up, or
+  while an answer is still coming, the question waits in the box.
 
 A plain question works too; any change the model writes comes as a card.
 
