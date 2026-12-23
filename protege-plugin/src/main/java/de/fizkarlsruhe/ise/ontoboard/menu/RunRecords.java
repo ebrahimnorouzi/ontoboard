@@ -153,6 +153,25 @@ public final class RunRecords {
         record(root, Run.BUILD, target, result.isSuccess(), failed, time);
     }
 
+    /**
+     * The same, for a Build the person may have stopped (E1, 1.159.0, M1): a stopped one says
+     * nothing about the project, so it is not kept and the last one before it stands.
+     */
+    public void recordBuild(File editFile, String target, OperationResult result, long time,
+            boolean stopped) {
+        if (!stopped) {
+            recordBuild(editFile, target, result, time);
+        }
+    }
+
+    /** The same, for a Release the person may have stopped: a stopped one is not kept (M1). */
+    public void recordRelease(File editFile, OperationResult result, long time,
+            boolean stopped) {
+        if (!stopped) {
+            recordRelease(editFile, result, time);
+        }
+    }
+
     /** Keeps a Release's result; its summary says why one failed, so no names. */
     public void recordRelease(File editFile, OperationResult result, long time) {
         File root = editFile == null ? null : ReleaseAction.projectRootOf(editFile);

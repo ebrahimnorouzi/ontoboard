@@ -392,9 +392,9 @@ public class BuildAction extends OntoBoardAction {
         OperationResult built = runTheTarget(ontology, result);
         OperationResult finished = readAgainWhatWasWritten(open, result) ? result.build() : built;
         // Kept for the next step (C6, 1.159.0): a failed Build is a check that fails until the
-        // same target passes.
+        // same target passes. One the person stopped is not kept (E1, M1).
         RunRecords.forThisPerson().recordBuild(fileOf(ontology), target, finished,
-                System.currentTimeMillis());
+                System.currentTimeMillis(), BackgroundRun.abandoned());
         return finished;
     }
 

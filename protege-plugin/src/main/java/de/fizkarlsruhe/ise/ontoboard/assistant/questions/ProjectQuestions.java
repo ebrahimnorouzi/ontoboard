@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.questions;
 
 import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
+import de.fizkarlsruhe.ise.ontoboard.robot.OntologyDataset;
 import de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests;
 import de.fizkarlsruhe.ise.ontoboard.robot.SparqlQuery;
 import java.io.File;
@@ -13,8 +14,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.apache.jena.query.Dataset;
+import org.apache.jena.query.DatasetFactory;
+import org.apache.jena.rdf.model.Model;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLEntity;
 import org.semanticweb.owlapi.model.OWLOntology;
@@ -56,6 +62,23 @@ public final class ProjectQuestions {
 
     /** Every question of the project in {@code root}, each with its state in {@code ontology}. */
     public static List<Question> of(File root, OWLOntology ontology) {
+        return of(root, ontology, OntologyDataset::modelOf);
+    }
+
+    /**
+     * The same, the ontology made RDF by {@code toModel} (E1, 1.159.0, M4): once for all of the
+     * project's tests, and only when one of them is asked.
+     */
+    public static List<Question> of(File root, final OWLOntology ontology,
+            final Function<OWLOntology, Model> toModel) {
+        // Made once, when the first test is asked: every test reads the same ontology.
+        final Dataset[] made = new Dataset[1];
+        Supplier<Dataset> data = () -> {
+            if (made[0] == null) {
+                made[0] = DatasetFactory.create(toModel.apply(ontology));
+            }
+            return made[0];
+        };
         List<String[]> rows = rows(root);
         List<File> tests = tests(root);
         Set<File> joined = new LinkedHashSet<File>();
@@ -81,13 +104,13 @@ public final class ProjectQuestions {
             if (file != null) {
                 joined.add(file);
             }
-            questions.add(ask(root, ontology, row[0], row[1], file));
+            questions.add(ask(root, ontology, row[0], row[1], file, data));
         }
         for (File test : tests) {
             if (!joined.contains(test)) {
                 String words = questionOf(test);
                 questions.add(ask(root, ontology, null, words.isEmpty() ? test.getName() : words,
-                        test));
+                        test, data));
             }
         }
         return questions;
@@ -244,13 +267,13 @@ public final class ProjectQuestions {
     }
 
     private static Question ask(File root, OWLOntology ontology, String id, String words,
-            File file) {
+            File file, Supplier<Dataset> data) {
         if (file == null) {
             return new Question(id, words, null, null, Question.State.NO_TEST, null, 0, null,
                     null);
         }
         return asked(id, words, root.toPath().relativize(file.toPath()).toString()
-                .replace('\\', '/'), read(file), ontology);
+                .replace('\\', '/'), read(file), ontology, data);
     }
 
     /**
@@ -260,7 +283,13 @@ public final class ProjectQuestions {
      * @param path the test's file, or null when it is not saved
      */
     public static Question asked(String id, String words, String path, String sparql,
-            OWLOntology ontology) {
+            final OWLOntology ontology) {
+        return asked(id, words, path, sparql, ontology,
+                () -> DatasetFactory.create(OntologyDataset.modelOf(ontology)));
+    }
+
+    private static Question asked(String id, String words, String path, String sparql,
+            OWLOntology ontology, Supplier<Dataset> data) {
         QuestionTests.Template template = QuestionTests.templateOf(sparql);
         List<String> missing = new ArrayList<String>();
         for (IRI term : termsIn(sparql)) {
@@ -279,7 +308,7 @@ public final class ProjectQuestions {
                         null, "Build asks a question's test as a SELECT query, and this one is"
                                 + " not one.");
             }
-            List<List<String>> rows = SparqlQuery.run(ontology, sparql).getRows();
+            List<List<String>> rows = SparqlQuery.runOn(data, sparql).getRows();
             if (rows.isEmpty()) {
                 return new Question(id, words, path, template, Question.State.ANSWERED, null, 0,
                         null, null);

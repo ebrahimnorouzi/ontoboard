@@ -99,8 +99,8 @@ public class AssistantView extends AbstractOWLViewComponent {
     private JPanel cards;
     /** The project's next step, shown while no model is set up (1.159.0, C6). */
     private NextStepPanel nextStep;
-    /** Whether the column showed "Set up a model" last: shown again, the step is worked out. */
-    private boolean setupShown;
+    /** When the no-model column works out the project's next step (1.159.0, C6; E1). */
+    private final NextStepTiming nextStepTiming = new NextStepTiming();
     /** The edits this column heard: part of the project state's key (1.159.0, C6). */
     private long ontologyChanges;
     /** The project's state, one run per key, off the event thread (1.159.0, C6). */
@@ -659,7 +659,7 @@ public class AssistantView extends AbstractOWLViewComponent {
             history.reload();
         }
         // Another ontology: its project's next step is worked out again (1.159.0, C6).
-        setupShown = false;
+        nextStepTiming.again();
         refreshShown();
     }
 
@@ -676,7 +676,7 @@ public class AssistantView extends AbstractOWLViewComponent {
             configureProject(shown, getOWLModelManager().getActiveOntology());
         }
         settings.projectMayHaveChanged();
-        setupShown = false;
+        nextStepTiming.again();
         refreshShown();
     }
 
@@ -702,11 +702,13 @@ public class AssistantView extends AbstractOWLViewComponent {
         boolean setup = preferences.active() == null;
         cardLayout.show(cards, setup ? "setup" : "chat");
         // C6 (1.159.0): with no model, the project's next step - worked out when the card comes
-        // up, another ontology is shown or the ontology is saved, not at every edit.
-        if (setup && !setupShown) {
+        // up, another ontology is shown or the ontology is saved, not at every edit; and only
+        // while the column shows (E1, M4): hidden, it waits until the column comes back.
+        if (nextStepTiming.due(setup, isShowing())) {
             refreshNextStep();
+        } else if (nextStepTiming.owed()) {
+            stale = true;
         }
-        setupShown = setup;
         panel.refresh();
     }
 
@@ -721,7 +723,7 @@ public class AssistantView extends AbstractOWLViewComponent {
         }
         tabs.setSelectedIndex(0);
         if (preferences.active() == null) {
-            setupShown = false;
+            nextStepTiming.again();
             refreshShown();
             return;
         }
@@ -732,16 +734,19 @@ public class AssistantView extends AbstractOWLViewComponent {
             return;
         }
         panel.onNotice("Working out what comes next\u2026");
-        withState(state -> {
-            panel.onNotice(" ");
-            if (state != null) {
-                AssistantSession now = current();
-                explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
-                        Questions.whatNext(now == null
-                                ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary
-                                        .shipped() : now.prompts()));
-            }
-        });
+        // E1 (M2): worked out for this ontology, it is asked about only while this one is shown.
+        withState(NextStepTiming.<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState>onlyFor(
+                () -> getOWLModelManager().getActiveOntology(), ontology, state -> {
+                    panel.onNotice(" ");
+                    if (state != null) {
+                        AssistantSession now = current();
+                        explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
+                                Questions.whatNext(now == null
+                                        ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks
+                                                .TaskLibrary.shipped() : now.prompts()));
+                    }
+                }, () -> panel.onNotice("Another ontology is shown now: What next? asks about"
+                        + " it when you choose it again.")));
     }
 
     /** The no-model column's next step (1.159.0, C6), worked out off the event thread. */
@@ -749,8 +754,12 @@ public class AssistantView extends AbstractOWLViewComponent {
         if (nextStep == null) {
             return;
         }
-        withState(state -> nextStep.show(state == null ? null
-                : de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.offered(state.next())));
+        // E1 (M2): a step worked out for one ontology never lands beside another.
+        withState(NextStepTiming.<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState>onlyFor(
+                () -> getOWLModelManager().getActiveOntology(),
+                getOWLModelManager().getActiveOntology(),
+                state -> nextStep.show(state == null ? null
+                        : de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.offered(state.next()))));
     }
 
     /**
