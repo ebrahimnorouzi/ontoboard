@@ -228,6 +228,13 @@ public class AssistantView extends AbstractOWLViewComponent {
                 AssistantView.this.showSettings();
             }
 
+            /** The project's task prompts, or the person's (1.159.0, Phase 2). */
+            @Override
+            public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+                AssistantSession now = current();
+                return now == null ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped() : now.prompts();
+            }
+
             @Override
             public boolean askAboutSelected() {
                 return AssistantView.this.askAboutSelected();
@@ -447,6 +454,9 @@ public class AssistantView extends AbstractOWLViewComponent {
     private void configureProject(AssistantSession session, OWLOntology ontology) {
         ProjectFolder project = ProjectFolder.of(fileOf(ontology));
         RoleStore store = project != null ? project.roles(this::knownKeys) : preferences.roles();
+        // The task prompts, from the same place as the role (1.159.0, Phase 2).
+        session.setPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(project != null ? project.tasks(this::knownKeys)
+                : preferences.tasks()));
         try {
             RoleLibrary library = new RoleLibrary(store);
             Role role = library.get(preferences.roleId());
@@ -682,7 +692,7 @@ public class AssistantView extends AbstractOWLViewComponent {
                 if (!result.isConsistent()) {
                     session.addContext(Problems.inconsistency(ontology, result,
                             (String) reasoner[1]));
-                    session.send(Questions.whyInconsistent());
+                    session.send(Questions.whyInconsistent(session.prompts()));
                 } else if (result.getUnsatisfiable().isEmpty()) {
                     panel.onNotice("The reasoner finds no problem: the ontology is consistent and"
                             + " every class is satisfiable.");
@@ -739,8 +749,9 @@ public class AssistantView extends AbstractOWLViewComponent {
                 session.addContext(found);
                 // Inconsistent now: every class is unsatisfiable, and the inconsistency is what
                 // there is to explain.
-                session.send(found.getSubject() == null ? Questions.whyInconsistent()
-                        : Questions.whyUnsatisfiable(label));
+                session.send(found.getSubject() == null
+                        ? Questions.whyInconsistent(session.prompts())
+                        : Questions.whyUnsatisfiable(session.prompts(), label));
             }
         }.execute();
     }

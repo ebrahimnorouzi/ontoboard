@@ -96,6 +96,11 @@ public final class ResultDialog {
      */
     interface Asking {
         void ask(List<ContextItem> chips, String question);
+
+        /** The task prompts the question is asked with: the window's (1.159.0, Phase 2). */
+        default de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+            return de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
+        }
     }
 
     /**
@@ -184,9 +189,17 @@ public final class ResultDialog {
         final Component[] shown = new Component[1];
         // Asked from the dialog, it goes on modeless first: the column is used beside it, and its
         // Fix buttons can still be pressed.
-        final Asking fromHere = asking == null ? null : (chips, question) -> {
-            modeless(shown[0]);
-            asking.ask(chips, question);
+        final Asking fromHere = asking == null ? null : new Asking() {
+            @Override
+            public void ask(List<ContextItem> chips, String question) {
+                modeless(shown[0]);
+                asking.ask(chips, question);
+            }
+
+            @Override
+            public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+                return asking.prompts();
+            }
         };
         // A fix is applied over this dialog, and its own result is shown over it in turn - asked
         // about as this one is.
@@ -203,7 +216,8 @@ public final class ResultDialog {
             ask.addActionListener(a -> {
                 ask.setEnabled(false);
                 ask.setToolTipText("Asked: the answer comes in the assistant's column");
-                fromHere.ask(ResultContext.of(result, keys.get()), Questions.explainResult());
+                fromHere.ask(ResultContext.of(result, keys.get()),
+                        Questions.explainResult(fromHere.prompts()));
             });
             options.add(ask);
         }
@@ -228,7 +242,7 @@ public final class ResultDialog {
         ask.addActionListener(a -> {
             pane.setValue(ask);
             asking.ask(ResultContext.ofRefusal(title, refusal, keys.get()),
-                    Questions.explainResult());
+                    Questions.explainResult(asking.prompts()));
         });
         return ask;
     }
@@ -279,8 +293,19 @@ public final class ResultDialog {
         }
         final OWLWorkspace workspace = (OWLWorkspace) found;
         final Object kit = workspace.getOWLEditorKit();
-        return (chips, question) -> AssistantSessions.ask(kit, chips, question,
-                () -> AssistantMenuActions.showTheColumn(workspace, kit));
+        return new Asking() {
+            @Override
+            public void ask(List<ContextItem> chips, String question) {
+                AssistantSessions.ask(kit, chips, question,
+                        () -> AssistantMenuActions.showTheColumn(workspace, kit));
+            }
+
+            /** The window's column's prompts: the project's edits (1.159.0, Phase 2). */
+            @Override
+            public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+                return AssistantSessions.prompts(kit);
+            }
+        };
     }
 
     /** Whether a result is asked about (N13): one that failed or warned, with someone to ask. */
@@ -569,7 +594,7 @@ public final class ResultDialog {
                 int view = table.getSelectedRow();
                 if (view >= 0) {
                     asking.ask(ResultContext.ofRow(result, table.convertRowIndexToModel(view),
-                            keys.get()), Questions.explainRow());
+                            keys.get()), Questions.explainRow(asking.prompts()));
                 }
             });
             menu.add(item);

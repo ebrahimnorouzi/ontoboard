@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.session;
 
+import de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary;
 import de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskPrompts;
 import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
 import java.util.ArrayList;
@@ -15,7 +16,8 @@ import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
  * The questions OntoBoard asks on the person's behalf when they press a button: the reasoner
  * problem, a definition. One place, because the benchmark asks exactly these: a score is only
  * what a user would get if the model was asked the same thing. Their words are the task prompts
- * (1.159.0, Phase 2): see {@link TaskPrompts}.
+ * (1.159.0, Phase 2): see {@link TaskPrompts}. Each asks the shipped prompts, or those of the
+ * {@link TaskLibrary} it is given: a project's edits.
  */
 public final class Questions {
 
@@ -23,21 +25,37 @@ public final class Questions {
     }
 
     public static String whyInconsistent() {
-        return TaskPrompts.ask("explain-inconsistency");
+        return whyInconsistent(TaskLibrary.shipped());
+    }
+
+    public static String whyInconsistent(TaskLibrary prompts) {
+        return prompts.ask("explain-inconsistency");
     }
 
     public static String whyUnsatisfiable(String label) {
-        return TaskPrompts.ask("explain-unsatisfiable", "label", label);
+        return whyUnsatisfiable(TaskLibrary.shipped(), label);
+    }
+
+    public static String whyUnsatisfiable(TaskLibrary prompts, String label) {
+        return prompts.ask("explain-unsatisfiable", "label", label);
     }
 
     /** A result handed to the assistant, its chip the result as its dialog showed it (N12). */
     public static String explainResult() {
-        return TaskPrompts.ask("explain-result");
+        return explainResult(TaskLibrary.shipped());
+    }
+
+    public static String explainResult(TaskLibrary prompts) {
+        return prompts.ask("explain-result");
     }
 
     /** One row of a result handed to the assistant, with the row's term where it has one (N12). */
     public static String explainRow() {
-        return TaskPrompts.ask("explain-row");
+        return explainRow(TaskLibrary.shipped());
+    }
+
+    public static String explainRow(TaskLibrary prompts) {
+        return prompts.ask("explain-row");
     }
 
     /**
@@ -50,7 +68,12 @@ public final class Questions {
      */
     public static String suggestDefinition(String subject, List<String> parents,
             boolean hasDefinition) {
-        return TaskPrompts.ask("suggest-definition", "subject", subject, "parents",
+        return suggestDefinition(TaskLibrary.shipped(), subject, parents, hasDefinition);
+    }
+
+    public static String suggestDefinition(TaskLibrary prompts, String subject,
+            List<String> parents, boolean hasDefinition) {
+        return prompts.ask("suggest-definition", "subject", subject, "parents",
                 String.join(", ", parents), "hasDefinition", hasDefinition ? "yes" : "");
     }
 
@@ -61,7 +84,12 @@ public final class Questions {
      */
     public static String betterWording(String subject, String property, String text,
             String language) {
-        return TaskPrompts.ask("better-wording", "subject", subject, "property", property,
+        return betterWording(TaskLibrary.shipped(), subject, property, text, language);
+    }
+
+    public static String betterWording(TaskLibrary prompts, String subject, String property,
+            String text, String language) {
+        return prompts.ask("better-wording", "subject", subject, "property", property,
                 "text", text, "language", language == null ? "" : language);
     }
 
@@ -71,17 +99,29 @@ public final class Questions {
      * number or one named value cannot use (1.145.0, review 1.144.0 bench-2).
      */
     public static String sentenceToAxiom(String subject, String sentence) {
-        return TaskPrompts.ask("sentence-to-owl", "subject", subject, "sentence", sentence);
+        return sentenceToAxiom(TaskLibrary.shipped(), subject, sentence);
+    }
+
+    public static String sentenceToAxiom(TaskLibrary prompts, String subject, String sentence) {
+        return prompts.ask("sentence-to-owl", "subject", subject, "sentence", sentence);
     }
 
     /** ✦ "Suggest a better axiom": a replacement for one axiom of the term. */
     public static String betterAxiom(String subject, String axiom) {
-        return TaskPrompts.ask("better-axiom", "subject", subject, "axiom", axiom);
+        return betterAxiom(TaskLibrary.shipped(), subject, axiom);
+    }
+
+    public static String betterAxiom(TaskLibrary prompts, String subject, String axiom) {
+        return prompts.ask("better-axiom", "subject", subject, "axiom", axiom);
     }
 
     /** "Revise…" on a proposal: what it proposes, and the person's words, trimmed. */
     public static String revise(String what, String request) {
-        return TaskPrompts.ask("revise", "what", what, "request", request);
+        return revise(TaskLibrary.shipped(), what, request);
+    }
+
+    public static String revise(TaskLibrary prompts, String what, String request) {
+        return prompts.ask("revise", "what", what, "request", request);
     }
 
     /** The labels of a class's asserted named superclasses, sorted; empty for anything else. */

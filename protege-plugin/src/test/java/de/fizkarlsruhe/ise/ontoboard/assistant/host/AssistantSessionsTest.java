@@ -362,4 +362,43 @@ class AssistantSessionsTest {
         assertEquals(1, asked.size(), "within the while: " + asked);
         AssistantSessions.unregister(kit);
     }
+    /**
+     * A window's prompts are its column's (1.159.0, Phase 2): a result's dialog asks with the
+     * project's edited prompts, and with the shipped ones while the window has no column.
+     */
+    @Test
+    void aWindowsPromptsAreItsColumns() {
+        Object kit = new Object();
+        final de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary edited =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(null);
+        assertEquals(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskPrompts.shipped(
+                "explain-result"), AssistantSessions.prompts(kit).text("explain-result"),
+                "no column: the shipped prompts");
+        AssistantSessions.Column column = new AssistantSessions.Column() {
+            @Override
+            public void showSettings() {
+            }
+
+            @Override
+            public boolean askAboutSelected() {
+                return false;
+            }
+
+            @Override
+            public void explain(List<ContextItem> items, String question) {
+            }
+
+            @Override
+            public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+                return edited;
+            }
+        };
+        AssistantSessions.register(kit, column);
+        try {
+            assertSame(edited, AssistantSessions.prompts(kit), "the column's");
+        } finally {
+            AssistantSessions.unregister(kit, column);
+        }
+    }
 }
+

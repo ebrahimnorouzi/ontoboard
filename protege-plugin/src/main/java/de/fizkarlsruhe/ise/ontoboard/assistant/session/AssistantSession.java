@@ -88,6 +88,21 @@ public final class AssistantSession {
     private String apiKey = "";
     private String roleName = "Ontology expert";
     private String roleText = RoleLibrary.shipped("ontology-expert");
+
+    /** The task prompts the buttons' questions are asked with (1.159.0, Phase 2). */
+    private de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts =
+            de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
+
+    /** The project's task prompts, or the person's: the questions are asked with them. */
+    public void setPrompts(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts) {
+        this.prompts = prompts == null
+                ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped() : prompts;
+    }
+
+    /** The task prompts the questions are asked with. */
+    public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+        return prompts;
+    }
     private boolean localModelsOnly;
     /** Consent is to a destination: a second cloud host is asked about again (review #4). */
     private final java.util.Set<String> confirmedHosts = new java.util.HashSet<String>();
@@ -700,15 +715,15 @@ public final class AssistantSession {
                 }
             }
         }
-        send(Questions.suggestDefinition(subject(), Questions.parentsOf(ontology, selected),
-                hasDefinition));
+        send(Questions.suggestDefinition(prompts, subject(), Questions.parentsOf(ontology,
+                selected), hasDefinition));
     }
 
     /** "Suggest a better wording" for a label, definition or comment line, as a proposal. */
     public void suggestWording(TermLine line) {
         // The value and its language as the literal has them: the line shows " (en)" after a
         // tagged value, and an untagged one can end in "(SEM)" (1.138.0 R3).
-        send(Questions.betterWording(subject(), line.getKey(), line.getValue(),
+        send(Questions.betterWording(prompts, subject(), line.getKey(), line.getValue(),
                 line.getLanguage()));
     }
 
@@ -723,7 +738,7 @@ public final class AssistantSession {
         if (sentence == null || sentence.trim().isEmpty()) {
             return;
         }
-        String message = Questions.sentenceToAxiom(subject(), sentence.trim());
+        String message = Questions.sentenceToAxiom(prompts, subject(), sentence.trim());
         // Not while an answer is coming: send() refuses then, and chips without the sentence
         // would only puzzle.
         if (busy) {
@@ -781,7 +796,7 @@ public final class AssistantSession {
 
     /** ✦ "Suggest a better axiom" on a semantics line (1.139.0). */
     public void suggestBetterAxiom(TermLine line) {
-        send(Questions.betterAxiom(subject(), line.getRendered()));
+        send(Questions.betterAxiom(prompts, subject(), line.getRendered()));
     }
 
     /**
@@ -1264,7 +1279,7 @@ public final class AssistantSession {
                     : now.getProperty().getWord());
         }
         int before = turns.size();
-        send(Questions.revise(what, request.trim()));
+        send(Questions.revise(prompts, what, request.trim()));
         if (turns.size() > before) {
             Turn turn = proposalTurns.get(now.getId());
             Proposal revised = now.withStatus(Proposal.Status.REVISED);

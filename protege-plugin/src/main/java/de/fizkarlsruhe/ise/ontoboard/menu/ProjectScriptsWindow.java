@@ -824,7 +824,8 @@ final class ProjectScriptsWindow {
             return;
         }
         ask.setEnabled(false);
-        asking.ask(ResultContext.of(failure, actions.keys()), Questions.explainResult());
+        asking.ask(ResultContext.of(failure, actions.keys()),
+                Questions.explainResult(asking.prompts()));
     }
 
     /**

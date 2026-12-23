@@ -120,6 +120,22 @@ public final class AssistantSessions {
          */
         default void boardsChanged() {
         }
+
+        /** The task prompts its questions are asked with (1.159.0, Phase 2). */
+        default de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
+            return de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
+        }
+    }
+
+    /**
+     * The task prompts a question from anywhere in the window is asked with: its column's, the
+     * project's edits among them, or the shipped ones (1.159.0, Phase 2).
+     */
+    public static de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts(
+            Object editorKit) {
+        Column column = editorKit == null ? null : columnOf(editorKit);
+        return column == null ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped()
+                : column.prompts();
     }
 
     /**
