@@ -271,6 +271,13 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         return check.isSolved() || (soundBefore && check.isSafe()) ? GOOD : WARN;
     }
 
+    /** What OntoBoard saw, in the card's own font: muted, never struck through (N6). */
+    private static SimpleAttributeSet muted() {
+        SimpleAttributeSet words = new SimpleAttributeSet();
+        StyleConstants.setForeground(words, Bubble.muted());
+        return words;
+    }
+
     /** A test's query: muted, never struck through. */
     private static SimpleAttributeSet old(SimpleAttributeSet struck) {
         SimpleAttributeSet query = new SimpleAttributeSet();
@@ -303,7 +310,7 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                 // C6 (1.159.0): what OntoBoard saw, and what Accept runs.
                 ProposedStep step = next.getStep();
                 if (step.isOffered()) {
-                    document.insertString(0, nonNull(step.getWords()) + "\n", old(old));
+                    document.insertString(0, nonNull(step.getWords()) + "\n", muted());
                     document.insertString(document.getLength(), "Accept runs "
                             + nonNull(step.getActionLabel()) + ", as its menu item does.",
                             added);
@@ -422,6 +429,11 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
     }
 
     // ------------------------------------------------------------------ for tests
+
+    /** The change as the card shows it. For tests. */
+    JTextPane changePane() {
+        return change;
+    }
 
     JButton acceptButton() {
         return accept;

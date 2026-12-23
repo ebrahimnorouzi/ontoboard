@@ -121,8 +121,37 @@ public final class ProjectStateCache {
         File git = repository == null ? null : gitDirectory(new File(repository, ".git"));
         key.add(git == null ? 0L : new File(git, "index").lastModified());
         key.add(git == null ? 0L : new File(git, "HEAD").lastModified());
+        // What the questions and the guide read beside the ontology (N6, found with Claude in a
+        // probe): the tests, the requirements and the import modules. A test written by Write a
+        // test from a question... changes neither the ontology nor a commit.
+        File root = editFile == null ? null : ReleaseAction.projectRootOf(editFile);
+        if (root != null) {
+            key.add(filesIn(new File(root, "src/sparql")));
+            key.add(new File(root, "docs/requirements.md").lastModified());
+            key.add(new File(root, "docs/xd/requirements.md").lastModified());
+            key.add(filesIn(new File(editFile.getParentFile(), "imports")));
+        }
         key.addAll(Arrays.asList(alsoRead));
         return key;
+    }
+
+    /**
+     * A folder's files as a key: how many, and the newest one's time - a file written, removed or
+     * rewritten changes it. Read without opening any.
+     */
+    static List<Long> filesIn(File folder) {
+        File[] files = folder.listFiles();
+        long count = 0L;
+        long newest = 0L;
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile()) {
+                    count++;
+                    newest = Math.max(newest, file.lastModified());
+                }
+            }
+        }
+        return Arrays.asList(count, newest);
     }
 
     /**
