@@ -1414,4 +1414,64 @@ class AssistantPanelTest {
         }
         return out.toString();
     }
+
+    /**
+     * A test card (1.159.0, C4) names the file it writes and says how it is asked; accepted, it
+     * writes the file and offers an Undo of its own, which removes it.
+     */
+    @Test
+    void aTestCardNamesItsFileAndUndoesIt() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\n```";
+        final java.util.Map<String, String> files = new java.util.LinkedHashMap<String, String>();
+        String[] seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.setTestWriter(new de.fizkarlsruhe.ise.ontoboard.assistant.session.TestWriter() {
+                @Override
+                public Written write(String question, String text) {
+                    String path = "src/sparql/" + de.fizkarlsruhe.ise.ontoboard.robot
+                            .QuestionTests.fileNameFor(question);
+                    files.put(path, text);
+                    return new Written(path, "Saved as " + path + ".");
+                }
+
+                @Override
+                public String textAt(String path) {
+                    return files.get(path);
+                }
+
+                @Override
+                public void remove(String path) {
+                    files.remove(path);
+                }
+            });
+            panel.showSession(session);
+            session.send("Write a test.");
+            ProposalCard card = panel.cards().get(0);
+            String offered = card.text();
+            boolean undoBefore = card.undoButton().isVisible();
+            card.acceptButton().doClick();
+            ProposalCard accepted = panel.cards().get(0);
+            String afterAccept = accepted.text() + " | undo " + accepted.undoButton().isVisible()
+                    + " | files " + files.keySet();
+            accepted.undoButton().doClick();
+            ProposalCard undone = panel.cards().get(0);
+            return new String[] {offered, Boolean.toString(undoBefore), afterAccept,
+                undone.text() + " | accept " + undone.acceptButton().isVisible() + " | files "
+                        + files.keySet()};
+        });
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(seen[0].contains(
+                        "src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq"),
+                        "the file named: " + seen[0]),
+                () -> assertTrue(seen[0].contains("asserted axioms"), "how it is asked: " + seen[0]),
+                () -> assertEquals("false", seen[1], "no Undo before Accept"),
+                () -> assertTrue(seen[2].contains("Accepted") && seen[2].contains("undo true")
+                        && seen[2].contains(".rq"), "accepted, written, Undo shown: " + seen[2]),
+                () -> assertTrue(seen[3].contains("accept true") && seen[3].contains("files []"),
+                        "undone: removed, open again: " + seen[3]));
+    }
 }

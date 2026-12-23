@@ -71,7 +71,10 @@ public final class DecisionTable {
                 row.put("question", turn.getMessage().trim());
                 row.put("context", context(turn));
                 row.put("kind", proposal.kind());
-                row.put("term", nonNull(proposal.getSubject()));
+                // A test card is about its question (1.159.0, C4).
+                row.put("term", proposal.getAction() == Proposal.Action.ADD_TEST
+                        ? nonNull(proposal.getTest().getQuestion())
+                        : nonNull(proposal.getSubject()));
                 row.put("iri", proposal.getSubjectIri() == null ? ""
                         : proposal.getSubjectIri().toString());
                 row.put("was", was(proposal));
@@ -289,6 +292,9 @@ public final class DecisionTable {
         }
         if (action == Proposal.Action.SET || action == Proposal.Action.ADD) {
             return proposal.getValueText();
+        }
+        if (action == Proposal.Action.ADD_TEST) {
+            return nonNull(proposal.getTest().getFile());
         }
         return "";
     }

@@ -358,7 +358,7 @@ public class QuestionTestAction extends ProtegeOWLAction {
     }
 
     /** The project around the ontology's file, or null when it is not in one. */
-    private static File projectRoot(File document) {
+    static File projectRoot(File document) {
         if (document == null) {
             return null;
         }

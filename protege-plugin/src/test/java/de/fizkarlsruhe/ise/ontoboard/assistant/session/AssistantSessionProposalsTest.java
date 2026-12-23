@@ -1314,4 +1314,101 @@ class AssistantSessionProposalsTest {
         assertEquals(session.conflicts(turn), session.acceptAll(turn));
         assertTrue(applied.isEmpty());
     }
+
+    private static final String TEST_CARD = "action: add-test\n"
+            + "question: Every kind of vegetarian pizza has some topping\n"
+            + "template: Every kind of <class> has some <property>\n"
+            + "class: vegetarian pizza\nproperty: hasTopping";
+
+    private static final String TEST_FILE =
+            "src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq";
+
+    /** The project's files a test card writes, in memory. */
+    private final java.util.Map<String, String> files =
+            new java.util.LinkedHashMap<String, String>();
+
+    private void writesTests() {
+        session.setTestWriter(new TestWriter() {
+            @Override
+            public Written write(String question, String text) {
+                String path = "src/sparql/" + de.fizkarlsruhe.ise.ontoboard.robot.QuestionTests
+                        .fileNameFor(question);
+                files.put(path, text);
+                return new Written(path, "Saved as " + path + ".");
+            }
+
+            @Override
+            public String textAt(String path) {
+                return files.get(path);
+            }
+
+            @Override
+            public void remove(String path) {
+                files.remove(path);
+            }
+        });
+    }
+
+    /** An accepted test card writes its file, and changes nothing in the ontology (1.159.0, C4). */
+    @Test
+    void anAcceptedTestCardWritesItsFile() {
+        writesTests();
+        Proposal card = answerWith(block(TEST_CARD));
+        session.accept(card);
+        Proposal now = heard.changed.isEmpty() ? null : heard.changed.get(heard.changed.size() - 1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(files.containsKey(TEST_FILE), "written: " + files.keySet()),
+                () -> assertTrue(String.valueOf(files.get(TEST_FILE)).startsWith(
+                        "# Every kind of vegetarian pizza has some topping"), "its text"),
+                () -> assertTrue(applied.isEmpty(), "no ontology change"),
+                () -> assertEquals(Proposal.Status.ACCEPTED, now == null ? null : now.getStatus()));
+    }
+
+    /**
+     * Its Undo removes the file only if it is as the card wrote it; changed since, it is left and
+     * the card says why.
+     */
+    @Test
+    void itsUndoRemovesOnlyAnUnchangedFile() {
+        writesTests();
+        Proposal card = answerWith(block(TEST_CARD));
+        session.accept(card);
+        files.put(TEST_FILE, files.get(TEST_FILE) + "# edited by hand\n");
+        boolean changedOne = session.undoTest(card);
+        boolean keptChanged = files.containsKey(TEST_FILE);
+        String said = heard.notices.isEmpty() ? "" : heard.notices.get(heard.notices.size() - 1);
+        files.put(TEST_FILE, files.get(TEST_FILE).replace("# edited by hand\n", ""));
+        boolean unchanged = session.undoTest(card);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertFalse(changedOne, "a changed file is not removed"),
+                () -> assertTrue(keptChanged, "it is left"),
+                () -> assertTrue(said.contains("changed"), "and said: " + said),
+                () -> assertTrue(unchanged, "an unchanged one is"),
+                () -> assertFalse(files.containsKey(TEST_FILE), "removed"));
+    }
+
+    /**
+     * Accept all applies the ontology's changes as one, and leaves the test card to be accepted
+     * on its own: a file is not undone with Edit > Undo.
+     */
+    @Test
+    void acceptAllAppliesTheOntologysChangesThenOffersTheTest() {
+        writesTests();
+        answerWith(block(DEFINITION) + block(TEST_CARD));
+        Turn turn = session.turns().get(0);
+        session.acceptAll(turn);
+        Proposal test = null;
+        for (Proposal proposal : turn.getProposals()) {
+            if (proposal.getAction() == Proposal.Action.ADD_TEST) {
+                test = proposal;
+            }
+        }
+        Proposal card = test;
+        String said = String.join(" | ", heard.notices);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, applied.size(), "the definition, applied"),
+                () -> assertTrue(files.isEmpty(), "no file written by Accept all"),
+                () -> assertEquals(Proposal.Status.OFFERED, card == null ? null : card.getStatus()),
+                () -> assertTrue(said.contains("test"), "the card says why: " + said));
+    }
 }

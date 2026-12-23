@@ -89,6 +89,78 @@ public final class AssistantSession {
     private String roleName = "Ontology expert";
     private String roleText = RoleLibrary.shipped("ontology-expert");
 
+    /** Writes a test card's file (1.159.0, C4); null where no project can be written. */
+    private TestWriter testWriter;
+
+    public void setTestWriter(TestWriter testWriter) {
+        this.testWriter = testWriter;
+    }
+
+    /**
+     * A test card's Undo (1.159.0, C4): its file removed, if it is as the card wrote it.
+     *
+     * @return whether the file was removed
+     */
+    public boolean undoTest(Proposal proposal) {
+        Proposal now = current(proposal);
+        if (now == null || now.getAction() != Proposal.Action.ADD_TEST
+                || now.getStatus() != Proposal.Status.ACCEPTED || testWriter == null) {
+            return false;
+        }
+        Turn turn = proposalTurns.get(now.getId());
+        String path = now.getTest().getFile();
+        String there = testWriter.textAt(path);
+        if (there != null && !there.equals(now.getTest().getText())) {
+            notice(path + " has changed since the card wrote it, so it is left as it is. Remove"
+                    + " it from src/sparql yourself if it should go.");
+            return false;
+        }
+        if (there != null) {
+            try {
+                testWriter.remove(path);
+            } catch (java.io.IOException cannotRemove) {
+                notice(path + " could not be removed: " + cannotRemove.getMessage());
+                return false;
+            }
+        }
+        update(turn, now.withStatus(Proposal.Status.OFFERED));
+        notice(there == null ? path + " was not there any more." : "Removed " + path + ".");
+        return true;
+    }
+
+    /**
+     * Accepts a test card (1.159.0, C4): checked again, then its file written - never over a
+     * file of the same name that holds another test. It changes nothing in the ontology, so Edit
+     * > Undo does not take it back; the card's own Undo does.
+     */
+    private void acceptTest(Turn turn, Proposal now) {
+        if (testWriter == null) {
+            notice("This view cannot write the project's files; nothing was written.");
+            return;
+        }
+        Proposal ready = ProposalValidator.validate(access.ontology(), now);
+        if (ready.getStatus() != Proposal.Status.OFFERED) {
+            update(turn, ready);
+            return;
+        }
+        String path = ready.getTest().getFile();
+        String there = testWriter.textAt(path);
+        if (there != null && !there.equals(ready.getTest().getText())) {
+            update(turn, ready.invalid(path + " is there already, with another test. Check and"
+                    + " test > Write a test from a question... replaces a test when asked."));
+            return;
+        }
+        TestWriter.Written written;
+        try {
+            written = testWriter.write(ready.getTest().getQuestion(), ready.getTest().getText());
+        } catch (java.io.IOException cannotWrite) {
+            notice("The test could not be written: " + cannotWrite.getMessage());
+            return;
+        }
+        update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
+        notice(written.getMessage().trim());
+    }
+
     /** The task prompts the buttons' questions are asked with (1.159.0, Phase 2). */
     private de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts =
             de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
@@ -811,6 +883,10 @@ public final class AssistantSession {
             return;
         }
         Turn turn = proposalTurns.get(now.getId());
+        if (now.getAction() == Proposal.Action.ADD_TEST) {
+            acceptTest(turn, now);
+            return;
+        }
         OWLOntology ontology = access.ontology();
         // C1 (1.158.0): a change using a term this answer adds waits for that term's card.
         Proposal needed = needs(turn, now);
@@ -926,6 +1002,23 @@ public final class AssistantSession {
         List<Proposal> open = open(turn);
         if (open.size() < 2) {
             return "Accept all is for two or more open changes; accept this one on its card.";
+        }
+        // A test card writes a file, which Edit > Undo does not take back: never with the
+        // ontology's changes, but on its own card after them (1.159.0, C4).
+        List<Proposal> files = new ArrayList<Proposal>();
+        for (Proposal card : open) {
+            if (card.getAction() == Proposal.Action.ADD_TEST) {
+                files.add(card);
+            }
+        }
+        if (!files.isEmpty()) {
+            open.removeAll(files);
+            notice((files.size() == 1 ? "The test card is" : "The " + files.size()
+                    + " test cards are") + " not accepted with the others: a test is a file,"
+                    + " which Edit > Undo does not take back. Accept it on its card.");
+            if (open.isEmpty()) {
+                return "Accept all applies changes to the ontology; accept a test on its card.";
+            }
         }
         String conflict = conflicts(turn);
         if (conflict != null) {

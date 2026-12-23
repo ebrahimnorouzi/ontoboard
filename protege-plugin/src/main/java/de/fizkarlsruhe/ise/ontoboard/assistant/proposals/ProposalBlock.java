@@ -38,6 +38,19 @@ public final class ProposalBlock {
                     + "|reason)\\s*:"
                     + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
 
+    /**
+     * A test card's keys besides (1.159.0, C4): read only in a block whose action is add-test, so
+     * that a Manchester frame's "Class:" line inside another card's axiom is never cut off.
+     */
+    private static final Pattern TEST_KEY_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
+                    + "|reason|question|template|class|second|most|sparql)\\s*:"
+                    + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    /** A block's action line, to know which keys it has. */
+    private static final Pattern ADD_TEST = Pattern.compile(
+            "(?im)^\\s*(?:[-*]\\s+)?action\\s*:\\s*[\"'`]?add[- _]test[\"'`]?\\s*$");
+
     private static final AtomicInteger NEXT_ID = new AtomicInteger(1);
 
     private ProposalBlock() {
@@ -68,8 +81,9 @@ public final class ProposalBlock {
         Proposal.Builder b = new Proposal.Builder(NEXT_ID.getAndIncrement());
         String key = null;
         StringBuilder value = new StringBuilder();
+        Pattern keys = ADD_TEST.matcher(body).find() ? TEST_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
-            Matcher matcher = KEY_LINE.matcher(line);
+            Matcher matcher = keys.matcher(line);
             if (matcher.matches()) {
                 put(b, key, value.toString());
                 key = matcher.group(1).toLowerCase(Locale.ROOT);
@@ -109,6 +123,18 @@ public final class ProposalBlock {
             b.parent = value.isEmpty() ? null : value;
         } else if ("reason".equals(key)) {
             b.reason = value;
+        } else if ("question".equals(key)) {
+            b.question = value.replaceAll("\\s+", " ").trim();
+        } else if ("template".equals(key)) {
+            b.templateText = value;
+        } else if ("class".equals(key)) {
+            b.className = value.isEmpty() ? null : value;
+        } else if ("second".equals(key)) {
+            b.second = value.isEmpty() ? null : value;
+        } else if ("most".equals(key)) {
+            b.most = value;
+        } else if ("sparql".equals(key)) {
+            b.sparql = raw.trim().isEmpty() ? null : raw.trim();
         }
     }
 

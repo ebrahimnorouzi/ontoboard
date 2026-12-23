@@ -63,6 +63,11 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         default String showOnBoard(Turn turn) {
             return null;
         }
+
+        /** A test card's Undo (1.159.0, C4): whether its file was removed. */
+        default boolean undoTest(Proposal proposal) {
+            return false;
+        }
     }
 
     private final Actions actions;
@@ -77,6 +82,8 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
     private final JTextArea verdict = area();
     private final JTextArea problem = area();
     private final JButton accept = new JButton("Accept");
+    /** A test card's own Undo (1.159.0, C4): Edit > Undo does not take a file back. */
+    private final JButton undo = new JButton("Undo");
     private final JButton reject = new JButton("Reject");
     private final JButton revise = new JButton("Revise…");
     private final JPanel buttons = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 1));
@@ -112,6 +119,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         buttons.add(accept);
         buttons.add(reject);
         buttons.add(revise);
+        undo.setToolTipText("Remove the test's file, if it is as this card wrote it. Edit > Undo"
+                + " does not take a file back.");
+        undo.addActionListener(event -> actions.undoTest(this.proposal));
+        buttons.add(undo);
 
         JButton send = new JButton("Send");
         JButton cancel = new JButton("Cancel");
@@ -189,11 +200,17 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         problem.setText(next.getProblem() == null ? "" : next.getProblem());
         problem.setVisible(status == Proposal.Status.INVALID);
         boolean open = status == Proposal.Status.OFFERED;
+        boolean test = next.getAction() == Proposal.Action.ADD_TEST;
+        accept.setToolTipText(test ? "Write the test into the project, as a file: undone with"
+                + " this card's Undo, not Edit > Undo."
+                : "Apply it to the ontology: one change, undone with Edit > Undo.");
+        undo.setVisible(test && status == Proposal.Status.ACCEPTED);
         accept.setVisible(open);
         reject.setVisible(open || status == Proposal.Status.INVALID);
         reject.setText(open ? "Reject" : "Dismiss");
         revise.setVisible(open || status == Proposal.Status.INVALID);
-        buttons.setVisible(accept.isVisible() || reject.isVisible() || revise.isVisible());
+        buttons.setVisible(accept.isVisible() || reject.isVisible() || revise.isVisible()
+                || undo.isVisible());
         if (!revise.isVisible()) {
             reviseRow.setVisible(false);
         }
@@ -233,6 +250,14 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         return check.isSolved() || (soundBefore && check.isSafe()) ? GOOD : WARN;
     }
 
+    /** A test's query: muted, never struck through. */
+    private static SimpleAttributeSet old(SimpleAttributeSet struck) {
+        SimpleAttributeSet query = new SimpleAttributeSet();
+        StyleConstants.setForeground(query, Bubble.muted());
+        StyleConstants.setFontFamily(query, java.awt.Font.MONOSPACED);
+        return query;
+    }
+
     private static String nonNull(String text) {
         return text == null ? "" : text;
     }
@@ -253,6 +278,15 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                     || (next.getAction() != null && next.getAction().isNewTerm())) {
                 // C1 (1.158.0): a new term as what it adds, under the name the answer gave.
                 document.insertString(0, nonNull(next.getShownAxiom()), added);
+            } else if (next.getAction() == Proposal.Action.ADD_TEST) {
+                // C4 (1.159.0): the file Accept writes, how Build asks it, and its query.
+                String file = next.getTest().getFile();
+                if (file != null) {
+                    document.insertString(0, file + ", asked by Build of the asserted axioms with"
+                            + " the imports:\n", added);
+                    document.insertString(document.getLength(),
+                            nonNull(next.getTest().getText()).trim(), old(old));
+                }
             } else if (next.getAction() == Proposal.Action.REPLACE_AXIOM) {
                 document.insertString(0, nonNull(next.getShownAxiom()) + "\n", old);
                 document.insertString(document.getLength(), nonNull(next.getShownWith()),
@@ -331,6 +365,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
 
     JButton acceptButton() {
         return accept;
+    }
+
+    JButton undoButton() {
+        return undo;
     }
 
     JButton reviseButton() {

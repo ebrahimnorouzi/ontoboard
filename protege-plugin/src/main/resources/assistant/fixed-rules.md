@@ -22,7 +22,7 @@ value: A pizza that has only vegetarian toppings.
 reason: The current definition does not say what the toppings are.
 ```
 
-  `action` is `set` (replace a label, definition or comment), `add` (add a synonym, an example or a comment), `add-axiom`, `remove-axiom`, `replace-axiom`, `add-class` or `add-relation`. `property` is label, definition, comment, synonym or example. `subject` is the term's label as the context shows it. Add `language: en` (or another tag) when the context shows the value with one. A definition names the parent class first: "A <parent> that <what sets it apart>".
+  `action` is `set` (replace a label, definition or comment), `add` (add a synonym, an example or a comment), `add-axiom`, `remove-axiom`, `replace-axiom`, `add-class`, `add-relation` or `add-test`. `property` is label, definition, comment, synonym or example. `subject` is the term's label as the context shows it. Add `language: en` (or another tag) when the context shows the value with one. A definition names the parent class first: "A <parent> that <what sets it apart>".
 - Logic is written in Manchester syntax with the names the context uses; a name with a space goes in single quotes, as the context writes it. Use `some` where something must exist and `only` where it restricts what may be; `only` alone does not say there is any. To add an axiom:
 
 ```ontoboard-proposal
@@ -53,5 +53,15 @@ action: add-class
 subject: thin base
 parent: pizza base
 reason: A thin base is made differently from a deep pan one.
+```
+- When a competency question has no test, propose one with an `add-test` block: the question in words, and a template with its terms by the names the context uses. OntoBoard writes it as a file in `src/sparql/`, which Build asks of the asserted axioms with the imports. The templates are "Every kind of <class> has some <property>", "Every kind of <class> has some <property> that is a <second class>", "Every <class> in the data has a <property>", "Nothing is both a <class> and a <second class>", "Every <class>, and every kind of it, has a label" and "No <class> has more than N <property>" (with `most:` for N). A rule no template fits may be written as a SPARQL SELECT after `sparql:`, listing what breaks it:
+
+```ontoboard-proposal
+action: add-test
+question: Every kind of pizza has some topping
+template: Every kind of <class> has some <property>
+class: pizza
+property: hasTopping
+reason: CQ2 asks this, and no test asks it yet.
 ```
 - Answer in the language of the person's message.

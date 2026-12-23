@@ -17,7 +17,7 @@ class FixedRulesTest {
     void theProposalExamplesAreBlocksOntoBoardReads() {
         List<Proposal> examples = ProposalBlock.parse(FixedRules.text());
 
-        assertEquals(5, examples.size());
+        assertEquals(6, examples.size());
         assertEquals(Proposal.Action.SET, examples.get(0).getAction());
         assertEquals(Proposal.Property.DEFINITION, examples.get(0).getProperty());
         assertEquals(Proposal.Action.ADD_AXIOM, examples.get(1).getAction());
@@ -27,6 +27,11 @@ class FixedRulesTest {
         // C1 (1.158.0): a new class, under its parent.
         assertEquals(Proposal.Action.ADD_CLASS, examples.get(4).getAction());
         assertTrue(examples.get(4).getParent() != null && !examples.get(4).getParent().isEmpty());
+        // C4 (1.159.0): a test, from a template and its terms.
+        assertEquals(Proposal.Action.ADD_TEST, examples.get(5).getAction());
+        assertEquals("Every kind of pizza has some topping",
+                examples.get(5).getTest().getQuestion());
+        assertTrue(examples.get(5).getTest().getTemplateText() != null);
     }
 
     /** C1 (1.158.0): the rules name both new actions and say how a small hierarchy is written. */

@@ -212,6 +212,11 @@ public final class AssistantPanel extends JPanel implements SessionListener {
             }
 
             @Override
+            public boolean undoTest(Proposal proposal) {
+                return session != null && session.undoTest(proposal);
+            }
+
+            @Override
             public String acceptAll(Turn turn) {
                 return session == null ? "No conversation is shown." : session.acceptAll(turn);
             }

@@ -36,7 +36,9 @@ public final class Proposal {
         /** A new class, under its parent when one is given (C1, 1.158.0). */
         ADD_CLASS("add-class"),
         /** A new relation: an object property (C1, 1.158.0). */
-        ADD_RELATION("add-relation");
+        ADD_RELATION("add-relation"),
+        /** A test for a question, written as a file in the project (1.159.0, C4). */
+        ADD_TEST("add-test");
 
         /** Whether the action is about logic rather than an annotation. */
         public boolean isLogic() {
@@ -187,6 +189,8 @@ public final class Proposal {
     private final int together;
     /** The name the answer gave a new term the person renamed (N11, 1.158.0); null for none. */
     private final String renamedFrom;
+    /** A test card's question and test (1.159.0, C4); null for any other card. */
+    private final ProposedTest test;
 
     private Proposal(Builder b) {
         this.id = b.id;
@@ -217,6 +221,24 @@ public final class Proposal {
         this.decided = b.decided;
         this.together = b.together;
         this.renamedFrom = b.renamedFrom;
+        this.test = b.test != null ? b.test
+                : b.question != null || b.templateText != null || b.className != null
+                        || b.second != null || b.most != null || b.sparql != null
+                        ? new ProposedTest(b.question, b.templateText, b.className, b.second,
+                                b.most, b.sparql, null, null)
+                        : null;
+    }
+
+    /** A test card's question and test (1.159.0, C4); empty for any other card. */
+    public ProposedTest getTest() {
+        return test != null ? test : ProposedTest.NONE;
+    }
+
+    /** A test card checked: the file it writes and its text (1.159.0, C4). */
+    Proposal withTest(String file, String text) {
+        Builder b = toBuilder();
+        b.test = getTest().checked(file, text);
+        return b.build();
     }
 
     public int getId() {
@@ -486,6 +508,9 @@ public final class Proposal {
         if (action == Action.ADD_RELATION) {
             return "Add a relation";
         }
+        if (action == Action.ADD_TEST) {
+            return "Write a test";
+        }
         String what = property == null ? propertyText : property.getWord();
         // "Add an example": it said "Add a example" (C7, 1.158.0).
         String verb = action == Action.ADD ? (what != null && what.matches("(?i)[aeiou].*")
@@ -554,6 +579,12 @@ public final class Proposal {
         if (action != null && action.isLogic()) {
             return title();
         }
+        // C4 (1.159.0): "Write a test for "Every pizza has some topping"".
+        if (action == Action.ADD_TEST) {
+            String question = getTest().getQuestion();
+            return "Write a test" + (question == null || question.isEmpty() ? ""
+                    : " for \"" + question + "\"");
+        }
         // C1 (1.158.0): "Add the class thin base, under pizza base" - the parent as written.
         if (action != null && action.isNewTerm()) {
             String name = subject == null ? "" : " " + subject;
@@ -594,6 +625,7 @@ public final class Proposal {
         b.decided = decided;
         b.together = together;
         b.renamedFrom = renamedFrom;
+        b.test = test;
         return b;
     }
 
@@ -623,6 +655,13 @@ public final class Proposal {
         long decided;
         int together;
         String renamedFrom;
+        ProposedTest test;
+        String question;
+        String templateText;
+        String className;
+        String second;
+        String most;
+        String sparql;
 
         Builder(int id) {
             this.id = id;

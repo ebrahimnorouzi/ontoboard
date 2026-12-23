@@ -454,6 +454,9 @@ public class AssistantView extends AbstractOWLViewComponent {
     private void configureProject(AssistantSession session, OWLOntology ontology) {
         ProjectFolder project = ProjectFolder.of(fileOf(ontology));
         RoleStore store = project != null ? project.roles(this::knownKeys) : preferences.roles();
+        // A test card writes into the project around the ontology's file (1.159.0, C4).
+        session.setTestWriter(de.fizkarlsruhe.ise.ontoboard.menu.ProjectTestWriter
+                .forOntologyFile(fileOf(ontology)));
         // The task prompts, from the same place as the role (1.159.0, Phase 2).
         session.setPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(project != null ? project.tasks(this::knownKeys)
                 : preferences.tasks()));

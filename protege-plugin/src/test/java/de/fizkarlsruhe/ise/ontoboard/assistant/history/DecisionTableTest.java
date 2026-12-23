@@ -375,4 +375,21 @@ class DecisionTableTest {
         assertEquals("", DecisionTable.rows(Arrays.asList(typed), proposal -> null).get(0)
                 .get("prompt"), "a question typed by the person");
     }
+
+    /** A test card's row: the kind, the question, and the file it writes (1.159.0, C4). */
+    @Test
+    void aTestCardsRow() {
+        Turn turn = answered("Write a test.", block("action: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping"));
+        Map<String, String> row = DecisionTable.rows(Arrays.asList(turn), proposal -> null)
+                .get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Write a test", row.get("kind")),
+                () -> assertEquals("Every kind of vegetarian pizza has some topping",
+                        row.get("term")),
+                () -> assertEquals("src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq",
+                        row.get("now")));
+    }
 }

@@ -145,4 +145,33 @@ class ProposalBlockTest {
         assertFalse(shown.contains("subject: x"), shown);
         assertTrue(shown.contains("action: se"), shown);
     }
+
+    /**
+     * A test card (1.159.0, C4): the question, a template and its terms by name - or SPARQL
+     * over several lines instead.
+     */
+    @Test
+    void anAddTestBlockIsRead() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of vegetarian pizza has some topping\n"
+                + "template: Every kind of <class> has some <property>\n"
+                + "class: vegetarian pizza\nproperty: hasTopping\nreason: It is not asked yet.\n"
+                + "```\n```ontoboard-proposal\naction: add-test\nquestion: Nothing is a city\n"
+                + "sparql: SELECT ?term WHERE {\n  ?term a <http://example.org/City> .\n}\n"
+                + "reason: Written by hand.\n```\n");
+        assertEquals(2, read.size());
+        Proposal template = read.get(0);
+        Proposal sparql = read.get(1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Proposal.Action.ADD_TEST, template.getAction()),
+                () -> assertEquals("Every kind of vegetarian pizza has some topping",
+                        template.getTest().getQuestion()),
+                () -> assertEquals("Every kind of <class> has some <property>",
+                        template.getTest().getTemplateText()),
+                () -> assertEquals("vegetarian pizza", template.getTest().getClassName()),
+                () -> assertEquals("hasTopping", template.getPropertyText()),
+                () -> assertEquals("SELECT ?term WHERE {\n?term a <http://example.org/City> .\n}",
+                        sparql.getTest().getSparql()),
+                () -> assertEquals("Written by hand.", sparql.getReason()));
+    }
 }
