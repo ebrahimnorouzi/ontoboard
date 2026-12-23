@@ -183,10 +183,12 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   and the rest. The result goes to the column as one chip, *Result: Build failed*. It holds what the
   dialog shows: the summary, the table's first rows and the log's last lines, at most 6,000
   characters, with a line saying what was left out. Every key OntoBoard knows is taken out first.
-  The question is "Explain this result: what went wrong, why, and how to fix it". The dialog then
-  stays open but no longer blocks the rest of Protégé, so its Fix buttons can still be pressed. A
-  right-click on a row of its table, **Ask the assistant about this row**, sends that row, with its
-  term as a chip. The same button is on the release's refusals before anything runs, on the offer
+  The question is "Explain this result: what went wrong, why, and how to fix it". A result asked
+  about takes the place of the result chip asked about before, so each question carries one
+  result; term chips stay. The dialog then stays open but no longer blocks the rest of Protégé,
+  so its Fix buttons can still be pressed. Closing it lets the command that showed it go on,
+  whatever other results are still open. A right-click on a row of its table, **Ask the assistant
+  about this row**, sends that row, with its term as a chip. The same button is on the release's refusals before anything runs, on the offer
   to download DOSDP-Tools, and in *Project scripts* after a script fails, with its command and the
   last lines of its output. With no model set up, or while an answer is still coming, the question
   waits in the box.
