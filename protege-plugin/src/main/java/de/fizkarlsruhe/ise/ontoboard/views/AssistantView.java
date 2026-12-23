@@ -106,6 +106,9 @@ public class AssistantView extends AbstractOWLViewComponent {
     private AssistantSession shown;
     private TermSearch search;
     private OWLOntology searched;
+    /** This column's own registrations: closing it forgets these alone (F7, N6, 1.159.0). */
+    private java.util.function.Consumer<IRI> adder;
+    private AssistantSessions.Column column;
 
     private final OWLSelectionModelListener selectionListener = this::refresh;
     private final OWLModelManagerListener modelListener = event -> {
@@ -210,16 +213,16 @@ public class AssistantView extends AbstractOWLViewComponent {
         getOWLWorkspace().getOWLSelectionModel().addListener(selectionListener);
         getOWLModelManager().addListener(modelListener);
         getOWLModelManager().addOntologyChangeListener(changeListener);
-        AssistantSessions.register(getOWLEditorKit(),
-                iri -> SwingUtilities.invokeLater(() -> {
-                    AssistantSession session = current();
-                    if (session != null) {
-                        session.addContext(ContextItem.term(iri, false));
-                        tabs.setSelectedIndex(0);
-                    }
-                }));
+        adder = iri -> SwingUtilities.invokeLater(() -> {
+            AssistantSession session = current();
+            if (session != null) {
+                session.addContext(ContextItem.term(iri, false));
+                tabs.setSelectedIndex(0);
+            }
+        });
+        AssistantSessions.register(getOWLEditorKit(), adder);
         // H4 (1.156.0): OntoBoard > Assistant reaches this column through the same registry.
-        AssistantSessions.register(getOWLEditorKit(), new AssistantSessions.Column() {
+        column = new AssistantSessions.Column() {
             @Override
             public void showSettings() {
                 AssistantView.this.showSettings();
@@ -236,7 +239,15 @@ public class AssistantView extends AbstractOWLViewComponent {
                 // it shows its session (N12, 1.158.0).
                 SwingUtilities.invokeLater(() -> AssistantView.this.explain(items, question));
             }
-        });
+
+            @Override
+            public boolean isIn(Object container) {
+                // The tab brought forward to show it (F7, N6, 1.159.0).
+                return container instanceof java.awt.Component && SwingUtilities.isDescendingFrom(
+                        AssistantView.this, (java.awt.Component) container);
+            }
+        };
+        AssistantSessions.register(getOWLEditorKit(), column);
         showCurrent();
     }
 
@@ -251,7 +262,9 @@ public class AssistantView extends AbstractOWLViewComponent {
         if (board != null && !previews.isEmpty()) {
             board.endPreview();
         }
-        AssistantSessions.unregister(getOWLEditorKit());
+        // This column alone: a column in another tab stays reachable (F7, N6, 1.159.0).
+        AssistantSessions.unregister(getOWLEditorKit(), column);
+        AssistantSessions.unregisterAdder(getOWLEditorKit(), adder);
         for (AssistantSession session : sessions.values()) {
             session.stop();
         }
@@ -287,6 +300,16 @@ public class AssistantView extends AbstractOWLViewComponent {
         final OWLOntology ontology = getOWLModelManager().getActiveOntology();
         if (ontology == null) {
             return null;
+        }
+        // F11 (N6, 1.159.0): an ontology removed and its file opened again has the same ID and is
+        // another object. The conversation made for the removed one is not given to it - an
+        // Accept changed the removed object, and the open one stayed as it was - it is stopped,
+        // and this one gets its own.
+        AssistantSession stale = de.fizkarlsruhe.ise.ontoboard.assistant.host.OntologyIds
+                .takeStale(sessions, ontology, AssistantSession::ontology);
+        if (stale != null) {
+            stale.stop();
+            previews.remove(stale);
         }
         AssistantSession session = sessions.get(ontology.getOntologyID());
         if (session == null) {

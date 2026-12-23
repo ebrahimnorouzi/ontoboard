@@ -117,8 +117,87 @@ class AssistantSessionsTest {
         };
     }
 
+    /** As {@link #column(List)}, placed in {@code tab}. */
+    private static AssistantSessions.Column column(List<String> asked, Object tab) {
+        AssistantSessions.Column writing = column(asked);
+        return new AssistantSessions.Column() {
+            @Override
+            public void showSettings() {
+            }
+
+            @Override
+            public boolean askAboutSelected() {
+                return false;
+            }
+
+            @Override
+            public void explain(List<ContextItem> items, String question) {
+                writing.explain(items, question);
+            }
+
+            @Override
+            public boolean isIn(Object container) {
+                return container == tab;
+            }
+        };
+    }
+
     private static final List<ContextItem> CHIPS =
             Arrays.asList(ContextItem.result("Result: Build failed", "OntoBoard: Build"));
+
+    /**
+     * F7 (1.159.0, N6): with Assistant views in two tabs, a result's question goes to the column
+     * brought forward to show it, not to the one that registered last.
+     */
+    @Test
+    void aQuestionGoesToTheColumnBroughtForward() {
+        Object kit = new Object();
+        List<String> inFront = new ArrayList<String>();
+        List<String> behind = new ArrayList<String>();
+        AssistantSessions.Column front = column(inFront);
+        AssistantSessions.register(kit, front);
+        AssistantSessions.register(kit, column(behind));
+
+        AssistantSessions.ask(kit, CHIPS, "Explain this result.", () -> front);
+
+        assertEquals(Arrays.asList("[RESULT Result: Build failed]|Explain this result."), inFront);
+        assertTrue(behind.isEmpty(), behind.toString());
+        AssistantSessions.unregister(kit);
+    }
+
+    /** F7: the column in the tab shown is the one found, whichever registered last. */
+    @Test
+    void theColumnInTheTabShownIsTheOneFound() {
+        Object kit = new Object();
+        Object tab = new Object();
+        AssistantSessions.Column inTheTab = column(new ArrayList<String>(), tab);
+        AssistantSessions.register(kit, inTheTab);
+        AssistantSessions.register(kit, column(new ArrayList<String>()));
+
+        assertSame(inTheTab, AssistantSessions.columnIn(kit, tab));
+        AssistantSessions.unregister(kit);
+    }
+
+    /**
+     * F7: closing one of two columns leaves the other reachable, in either order, from results
+     * and from OntoBoard &gt; Assistant. Closing either took both away.
+     */
+    @Test
+    void closingOneOfTwoColumnsLeavesTheOtherReachable() {
+        Object kit = new Object();
+        AssistantSessions.Column first = column(new ArrayList<String>());
+        AssistantSessions.Column second = column(new ArrayList<String>());
+        AssistantSessions.register(kit, first);
+        AssistantSessions.register(kit, second);
+
+        AssistantSessions.unregister(kit, second);
+        assertSame(first, AssistantSessions.columnOf(kit), "the later one closed");
+        AssistantSessions.register(kit, second);
+        AssistantSessions.unregister(kit, first);
+        assertSame(second, AssistantSessions.columnOf(kit), "the earlier one closed");
+        AssistantSessions.unregister(kit, second);
+        assertNull(AssistantSessions.columnOf(kit), "both closed");
+    }
 
     /**
      * N12 (1.158.0): a result is asked about from anywhere. Where the window's column is still

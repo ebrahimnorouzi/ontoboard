@@ -27,7 +27,8 @@ public final class AssistantMenuActions {
     /**
      * Brings the OntoBoard tab forward with its Assistant column: brought to the front where the
      * tab has it, and where it was closed, placed again as Window &gt; Views places a view - the
-     * person shows where. The column, or null until it is placed.
+     * person shows where. The column, or null until it is placed: the one in that tab, where
+     * another tab has a column too (F7, N6, 1.159.0).
      */
     static AssistantSessions.Column showTheColumn(TabbedWorkspace workspace, Object editorKit) {
         WorkspaceTab board = boardTab(workspace);
@@ -47,7 +48,7 @@ public final class AssistantMenuActions {
             // has none - asked twice, it would place a second column.
             workspace.getViewManager().showView(viewId);
         }
-        return AssistantSessions.columnOf(editorKit);
+        return AssistantSessions.columnIn(editorKit, board);
     }
 
     /** The OntoBoard tab, opened where it is not. */
