@@ -1,7 +1,11 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
 import de.fizkarlsruhe.ise.ontoboard.Counted;
+import de.fizkarlsruhe.ise.ontoboard.assistant.context.SheetRowsChip;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions;
+import de.fizkarlsruhe.ise.ontoboard.menu.ResultContext;
+import de.fizkarlsruhe.ise.ontoboard.menu.ResultDialog;
 import de.fizkarlsruhe.ise.ontoboard.menu.TemplateAction;
 import de.fizkarlsruhe.ise.ontoboard.prov.Provenance;
 import de.fizkarlsruhe.ise.ontoboard.prov.ProvenanceSettings;
@@ -1045,6 +1049,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 }
             }
         }
+        // S4 (1.159.0, C5): the findings asked about - those of the rows chosen, or else of every
+        // row of the sheet shown with one - where there is an assistant to ask.
+        if (!all.isEmpty() && asking() != null) {
+            fixes.add(button("Ask the assistant",
+                    "Ask the assistant about the findings: those of the rows chosen, or else of "
+                            + "every row of this sheet that has one",
+                    event -> askAboutTheFindings()));
+        }
         fixes.revalidate();
         fixes.repaint();
 
@@ -1688,7 +1700,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     // ---------------------------------------------------------------- create what it refers to
 
     /** Offers to create the thing a cell refers to, when it refers to nothing. */
-    private final class RightClick extends MouseAdapter {
+    final class RightClick extends MouseAdapter {
         private final SheetTable table;
         private final SheetTableModel model;
 
@@ -1717,6 +1729,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                 return;
             }
             table.changeSelection(row, column, false, false);
+            JPopupMenu menu = menu(row, column);
+            if (menu.getComponentCount() > 0) {
+                menu.show(table, event.getX(), event.getY());
+            }
+        }
+
+        /** The menu a right-click on this cell shows: empty where it has nothing to offer. */
+        JPopupMenu menu(int row, int column) {
             final int modelColumn = table.convertColumnIndexToModel(column);
             final int sheetRow = model.sheetRowOf(row);
             final String sheetName = model.getSheetName();
@@ -1812,10 +1832,19 @@ public class SheetEditorView extends AbstractOWLViewComponent {
                                 JOptionPane.INFORMATION_MESSAGE);
                     }
                 }));
+                // S4 (1.159.0, C5): the row, with its findings, asked about.
+                final ResultDialog.Asking asking = asking();
+                if (asking != null) {
+                    menu.add(item("Ask the assistant about this finding", new ActionListener() {
+                        @Override
+                        public void actionPerformed(ActionEvent event) {
+                            askAbout(asking, sheetName,
+                                    java.util.Collections.singletonList(sheetRow));
+                        }
+                    }));
+                }
             }
-            if (menu.getComponentCount() > 0) {
-                menu.show(table, event.getX(), event.getY());
-            }
+            return menu;
         }
     }
 
@@ -1928,6 +1957,77 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     private void say(String text) {
         status.setText(text);
+    }
+
+    // ---------------------------------------------------------------- asking the assistant
+
+    /**
+     * The assistant to ask (S4): the workspace's, found through the editor kit - the view is not
+     * yet inside the workspace when it first opens a folder. Null outside Protégé.
+     */
+    private java.util.function.Supplier<ResultDialog.Asking> askers = () -> {
+        try {
+            return ResultDialog.asker(getOWLWorkspace());
+        } catch (RuntimeException noWorkspace) {
+            return null;
+        }
+    };
+
+    /** The assistant to ask; null where there is none, and then nothing offers to ask (S4). */
+    ResultDialog.Asking asking() {
+        return askers.get();
+    }
+
+    /** For a test: the assistant to ask, or null for none (S4). */
+    void askWith(final ResultDialog.Asking asking) {
+        askers = () -> asking;
+    }
+
+    /**
+     * The fixes bar's Ask (S4): the findings of the rows chosen in the sheet shown, or else of
+     * every row of it with one - or, where it has none, of the first sheet that has.
+     */
+    private void askAboutTheFindings() {
+        ResultDialog.Asking asking = asking();
+        if (asking == null) {
+            return;
+        }
+        String sheet = shownSheet();
+        List<Integer> rows = rowsWithFindings(sheet, editing.selectedRows());
+        if (rows.isEmpty()) {
+            rows = rowsWithFindings(sheet, null);
+        }
+        for (SheetBook.Sheet each : book.getSheets()) {
+            if (!rows.isEmpty()) {
+                break;
+            }
+            sheet = each.getName();
+            rows = rowsWithFindings(sheet, null);
+        }
+        if (!rows.isEmpty()) {
+            askAbout(asking, sheet, rows);
+        }
+    }
+
+    /** The rows of {@code sheet} with a finding, in order: those among {@code among}, or all. */
+    private List<Integer> rowsWithFindings(String sheet, List<Integer> among) {
+        java.util.TreeSet<Integer> rows = new java.util.TreeSet<Integer>();
+        if (sheet != null && models.containsKey(sheet)) {
+            for (SheetAudit.Finding finding : book.audit(sheet)) {
+                if (among == null || among.contains(finding.getRow())) {
+                    rows.add(finding.getRow());
+                }
+            }
+        }
+        return new ArrayList<Integer>(rows);
+    }
+
+    /** Asks the assistant about these rows of {@code sheet}, the rows a chip (S4). */
+    private void askAbout(ResultDialog.Asking asking, String sheet, List<Integer> rows) {
+        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
+                ResultContext.knownKeys())), Questions.explainFindings(asking.prompts()));
+        say("Asked the assistant about " + Counted.of(rows.size(), "row", "rows") + " of "
+                + sheet + ": the answer comes in its column.");
     }
 
     /** What the status line says, so a test can read it without a screen. */

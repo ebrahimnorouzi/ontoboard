@@ -59,6 +59,18 @@ public final class Questions {
     }
 
     /**
+     * A sheet's findings handed to the assistant (1.159.0, S4): from the sheet editor, their rows
+     * a chip; from Check sheets..., the result.
+     */
+    public static String explainFindings() {
+        return explainFindings(TaskLibrary.shipped());
+    }
+
+    public static String explainFindings(TaskLibrary prompts) {
+        return prompts.ask("explain-findings");
+    }
+
+    /**
      * "Suggest a definition": genus-differentia, the genus being the asserted parent, as a
      * proposal the person accepts.
      *

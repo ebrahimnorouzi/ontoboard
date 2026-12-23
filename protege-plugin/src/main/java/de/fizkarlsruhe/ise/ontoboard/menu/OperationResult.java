@@ -88,6 +88,7 @@ public final class OperationResult {
     private final List<Fixable> fixes;
     private final long millis;
     private final Date when;
+    private final boolean findings;
 
     private OperationResult(Builder builder) {
         this.operation = builder.operation;
@@ -101,6 +102,7 @@ public final class OperationResult {
         this.fixes = Collections.unmodifiableList(new ArrayList<Fixable>(builder.fixes));
         this.millis = builder.millis;
         this.when = builder.when;
+        this.findings = builder.findings;
     }
 
     /**
@@ -119,6 +121,7 @@ public final class OperationResult {
         more.fixes.addAll(fixes);
         more.millis = millis;
         more.when = when;
+        more.findings = findings;
         return more;
     }
 
@@ -127,6 +130,14 @@ public final class OperationResult {
      * makes its result after the work measured nothing of it - the Quality report said
      * "Finished (0 ms)" for seconds.
      */
+    /**
+     * Whether its rows are findings to fix - a sheet check's (1.159.0, S4) - so that it is asked
+     * about as findings, whatever its status. False with no rows: nothing was found.
+     */
+    public boolean listsFindings() {
+        return findings && !rows.isEmpty();
+    }
+
     OperationResult tookAtLeast(long elapsed) {
         if (millis >= elapsed) {
             return this;
@@ -277,6 +288,7 @@ public final class OperationResult {
         private String summary = "";
         private long millis;
         private Date when = new Date();
+        private boolean findings;
 
         private Builder(String operation) {
             if (operation == null || operation.trim().isEmpty()) {
@@ -287,6 +299,12 @@ public final class OperationResult {
 
         public Builder summary(String text) {
             this.summary = text == null ? "" : text;
+            return this;
+        }
+
+        /** Its rows are findings to fix (1.159.0, S4): see {@link OperationResult#listsFindings()}. */
+        public Builder listsFindings() {
+            this.findings = true;
             return this;
         }
 

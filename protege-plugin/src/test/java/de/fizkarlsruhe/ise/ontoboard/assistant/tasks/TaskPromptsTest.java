@@ -121,7 +121,7 @@ class TaskPromptsTest {
                         id + " uses {" + name + "}"));
             }
         }
-        assertEquals(11, TaskPrompts.ids().size(), "the eleven tasks: " + TaskPrompts.ids());
+        assertEquals(12, TaskPrompts.ids().size(), "the twelve tasks: " + TaskPrompts.ids());
         assertAll(checks);
     }
 
@@ -170,9 +170,24 @@ class TaskPromptsTest {
                         Collections.<String, String>emptyMap())));
     }
 
-    /** The tasks 1.158.0 had none of, so its golden has no request of theirs (1.159.0, C4). */
+    /**
+     * The tasks 1.158.0 had none of, so its golden has no request of theirs (1.159.0, C4, and S4
+     * of C5).
+     */
     private static final java.util.Set<String> SINCE_1158 = new java.util.HashSet<String>(
-            java.util.Arrays.asList("explain-questions", "suggest-reuse"));
+            java.util.Arrays.asList("explain-questions", "suggest-reuse", "explain-findings"));
+
+    /**
+     * A sheet's findings (1.159.0, S4) are asked about with their own prompt: what is wrong in
+     * each marked cell, why the check marks it, and how to fix it in the sheet.
+     */
+    @Test
+    void theFindingsTaskAsksWhatIsWrongWhyAndHowToFixItInTheSheet() {
+        String text = TaskPrompts.shipped("explain-findings");
+        assertTrue(text != null && text.contains("finding") && text.contains("why the check")
+                && text.contains("fix it in the sheet"), String.valueOf(text));
+        assertEquals("Explain a sheet's findings", TaskPrompts.name("explain-findings"));
+    }
 
     /**
      * The questions' task (1.159.0, C4) asks which questions cannot be answered yet, takes their

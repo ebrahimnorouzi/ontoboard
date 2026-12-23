@@ -94,7 +94,7 @@ public final class ResultDialog {
      * Asks the assistant (N12, N13, 1.158.0): these chips added to the column's conversation, and
      * the question asked with them.
      */
-    interface Asking {
+    public interface Asking {
         void ask(List<ContextItem> chips, String question);
 
         /** The task prompts the question is asked with: the window's (1.159.0, Phase 2). */
@@ -217,7 +217,7 @@ public final class ResultDialog {
                 ask.setEnabled(false);
                 ask.setToolTipText("Asked: the answer comes in the assistant's column");
                 fromHere.ask(ResultContext.of(result, keys.get()),
-                        Questions.explainResult(fromHere.prompts()));
+                        question(result, fromHere.prompts()));
             });
             options.add(ask);
         }
@@ -285,7 +285,7 @@ public final class ResultDialog {
      * placed where it is not - and asked. Null where there is no workspace, and then nothing
      * offers to ask.
      */
-    static Asking asker(Component parent) {
+    public static Asking asker(Component parent) {
         Component found = parent instanceof OWLWorkspace || parent == null ? parent
                 : SwingUtilities.getAncestorOfClass(OWLWorkspace.class, parent);
         if (!(found instanceof OWLWorkspace)) {
@@ -308,9 +308,20 @@ public final class ResultDialog {
         };
     }
 
-    /** Whether a result is asked about (N13): one that failed or warned, with someone to ask. */
+    /**
+     * Whether a result is asked about (N13), with someone to ask: one that failed or warned, or
+     * one that lists findings to fix, a sheet check's (1.159.0, S4).
+     */
     private static boolean asks(OperationResult result, Asking asking) {
-        return asking != null && result.getStatus() != OperationResult.Status.SUCCEEDED;
+        return asking != null && (result.getStatus() != OperationResult.Status.SUCCEEDED
+                || result.listsFindings());
+    }
+
+    /** The question a whole result is asked with: findings are asked about as findings (S4). */
+    private static String question(OperationResult result,
+            de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts) {
+        return result.listsFindings() ? Questions.explainFindings(prompts)
+                : Questions.explainResult(prompts);
     }
 
     /** The window {@code part} is shown in; {@code otherwise} before it is shown. */
@@ -594,7 +605,9 @@ public final class ResultDialog {
                 int view = table.getSelectedRow();
                 if (view >= 0) {
                     asking.ask(ResultContext.ofRow(result, table.convertRowIndexToModel(view),
-                            keys.get()), Questions.explainRow(asking.prompts()));
+                            keys.get()), result.listsFindings()
+                                    ? Questions.explainFindings(asking.prompts())
+                                    : Questions.explainRow(asking.prompts()));
                 }
             });
             menu.add(item);

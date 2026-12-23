@@ -17,6 +17,9 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.event.MouseEvent;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -36,6 +39,7 @@ import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.semanticweb.owlapi.model.IRI;
 
 /**
@@ -112,6 +116,71 @@ class ResultDialogTest {
                 "with no assistant to ask, no button");
         assertNull(rowItem(find((Container) nobody.getMessage(), JTable.class)));
         assertTrue(asked.questions.isEmpty(), "nothing asked by showing it");
+    }
+
+    /** A sheet check that found something: it succeeded, and lists findings to fix (S4). */
+    private static OperationResult sheetFindings() {
+        return OperationResult.of("Check sheets")
+                .columns("Where", "What", "Cell", "Change it to", "Why").listsFindings()
+                .row("pizzas row 4, Toppings", "Unresolved reference", "nothing called this", "",
+                        "Nothing is called \"nothing called this\".")
+                .summary("1 finding in 2 sheets.").build();
+    }
+
+    /**
+     * S4 (1.159.0, C5): a result that lists findings - a sheet check's - is asked about though it
+     * succeeded: all of it from Ask the assistant, a row from the table's right-click, each with
+     * the question about findings. A check with nothing to list is not.
+     */
+    @Test
+    void aResultThatListsFindingsCanBeAskedAbout() {
+        Asked asked = new Asked();
+        OperationResult findings = sheetFindings();
+        JOptionPane pane = ResultDialog.pane(null, findings, asked, NO_KEYS);
+        assertEquals(Arrays.asList("Ask the assistant", "Save report...", "Close"),
+                optionTexts(pane), "though it " + findings.getStatus());
+        JTable table = find((Container) pane.getMessage(), JTable.class);
+        assertNotNull(rowItem(table), "and its rows on a right-click");
+
+        ((AbstractButton) pane.getOptions()[0]).doClick();
+        table.setRowSelectionInterval(0, 0);
+        rowItem(table).doClick();
+        assertEquals(Arrays.asList(Questions.explainFindings(), Questions.explainFindings()),
+                asked.questions);
+
+        OperationResult none = OperationResult.of("Check sheets")
+                .columns("Where", "What", "Cell", "Change it to", "Why").listsFindings()
+                .summary("Nothing to report in 2 sheets.").build();
+        assertFalse(none.listsFindings(), "no rows, nothing listed");
+        assertEquals(Arrays.asList("Save report...", "Close"),
+                optionTexts(ResultDialog.pane(null, none, asked, NO_KEYS)));
+    }
+
+    /**
+     * Check sheets... keeps its status - it succeeded, findings or not - and says that what it
+     * lists are findings (S4).
+     */
+    @Test
+    void itsStatusIsUnchanged(@TempDir File folder) throws Exception {
+        File pizzas = new File(folder, "pizzas.tsv");
+        Files.write(pizzas.toPath(), ("ID\tLabel\tToppings\n"
+                + "ID\tLABEL\tI 'has topping'\n"
+                + "ex:odd\todd pizza\tnothing called this\n").getBytes(StandardCharsets.UTF_8));
+        SheetCheckAction check = new SheetCheckAction();
+        java.lang.reflect.Field chosen = SheetCheckAction.class.getDeclaredField("folder");
+        chosen.setAccessible(true);
+        chosen.set(check, folder);
+
+        OperationResult found = check.run(null);
+        assertEquals(OperationResult.Status.SUCCEEDED, found.getStatus(), found.getSummary());
+        assertTrue(found.listsFindings(), found.getSummary() + " " + found.getRows());
+
+        Files.write(pizzas.toPath(), ("ID\tLabel\n"
+                + "ID\tLABEL\n"
+                + "ex:odd\todd pizza\n").getBytes(StandardCharsets.UTF_8));
+        OperationResult clean = check.run(null);
+        assertEquals(OperationResult.Status.SUCCEEDED, clean.getStatus(), clean.getSummary());
+        assertFalse(clean.listsFindings(), clean.getSummary() + " " + clean.getRows());
     }
 
     /**

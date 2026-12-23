@@ -188,7 +188,8 @@ public class SheetCheckAction extends OntoBoardAction {
                             + " in the category you asked for.").build();
         }
 
-        result.columns("Where", "What", "Cell", "Change it to", "Why");
+        // S4 (1.159.0, C5): findings, asked about as such; the status stays what it was.
+        result.columns("Where", "What", "Cell", "Change it to", "Why").listsFindings();
         int listed = 0;
         for (SheetAudit.Finding finding : shown) {
             if (listed++ >= MOST_SHOWN) {
