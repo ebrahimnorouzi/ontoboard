@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Supplier;
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -230,6 +231,39 @@ public final class ResultDialog {
                     Questions.explainResult());
         });
         return ask;
+    }
+
+    /**
+     * A refusal before anything ran, as it always said it - {@code shown}, its words or its
+     * commands - and beside OK, where there is an assistant to ask, "Ask the assistant": pressed,
+     * the refusal closes and the column is asked why, the refusal a chip named {@code title}, its
+     * keys taken out. N13 of 1.158.0 gave it to a release's refusals; 1.159.0 (Task 9) to every
+     * command's. With no assistant, OK alone, as before.
+     */
+    static JOptionPane refusal(String title, Object shown, String refusal, Asking asking,
+            Supplier<Collection<String>> keys) {
+        JOptionPane pane = new JOptionPane(shown, JOptionPane.INFORMATION_MESSAGE);
+        if (asking != null) {
+            pane.setOptions(new Object[] {askAbout(pane, title, refusal, asking, keys), "OK"});
+            pane.setInitialValue("OK");
+        }
+        return pane;
+    }
+
+    /**
+     * Whether {@code pane} was closed by asking the assistant about it - not by OK, nor by its
+     * close box (1.159.0, Task 9).
+     */
+    static boolean wasAsked(JOptionPane pane) {
+        Object value = pane.getValue();
+        return value instanceof AbstractButton && ASK.equals(((AbstractButton) value).getText());
+    }
+
+    /** Shows {@code pane} over {@code parent}, with this title, until it is answered. */
+    static void say(Component parent, String title, JOptionPane pane) {
+        JDialog dialog = pane.createDialog(parent, title);
+        dialog.setVisible(true);
+        dialog.dispose();
     }
 
     /**

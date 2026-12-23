@@ -192,9 +192,8 @@ public class RefreshImportsAction extends OntoBoardAction {
             return true;
         }
         if (way.refusal() != null) {
-            javax.swing.JOptionPane.showMessageDialog(getOWLWorkspace(),
-                    ReleaseAction.commandsShown(way.refusal()), "Cannot refresh the imports",
-                    javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            ResultDialog.say(getOWLWorkspace(), CANNOT_REFRESH, cannotRefresh(way.refusal(),
+                    ResultDialog.asker(getOWLWorkspace()), ResultContext::knownKeys));
             return false;
         }
         // ODK's targets read the file, not the window: the terms the edit file uses decide
@@ -204,10 +203,20 @@ public class RefreshImportsAction extends OntoBoardAction {
                         + "refresh reads the file on disk - the terms it uses decide what "
                         + "the modules hold - so it would not see them.",
                 "Save and refresh", "Refresh from the saved file",
-                "Cannot refresh the imports") == SaveFirst.Answer.CANCELLED) {
+                CANNOT_REFRESH) == SaveFirst.Answer.CANCELLED) {
             return false;
         }
         return true;
+    }
+
+    /** The title of a refusal before the refresh runs, and its chip's name (1.159.0, Task 9). */
+    static final String CANNOT_REFRESH = "Cannot refresh the imports";
+
+    /** "Cannot refresh the imports": nothing here can rebuild the modules, and what would. */
+    static javax.swing.JOptionPane cannotRefresh(String refusal, ResultDialog.Asking asking,
+            java.util.function.Supplier<java.util.Collection<String>> keys) {
+        return ResultDialog.refusal(CANNOT_REFRESH, ReleaseAction.commandsShown(refusal), refusal,
+                asking, keys);
     }
 
     /** Who runs make for the imports, as decided with the form. */
