@@ -330,6 +330,28 @@ class GitRepoTest {
         assertNull(GitRepo.explain("push", 0, Arrays.asList("Everything up-to-date")));
     }
 
+    /**
+     * N10 (1.159.0): in a folder that belongs to another account git refuses every command, and
+     * the git view and Release said only "git status failed (exit 128)", with git's fix given as
+     * the reason.
+     */
+    @Test
+    void aRepositoryGitRefusesForItsOwnerIsSaidSoWithTheFix() {
+        String explanation = GitRepo.explain("status", 128, Arrays.asList(
+                "fatal: detected dubious ownership in repository at 'C:/x/egg'",
+                "'C:/x/egg' is owned by:",
+                "\t'S-1-5-32-544'",
+                "but the current user is:",
+                "\t'S-1-5-21-1111111111-2222222222-3333333333-1001'",
+                "To add an exception for this directory, call:",
+                "",
+                "\tgit config --global --add safe.directory C:/x/egg"));
+
+        assertTrue(explanation.contains("belongs to another account"), explanation);
+        assertTrue(explanation.contains("git config --global --add safe.directory C:/x/egg"),
+                explanation);
+    }
+
     // ---------- finding the repository ----------
 
     @Test

@@ -266,6 +266,73 @@ public final class GitClone {
                 + (tail.isEmpty() ? "." : ": " + tail);
     }
 
+    /**
+     * Why {@code git pull --ff-only} changed nothing in a checkout, said as it was opened.
+     *
+     * <p>Work of its own in the checkout is claimed only where git says so (N10, 1.159.0): a pull
+     * refused for the folder's owner was said to have failed for "local commits or uncommitted
+     * changes", with git's fix given as its reason.
+     */
+    public static String describePullFailure(File checkout, Outcome pulled) {
+        String output = pulled.getOutput();
+        if (isOwnershipRefused(output)) {
+            return "git would not update " + checkout.getAbsolutePath() + ", so nothing was "
+                    + "changed, and the checkout was opened as it stands. "
+                    + ownershipRefused(output, checkout)
+                    + "\nUntil then git cannot update it, and History cannot list its releases.";
+        }
+        String said = output == null ? "" : output.toLowerCase(Locale.ROOT);
+        if (said.contains("fast-forward") || said.contains("would be overwritten")) {
+            return "Could not fast-forward, so nothing was changed: " + lastLineOf(output)
+                    + ". You have local commits or uncommitted changes; the checkout was "
+                    + "opened as it stands.";
+        }
+        return "Could not update, so nothing was changed: " + lastLineOf(output)
+                + ". The checkout was opened as it stands.";
+    }
+
+    /**
+     * Whether git refused a repository for the account its folder belongs to: another than the
+     * one git runs as, as a folder made by a program run as administrator is (N10, 1.159.0). git
+     * says "dubious ownership" since 2.36, "unsafe repository" in 2.35.2 to 2.35.x.
+     */
+    public static boolean isOwnershipRefused(String output) {
+        String said = output == null ? "" : output.toLowerCase(Locale.ROOT);
+        return said.contains("dubious ownership") || said.contains("unsafe repository");
+    }
+
+    /**
+     * What to run so that git works in such a folder: git's own line from what it said, else one
+     * for the folder, with forward slashes as git writes it on Windows too. With no folder (null)
+     * and no line of git's, the folder is named in words.
+     */
+    public static String safeDirectoryCommand(String output, File folder) {
+        if (output != null) {
+            for (String line : output.split("\r?\n")) {
+                if (line.trim().startsWith("git config --global --add safe.directory ")) {
+                    return line.trim();
+                }
+            }
+        }
+        return "git config --global --add safe.directory " + (folder == null
+                ? "<the repository's folder>" : folder.getAbsolutePath().replace('\\', '/'));
+    }
+
+    /**
+     * Why git refused a folder that belongs to another account, and what to do: git's fix on a
+     * line of its own, to be copied (N10, 1.159.0).
+     */
+    public static String ownershipRefused(String output, File folder) {
+        String term = output != null
+                && output.toLowerCase(Locale.ROOT).contains("unsafe repository")
+                ? "unsafe repository" : "dubious ownership";
+        return "The folder belongs to another account than the one Protege runs as, as a folder "
+                + "made by a program run as administrator does, and git works only in folders of "
+                + "your own (git calls it \"" + term + "\"). To let git work there, run this once "
+                + "in a terminal - or clone the repository again as yourself:\n"
+                + safeDirectoryCommand(output, folder);
+    }
+
     /** What to say when git is not installed - which is a setup problem, not a bug. */
     public static String gitMissing() {
         return "git is not on the PATH. Opening a project from GitHub runs git, so that the "

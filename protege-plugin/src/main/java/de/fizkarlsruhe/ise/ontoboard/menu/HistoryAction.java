@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
+import de.fizkarlsruhe.ise.ontoboard.git.GitClone;
 import de.fizkarlsruhe.ise.ontoboard.odk.Release;
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseDiff;
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory;
@@ -102,8 +103,15 @@ public class HistoryAction extends ProtegeOWLAction {
     WorkingCopyReader workingCopyReader = ReleaseHistory::workingCopyVersion;
     /** "Compare without reasoning": shown while the working copy is reasoned. */
     private JButton stopReasoning;
-    /** The tags left out, named beneath the status line (N2, 1.158.0); hidden when none were. */
-    private JLabel leftOut;
+    /**
+     * Beneath the status line: the tags left out (N2, 1.158.0), or what kept git from listing
+     * them and what to do (N10, 1.159.0) - text that wraps and can be copied, as git's fix is a
+     * command. Hidden when there is nothing to say.
+     */
+    private javax.swing.JTextArea leftOut;
+    /** The project whose releases the window lists, and what was found of them (N10, 1.159.0). */
+    private File historyRoot;
+    private ReleaseHistory.Listing listed;
     /** The working copy's reasoning that runs, or null. */
     private ReleaseHistory.Stop reasoning;
     /**
@@ -289,9 +297,7 @@ public class HistoryAction extends ProtegeOWLAction {
                 status.setText("Stopping the reasoning over the working copy...");
             }
         });
-        leftOut = new JLabel();
-        leftOut.setBorder(BorderFactory.createEmptyBorder(0, 8, 4, 8));
-        leftOut.setVisible(false);
+        leftOut = beneathTheStatus();
         JPanel top = new JPanel(new BorderLayout(8, 0));
         top.add(status, BorderLayout.CENTER);
         top.add(stopReasoning, BorderLayout.EAST);
@@ -316,6 +322,37 @@ public class HistoryAction extends ProtegeOWLAction {
         dialog.setVisible(true);
         find(id, editFile, projectRoot);
         return dialog;
+    }
+
+    /**
+     * The line beneath the status: read as a label, but wrapped to the window's width and
+     * selectable, so that a command in it - git's fix (N10, 1.159.0) - can be copied.
+     */
+    private static javax.swing.JTextArea beneathTheStatus() {
+        javax.swing.JTextArea area = new javax.swing.JTextArea() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public Dimension getPreferredSize() {
+                // Wrapped at the width it is laid out in: until a text area has a width, its
+                // preferred height is that of its lines unwrapped, and the rest would be cut.
+                java.awt.Container parent = getParent();
+                if (parent != null && parent.getWidth() > 0) {
+                    java.awt.Insets insets = parent.getInsets();
+                    setSize(parent.getWidth() - insets.left - insets.right, Short.MAX_VALUE);
+                }
+                return super.getPreferredSize();
+            }
+        };
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setOpaque(false);
+        area.setFont(javax.swing.UIManager.getFont("Label.font"));
+        area.setForeground(javax.swing.UIManager.getColor("Label.foreground"));
+        area.setBorder(BorderFactory.createEmptyBorder(0, 8, 4, 8));
+        area.setVisible(false);
+        return area;
     }
 
     /** Ends what fills the window: no further release is read, and the reasoner stops. */
@@ -417,14 +454,93 @@ public class HistoryAction extends ProtegeOWLAction {
     }
 
     /**
+     * The status where no release is listed (N10, 1.159.0): where History looked and, where git
+     * did not list the tags, what kept it from them. "No releases yet" alone stood for PMDco's 23
+     * releases, in a clone git refused to work in.
+     */
+    static String nothingListedLine(String id, File root, ReleaseHistory.Listing listing) {
+        String where = root == null ? "the project's folder" : root.getAbsolutePath();
+        if (listing != null && listing.isGitUnanswered()) {
+            String said = String.join("\n", listing.gitSaid());
+            if (GitClone.isOwnershipRefused(said)) {
+                return "No releases of " + id + " are listed: git refused to work in " + where
+                        + ", so its tags could not be read.";
+            }
+            if (couldNotRun(said)) {
+                return "No releases of " + id + " are listed: git could not be run, so the tags "
+                        + "in " + where + " could not be read.";
+            }
+            return "No releases of " + id + " are listed: git did not answer which tags in "
+                    + where + " hold them.";
+        }
+        return "No releases of " + id + " yet in " + where + ". A release is a git tag such as "
+                + "v1.0.0 that holds " + id + ".owl, or a copy under releases/. Build and release "
+                + "> Release... makes one, and it will be listed here.";
+    }
+
+    /**
+     * Beneath the status, where git did not list the tags (N10, 1.159.0): what it said, and what
+     * to do - in a folder that belongs to another account, git's own fix on a line of its own, to
+     * be copied. Where releases kept as folders are listed, first that those kept only as tags are
+     * not.
+     */
+    static String gitUnansweredLine(File root, List<String> gitSaid, boolean anyListed) {
+        String where = root == null ? "the project's folder" : root.getAbsolutePath();
+        String said = String.join("\n", gitSaid);
+        String why;
+        String then;
+        if (GitClone.isOwnershipRefused(said)) {
+            why = "git refused to work in " + where + ".";
+            then = GitClone.ownershipRefused(said, root) + "\nThen open History again.";
+        } else if (couldNotRun(said)) {
+            why = "git could not be run in " + where + ".";
+            then = GitClone.lastLineOf(said) + ". Install git, or put it on the PATH Protege "
+                    + "starts with, and open History again.";
+        } else {
+            why = "git did not answer which tags in " + where + " hold them.";
+            then = "git said: " + GitClone.lastLineOf(said);
+        }
+        return anyListed ? "Releases kept only as git tags are not listed: " + why + " " + then
+                : then;
+    }
+
+    /** Whether git could not be started at all: none installed, or not on the PATH. */
+    private static boolean couldNotRun(String said) {
+        return said.toLowerCase(java.util.Locale.ROOT).contains("cannot run program");
+    }
+
+    /**
+     * What "Fetch the whole history from GitHub..." says where there is nothing to download (N10,
+     * 1.159.0). PMDco's 23 releases carry no files, and "has 0 releases with pmdco's file, and
+     * History shows every one" read as if History had them all, while it showed none.
+     */
+    static String nothingToFetch(String repository, String id, int releases, int withFile) {
+        if (withFile == 0) {
+            String how = releases == 0 ? "no releases"
+                    : releases == 1 ? "1 release, without " + id + ".owl attached"
+                    : releases + " releases, none with " + id + ".owl attached";
+            return "github.com/" + repository + " has " + how + ", so there is nothing to "
+                    + "download. History reads the releases from the project's git tags and "
+                    + "releases/.";
+        }
+        return "github.com/" + repository + " has " + withFile + " release"
+                + (withFile == 1 ? "" : "s") + " with " + id
+                + "'s file, and History shows every one. Nothing was downloaded.";
+    }
+
+    /**
      * The tags left out, named beneath the status line, every one in its tooltip - or, where git
      * could not be asked, that the tags are not listed (1.158.0's Review Focus 1).
      */
     private void saidLeftOut(String id, ReleaseHistory.Listing listing) {
+        listed = listing;
         if (listing.isGitUnanswered()) {
             leftOut.setVisible(true);
-            leftOut.setText("git could not be asked, or did not answer, which tags hold releases "
-                    + "of " + id + ": releases kept only as git tags are not listed.");
+            leftOut.setText(listing.gitSaid().isEmpty()
+                    ? "git could not be asked, or did not answer, which tags hold releases "
+                            + "of " + id + ": releases kept only as git tags are not listed."
+                    : gitUnansweredLine(historyRoot, listing.gitSaid(),
+                            !listing.releases().isEmpty()));
             leftOut.setToolTipText(null);
             return;
         }
@@ -452,6 +568,8 @@ public class HistoryAction extends ProtegeOWLAction {
         stopReasoning.setVisible(false);
         fetchable(false);
         workingCopyFile = editFile;
+        historyRoot = projectRoot;
+        listed = null;
         versions.clear();
         model.fireTableDataChanged();
         against.removeAllItems();
@@ -461,6 +579,12 @@ public class HistoryAction extends ProtegeOWLAction {
         leftOut.setText("");
         leftOut.setToolTipText(null);
         new SwingWorker<ReleaseHistory.Releases, Object>() {
+            /**
+             * What was found, for done(): a chunk published can come after it, since chunks are
+             * gathered on a timer (N10, 1.159.0). Read after get(), which orders it.
+             */
+            private ReleaseHistory.Listing found;
+
             @Override
             protected ReleaseHistory.Releases doInBackground() throws Exception {
                 // Finding the releases and reading them: what the tags hold through one git
@@ -468,6 +592,7 @@ public class HistoryAction extends ProtegeOWLAction {
                 try (de.fizkarlsruhe.ise.ontoboard.odk.GitTags.Reading reading =
                         de.fizkarlsruhe.ise.ontoboard.odk.GitTags.reading(projectRoot)) {
                     ReleaseHistory.Listing listing = lister.list(projectRoot, id);
+                    found = listing;
                     publish(listing);
                     return ReleaseHistory.releases(listing.releases(),
                             (version, index, of) -> publish("Read " + (index - 1) + " of " + of
@@ -506,6 +631,9 @@ public class HistoryAction extends ProtegeOWLAction {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
                     status.setText("Could not read the history: " + cause.getMessage());
                     return;
+                }
+                if (found != null) {
+                    listed = found;
                 }
                 if (workingCopy == null) {
                     finish(id);
@@ -575,10 +703,7 @@ public class HistoryAction extends ProtegeOWLAction {
             }
         }
         status.setText(releases == 0
-                ? "No releases yet. A release is a git tag such as v1.0.0 that holds "
-                        + id + ".owl, or a copy under releases/. "
-                        + "Build and release > Release... makes one, and it will be "
-                        + "listed here."
+                ? nothingListedLine(id, historyRoot, listed)
                 : releases + " release" + (releases == 1 ? "" : "s") + ", newest first, "
                         + "and the working copy above them"
                         + (how == null ? "" : " - " + how)
@@ -653,11 +778,11 @@ public class HistoryAction extends ProtegeOWLAction {
             final File projectRoot) {
         fetch.setEnabled(false);
         status.setText("Asking github.com which releases of " + repository + " there are...");
-        new SwingWorker<List<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset>, Void>() {
+        new SwingWorker<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Listed, Void>() {
             @Override
-            protected List<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset>
-                    doInBackground() throws Exception {
-                return de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.list(repository, id,
+            protected de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Listed doInBackground()
+                    throws Exception {
+                return de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.listing(repository, id,
                         gitHub.get());
             }
 
@@ -666,9 +791,11 @@ public class HistoryAction extends ProtegeOWLAction {
                 if (closed) {
                     return;
                 }
+                de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Listed there;
                 List<de.fizkarlsruhe.ise.ontoboard.odk.GitHubReleases.Asset> listed;
                 try {
-                    listed = get();
+                    there = get();
+                    listed = there.assets();
                 } catch (Exception failed) {
                     Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
                     status.setText("Could not ask github.com: " + cause.getMessage()
@@ -694,9 +821,8 @@ public class HistoryAction extends ProtegeOWLAction {
                     }
                 }
                 if (missing.isEmpty()) {
-                    status.setText("github.com/" + repository + " has " + listed.size()
-                            + " release" + (listed.size() == 1 ? "" : "s") + " with " + id
-                            + "'s file, and History shows every one. Nothing was downloaded.");
+                    status.setText(nothingToFetch(repository, id, there.releases(),
+                            listed.size()));
                     fetch.setEnabled(true);
                     return;
                 }

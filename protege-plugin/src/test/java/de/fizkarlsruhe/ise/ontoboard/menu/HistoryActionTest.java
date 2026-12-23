@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import de.fizkarlsruhe.ise.ontoboard.tools.Download;
 import java.awt.GraphicsEnvironment;
 import java.awt.Window;
@@ -220,6 +221,123 @@ class HistoryActionTest {
                 dialog.dispose();
                 return null;
             });
+        }
+    }
+
+    /**
+     * N10 (1.159.0), the user's report: PMDco cloned into a folder that belongs to another
+     * account - made by a Protege run as administrator - where git refuses to work ("dubious
+     * ownership"). History said "No releases yet" and that Release... makes one, of a project
+     * with 23 releases; where it looked, what git said and what to do were nowhere.
+     */
+    @Test
+    void noReleasesSaysWhereItLookedAndWhatGitSaid(@TempDir File project, @TempDir File cache)
+            throws Exception {
+        onGitHub(project);
+        String at = project.getAbsolutePath().replace('\\', '/');
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> ReleaseHistory.listing(root, id, refused(at), cache);
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> !history.statusText().startsWith("Looking for releases"),
+                    "what was found said");
+            onTheEventThread(() -> {
+                assertEquals("No releases of demo are listed: git refused to work in "
+                        + project.getAbsolutePath() + ", so its tags could not be read.",
+                        history.statusText());
+                String below = history.leftOutText();
+                assertTrue(below.contains("dubious ownership"), below);
+                assertTrue(below.contains("belongs to another account"), below);
+                assertTrue(below.contains("git config --global --add safe.directory " + at),
+                        below);
+                return null;
+            });
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /** Nothing released yet: the status says where it looked (N10, 1.159.0). */
+    @Test
+    void noReleasesYetSaysWhereItLooked(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false);
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> !history.statusText().startsWith("Looking for releases"),
+                    "what was found said");
+            assertEquals("No releases of demo yet in " + project.getAbsolutePath()
+                    + ". A release is a git tag such as v1.0.0 that holds demo.owl, or a copy "
+                    + "under releases/. Build and release > Release... makes one, and it will "
+                    + "be listed here.", onTheEventThread(history::statusText));
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /**
+     * Releases kept as folders are listed where git refuses to work, and beneath them git's
+     * reason and its fix are said, as the tags are not looked at (N10, 1.159.0).
+     */
+    @Test
+    void whereFoldersAreListedGitsRefusalIsSaidBeneath(@TempDir File project,
+            @TempDir File cache) throws Exception {
+        onGitHub(project);
+        release(project, "1.0.0", "A");
+        String at = project.getAbsolutePath().replace('\\', '/');
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> ReleaseHistory.listing(root, id, refused(at), cache);
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> history.statusText().contains("newest first"), "its release read");
+            onTheEventThread(() -> {
+                String below = history.leftOutText();
+                assertTrue(below.startsWith("Releases kept only as git tags are not listed: git "
+                        + "refused to work in " + project.getAbsolutePath()), below);
+                assertTrue(below.contains("git config --global --add safe.directory " + at),
+                        below);
+                return null;
+            });
+        } finally {
+            disposed(dialog);
+        }
+    }
+
+    /**
+     * N10 (1.159.0): PMDco's 23 releases on GitHub carry no files, and "Fetch the whole history
+     * from GitHub..." answered that it "has 0 releases with pmdco's file, and History shows every
+     * one" - as if History had them all, while it showed none.
+     */
+    @Test
+    void aRepositoryWhoseReleasesCarryNoFilesIsSaidSo(@TempDir File project) throws Exception {
+        onGitHub(project);
+        release(project, "1.0.0", "A");
+        HistoryAction history = new HistoryAction();
+        history.gitHub = () -> url -> {
+            byte[] releases = ("[{\"tag_name\": \"v1.1.0\", \"draft\": false, \"assets\": []},"
+                    + " {\"tag_name\": \"v1.0.0\", \"draft\": false, \"assets\": [{"
+                    + "\"name\": \"demo-base.owl\", \"size\": 30, \"browser_download_url\": "
+                    + "\"https://github.com/o/demo/releases/download/v1.0.0/demo-base.owl\"}]}]")
+                    .getBytes(StandardCharsets.UTF_8);
+            return new Download.Opened(new ByteArrayInputStream(releases), releases.length);
+        };
+        JDialog dialog = opened(history, project, null);
+        try {
+            until(() -> history.statusText().contains("newest first"), "its release read");
+            onTheEventThread(() -> {
+                history.fetch().doClick();
+                return null;
+            });
+            until(() -> history.statusText().startsWith("github.com/o/demo has"),
+                    "github.com's answer said");
+            assertEquals("github.com/o/demo has 2 releases, none with demo.owl attached, so "
+                    + "there is nothing to download. History reads the releases from the "
+                    + "project's git tags and releases/.",
+                    onTheEventThread(history::statusText));
+        } finally {
+            disposed(dialog);
         }
     }
 
@@ -477,6 +595,19 @@ class HistoryActionTest {
             names.add(String.valueOf(history.table().getValueAt(row, 0)));
         }
         return names;
+    }
+
+    /** git as it answers in a folder that belongs to another account (N10, 1.159.0). */
+    private static ProcessRunner.Runner refused(String at) {
+        return (folder, command, minutes, sink) -> new ProcessRunner.Outcome(128, Arrays.asList(
+                "fatal: detected dubious ownership in repository at '" + at + "'",
+                "'" + at + "' is owned by:",
+                "\t'S-1-5-32-544'",
+                "but the current user is:",
+                "\t'S-1-5-21-1111111111-2222222222-3333333333-1001'",
+                "To add an exception for this directory, call:",
+                "",
+                "\tgit config --global --add safe.directory " + at), false);
     }
 
     /** The project's origin is on github.com, as its repository's configuration says. */

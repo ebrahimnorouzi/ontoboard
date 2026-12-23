@@ -86,10 +86,16 @@ final class ReleaseTags {
     static final class Answer {
         /** None: no repository, or no release tags. */
         static final Answer NONE = new Answer(new LinkedHashMap<String, Held>(),
-                Collections.<String>emptyList(), false, false);
-        /** None, as git could not be asked - none installed, say - or did not answer. */
-        static final Answer UNANSWERED = new Answer(new LinkedHashMap<String, Held>(),
-                Collections.<String>emptyList(), false, true);
+                Collections.<String>emptyList(), false, false, Collections.<String>emptyList());
+
+        /**
+         * None, as git could not be asked - none installed, say - or did not answer, with what it
+         * said (N10, 1.159.0).
+         */
+        static Answer unanswered(List<String> gitSaid) {
+            return new Answer(new LinkedHashMap<String, Held>(), Collections.<String>emptyList(),
+                    false, true, gitSaid);
+        }
 
         /** The tags that hold the ontology, each with the file it holds, newest first. */
         final Map<String, Held> held;
@@ -102,17 +108,23 @@ final class ReleaseTags {
         final boolean iriUnknown;
         /** Whether git could not be asked, or did not answer (1.158.0's Review Focus 1). */
         final boolean unanswered;
+        /**
+         * What git said where it could not be asked or did not answer - its own lines, or why it
+         * could not be run; empty otherwise (N10, 1.159.0).
+         */
+        final List<String> gitSaid;
 
         Answer(Map<String, Held> held, List<String> leftOut, boolean iriUnknown) {
-            this(held, leftOut, iriUnknown, false);
+            this(held, leftOut, iriUnknown, false, Collections.<String>emptyList());
         }
 
         private Answer(Map<String, Held> held, List<String> leftOut, boolean iriUnknown,
-                boolean unanswered) {
+                boolean unanswered, List<String> gitSaid) {
             this.held = Collections.unmodifiableMap(new LinkedHashMap<String, Held>(held));
             this.leftOut = Collections.unmodifiableList(new java.util.ArrayList<String>(leftOut));
             this.iriUnknown = iriUnknown;
             this.unanswered = unanswered;
+            this.gitSaid = Collections.unmodifiableList(new java.util.ArrayList<String>(gitSaid));
         }
     }
 
@@ -148,18 +160,23 @@ final class ReleaseTags {
                 return kept.answer;
             }
         }
-        Answer answer = ask(projectRoot, id, git);
+        List<String> gitSaid = new java.util.ArrayList<String>();
+        Answer answer = ask(projectRoot, id, git, gitSaid);
         if (state != null && answer != null && newest[0] <= read - SETTLED_MILLIS) {
             KEPT.put(key, new Kept(state, answer));
         } else {
             KEPT.remove(key);
         }
-        return answer == null ? Answer.UNANSWERED : answer;
+        return answer == null ? Answer.unanswered(gitSaid) : answer;
     }
 
-    /** What git says, or null when it could not be asked or did not answer. */
-    private static Answer ask(File projectRoot, String id, ProcessRunner.Runner git) {
-        List<String> named = GitTags.releasesOrNull(projectRoot, git);
+    /**
+     * What git says, or null when it could not be asked or did not answer - what it said then
+     * added to {@code gitSaid}.
+     */
+    private static Answer ask(File projectRoot, String id, ProcessRunner.Runner git,
+            List<String> gitSaid) {
+        List<String> named = GitTags.releasesOrNull(projectRoot, git, gitSaid);
         if (named == null) {
             return null;
         }

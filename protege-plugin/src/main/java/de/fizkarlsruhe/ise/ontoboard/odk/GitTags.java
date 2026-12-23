@@ -131,12 +131,27 @@ public final class GitTags {
      * list does not tell apart from a repository without release tags.
      */
     static List<String> releasesOrNull(File projectRoot, ProcessRunner.Runner runner) {
+        return releasesOrNull(projectRoot, runner, new ArrayList<String>());
+    }
+
+    /**
+     * {@link #releasesOrNull(File, ProcessRunner.Runner)}, with what git said where it could not
+     * be asked or did not answer added to {@code gitSaid}: its own lines, or why it could not be
+     * run (N10, 1.159.0: in a folder that belongs to another account git refuses, and says how to
+     * let it - History said "No releases yet").
+     */
+    static List<String> releasesOrNull(File projectRoot, ProcessRunner.Runner runner,
+            List<String> gitSaid) {
         List<String> tags = new ArrayList<String>();
         try {
             // V too: git matches these patterns case for case (versionOf, 1.158.0).
             ProcessRunner.Outcome listed = runner.run(projectRoot,
                     Arrays.asList("git", "tag", "--list", PREFIX + "*", "V*"), 1, null);
             if (!listed.isSuccess()) {
+                gitSaid.addAll(listed.getOutput());
+                if (listed.timedOut()) {
+                    gitSaid.add("git did not answer within a minute.");
+                }
                 return null;
             }
             for (String line : listed.getOutput()) {
@@ -145,8 +160,10 @@ public final class GitTags {
                 }
             }
         } catch (IOException noGit) {
+            gitSaid.add(String.valueOf(noGit.getMessage()));
             return null;
         } catch (RuntimeException noGit) {
+            gitSaid.add(String.valueOf(noGit.getMessage()));
             return null;
         }
         Collections.sort(tags, new Comparator<String>() {

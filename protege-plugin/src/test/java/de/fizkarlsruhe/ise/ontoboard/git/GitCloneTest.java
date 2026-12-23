@@ -330,6 +330,70 @@ class GitCloneTest {
         assertEquals("", GitClone.lastLineOf(null));
     }
 
+    // ---------- updating a checkout that is already here ----------
+
+    /** What git 2.47 says in a folder that belongs to another account, as it said on Windows. */
+    private static final String DUBIOUS = "fatal: detected dubious ownership in repository at "
+            + "'C:/Users/someone/ontology-projects/core-ontology'\n"
+            + "'C:/Users/someone/ontology-projects/core-ontology' is owned by:\n"
+            + "\t'S-1-5-32-544'\n"
+            + "but the current user is:\n"
+            + "\t'S-1-5-21-1111111111-2222222222-3333333333-1001'\n"
+            + "To add an exception for this directory, call:\n"
+            + "\n"
+            + "\tgit config --global --add safe.directory "
+            + "C:/Users/someone/ontology-projects/core-ontology\n";
+
+    /**
+     * N10 (1.159.0), the user's report: a clone made by a Protege run as administrator belongs to
+     * the Administrators, and git refuses to work in it ("dubious ownership"). The pull was said to
+     * have failed for "local commits or uncommitted changes", with git's fix as its reason.
+     */
+    @Test
+    void aPullRefusedForTheFoldersOwnerSaysWhyAndWhatToRun() {
+        String said = GitClone.describePullFailure(
+                new File("C:/Users/someone/ontology-projects/core-ontology"),
+                failedWith(DUBIOUS));
+
+        assertTrue(said.contains("belongs to another account"), said);
+        assertTrue(said.contains("git config --global --add safe.directory "
+                + "C:/Users/someone/ontology-projects/core-ontology"), said);
+        assertFalse(said.contains("local commits"), said);
+    }
+
+    /** Before git 2.36 the same refusal read "unsafe repository". */
+    @Test
+    void gitsOlderWordsForTheOwnerAreKnownToo() {
+        String said = GitClone.describePullFailure(new File("C:/x/egg"), failedWith(
+                "fatal: unsafe repository ('C:/x/egg' is owned by someone else)\n"
+                        + "To add an exception for this directory, call:\n\n"
+                        + "\tgit config --global --add safe.directory C:/x/egg\n"));
+
+        assertTrue(said.contains("belongs to another account"), said);
+        assertTrue(said.contains("git config --global --add safe.directory C:/x/egg"), said);
+    }
+
+    /** Work of its own in the checkout is what --ff-only refuses for, and it is said so. */
+    @Test
+    void aPullThatCannotFastForwardSaysTheCheckoutHasWorkOfItsOwn() {
+        String said = GitClone.describePullFailure(new File("C:/x/egg"), failedWith(
+                "hint: Diverging branches can't be fast-forwarded, you need to either:\n"
+                        + "fatal: Not possible to fast-forward, aborting.\n"));
+
+        assertTrue(said.contains("local commits or uncommitted changes"), said);
+    }
+
+    /** Any other failure is said as git said it, and claims nothing of the checkout. */
+    @Test
+    void aPullThatFailedForAnotherReasonClaimsNoLocalChanges() {
+        String said = GitClone.describePullFailure(new File("C:/x/egg"), failedWith(
+                "fatal: unable to access 'https://github.com/o/egg.git/': Could not resolve "
+                        + "host: github.com\n"));
+
+        assertTrue(said.contains("Could not resolve host: github.com"), said);
+        assertFalse(said.contains("local commits"), said);
+    }
+
     // ---------- is git there at all ----------
 
     @Test

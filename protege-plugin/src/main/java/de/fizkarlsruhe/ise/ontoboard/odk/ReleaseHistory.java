@@ -357,6 +357,7 @@ public final class ReleaseHistory {
         private final List<String> tagsLeftOut;
         private final boolean iriUnknown;
         private final boolean gitUnanswered;
+        private final List<String> gitSaid;
 
         public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown) {
             this(releases, tagsLeftOut, iriUnknown, false);
@@ -364,10 +365,26 @@ public final class ReleaseHistory {
 
         public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown,
                 boolean gitUnanswered) {
+            this(releases, tagsLeftOut, iriUnknown, gitUnanswered,
+                    Collections.<String>emptyList());
+        }
+
+        public Listing(List<Entry> releases, List<String> tagsLeftOut, boolean iriUnknown,
+                boolean gitUnanswered, List<String> gitSaid) {
             this.releases = Collections.unmodifiableList(new ArrayList<Entry>(releases));
             this.tagsLeftOut = Collections.unmodifiableList(new ArrayList<String>(tagsLeftOut));
             this.iriUnknown = iriUnknown;
             this.gitUnanswered = gitUnanswered;
+            this.gitSaid = Collections.unmodifiableList(new ArrayList<String>(gitSaid));
+        }
+
+        /**
+         * What git said where it could not be asked or did not answer: its own lines - in a
+         * folder that belongs to another account, its refusal and its fix - or why it could not
+         * be run. Empty where it answered, or said nothing (N10, 1.159.0).
+         */
+        public List<String> gitSaid() {
+            return gitSaid;
         }
 
         /**
@@ -477,7 +494,7 @@ public final class ReleaseHistory {
             }
         }
         return new Listing(releases, leftOut, answer.iriUnknown && !leftOut.isEmpty(),
-                answer.unanswered);
+                answer.unanswered, answer.gitSaid);
     }
 
     /** {@link #releasesOf(File, String)}, with the tags listed by {@code git}. */
