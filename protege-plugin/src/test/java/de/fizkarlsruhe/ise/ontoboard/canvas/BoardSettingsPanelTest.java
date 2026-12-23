@@ -388,6 +388,33 @@ class BoardSettingsPanelTest {
                 "chosen, and kept as the person's");
     }
 
+    /**
+     * The preview is painted by the board's own canvas (1.159.0, the look phase), so it shows the
+     * style as the board draws it: on a plain canvas a box on Cards had no shadow at all.
+     */
+    @Test
+    void thePreviewIsPaintedByTheBoardsCanvas() {
+        BoardSettingsPanel panel = new BoardSettingsPanel(Collections.<String, String>emptyMap(),
+                Collections.<String, String>emptyMap(), false);
+        java.util.List<com.mxgraph.swing.mxGraphComponent> boards =
+                new java.util.ArrayList<com.mxgraph.swing.mxGraphComponent>();
+        java.util.Deque<java.awt.Component> left = new java.util.ArrayDeque<java.awt.Component>();
+        left.add(panel);
+        while (!left.isEmpty()) {
+            java.awt.Component next = left.pop();
+            if (next instanceof com.mxgraph.swing.mxGraphComponent) {
+                boards.add((com.mxgraph.swing.mxGraphComponent) next);
+            } else if (next instanceof java.awt.Container) {
+                left.addAll(java.util.Arrays.asList(((java.awt.Container) next).getComponents()));
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, boards.size(), "one preview"),
+                () -> assertTrue(!boards.isEmpty() && boards.get(0).getCanvas() instanceof BoardCanvas,
+                        "painted by " + (boards.isEmpty() ? null
+                                : boards.get(0).getCanvas().getClass().getName())));
+    }
+
     /** The list of pointing devices on the form: the one whose first choice is Auto's. */
     private static javax.swing.JComboBox<?> pointingDeviceList(java.awt.Container in) {
         for (java.awt.Component child : in.getComponents()) {

@@ -102,7 +102,8 @@ public final class SheetGraphPanel extends JPanel {
         graph.setCellsEditable(false);
         graph.setCellsDeletable(false);
         graph.setCellsDisconnectable(false);
-        board = new mxGraphComponent(graph);
+        // Painted as the board is (1.159.0): a plain canvas draws a box on Cards with no shadow.
+        board = de.fizkarlsruhe.ise.ontoboard.canvas.BoardCanvas.componentFor(graph);
         board.setConnectable(false);
         board.getViewport().setBackground(Color.decode(SchemaStyles.CANVAS_BACKGROUND));
         board.setBorder(BorderFactory.createLineBorder(new Color(0xD8, 0xDD, 0xE3)));

@@ -711,7 +711,8 @@ public final class BoardSettingsPanel extends JPanel {
         JLabel title = new JLabel("Preview");
         title.setFont(title.getFont().deriveFont(Font.BOLD));
         panel.add(title, BorderLayout.NORTH);
-        mxGraphComponent board = new mxGraphComponent(preview);
+        // Painted as the board is (1.159.0): a plain canvas draws a box on Cards with no shadow.
+        mxGraphComponent board = BoardCanvas.componentFor(preview);
         board.setEnabled(false);
         board.setConnectable(false);
         board.getViewport().setBackground(Color.decode(SchemaStyles.CANVAS_BACKGROUND));

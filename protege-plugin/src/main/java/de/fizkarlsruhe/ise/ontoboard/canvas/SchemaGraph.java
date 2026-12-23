@@ -160,6 +160,30 @@ public class SchemaGraph extends mxGraph {
     @Override
     protected mxGraphView createGraphView() {
         return new mxGraphView(this) {
+            /** On Cards, a rounded box's corner is the same whatever its size (1.159.0). */
+            @Override
+            public void updateVertexState(mxCellState state,
+                    com.mxgraph.model.mxGeometry geometry) {
+                super.updateVertexState(state, geometry);
+                BoardCanvas.giveCorner(state, getScale());
+            }
+
+            /**
+             * A box's bounds take in its soft shadow (1.159.0), on every side: moving the box
+             * repaints them, and a picture of the board is framed round them. JGraphX counts its
+             * own shadow only to the right and below.
+             */
+            @Override
+            public mxRectangle updateBoundingBox(mxCellState state) {
+                mxRectangle box = super.updateBoundingBox(state);
+                if (box != null
+                        && mxUtils.isTrue(state.getStyle(), SchemaStyles.SOFT_SHADOW, false)) {
+                    box.grow((BoardCanvas.REACH + BoardCanvas.DROP) * getScale());
+                    state.setBoundingBox(box);
+                }
+                return box;
+            }
+
             @Override
             public void updateEdgeState(mxCellState state, com.mxgraph.model.mxGeometry geometry) {
                 super.updateEdgeState(state, geometry);

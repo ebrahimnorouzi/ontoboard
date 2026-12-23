@@ -107,6 +107,19 @@ class SheetGraphPanelTest {
         return sheets;
     }
 
+    /**
+     * The sheets' graph is painted by the board's own canvas (1.159.0, the look phase): its boxes
+     * have the board's styles, and on a plain canvas a box on Cards had no shadow at all.
+     */
+    @Test
+    void theSheetsGraphIsPaintedByTheBoardsCanvas() throws Exception {
+        SheetGraphPanel panel = onTheEventThread(
+                () -> new SheetGraphPanel(() -> null, row -> { }, () -> "pizzas"));
+        assertTrue(panel.board().getCanvas()
+                instanceof de.fizkarlsruhe.ise.ontoboard.canvas.BoardCanvas,
+                "painted by " + panel.board().getCanvas().getClass().getName());
+    }
+
     static SheetGraph built(Map<String, List<List<String>>> sheets) throws Exception {
         OWLOntology context = pizzeria();
         return SheetGraph.build(sheets, context, TemplateSheet.prefixesOf(context));

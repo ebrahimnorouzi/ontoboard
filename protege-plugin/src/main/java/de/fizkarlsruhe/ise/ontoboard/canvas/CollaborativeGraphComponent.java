@@ -32,6 +32,12 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
         getGraphControl().addFocusListener(focusGone);
     }
 
+    /** The board's canvas, which paints the soft shadows of the style Cards (1.159.0). */
+    @Override
+    public com.mxgraph.swing.view.mxInteractiveCanvas createCanvas() {
+        return new BoardCanvas();
+    }
+
     /** Starts drawing {@code cursors}; null stops it. Repainting is the caller's business. */
     public void setPeerCursors(PeerCursors cursors) {
         this.cursors = cursors;
