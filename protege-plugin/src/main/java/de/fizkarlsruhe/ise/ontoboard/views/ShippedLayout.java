@@ -91,18 +91,22 @@ public final class ShippedLayout {
     }
 
     /**
-     * Whether every view this tab's own layout asks for is actually in it.
+     * Whether every view this tab's own layout requires is actually in it.
      *
      * <p>Per layout, not per plugin.xml. Requiring every registered view in every tab was right
      * while there was one tab and became wrong the moment the sheet editor moved into its own:
      * the canvas tab would then have reset itself on every launch, for ever, looking for a view
      * that is deliberately somewhere else.
      *
-     * <p>Counted by walking the component tree rather than asked of Prot&eacute;g&eacute;'s view
-     * registry, because the question is "is it on screen", and a view that is registered but was
-     * dropped when the layout was built is exactly the case this has to catch -
-     * Prot&eacute;g&eacute; silently instantiates one of two plugin views placed in a single
-     * node.
+     * <p>Found by walking the component tree rather than asked of Prot&eacute;g&eacute;'s view
+     * registry, because the question is what the tab's arrangement holds, and a view that is
+     * registered but was dropped when the layout was built is exactly the case this has to catch.
+     * What is looked for is Prot&eacute;g&eacute;'s own {@code View} for each of ours, by its
+     * plugin id, not our view inside it: a tab is checked from {@code initialise()}, before it is
+     * shown, and Prot&eacute;g&eacute; builds a view's content only once it is showing. Counting
+     * built views found none there, so both tabs took their shipped layout again on every launch
+     * - measured 2026-12-20, and as far back as 1.153.0's probe hosts. By name, not by count, so
+     * two of one view cannot stand in for another.
      *
      * <p>A failure to answer is treated as "present", so a change in
      * Prot&eacute;g&eacute;'s component tree cannot turn this into a reset on every launch.
@@ -112,8 +116,8 @@ public final class ShippedLayout {
     static boolean everyViewTheLayoutAsksForIsPresent(java.awt.Container tab,
             String configResource) {
         try {
-            int wanted = viewsRequiredBy(configResource).size();
-            return wanted == 0 || ourViewsIn(tab) >= wanted;
+            List<String> wanted = viewsRequiredBy(configResource);
+            return wanted.isEmpty() || viewsPlacedIn(tab).containsAll(wanted);
         } catch (Exception | LinkageError cannotTell) {
             return true;
         }
@@ -185,18 +189,24 @@ public final class ShippedLayout {
         return ours;
     }
 
-    /** How many components in here are one of our own views. */
-    static int ourViewsIn(java.awt.Container container) {
-        int found = 0;
+    /**
+     * The simple names of the views placed in here, shown or not: the last segment of each
+     * Prot&eacute;g&eacute; {@code View}'s plugin id, as {@link #viewsNamedIn} reads a config.
+     */
+    static List<String> viewsPlacedIn(java.awt.Container container) {
+        List<String> placed = new ArrayList<String>();
         for (java.awt.Component child : container.getComponents()) {
-            if (child.getClass().getName().startsWith("de.fizkarlsruhe.ise.ontoboard.views.")) {
-                found++;
+            if (child instanceof org.protege.editor.core.ui.view.View) {
+                String id = ((org.protege.editor.core.ui.view.View) child).getId();
+                if (id != null) {
+                    placed.add(id.substring(id.lastIndexOf('.') + 1));
+                }
             }
             if (child instanceof java.awt.Container) {
-                found += ourViewsIn((java.awt.Container) child);
+                placed.addAll(viewsPlacedIn((java.awt.Container) child));
             }
         }
-        return found;
+        return placed;
     }
 
     /**
