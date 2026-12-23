@@ -679,6 +679,69 @@ class AssistantPanelTest {
         assertEquals(Arrays.asList("Accept all (off)", "Reject all", "says why"), seen);
     }
 
+    /**
+     * S8 (1.159.0): an answer of sheet cards is accepted together in the Sheets tab, whose Undo
+     * takes it back. The bar says so, and never that Edit &gt; Undo does.
+     */
+    @Test
+    void anAnswerOfSheetCardsSaysTheSheetsTabsUndoTakesItBack() throws Exception {
+        String reply = "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas: nothing called this\nvalue: mushroom\n```\n"
+                + "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 3\n"
+                + "heading: Label\nwas: funghi\nvalue: funghi pizza\n```";
+
+        List<String> seen = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("The sheet.");
+            ConversationPanel conversation = find(panel, ConversationPanel.class);
+            String text = conversation.text();
+            List<String> found = new ArrayList<String>();
+            found.add(text.contains("2 changes in this answer") ? "bar" : text);
+            found.add(text.contains("Edit > Undo takes all of it back") ? text : "not Edit > Undo");
+            found.add(text.contains("One change in the Sheets tab: its Undo takes all of it back;"
+                    + " Edit > Undo does not.") ? "the Sheets tab's Undo" : text);
+            for (AbstractButton button : buttons(conversation)) {
+                if ("Accept all".equals(button.getText())) {
+                    String tip = button.getToolTipText();
+                    found.add(tip.contains("Undo in the Sheets tab takes all of it back")
+                            && !tip.contains("Edit > Undo takes") ? "its tip too" : tip);
+                }
+            }
+            return found;
+        });
+
+        assertEquals(Arrays.asList("bar", "not Edit > Undo", "the Sheets tab's Undo",
+                "its tip too"), seen);
+    }
+
+    /**
+     * S8 (1.159.0): with changes to the ontology, Accept all leaves a sheet card to its own card.
+     * The bar says both.
+     */
+    @Test
+    void anAnswerOfBothSaysTheSheetCardIsAcceptedOnItsOwn() throws Exception {
+        String reply = "```ontoboard-proposal\naction: set-cell\nsheet: pizzas\nrow: 4\n"
+                + "heading: Toppings\nwas: nothing called this\nvalue: mushroom\n```\n"
+                + "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```\n"
+                + "```ontoboard-proposal\naction: add\nsubject: vegetarian pizza\n"
+                + "property: synonym\nvalue: veggie pie\n```";
+
+        String text = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            panel.showSession(session);
+            session.send("Both.");
+            return find(panel, ConversationPanel.class).text();
+        });
+
+        assertTrue(text.contains("3 changes in this answer"), text);
+        assertTrue(text.contains("The changes to the ontology go in as one change: one Edit > Undo"
+                + " takes all of it back. A sheet card is accepted on its own card."), text);
+    }
+
     /** A host whose window has a board, or not, and that records what is shown on it. */
     private final class BoardHost extends TestHost {
         /** Whether the window has a board: a board opened or closed changes it. */
