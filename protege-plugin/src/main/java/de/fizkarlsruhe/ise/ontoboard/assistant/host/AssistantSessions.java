@@ -122,6 +122,13 @@ public final class AssistantSessions {
         default void boardsChanged() {
         }
 
+        /**
+         * What next? (1.159.0, C6): its chat in front, the project's next step worked out and
+         * asked about; with no model set up, the step and its button shown instead.
+         */
+        default void whatNext() {
+        }
+
         /** The task prompts its questions are asked with (1.159.0, Phase 2). */
         default de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
             return de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();

@@ -45,6 +45,14 @@ public interface SheetEditing {
     List<Finding> findings(String sheet, List<Integer> rows);
 
     /**
+     * How many findings the check marks in each open sheet, the sheets with none left out
+     * (1.159.0, C6): the next step's "a sheet's findings". None when the editor cannot say.
+     */
+    default Map<String, Integer> findingsBySheet() {
+        return java.util.Collections.<String, Integer>emptyMap();
+    }
+
+    /**
      * Sets a cell that still holds {@code was}, as one change to undo.
      *
      * @return null when it was set; otherwise why not, for the person to read

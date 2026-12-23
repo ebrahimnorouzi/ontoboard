@@ -105,6 +105,19 @@ final class SheetBookEditing implements SheetEditing {
     }
 
     @Override
+    public Map<String, Integer> findingsBySheet() {
+        Map<String, Integer> found = new java.util.LinkedHashMap<String, Integer>();
+        SheetBook book = editor.book();
+        for (String sheet : sheets()) {
+            int count = book.audit(sheet).size();
+            if (count > 0) {
+                found.put(sheet, count);
+            }
+        }
+        return found;
+    }
+
+    @Override
     public List<Finding> findings(String sheet, List<Integer> rows) {
         List<Finding> found = new ArrayList<Finding>();
         SheetBook book = editor.book();

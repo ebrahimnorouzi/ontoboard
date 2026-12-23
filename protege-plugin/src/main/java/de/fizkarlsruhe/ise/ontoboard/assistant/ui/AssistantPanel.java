@@ -108,6 +108,13 @@ public final class AssistantPanel extends JPanel implements SessionListener {
          */
         default void explainQuestions() {
         }
+
+        /**
+         * What next? (1.159.0, C6): the project's next step, worked out by OntoBoard, then asked
+         * about with it as a chip.
+         */
+        default void whatNext() {
+        }
     }
 
     /** A term offered when adding to the context by name: the person picks, nothing is guessed. */

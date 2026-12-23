@@ -159,6 +159,14 @@ public final class Questions {
         return prompts.ask("explain-questions");
     }
 
+    /**
+     * What next? (1.159.0, C6): the project's state and its next step, worked out by OntoBoard,
+     * given as a chip; the assistant words the step and offers its cards.
+     */
+    public static String whatNext(TaskLibrary prompts) {
+        return prompts.ask("what-next");
+    }
+
     /** "Revise…" on a proposal: what it proposes, and the person's words, trimmed. */
     public static String revise(String what, String request) {
         return revise(TaskLibrary.shipped(), what, request);

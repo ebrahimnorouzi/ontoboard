@@ -205,6 +205,32 @@ public final class AssistantSession {
     /** What opens Import terms for an accepted reuse card (1.159.0, C3); none in a test. */
     private ImportRunner importRunner;
 
+    /**
+     * The terms of this conversation's accepted reuse cards that the imports closure does not
+     * declare (1.159.0, C6): Import terms was pressed, and the import is not made - or not loaded
+     * yet. A term the project imported already is not one, nor is a card still open.
+     */
+    public List<String> importsNotMade() {
+        List<String> labels = new ArrayList<String>();
+        OWLOntology ontology = access.ontology();
+        for (Turn turn : turns()) {
+            for (Proposal card : turn.getProposals()) {
+                ReuseCandidates.Candidate found = card.getReuse().getCandidate();
+                if (card.getAction() != Proposal.Action.REUSE
+                        || card.getStatus() != Proposal.Status.ACCEPTED || found == null
+                        || card.getReuse().isImportedAlready()) {
+                    continue;
+                }
+                boolean declared = ontology != null && !ontology.getEntitiesInSignature(
+                        IRI.create(found.getIri()), Imports.INCLUDED).isEmpty();
+                if (!declared && !labels.contains(found.getLabel())) {
+                    labels.add(found.getLabel());
+                }
+            }
+        }
+        return labels;
+    }
+
     /** What runs an accepted step card's action (1.159.0, C6); none in a test. */
     private ActionRunner actionRunner;
 

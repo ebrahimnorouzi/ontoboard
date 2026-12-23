@@ -97,6 +97,15 @@ public class AssistantView extends AbstractOWLViewComponent {
     private HistoryPanel history;
     private JTabbedPane tabs;
     private JPanel cards;
+    /** The project's next step, shown while no model is set up (1.159.0, C6). */
+    private NextStepPanel nextStep;
+    /** Whether the column showed "Set up a model" last: shown again, the step is worked out. */
+    private boolean setupShown;
+    /** The edits this column heard: part of the project state's key (1.159.0, C6). */
+    private long ontologyChanges;
+    /** The project's state, one run per key, off the event thread (1.159.0, C6). */
+    private final de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache states =
+            de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.offTheEventThread();
     private CardLayout cardLayout;
     private AssistantSession shown;
     private TermSearch search;
@@ -131,6 +140,7 @@ public class AssistantView extends AbstractOWLViewComponent {
             window.follow(changes);
         }
         search = null;
+        ontologyChanges++;
         // A change to the logic leaves a problem chip to be asked about again before it is sent:
         // it told the model the ontology was inconsistent after the repair too (1.151.0, asked by
         // the person). A label or a comment cannot change what the reasoner finds.
@@ -259,6 +269,11 @@ public class AssistantView extends AbstractOWLViewComponent {
             }
 
             @Override
+            public void whatNext() {
+                SwingUtilities.invokeLater(AssistantView.this::whatNext);
+            }
+
+            @Override
             public boolean isIn(Object container) {
                 // The tab brought forward to show it (F7, N6, 1.159.0).
                 return container instanceof java.awt.Component && SwingUtilities.isDescendingFrom(
@@ -321,7 +336,15 @@ public class AssistantView extends AbstractOWLViewComponent {
         open.addActionListener(event -> tabs.setSelectedIndex(1));
         empty.add(words);
         empty.add(open);
-        return empty;
+        // C6 (1.159.0): above it, the project's next step and its button - no model needed.
+        nextStep = new NextStepPanel(action -> de.fizkarlsruhe.ise.ontoboard.menu.GuideAction
+                .runFor(getOWLEditorKit(), action));
+        JPanel step = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 16));
+        step.add(nextStep);
+        JPanel column = new JPanel(new BorderLayout());
+        column.add(step, BorderLayout.NORTH);
+        column.add(empty, BorderLayout.CENTER);
+        return column;
     }
 
     /**
@@ -515,6 +538,9 @@ public class AssistantView extends AbstractOWLViewComponent {
         session.setSheets(() -> de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions
                 .sheetsOf(kit));
         session.setSheetOpener(why -> offerTheSheetsTab(kit, why));
+        // A step card runs its step as the guide's button does (1.159.0, C6).
+        session.setActionRunner(action -> de.fizkarlsruhe.ise.ontoboard.menu.GuideAction
+                .runFor(kit, action));
         // The task prompts, from the same place as the role (1.159.0, Phase 2).
         session.setPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(project != null ? project.tasks(() -> knownKeys(prefs))
                 : preferences.tasks()));
@@ -632,6 +658,8 @@ public class AssistantView extends AbstractOWLViewComponent {
         if (tabs.getSelectedComponent() == history) {
             history.reload();
         }
+        // Another ontology: its project's next step is worked out again (1.159.0, C6).
+        setupShown = false;
         refreshShown();
     }
 
@@ -648,6 +676,7 @@ public class AssistantView extends AbstractOWLViewComponent {
             configureProject(shown, getOWLModelManager().getActiveOntology());
         }
         settings.projectMayHaveChanged();
+        setupShown = false;
         refreshShown();
     }
 
@@ -670,8 +699,99 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     private void refreshShown() {
         stale = false;
-        cardLayout.show(cards, preferences.active() == null ? "setup" : "chat");
+        boolean setup = preferences.active() == null;
+        cardLayout.show(cards, setup ? "setup" : "chat");
+        // C6 (1.159.0): with no model, the project's next step - worked out when the card comes
+        // up, another ontology is shown or the ontology is saved, not at every edit.
+        if (setup && !setupShown) {
+            refreshNextStep();
+        }
+        setupShown = setup;
         panel.refresh();
+    }
+
+    /**
+     * What next? (1.159.0, C6): the project's state worked out off the event thread, then asked
+     * about with it as a chip, the assistant wording the step and offering its cards. With no
+     * model set up, the column shows the step and its button instead.
+     */
+    void whatNext() {
+        if (tabs == null || panel == null) {
+            return;
+        }
+        tabs.setSelectedIndex(0);
+        if (preferences.active() == null) {
+            setupShown = false;
+            refreshShown();
+            return;
+        }
+        OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        if (ontology == null || fileOf(ontology) == null) {
+            panel.onNotice("What next? is worked out from the ontology's file and its project:"
+                    + " save the ontology first.");
+            return;
+        }
+        panel.onNotice("Working out what comes next\u2026");
+        withState(state -> {
+            panel.onNotice(" ");
+            if (state != null) {
+                AssistantSession now = current();
+                explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
+                        Questions.whatNext(now == null
+                                ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary
+                                        .shipped() : now.prompts()));
+            }
+        });
+    }
+
+    /** The no-model column's next step (1.159.0, C6), worked out off the event thread. */
+    private void refreshNextStep() {
+        if (nextStep == null) {
+            return;
+        }
+        withState(state -> nextStep.show(state == null ? null
+                : de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.offered(state.next())));
+    }
+
+    /**
+     * The project's state, worked out off the event thread and handed to {@code then} on it
+     * (1.159.0, C6). What lives in this window - the imports not made, the open sheets'
+     * findings, the last Build and Release - is read here first. Null for an ontology with no
+     * file yet.
+     */
+    private void withState(
+            java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState> then) {
+        OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        File editFile = ontology == null ? null : fileOf(ontology);
+        if (editFile == null) {
+            then.accept(null);
+            return;
+        }
+        final de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.Inputs in =
+                new de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.Inputs(editFile, ontology);
+        File root = de.fizkarlsruhe.ise.ontoboard.menu.ReleaseAction.projectRootOf(editFile);
+        de.fizkarlsruhe.ise.ontoboard.menu.RunRecords records =
+                de.fizkarlsruhe.ise.ontoboard.menu.RunRecords.forThisPerson();
+        in.lastBuild = records.last(root, de.fizkarlsruhe.ise.ontoboard.menu.RunRecords.Run.BUILD);
+        in.lastRelease = records.last(root,
+                de.fizkarlsruhe.ise.ontoboard.menu.RunRecords.Run.RELEASE);
+        AssistantSession session = current();
+        if (session != null) {
+            in.importsNotMade = session.importsNotMade();
+        }
+        de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing sheets =
+                AssistantSessions.sheetsOf(getOWLEditorKit());
+        if (sheets != null) {
+            in.sheetFindings = sheets.findingsBySheet();
+        }
+        Object key = de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.keyOf(editFile,
+                ontologyChanges, in.importsNotMade, in.sheetFindings, timeOf(in.lastBuild),
+                timeOf(in.lastRelease));
+        states.get(key, () -> de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.of(in), then);
+    }
+
+    private static long timeOf(de.fizkarlsruhe.ise.ontoboard.menu.ProjectState.LastRun run) {
+        return run == null ? 0L : run.getTime();
     }
 
     /**
@@ -990,6 +1110,11 @@ public class AssistantView extends AbstractOWLViewComponent {
                                             .shipped() : now.prompts()));
                 }
             }.execute();
+        }
+
+        @Override
+        public void whatNext() {
+            AssistantView.this.whatNext();
         }
 
         @Override

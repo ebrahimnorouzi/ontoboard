@@ -681,7 +681,8 @@ public class SelfTestAction extends OntoBoardAction {
         skipped.add("Not run - the canvas, the notes and the collaboration items: they are Swing "
                 + "surfaces, and nothing here opens a window.");
         skipped.add("Not run - Assistant > Show the assistant, Set up a model..., Ask about the "
-                + "selected term...: they bring the assistant's column forward, a Swing surface "
+                + "selected term..., What next?: they bring the assistant's column forward, a"
+                + " Swing surface "
                 + "too.");
         return skipped;
     }

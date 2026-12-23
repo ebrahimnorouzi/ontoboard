@@ -194,7 +194,13 @@ public final class ChipsPanel extends JPanel {
         questions.setToolTipText("Each question with its test's answer, asked of the asserted"
                 + " axioms with the imports, then the question sent.");
         questions.addActionListener(event -> host.explainQuestions());
-        return java.util.Arrays.asList(tree, all, questions);
+        // C6 (1.159.0): the project's next step, worked out by OntoBoard, then worded.
+        JMenuItem next = new JMenuItem("What next? The project's next step");
+        next.setToolTipText("OntoBoard works out the project's next step - a failing check, a"
+                + " question without a test, a term without a definition, changes not released -"
+                + " then the assistant says it and offers its button.");
+        next.addActionListener(event -> host.whatNext());
+        return java.util.Arrays.asList(tree, all, questions, next);
     }
 
     /** The chips, wrapped at the row's width, and shown two rows high at most. */

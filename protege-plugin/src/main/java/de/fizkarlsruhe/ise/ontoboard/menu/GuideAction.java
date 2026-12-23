@@ -237,35 +237,91 @@ public class GuideAction extends ProtegeOWLAction {
         next.setEnabled(index + 1 < path.getModel().getSize());
     }
 
+    /**
+     * The term a step shows (1.159.0, C6): {@link ProjectState#SELECT} and its IRI; null for any
+     * other action.
+     */
+    static org.semanticweb.owlapi.model.IRI selectedTerm(String action) {
+        if (action == null || !action.startsWith(ProjectState.SELECT)) {
+            return null;
+        }
+        String iri = action.substring(ProjectState.SELECT.length()).trim();
+        return iri.isEmpty() ? null : org.semanticweb.owlapi.model.IRI.create(iri);
+    }
+
+    /**
+     * A step's action run as its button runs it, from anywhere in the window (1.159.0, C6): the
+     * assistant's step card, and the column's next step while no model is set up.
+     *
+     * @return null when it ran; otherwise why not
+     */
+    public static String runFor(org.protege.editor.owl.OWLEditorKit kit, String action) {
+        GuideAction runner = new GuideAction();
+        runner.setEditorKit(kit);
+        return runner.run(action);
+    }
+
     /** Does the selected step: its menu item, or one of the guide's own three. */
     private void runSelected() {
         Guide.Step step = path.getSelectedValue();
         if (step == null) {
             return;
         }
+        String refused = run(step.getAction());
+        if (refused != null) {
+            javax.swing.JOptionPane.showMessageDialog(dialog, "Could not do that: " + refused,
+                    step.getTitle(), javax.swing.JOptionPane.WARNING_MESSAGE);
+        }
+        refreshProgress();
+    }
+
+    /**
+     * Runs a step's action: its menu item, one of the guide's own three, or a term selected.
+     *
+     * @return null when it ran; otherwise why not
+     */
+    String run(String what) {
+        if (what == null) {
+            return "This step has nothing to run.";
+        }
         try {
-            if ("requirements".equals(step.getAction())) {
+            org.semanticweb.owlapi.model.IRI term = selectedTerm(what);
+            if (term != null) {
+                return select(term);
+            }
+            if ("requirements".equals(what)) {
                 openRequirements();
-            } else if ("board".equals(step.getAction())) {
+            } else if ("board".equals(what)) {
                 openTheBoard();
-            } else if ("tests".equals(step.getAction())) {
+            } else if ("tests".equals(what)) {
                 // The question picked from lists, rather than a stub to fill with SPARQL.
                 QuestionTestAction write = new QuestionTestAction();
                 write.setEditorKit(getOWLEditorKit());
                 write.actionPerformed(null);
             } else {
-                ProtegeOWLAction action = (ProtegeOWLAction) Class.forName(step.getAction())
-                        .newInstance();
+                ProtegeOWLAction action = (ProtegeOWLAction) Class.forName(what).newInstance();
                 action.setEditorKit(getOWLEditorKit());
                 action.initialise();
                 action.actionPerformed(null);
             }
+            return null;
         } catch (Exception cannot) {
-            javax.swing.JOptionPane.showMessageDialog(dialog, "Could not do that: "
-                    + cannot.getMessage(), step.getTitle(),
-                    javax.swing.JOptionPane.WARNING_MESSAGE);
+            return cannot.getMessage() == null ? cannot.toString() : cannot.getMessage();
         }
-        refreshProgress();
+    }
+
+    /** Selects a term of the open ontology: every view that follows the selection shows it. */
+    private String select(org.semanticweb.owlapi.model.IRI term) {
+        OWLOntology ontology = getOWLModelManager().getActiveOntology();
+        java.util.Set<org.semanticweb.owlapi.model.OWLEntity> found = ontology == null
+                ? java.util.Collections.<org.semanticweb.owlapi.model.OWLEntity>emptySet()
+                : ontology.getEntitiesInSignature(term,
+                        org.semanticweb.owlapi.model.parameters.Imports.INCLUDED);
+        if (found.isEmpty()) {
+            return "<" + term + "> is not in the open ontology.";
+        }
+        getOWLWorkspace().getOWLSelectionModel().setSelectedEntity(found.iterator().next());
+        return null;
     }
 
     private void openRequirements() throws java.io.IOException {

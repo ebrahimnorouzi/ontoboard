@@ -97,6 +97,30 @@ public final class AssistantMenuActions {
         return null;
     }
 
+    /**
+     * OntoBoard &gt; Assistant &gt; What next? (1.159.0, C6): the project's next step, worked out
+     * by OntoBoard and worded in the column; with no model set up, the step and its button there.
+     */
+    public static final class WhatNext extends ProtegeOWLAction {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void initialise() {
+        }
+
+        @Override
+        public void dispose() {
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent event) {
+            AssistantSessions.Column column = showTheColumn(getOWLWorkspace(), getOWLEditorKit());
+            if (column != null) {
+                column.whatNext();
+            }
+        }
+    }
+
     /** OntoBoard &gt; Assistant &gt; Show the assistant. */
     public static final class ShowAssistant extends ProtegeOWLAction {
         private static final long serialVersionUID = 1L;
