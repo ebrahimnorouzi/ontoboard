@@ -212,7 +212,7 @@ class BoardProposalTest {
 
                 @Override
                 public void endPreview() {
-                    board.proposal.hide();
+                    board.proposal.end();
                 }
             };
             previews = new BoardPreviews(() -> window, new BoardPreviews.Decisions() {
@@ -570,6 +570,46 @@ class BoardProposalTest {
             board.proposal.hide();
             SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
             assertEquals(before, kept(board.layout), "and once it goes");
+            return null;
+        });
+    }
+
+    /**
+     * N6 (1.159.0): a label somebody puts on a line of a box the preview changes - drawn bigger for
+     * the row a change gives it - is kept with the box's own size, as the view keeps it, so it
+     * stays once the preview goes. Kept with the bigger size, its ends did not match the box drawn
+     * again at its own, and the next capture dropped it: the label jumped back.
+     */
+    @Test
+    void aLabelKeptDuringThePreviewOnALineOfAChangedBoxStaysAfterIt() throws Exception {
+        onEdt(() -> {
+            Board board = new Board();
+            board.expressions = true;
+            OWLDataFactory factory = board.ontology.getOWLOntologyManager().getOWLDataFactory();
+            board.ontology.getOWLOntologyManager().addAxiom(board.ontology,
+                    factory.getOWLDeclarationAxiom(
+                            factory.getOWLDataProperty(MiniPizza.iri("hasPrice"))));
+            board.draw();
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
+            double pizzaHeight = board.at(PIZZA).getHeight();
+            String line = "sub|" + NAMED + "|" + PIZZA;
+            List<Proposal> open = ProposalPreviewTest.open(board.ontology, ProposalPreviewTest
+                    .block("action: add-axiom\naxiom: Pizza SubClassOf hasPrice some xsd:decimal"));
+            board.proposal.show(proposing(open, new int[1], new int[1]));
+            assertTrue(board.at(PIZZA).getHeight() > pizzaHeight,
+                    "Pizza drawn bigger for its new row: " + board.cells());
+
+            double[] ends = SchemaCanvasView.endsToKeep(board.graph, board.layout, line);
+            assertNotNull(ends, board.cells());
+            de.fizkarlsruhe.ise.ontoboard.layout.LabelPlaces.keep(board.layout, line, 420, 120,
+                    ends);
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
+            assertTrue(board.layout.labels.containsKey(line), "kept while it shows");
+
+            board.proposal.hide();
+            SchemaCanvasView.captureFrom(board.graph, board.layout, board.members());
+            assertTrue(board.layout.labels.containsKey(line),
+                    "and once it goes: " + kept(board.layout));
             return null;
         });
     }

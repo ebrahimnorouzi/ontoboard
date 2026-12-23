@@ -589,4 +589,24 @@ class SchemaCanvasViewTest {
                 + " | " + areas[1] + " " + SchemaCanvasView.EXPORT_AREAS[1] + " | " + areas[2]
                 + " " + SchemaCanvasView.EXPORT_AREAS[2]);
     }
+
+    /**
+     * N6 (1.159.0): "Showing all 85 terms" is said again once the board has 88 - an answer's three
+     * classes accepted, a class made in Protégé, an Undo - and how many of how many on a board
+     * past its limit. Any other status line is left as it is: what the board said since is newer.
+     */
+    @Test
+    void theCountShownIsSaidAgainWhenTheBoardGainsTerms() {
+        assertEquals(SchemaCanvasView.howMuchIsShown(88),
+                SchemaCanvasView.statusAfter(SchemaCanvasView.howMuchIsShown(85), 88));
+        assertTrue(SchemaCanvasView.howMuchIsShown(88).startsWith("Showing all 88 terms."),
+                SchemaCanvasView.howMuchIsShown(88));
+        int past = SchemaCanvasView.EVERYTHING_LIMIT + 1;
+        assertEquals(SchemaCanvasView.howMuchIsShown(past),
+                SchemaCanvasView.statusAfter(SchemaCanvasView.howMuchIsShown(85), past));
+        assertEquals(SchemaCanvasView.howMuchIsShown(85), SchemaCanvasView.statusAfter(
+                SchemaCanvasView.howMuchIsShown(past), 85), "and back under the limit");
+        assertEquals("Saved.", SchemaCanvasView.statusAfter("Saved.", 88));
+        assertEquals(null, SchemaCanvasView.statusAfter(null, 88));
+    }
 }

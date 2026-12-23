@@ -237,24 +237,61 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * is saved: a proposed class has no IRI until it is accepted. Once accepted, the boxes of its
      * changes stay where it drew them, members of the board, and the board is saved (N11).
      */
-    private final ProposalOnTheBoard proposalOnTheBoard = new ProposalOnTheBoard(this::refreshSoon,
-            places -> {
-                OWLOntology active = getOWLModelManager().getActiveOntology();
-                CanvasLayout before = layout.copy();
-                boolean changed = ProposalOnTheBoard.keepWhereDrawn(active, graph, layout, places,
-                        () -> broughtAlongBy(active));
-                if (isolated != null) {
-                    // Show only this: what was accepted is shown with what it was shown beside.
-                    isolated.addAll(places.values());
-                }
-                if (changed) {
-                    // Board history, as for anything else put on the board: Ctrl+Z here takes the
-                    // boxes off again, and an older Ctrl+Z does not bring back a board without
-                    // them. None for a definition accepted, which leaves the board as it was.
-                    rememberBoard("keeping the accepted changes on the board", before);
-                    saveLayoutTo(layoutFile);
-                }
-            });
+    private final BoardAssistantLink link = new BoardAssistantLink(new LinkHost());
+    private final ProposalOnTheBoard proposalOnTheBoard = link.proposal();
+
+    /** What the board's side of the assistant needs of the view (F13, N6, 1.159.0). */
+    private final class LinkHost implements BoardAssistantLink.Host {
+        @Override
+        public OWLOntology activeOntology() {
+            return getOWLModelManager().getActiveOntology();
+        }
+
+        @Override
+        public SchemaGraph graph() {
+            return graph;
+        }
+
+        @Override
+        public CanvasLayout layout() {
+            return layout;
+        }
+
+        @Override
+        public java.util.Collection<String> broughtAlongBy(OWLOntology ontology) {
+            return SchemaCanvasView.this.broughtAlongBy(ontology);
+        }
+
+        @Override
+        public void redrawSoon() {
+            refreshSoon();
+        }
+
+        @Override
+        public void whenFree(Runnable then) {
+            ((CollaborativeGraphComponent) graphComponent).whenFree(then);
+        }
+
+        @Override
+        public void remember(String what, CanvasLayout before) {
+            rememberBoard(what, before);
+        }
+
+        @Override
+        public void save() {
+            saveLayoutTo(layoutFile);
+        }
+
+        @Override
+        public java.util.Set<String> isolated() {
+            return isolated;
+        }
+
+        @Override
+        public void membersChanged() {
+            sayTheCountAgain();
+        }
+    }
 
     /** How the window's assistant reaches this board while the view is open (N10). */
     private de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board assistantBoard;
@@ -468,22 +505,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         cards = new CardLayout();
         centre = new JPanel(cards);
         centre.add(buildBoardLayers(), "canvas");
-        // The window's assistant draws an answer's changes on this board (N10, 1.158.0); its
-        // session's listeners may call from elsewhere, so the board changes on its own thread. The
-        // bar above the board comes and goes with them, so not under a drag (Task 19).
-        assistantBoard = new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.Board() {
-            @Override
-            public void preview(de.fizkarlsruhe.ise.ontoboard.assistant.host.BoardProposal proposal) {
-                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
-                        () -> proposalOnTheBoard.show(proposal)));
-            }
-
-            @Override
-            public void endPreview() {
-                onTheEventThread(() -> ((CollaborativeGraphComponent) graphComponent).whenFree(
-                        proposalOnTheBoard::hide));
-            }
-        };
+        // The window's assistant draws an answer's changes on this board (N10, 1.158.0): see
+        // BoardAssistantLink.
+        assistantBoard = link.board();
         de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions.register(getOWLEditorKit(),
                 assistantBoard);
         centre.add(new StartPanel(this::openTheGuide,
@@ -5332,7 +5356,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
             arrangeEverything(ontology, true, false);
         } else {
             // Laid out without the assistant's preview, which is drawn again after (N10 review).
-            boolean previewing = proposalOnTheBoard.shown() != null;
+            boolean previewing = link.previewing();
             if (previewing) {
                 arranging = true;
                 try {
@@ -5618,7 +5642,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // ---- 1. what is under the cursor -------------------------------------------
                 // N11 (1.158.0): a box or line the assistant's proposal draws says its change
                 // first, and decides it as the change's card does.
-                for (JMenuItem proposed : proposalOnTheBoard.menuFor(iri)) {
+                for (JMenuItem proposed : link.menuFor(iri)) {
                     menu.add(proposed);
                 }
                 separate(menu);
@@ -5894,7 +5918,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         history.clear();
         expansions.clear();
         // An answer drawn on the board was about the ontology that was active (N10, 1.158.0).
-        proposalOnTheBoard.hide();
+        link.ontologySwitched();
         if (!fillTheBoardIfNew()) {
             refresh();
         }
@@ -5980,6 +6004,9 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         hideWhatFoldedClassesHeld(getOWLModelManager().getActiveOntology());
         boolean gained = includeNewTerms();
         boolean lost = dropGoneTerms();
+        if (gained || lost) {
+            sayTheCountAgain();
+        }
         // An import taken back takes its pattern's frame off, and counts as a loss: the sidecar
         // reload had already dropped its terms, so a self-arranging board saw nothing go (1.135.1).
         boolean takenAway = importTakenAway;
@@ -6053,7 +6080,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         // What search matches against. The ontology's terms for Find are not dropped here: the
         // change listener drops them when an edit changes them (TermsToFind, 1.135.1 review).
         rendered = projection;
-        autoArrangeIfUnpositioned();
+        if (autoArrangeIfUnpositioned()) {
+            // Drawn again, the answer over the board laid out, by the refresh it ran (N6, 1.159.0).
+            return;
+        }
         showAppropriateCard();
         // The content just changed, so what there is to pan over has too.
         giveTheBoardRoomToPan();
@@ -6142,15 +6172,6 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         }
     }
 
-    /** Runs this on Swing's thread: now when already on it, else as soon as it is free. */
-    private static void onTheEventThread(Runnable work) {
-        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
-            work.run();
-        } else {
-            javax.swing.SwingUtilities.invokeLater(work);
-        }
-    }
-
     /** A redraw for a change that may have happened anywhere: soon, and only if it is seen. */
     private void refreshSoon() {
         if (!isShowing() || refreshTimer == null) {
@@ -6203,11 +6224,59 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
 
     /** "Showing all 660 terms" - or how many of how many, and how to see the others. */
     private void sayHowMuchIsShown(int total) {
-        setStatus(total <= EVERYTHING_LIMIT
+        setStatus(howMuchIsShown(total));
+    }
+
+    /** What {@link #sayHowMuchIsShown} says about a board of this many terms. */
+    static String howMuchIsShown(int total) {
+        return total <= EVERYTHING_LIMIT
                 ? "Showing all " + total + " terms. Select one to bring its relations forward;"
                         + " right-click to hide it."
                 : "Showing " + EVERYTHING_LIMIT + " of " + total + " terms - the ontology's own"
-                        + " first. Drag any other in from the entity trees on the left.");
+                        + " first. Drag any other in from the entity trees on the left.";
+    }
+
+    /**
+     * The status line once a board that shows everything has this many terms to show (N6,
+     * 1.159.0): the count said again while the line still says the count, and any other line as
+     * it is - what the board said since is newer. "Showing all 85 terms" stayed with 88 on the
+     * board, an answer's three classes accepted.
+     */
+    static String statusAfter(String status, int total) {
+        return saysHowMuchIsShown(status) ? howMuchIsShown(total) : status;
+    }
+
+    /** "Showing all 85 terms" or "Showing 1500 of 1612 terms", and its number. */
+    private static final java.util.regex.Pattern HOW_MUCH = java.util.regex.Pattern.compile(
+            "Showing (?:all (\\d{1,9})|\\d{1,9} of (\\d{1,9})) terms");
+
+    /** Whether the status line says what {@link #howMuchIsShown} says, of some number of terms. */
+    static boolean saysHowMuchIsShown(String status) {
+        java.util.regex.Matcher said = status == null ? null : HOW_MUCH.matcher(status);
+        if (said == null || !said.lookingAt()) {
+            return false;
+        }
+        String number = said.group(1) != null ? said.group(1) : said.group(2);
+        return status.equals(howMuchIsShown(Integer.parseInt(number)));
+    }
+
+    /**
+     * Says again how many terms a board that shows everything has, while the status line says the
+     * count it had (N6, 1.159.0): an answer's classes accepted, a class made, deleted or taken back
+     * with Edit &gt; Undo.
+     */
+    private void sayTheCountAgain() {
+        OWLOntology active = getOWLModelManager().getActiveOntology();
+        String now = boardStatus == null ? null : boardStatus.getText();
+        if (active == null || !Boolean.TRUE.equals(layout.showsEverything)
+                || !saysHowMuchIsShown(now)) {
+            return;
+        }
+        String next = statusAfter(now, OntologyProjection.termsToShow(active, layout.hidden,
+                broughtAlongBy(active)).size());
+        if (!next.equals(now)) {
+            setStatus(next);
+        }
     }
 
     /**
@@ -6958,30 +7027,11 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
     /**
      * Terms the ontology no longer has, off a board that shows everything: a class taken back with
      * Edit > Undo, or deleted in Protégé. The board then arranges itself as it does when one is
-     * added - a tester found a frame stayed at the size its undone subclasses had made it.
+     * added - a tester found a frame stayed at the size its undone subclasses had made it. See
+     * {@link CanvasMembership#dropGoneTerms}.
      */
     private boolean dropGoneTerms() {
-        OWLOntology ontology = getOWLModelManager().getActiveOntology();
-        if (ontology == null || !Boolean.TRUE.equals(layout.showsEverything)
-                || layout.onCanvas.isEmpty()) {
-            return false;
-        }
-        java.util.Set<String> declared = OntologyProjection.termIdentifiers(ontology,
-                org.semanticweb.owlapi.model.parameters.Imports.INCLUDED);
-        java.util.List<String> gone = new java.util.ArrayList<String>();
-        for (String iri : membership.asSet()) {
-            if (!declared.contains(iri) && !SchemaGraph.isAnnotationId(iri)
-                    && !CanvasLayout.isDerived(iri)) {
-                gone.add(iri);
-            }
-        }
-        // Not membership.remove, which on this board also remembers a term as hidden: a class taken
-        // back with Undo and brought back with Redo then stayed off the board, found a tester.
-        for (String iri : gone) {
-            layout.onCanvas.remove(iri);
-            layout.nodes.remove(iri);
-        }
-        return !gone.isEmpty();
+        return membership.dropGoneTerms(getOWLModelManager().getActiveOntology());
     }
 
     /**
@@ -7363,10 +7413,7 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * Undo takes it back.
      */
     private void keepLabel(String line, double x, double y) {
-        Object cell = graph.getCellForId(line);
-        // A line of the assistant's preview, or one it strikes, keeps no place: its label is the
-        // preview's (N10, 1.158.0 review).
-        double[] ends = graph.isPreview(cell) ? null : graph.endsOf(cell);
+        double[] ends = endsToKeep(graph, layout, line);
         if (ends == null) {
             return;
         }
@@ -7375,6 +7422,34 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         saveLayoutTo(layoutFile);
         graph.routeEdges();
         graph.refresh();
+    }
+
+    /**
+     * The ends a label put on this line is kept with (see {@link #keepLabel}): null for a line of
+     * the assistant's preview, or one it strikes, which keeps no place - its label is the
+     * preview's (N10, 1.158.0 review). Kept apart from the view so a test can keep a label as the
+     * view does (N6, 1.159.0).
+     *
+     * <p>A box the preview changes is drawn bigger for now: the line's end there is kept with the
+     * size the board has for the box, the size it is drawn at once the preview goes (N6, 1.159.0).
+     * Kept with the bigger one, the label was dropped at the first capture after the preview.
+     */
+    static double[] endsToKeep(SchemaGraph graph, CanvasLayout layout, String line) {
+        Object cell = graph.getCellForId(line);
+        double[] ends = cell == null || graph.isPreview(cell) ? null : graph.endsOf(cell);
+        if (ends == null) {
+            return null;
+        }
+        for (int end = 0; end < 2; end++) {
+            Object box = graph.getModel().getTerminal(cell, end == 0);
+            CanvasLayout.NodeLayout stored = graph.isPreview(box)
+                    ? layout.nodes.get(graph.getIdForCell(box)) : null;
+            if (stored != null && stored.w > 0 && stored.h > 0) {
+                ends[end * 4 + 2] = stored.w;
+                ends[end * 4 + 3] = stored.h;
+            }
+        }
+        return ends;
     }
 
     /** Where a cell is now, as {@code {x, y, w, h}}, or null when it is not on the board. */
@@ -8851,18 +8926,27 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      * looks broken. Only applied when the layout carries no geometry, so a user's own
      * arrangement is never silently rearranged.
      */
-    private void autoArrangeIfUnpositioned() {
+    private boolean autoArrangeIfUnpositioned() {
         if (arranging || !layout.nodes.isEmpty()) {
-            return;
+            return false;
         }
         if (membership.size() < 2) {
-            return;
+            return false;
         }
         // The outline since 1.131.0: the arrangement a board of the whole ontology is drawn in.
-        BoardLook look = effectiveLook();
-        // Routed once, by the refresh this is part of.
-        CanvasLayouts.apply(graph, arrangementOf(look), look, false);
-        capturePositions();
+        final BoardLook look = effectiveLook();
+        return link.layOutUnplaced(() -> {
+            arranging = true;
+            try {
+                refresh();
+            } finally {
+                arranging = false;
+            }
+        }, () -> {
+            // Routed once, by the refresh this is part of.
+            CanvasLayouts.apply(graph, arrangementOf(look), look, false);
+            capturePositions();
+        }, this::refresh);
     }
 
     /**
