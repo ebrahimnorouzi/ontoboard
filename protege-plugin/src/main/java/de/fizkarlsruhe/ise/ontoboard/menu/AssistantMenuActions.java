@@ -31,6 +31,17 @@ public final class AssistantMenuActions {
      * another tab has a column too (F7, N6, 1.159.0).
      */
     static AssistantSessions.Column showTheColumn(TabbedWorkspace workspace, Object editorKit) {
+        WorkspaceTab selected = workspace.getSelectedTab();
+        if (selected != null && tabToShow(editorKit, selected, null) == selected) {
+            // Asked from a tab with a column of its own - the Sheets tab (C5, 1.159.0): that
+            // column, where the person is working; the OntoBoard tab is not brought forward.
+            String viewId = viewId(workspace);
+            if (viewId != null && selected instanceof WorkspaceViewsTab
+                    && ((WorkspaceViewsTab) selected).getViewsPane().containsView(viewId)) {
+                ((WorkspaceViewsTab) selected).bringViewToFront(viewId);
+            }
+            return AssistantSessions.columnIn(editorKit, selected);
+        }
         WorkspaceTab board = boardTab(workspace);
         if (board == null) {
             return null;
@@ -49,6 +60,16 @@ public final class AssistantMenuActions {
             workspace.getViewManager().showView(viewId);
         }
         return AssistantSessions.columnIn(editorKit, board);
+    }
+
+    /**
+     * Which tab's column a menu item shows (C5, 1.159.0): the selected tab's, where it holds one
+     * - the Sheets tab - and the OntoBoard tab's from any other. A column the person closed in
+     * the Sheets tab stays closed: the OntoBoard tab's is shown.
+     */
+    static <T> T tabToShow(Object editorKit, T selected, T board) {
+        return selected != null && AssistantSessions.columnInside(editorKit, selected) != null
+                ? selected : board;
     }
 
     /** The OntoBoard tab, opened where it is not. */

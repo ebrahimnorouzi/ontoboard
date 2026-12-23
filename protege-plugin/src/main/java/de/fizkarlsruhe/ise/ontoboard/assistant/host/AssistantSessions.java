@@ -143,12 +143,21 @@ public final class AssistantSessions {
      * where two are - else the window's (F7, N6, 1.159.0).
      */
     public static Column columnIn(Object editorKit, Object container) {
-        if (editorKit == null) {
+        Column inside = columnInside(editorKit, container);
+        return inside != null ? inside : columnOf(editorKit);
+    }
+
+    /**
+     * The window's column inside this container - a tab - or null: unlike {@link #columnIn}, no
+     * other column stands in for it. Whether a tab has a column of its own (C5, 1.159.0).
+     */
+    public static Column columnInside(Object editorKit, Object container) {
+        if (editorKit == null || container == null) {
             return null;
         }
         synchronized (COLUMNS) {
             List<Column> placed = COLUMNS.get(editorKit);
-            if (placed != null && container != null) {
+            if (placed != null) {
                 for (int i = placed.size() - 1; i >= 0; i--) {
                     if (placed.get(i).isIn(container)) {
                         return placed.get(i);
@@ -156,7 +165,7 @@ public final class AssistantSessions {
                 }
             }
         }
-        return columnOf(editorKit);
+        return null;
     }
 
     /** Forgets this column: another column of the window stays its column (F7). */

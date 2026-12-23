@@ -421,6 +421,17 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         return row;
     }
 
+    /**
+     * The column closed while its conversation goes on in another of the window's columns (C5,
+     * 1.159.0): this panel stops following it, and nothing else changes.
+     */
+    public void stopShowing() {
+        if (session != null) {
+            session.removeListener(this);
+            session = null;
+        }
+    }
+
     /** Listens to this session from now on, and shows its conversation. */
     public void showSession(AssistantSession next) {
         if (session != null) {
