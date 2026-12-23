@@ -912,8 +912,9 @@ public class AssistantView extends AbstractOWLViewComponent {
             }
             String message = draft == null || draft.trim().isEmpty()
                     ? "(your next message)" : draft.trim();
-            WhatIsSentDialog.show(AssistantView.this,
-                    shown.preview(message).describe(shown.getConnection()));
+            // Under the task prompt that made it, if a task's question waits in the box (1.159.0).
+            WhatIsSentDialog.show(AssistantView.this, de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.headed(message,
+                    shown.preview(message).describe(shown.getConnection())));
         }
     }
 }

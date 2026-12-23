@@ -73,4 +73,31 @@ class TaskLibraryTest {
                         .text("explain-row"), "read back"),
                 () -> assertTrue(preferences.roles().load().isEmpty(), "no role was written"));
     }
+
+    /**
+     * A request a task's prompt made is known by its text (1.159.0, Phase 2): the task, the hash
+     * of the prompt's text and whether it is edited. "What is sent" names them above the request;
+     * a person's own words are no task's.
+     */
+    @Test
+    void aRequestMadeByATaskIsKnownByItsText() throws IOException {
+        TaskLibrary library = new TaskLibrary(project().tasks(Collections::<String>emptyList));
+        String shipped = library.ask("explain-row");
+        library.edit("explain-result", "Say only what failed.");
+        String edited = library.ask("explain-result");
+        TaskUse row = TaskUses.of(shipped);
+        TaskUse result = TaskUses.of(edited);
+        String hash = TaskPrompts.hash("Say only what failed.");
+        assertAll(
+                () -> assertTrue(row != null && "explain-row".equals(row.getId())
+                        && !row.isEdited() && row.getHash().equals(TaskPrompts.hash(
+                                TaskPrompts.shipped("explain-row"))), String.valueOf(row)),
+                () -> assertTrue(result != null && result.isEdited()
+                        && result.getHash().equals(hash), String.valueOf(result)),
+                () -> assertEquals(8, hash.length(), "a short hash: " + hash),
+                () -> assertEquals(null, TaskUses.of("What is a pizza?"), "the person's words"),
+                () -> assertEquals("Task prompt: Explain a result, edited (" + hash + ")\n\nSENT",
+                        TaskUses.headed(edited, "SENT")),
+                () -> assertEquals("SENT", TaskUses.headed("What is a pizza?", "SENT")));
+    }
 }

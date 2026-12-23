@@ -629,6 +629,8 @@ public final class AssistantSession {
         }
         final Turn turn = new Turn(message, titles, connection.getName(),
                 connection.getKind().getId() + " " + connection.getModel());
+        // Which task's prompt asked it, if one did (1.159.0, Phase 2).
+        turn.setTask(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.of(message));
         turns.add(turn);
         // Said once: this request carries it.
         foundAgain = null;

@@ -45,7 +45,7 @@ public final class DecisionTable {
     public static final List<String> COLUMNS = Collections.unmodifiableList(Arrays.asList(
             "turn", "asked", "model", "question", "context", "kind", "term", "iri", "was", "now",
             "why", "reasoner", "problem", "decision", "decided", "together", "edited", "adds",
-            "removes"));
+            "removes", "prompt"));
 
     private DecisionTable() {
     }
@@ -89,6 +89,9 @@ public final class DecisionTable {
                 boolean applies = proposal.getStatus() != Proposal.Status.INVALID;
                 row.put("adds", applies ? rendered(ProposalChanges.added(proposal, factory)) : "");
                 row.put("removes", applies ? rendered(ProposalChanges.removed(proposal)) : "");
+                // The task prompt that asked, and its hash (1.159.0, Phase 2); empty for a
+                // question the person typed.
+                row.put("prompt", turn.getTask() == null ? "" : turn.getTask().record());
                 rows.add(row);
             }
         }

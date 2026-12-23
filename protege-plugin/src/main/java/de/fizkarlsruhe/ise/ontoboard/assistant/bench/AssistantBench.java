@@ -49,6 +49,7 @@ import org.semanticweb.owlapi.model.parameters.Imports;
  * <pre>
  * AssistantBench generate --ontology pizza.owl --out cases/pizza.jsonl [--seed 1]
  *                         [--explain 10] [--context 10] [--controls 5] [--reasoner HermiT]
+ *                         [--prompts project-edit.owl]
  * AssistantBench run      --models models.json --cases cases/ --out results/ [--repeats 3]
  *                         [--role ontology-expert] [--field ""]
  * AssistantBench score    --cases cases/ --replies results/replies.jsonl --out rescored/
@@ -160,6 +161,8 @@ public final class AssistantBench {
         out.println("  generate --ontology <owl> --out <cases.jsonl> [--seed 1] [--explain 10]");
         out.println("           [--context 10] [--controls 5] [--definition 5] [--repair 5]");
         out.println("           [--text-to-axiom 5] [--reasoner HermiT]");
+        out.println("           [--prompts <owl>]: the task prompts edited in that ontology's"
+                + " project");
         out.println("  run      --models <models.json> --cases <file|dir> --out <dir>");
         out.println("           [--repeats 3] [--role ontology-expert] [--field \"\"]");
         out.println("  score    --cases <file|dir> --replies <replies.jsonl> --out <dir>");
@@ -229,6 +232,14 @@ public final class AssistantBench {
         CaseGenerator generator = new CaseGenerator(ontology,
                 relative(casesFile, ontologyFile), CaseGenerator.sha256Lf(ontologyFile),
                 reasoner.newFactory(), reasoner.getLabel(), seed);
+        // A project's edited task prompts, when asked (1.159.0, Phase 2): its wording compared
+        // with OntoBoard's.
+        if (options.containsKey("prompts")) {
+            File project = new File(options.get("prompts"));
+            generator.usingPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(
+                    de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder.of(project)
+                            .tasks(java.util.Collections::<String>emptyList)));
+        }
         List<BenchCase> cases = new ArrayList<BenchCase>(generator.explainProblem(explain));
         int explained = cases.size();
         List<BenchCase> requests = generator.contextRequest(context, controls);

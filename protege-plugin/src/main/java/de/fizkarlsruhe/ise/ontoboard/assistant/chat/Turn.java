@@ -122,6 +122,17 @@ public final class Turn {
         error = why == null || why.trim().isEmpty() ? "Failed." : why;
     }
 
+    /** The task whose prompt asked this turn's question (1.159.0, Phase 2), or null. */
+    private volatile de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse task;
+
+    public void setTask(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse task) {
+        this.task = task;
+    }
+
+    public de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse getTask() {
+        return task;
+    }
+
     public String getMessage() {
         return message;
     }

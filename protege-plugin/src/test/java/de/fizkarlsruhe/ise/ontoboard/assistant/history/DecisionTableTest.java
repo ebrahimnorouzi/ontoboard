@@ -362,4 +362,17 @@ class DecisionTableTest {
 
         assertTrue(stopped.getMessage().contains("line 2"), stopped.getMessage());
     }
+
+    /** A decision's row names the prompt that asked for it: the task and its prompt's hash. */
+    @Test
+    void aRowNamesItsPrompt() {
+        Turn asked = answered(QUESTION, REPLY);
+        asked.setTask(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse(
+                "suggest-definition", "a1b2c3d4", false));
+        Turn typed = answered(QUESTION, REPLY);
+        assertEquals("suggest-definition@a1b2c3d4",
+                DecisionTable.rows(Arrays.asList(asked), proposal -> null).get(0).get("prompt"));
+        assertEquals("", DecisionTable.rows(Arrays.asList(typed), proposal -> null).get(0)
+                .get("prompt"), "a question typed by the person");
+    }
 }

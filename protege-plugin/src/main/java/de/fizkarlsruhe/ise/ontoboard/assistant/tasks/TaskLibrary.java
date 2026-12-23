@@ -93,6 +93,9 @@ public final class TaskLibrary {
         for (int i = 0; i + 1 < namesAndValues.length; i += 2) {
             values.put(namesAndValues[i], namesAndValues[i + 1]);
         }
-        return TaskPrompts.render(text(id), values);
+        String prompt = text(id);
+        String request = TaskPrompts.render(prompt, values);
+        TaskUses.remember(request, new TaskUse(id, TaskPrompts.hash(prompt), isEdited(id)));
+        return request;
     }
 }

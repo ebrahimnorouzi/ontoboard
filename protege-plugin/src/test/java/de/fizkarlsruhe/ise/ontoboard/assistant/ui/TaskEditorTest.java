@@ -82,6 +82,20 @@ class TaskEditorTest {
                 () -> assertTrue(editor.where().contains("edited"), editor.where()));
     }
 
+    /**
+     * The placeholders say what each stands for, in words that read (L5's probe: "{hasDefinition}
+     * the whether the term has a definition").
+     */
+    @Test
+    void thePlaceholdersSayWhatEachStandsFor() {
+        String line = TaskEditor.placeholderLine("suggest-definition");
+        assertAll(
+                () -> assertTrue(line.contains("{subject} the term's name"), line),
+                () -> assertTrue(line.contains("{hasDefinition} whether the term has a definition"),
+                        line),
+                () -> assertFalse(line.contains("the whether"), line));
+    }
+
     /** Reset asks first, naming the task; answered no it changes nothing, yes the shipped returns. */
     @Test
     void resetAsksFirst() {

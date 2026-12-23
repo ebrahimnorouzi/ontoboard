@@ -61,18 +61,33 @@ public final class TaskPrompts {
 
     private static Map<String, String> means() {
         Map<String, String> means = new LinkedHashMap<String, String>();
-        means.put("label", "class's name");
-        means.put("subject", "term's name");
-        means.put("parents", "term's parents");
+        means.put("label", "the class's name");
+        means.put("subject", "the term's name");
+        means.put("parents", "the term's parents");
         means.put("hasDefinition", "whether the term has a definition");
-        means.put("property", "property's name");
-        means.put("text", "text");
-        means.put("language", "text's language");
-        means.put("sentence", "sentence");
-        means.put("axiom", "axiom");
-        means.put("what", "proposal");
-        means.put("request", "person's words");
+        means.put("property", "the property's name");
+        means.put("text", "the text");
+        means.put("language", "the text's language");
+        means.put("sentence", "the sentence");
+        means.put("axiom", "the axiom");
+        means.put("what", "the proposal");
+        means.put("request", "the person's words");
         return Collections.unmodifiableMap(means);
+    }
+
+    /** A short hash of a prompt's text: the first 8 hex digits of its SHA-256. */
+    public static String hash(String text) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(
+                    (text == null ? "" : text).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 4; i++) {
+                hex.append(String.format(java.util.Locale.ROOT, "%02x", digest[i] & 0xff));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException never) {
+            throw new IllegalStateException(never);
+        }
     }
 
     /** How Settings names task {@code id}. */
@@ -84,7 +99,7 @@ public final class TaskPrompts {
     /** What placeholder {@code name} stands for: "the sentence". */
     public static String means(String name) {
         String means = MEANS.get(name);
-        return "the " + (means == null ? name : means);
+        return means == null ? "the " + name : means;
     }
 
     /** Any name in braces: a placeholder, or a choice's start or end. */

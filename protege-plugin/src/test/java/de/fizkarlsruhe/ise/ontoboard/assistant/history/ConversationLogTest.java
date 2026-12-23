@@ -298,4 +298,18 @@ class ConversationLogTest {
 
         assertEquals(expected, ConversationLog.stem(STARTED, "My Ollama!"));
     }
+
+    /** A turn a task's prompt asked records the task, whether its prompt was edited, and its hash. */
+    @Test
+    void aTurnRecordsItsTaskAndHash() throws IOException {
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+        Turn turn = answered("Define vegetarian pizza in one line.", REPLY);
+        turn.setTask(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse(
+                "suggest-definition", "a1b2c3d4", true));
+
+        log.write(Arrays.asList(turn), Collections.<String>emptyList(), proposal -> null);
+
+        String text = read(log);
+        assertTrue(text.contains("Task prompt: Suggest a definition, edited (a1b2c3d4)"), text);
+    }
 }

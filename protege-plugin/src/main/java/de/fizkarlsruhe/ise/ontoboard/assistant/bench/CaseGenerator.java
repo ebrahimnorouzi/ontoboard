@@ -93,6 +93,17 @@ public final class CaseGenerator {
         this.base = name.contains(".") ? name.substring(0, name.lastIndexOf('.')) : name;
     }
 
+    /** The prompts the cases' questions are made with: a project's, when given (1.159.0). */
+    public CaseGenerator usingPrompts(de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary
+            prompts) {
+        this.prompts = prompts == null
+                ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped() : prompts;
+        return this;
+    }
+
+    private de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts =
+            de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
+
     /** SHA-256 of the file with every CRLF read as LF, so a Windows checkout matches. */
     public static String sha256Lf(File file) throws IOException {
         byte[] bytes = Files.readAllBytes(file.toPath());
@@ -153,7 +164,7 @@ public final class CaseGenerator {
         Explanations.Result existing = Problems.diagnose(ontology, factory);
         if (!existing.isConsistent()) {
             ContextItem problem = Problems.inconsistency(ontology, existing, reasonerName);
-            cases.add(asIs(task, 1, "inconsistent", problem, Questions.whyInconsistent(), ""));
+            cases.add(asIs(task, 1, "inconsistent", problem, Questions.whyInconsistent(prompts), ""));
             return cases;
         }
         for (String label : existing.getUnsatisfiable()) {
@@ -165,7 +176,7 @@ public final class CaseGenerator {
                 ContextItem problem = Problems.unsatisfiable(ontology, factory, cls,
                         reasonerName);
                 cases.add(asIs(task, cases.size() + 1, "unsatisfiable", problem,
-                        Questions.whyUnsatisfiable(label), cls.getIRI().toString()));
+                        Questions.whyUnsatisfiable(prompts, label), cls.getIRI().toString()));
             }
         }
         List<Object[]> combinations = new ArrayList<Object[]>();
@@ -269,7 +280,7 @@ public final class CaseGenerator {
                     Collections.<String>emptyList(), false, ContextBuilder.header(ontology),
                     Collections.singletonList(new RenderedItem(label,
                             ContextBuilder.term(without, cls.getIRI()))),
-                    Questions.suggestDefinition(label, genus, false),
+                    Questions.suggestDefinition(prompts, label, genus, false),
                     Collections.<String>emptyList(), Collections.<String>emptyList(),
                     Collections.<String>emptyList(), Collections.<String>emptyList())
                     .with(new BenchCase.Extra("", label, cls.getIRI().toString(), genus,
@@ -400,7 +411,7 @@ public final class CaseGenerator {
         }
         return new BenchCase(id, BenchCase.TEXT_TO_AXIOM, ontologyPath, sha256, null,
                 Collections.<String>emptyList(), false, ContextBuilder.header(ontology),
-                context, Questions.sentenceToAxiom(subject, said.sentence),
+                context, Questions.sentenceToAxiom(prompts, subject, said.sentence),
                 Collections.<String>emptyList(), Collections.<String>emptyList(),
                 Collections.<String>emptyList(), Collections.<String>emptyList())
                 .with(new BenchCase.Extra("", subject, cls.getIRI().toString(),
@@ -776,7 +787,7 @@ public final class CaseGenerator {
         return withFault(new BenchCase(id, task, ontologyPath, sha256, "unsatisfiable",
                 written(axioms), false, ContextBuilder.header(ontology),
                 Collections.singletonList(new RenderedItem(problem.getTitle(), problem.getText())),
-                Questions.whyUnsatisfiable(label), termsIn(mutated, problem.getText()),
+                Questions.whyUnsatisfiable(prompts, label), termsIn(mutated, problem.getText()),
                 Arrays.asList(DisplayLabels.forEntity(mutated, pair[0]),
                         DisplayLabels.forEntity(mutated, pair[1])),
                 Collections.<String>emptyList(), Collections.<String>emptyList()), task, axioms,
@@ -809,7 +820,7 @@ public final class CaseGenerator {
         return withFault(new BenchCase(id, task, ontologyPath, sha256, "inconsistent",
                 written(axioms), false, ContextBuilder.header(ontology),
                 Collections.singletonList(new RenderedItem(problem.getTitle(), problem.getText())),
-                Questions.whyInconsistent(), termsIn(mutated, problem.getText()),
+                Questions.whyInconsistent(prompts), termsIn(mutated, problem.getText()),
                 Arrays.asList(DisplayLabels.forEntity(mutated, pair[0]),
                         DisplayLabels.forEntity(mutated, pair[1])),
                 Collections.<String>emptyList(), Collections.<String>emptyList()), task, axioms,

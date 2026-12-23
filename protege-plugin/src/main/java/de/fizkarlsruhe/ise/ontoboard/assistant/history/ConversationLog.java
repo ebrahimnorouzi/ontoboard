@@ -159,6 +159,10 @@ public final class ConversationLog {
                     .append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT)
                             .format(new Date(turn.getStarted())))
                     .append("\n\n").append(turn.getMessage().trim()).append("\n\n");
+            if (turn.getTask() != null) {
+                // The task's prompt and its hash (1.159.0, Phase 2): the words that asked.
+                out.append("Task prompt: ").append(turn.getTask().describe()).append("\n\n");
+            }
             if (!turn.getContextTitles().isEmpty()) {
                 out.append("Context: ").append(String.join(", ", turn.getContextTitles()))
                         .append("\n\n");
