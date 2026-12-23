@@ -121,7 +121,7 @@ class TaskPromptsTest {
                         id + " uses {" + name + "}"));
             }
         }
-        assertEquals(14, TaskPrompts.ids().size(), "the fourteen tasks: " + TaskPrompts.ids());
+        assertEquals(15, TaskPrompts.ids().size(), "the fifteen tasks: " + TaskPrompts.ids());
         assertAll(checks);
     }
 
@@ -176,7 +176,21 @@ class TaskPromptsTest {
      */
     private static final java.util.Set<String> SINCE_1158 = new java.util.HashSet<String>(
             java.util.Arrays.asList("explain-questions", "suggest-reuse", "explain-findings",
-                    "fill-sheet", "clean-sheet"));
+                    "fill-sheet", "clean-sheet", "what-next"));
+
+    /**
+     * C6 (1.159.0): What next? asks for the step worded, not decided again: its run block by the
+     * id "Project state" gives, and a definition for one term at a time.
+     */
+    @Test
+    void whatNextAsksForTheStepWordedAndRunsOnlyIt() {
+        String asked = TaskPrompts.shipped("what-next");
+
+        assertTrue(asked != null && asked.contains("\"Project state\""), asked);
+        assertTrue(asked.contains("Do not decide the step again"), asked);
+        assertTrue(asked.contains("action: run"), asked);
+        assertTrue(asked.contains("first term listed only"), asked);
+    }
 
     /**
      * A sheet's findings (1.159.0, S4) are asked about with their own prompt: what is wrong in

@@ -1528,6 +1528,26 @@ class AssistantSessionProposalsTest {
                 () -> assertTrue(said.contains("cannot open Import terms"), said));
     }
 
+    /**
+     * C6 (1.159.0): an accepted reuse card whose term the imports closure does not declare is an
+     * import not made - a next step; a card still open, or a term imported already, is not.
+     */
+    @Test
+    void anAcceptedReuseWhoseTermIsNotImportedIsAnImportNotMade() {
+        importsWith(true);
+        session.addContext(candidatesChip());
+        Proposal topping = answerWith(block("action: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping"));
+        List<String> whileOpen = session.importsNotMade();
+        session.accept(topping);
+        Proposal cheese = answerWith(block("action: reuse\n"
+                + "term: http://example.org/foods#cheese_topping"));
+        session.accept(cheese);
+
+        assertTrue(whileOpen.isEmpty(), "an open card: " + whileOpen);
+        assertEquals(Arrays.asList("pizza topping"), session.importsNotMade());
+    }
+
     /** A term to reuse, and a change that uses it (1.159.0, C3). */
     private static final String REUSE_TOPPING = "action: reuse\n"
             + "term: http://example.org/kitchen#pizza_topping";

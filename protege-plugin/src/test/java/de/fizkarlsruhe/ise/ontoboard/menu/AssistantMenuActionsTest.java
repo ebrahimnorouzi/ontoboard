@@ -41,7 +41,7 @@ class AssistantMenuActionsTest {
     }
 
     @Test
-    void theThreeItemsAreInPluginXml() throws Exception {
+    void theFourItemsAreInPluginXml() throws Exception {
         Map<String, Element> byId = extensions();
         Element menu = byId.get("menu.OntoBoard.assistant");
         assertNotNull(menu, "no OntoBoard > Assistant");
@@ -55,7 +55,9 @@ class AssistantMenuActionsTest {
             {"menu.OntoBoard.assistant.setup", "Set up a model...",
                 AssistantMenuActions.SetUpModel.class.getName()},
             {"menu.OntoBoard.assistant.ask", "Ask about the selected term...",
-                AssistantMenuActions.AskAboutSelected.class.getName()}};
+                AssistantMenuActions.AskAboutSelected.class.getName()},
+            {"menu.OntoBoard.assistant.next", "What next?",
+                AssistantMenuActions.WhatNext.class.getName()}};
         for (String[] item : items) {
             Element entry = byId.get(item[0]);
             assertNotNull(entry, item[0]);
@@ -68,13 +70,13 @@ class AssistantMenuActionsTest {
         }
     }
 
-    /** The self-test names the three among the items it does not run, and why. */
+    /** The self-test names the four among the items it does not run, and why. */
     @Test
-    void theSelfTestListsTheThreeItems() {
+    void theSelfTestListsTheFourItems() {
         String said = String.join("\n", SelfTestAction.skippedWithReasons());
 
         assertTrue(said.contains("Assistant > Show the assistant, Set up a model..., Ask about "
-                + "the selected term..."), said);
+                + "the selected term..., What next?"), said);
     }
 
     /**

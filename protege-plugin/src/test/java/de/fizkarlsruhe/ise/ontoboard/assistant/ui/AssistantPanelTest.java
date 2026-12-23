@@ -50,11 +50,17 @@ class AssistantPanelTest {
 
     /** How many times the column asked about the project's questions (1.159.0, C4). */
     private int questionsAsked;
+    private int whatNextAsked;
 
     private class TestHost implements AssistantPanel.Host {
         @Override
         public void explainQuestions() {
             questionsAsked++;
+        }
+
+        @Override
+        public void whatNext() {
+            whatNextAsked++;
         }
 
         @Override
@@ -1743,5 +1749,22 @@ class AssistantPanelTest {
         });
         assertTrue(item != null, "a Competency questions item in More");
         assertEquals(1, questionsAsked, "it asks about them");
+    }
+
+    /** N4 (1.159.0, C6): More offers What next?, the project's next step worded. */
+    @Test
+    void moreOffersWhatNext() throws Exception {
+        String item = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            for (javax.swing.JMenuItem offered : panel.chips().scopeItems()) {
+                if (offered.getText().startsWith("What next?")) {
+                    offered.doClick();
+                    return offered.getText();
+                }
+            }
+            return null;
+        });
+        assertTrue(item != null, "a What next? item in More");
+        assertEquals(1, whatNextAsked, "it asks what comes next");
     }
 }

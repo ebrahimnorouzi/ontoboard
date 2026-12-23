@@ -17,7 +17,7 @@ class FixedRulesTest {
     void theProposalExamplesAreBlocksOntoBoardReads() {
         List<Proposal> examples = ProposalBlock.parse(FixedRules.text());
 
-        assertEquals(7, examples.size());
+        assertEquals(8, examples.size());
         assertEquals(Proposal.Action.SET, examples.get(0).getAction());
         assertEquals(Proposal.Property.DEFINITION, examples.get(0).getProperty());
         assertEquals(Proposal.Action.ADD_AXIOM, examples.get(1).getAction());
@@ -36,6 +36,19 @@ class FixedRulesTest {
         assertEquals(Proposal.Action.REUSE, examples.get(6).getAction());
         assertTrue(examples.get(6).getReuse().getTerm() != null
                 && examples.get(6).getReuse().getTerm().startsWith("http"));
+        // C6 (1.159.0): a step run, by the id "Project state" gives it.
+        assertEquals(Proposal.Action.RUN, examples.get(7).getAction());
+        assertEquals("no-test", examples.get(7).getStep().getId());
+    }
+
+    /** C6 (1.159.0): a step card runs only a step "Project state" offers. */
+    @Test
+    void theRulesSayOnlyAnOfferedStepIsRun() {
+        String rules = FixedRules.text();
+
+        assertTrue(rules.contains("\"Project state\""), rules);
+        assertTrue(rules.contains("Propose only a step it offers"), rules);
+        assertTrue(rules.contains("or `run`"), rules);
     }
 
     /** C3 (1.159.0): a reuse card chooses among the terms found, and never names one. */

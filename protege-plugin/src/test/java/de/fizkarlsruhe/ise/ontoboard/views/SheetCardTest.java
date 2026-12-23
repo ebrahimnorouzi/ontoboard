@@ -332,6 +332,15 @@ class SheetCardTest {
         return false;
     }
 
+    /** C6 (1.159.0): the open sheets' findings, counted by sheet, for the next step. */
+    @Test
+    void theOpenSheetsFindingsAreCountedBySheet() {
+        java.util.Map<String, Integer> found = open.findingsBySheet();
+
+        assertTrue(found.containsKey("pizzas") && found.get("pizzas") >= 1, found.toString());
+        assertFalse(found.containsKey("toppings"), found.toString());
+    }
+
     private static String block(String body) {
         return "```ontoboard-proposal\n" + body + "\n```\n";
     }
