@@ -271,9 +271,13 @@ public final class ConversationLog {
                         proposal.getReuse().getCandidate();
                 if (found != null) {
                     out.append("  - reuses: ").append(found.getIri()).append(", from ")
-                            .append(found.getSource()).append(", ")
-                            .append(proposal.getReuse().isImportedAlready() ? "used as it is"
-                                    : proposal.getReuse().getMethod().getLabel())
+                            .append(found.getWhere() == de.fizkarlsruhe.ise.ontoboard.assistant
+                                    .reuse.ReuseCandidates.Where.LIBRARY
+                                    ? "the pattern library: " + found.getSource()
+                                    : found.getSource() + ", "
+                                            + (proposal.getReuse().isImportedAlready()
+                                                    ? "used as it is"
+                                                    : proposal.getReuse().getMethod().getLabel()))
                             .append('\n');
                 }
             } else {

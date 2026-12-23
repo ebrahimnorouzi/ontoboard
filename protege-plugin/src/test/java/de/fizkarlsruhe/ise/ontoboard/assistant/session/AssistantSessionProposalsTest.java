@@ -1595,4 +1595,21 @@ class AssistantSessionProposalsTest {
                         && String.valueOf(uses.getProblem()).contains("rejected"),
                         String.valueOf(uses.getProblem())));
     }
+
+    /** C3 (1.159.0): a term from the pattern library is accepted in the library, at its pattern. */
+    @Test
+    void aLibraryCardOpensThePatternLibrary() {
+        importsWith(false);
+        session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(
+                Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("price",
+                        "http://example.org/price#Price", "Class", null, "price",
+                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LIBRARY))));
+        Proposal card = answerWith(block("action: reuse\nterm: http://example.org/price#Price"));
+        session.accept(card);
+        String said = lastNotice();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Arrays.asList("http://example.org/price#Price BOT"), opened),
+                () -> assertTrue(said.contains("pattern library") && said.contains("stays open"),
+                        said));
+    }
 }

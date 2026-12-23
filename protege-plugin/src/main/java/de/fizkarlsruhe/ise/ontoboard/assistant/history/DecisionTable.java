@@ -299,6 +299,12 @@ public final class DecisionTable {
         if (action == Proposal.Action.ADD_TEST) {
             return nonNull(proposal.getTest().getFile());
         }
+        if (action == Proposal.Action.REUSE && proposal.getReuse().getCandidate() != null
+                && proposal.getReuse().getCandidate().getWhere()
+                        == de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where
+                                .LIBRARY) {
+            return "the pattern library: " + proposal.getReuse().getCandidate().getSource();
+        }
         if (action == Proposal.Action.REUSE && proposal.getReuse().getCandidate() != null) {
             return proposal.getReuse().isImportedAlready() ? "used as it is, imported from "
                     + proposal.getReuse().getCandidate().getSource()

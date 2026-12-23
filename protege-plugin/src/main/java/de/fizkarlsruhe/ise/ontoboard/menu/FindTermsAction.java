@@ -192,6 +192,18 @@ public class FindTermsAction extends ProtegeOWLAction {
                                 "A large branch", JOptionPane.YES_NO_OPTION,
                                 JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION;
                     }
+
+                    /** Not while adding to one import: that adds what is ticked, at once. */
+                    @Override
+                    public boolean canAsk() {
+                        return targetImport == null
+                                && ResultDialog.asker(getOWLWorkspace()) != null;
+                    }
+
+                    @Override
+                    public void ask(String words) {
+                        askAboutReuse(words);
+                    }
                 });
         if (targetImport != null) {
             window.status("Loading " + startWith + "...");
@@ -596,6 +608,83 @@ public class FindTermsAction extends ProtegeOWLAction {
                 showRepository(text, keptAlready ? null : attempt.readFrom(), read.ontology());
             }
         }.execute();
+    }
+
+    /** Terms at most from each place: enough to choose from, few enough to read (C3). */
+    static final int REUSE_PER_PLACE = 6;
+
+    /** Patterns at most whose terms are offered for the words (C3). */
+    static final int REUSE_PATTERNS = 3;
+
+    /**
+     * Asks the assistant which terms found for {@code words} to reuse (1.159.0, C3): from what
+     * the project imports already, the source shown and the pattern library - found off the event
+     * thread, reading the imports and the patterns - sent as the chip "Terms to reuse" with the
+     * task that asks for reuse cards. Nothing found is said, and nothing is asked.
+     */
+    private void askAboutReuse(String words) {
+        final ResultDialog.Asking asking = ResultDialog.asker(getOWLWorkspace());
+        final TermSearch shown = index;
+        final String from = loadedFrom;
+        final OWLOntology yours = getOWLModelManager().getActiveOntology();
+        if (asking == null || shown == null || words == null || words.trim().isEmpty()) {
+            return;
+        }
+        window.status("Looking for terms to reuse for \"" + words + "\"...");
+        new SwingWorker<List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                .Candidate>, Void>() {
+            @Override
+            protected List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                    .Candidate> doInBackground() {
+                return reuseCandidates(yours, from, shown, words);
+            }
+
+            @Override
+            protected void done() {
+                List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate>
+                        found;
+                try {
+                    found = get();
+                } catch (Exception failed) {
+                    Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
+                    window.status("<html>Could not look for terms to reuse. "
+                            + escape(String.valueOf(cause.getMessage())) + "</html>");
+                    return;
+                }
+                if (found.isEmpty()) {
+                    window.status("Nothing found for \"" + words + "\" in this source, in what"
+                            + " your project imports or in the pattern library: nothing to ask"
+                            + " about.");
+                    return;
+                }
+                window.status(de.fizkarlsruhe.ise.ontoboard.Counted.of(found.size(), "term",
+                        "terms") + " found for \"" + words + "\": asked in the assistant's"
+                        + " column.");
+                asking.ask(java.util.Collections.singletonList(
+                        de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                                .candidates(found)), asking.prompts().ask("suggest-reuse"));
+            }
+        }.execute();
+    }
+
+    /**
+     * The candidates to reuse for {@code words}: what the project imports first - used as it is -
+     * then the source shown, then the patterns with a term called so.
+     */
+    static List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate>
+            reuseCandidates(OWLOntology yours, String from, TermSearch shown, String words) {
+        List<String> queries = java.util.Collections.singletonList(words.trim());
+        List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Place> places =
+                new ArrayList<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                        .Place>(de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                .importedPlaces(yours));
+        places.add(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Place(
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED, from,
+                shown));
+        places.add(de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.libraryPlace(
+                queries, REUSE_PATTERNS));
+        return de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.of(queries, places,
+                REUSE_PER_PLACE);
     }
 
     /** Hands the chosen terms to Import terms, with the ontology already loaded. */

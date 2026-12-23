@@ -104,6 +104,12 @@ public final class AssistantSession {
         this.importRunner = importRunner;
     }
 
+    /** The words with a capital first letter, to begin a notice. */
+    private static String capital(String words) {
+        return words.isEmpty() ? words : Character.toUpperCase(words.charAt(0))
+                + words.substring(1);
+    }
+
     /**
      * Accepts a reuse card (1.159.0, C3): checked again, then Import terms opened with its term,
      * source and method, where the person presses Import. The card is accepted once they do; a
@@ -123,26 +129,33 @@ public final class AssistantSession {
                     + candidate.getSource() + ": it is used as it is, with no import.");
             return;
         }
+        // A pattern's term is brought by the pattern library, opened at the pattern.
+        boolean library = candidate.getWhere() == ReuseCandidates.Where.LIBRARY;
+        String opens = library ? "the pattern library" : "Import terms";
         if (importRunner == null) {
-            notice("This view cannot open Import terms; nothing was imported.");
+            notice("This view cannot open " + opens + "; nothing was imported.");
             return;
         }
         boolean pressed;
         try {
             pressed = importRunner.open(candidate, ready.getReuse().getMethod());
         } catch (RuntimeException failed) {
-            notice("Import terms could not be opened: " + failed.getMessage());
+            notice(capital(opens) + " could not be opened: " + failed.getMessage());
             return;
         }
         if (!pressed) {
-            notice("Import terms did not import \"" + candidate.getLabel() + "\": the card"
+            notice(capital(opens) + " did not import \"" + candidate.getLabel() + "\": the card"
                     + " stays open.");
             return;
         }
         update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
-        notice("Import terms imports \"" + candidate.getLabel() + "\" from "
-                + candidate.getSource() + " and says what it wrote; its files stay in the"
-                + " project.");
+        notice(library
+                ? "The pattern library imports \"" + candidate.getLabel() + "\" with the pattern "
+                        + candidate.getSource() + " and says what it wrote; its files stay in"
+                        + " the project."
+                : "Import terms imports \"" + candidate.getLabel() + "\" from "
+                        + candidate.getSource() + " and says what it wrote; its files stay in"
+                        + " the project.");
     }
 
     /**

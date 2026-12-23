@@ -355,4 +355,31 @@ class ConversationLogTest {
                 + " https://example.org/kitchen.owl, MIREOT"), text);
         assertFalse(text.contains("  - now: \n"), "no empty now: " + text);
     }
+
+    /** An answer with a reuse card for a pattern's term (1.159.0, C3). */
+    private Turn fromTheLibrary() {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/price#Price\n```";
+        Turn turn = new Turn("Which terms could be reused?", Arrays.asList("Terms to reuse"),
+                "Ollama", "ollama qwen2.5:7b");
+        turn.append(reply);
+        turn.finish(new Reply(reply, 1840, 96, "stop", 4200));
+        turn.setProposals(new ProposalValidator(pizza).withCandidates(Arrays.asList(
+                new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate("price",
+                "http://example.org/price#Price", "Class", null, "price",
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LIBRARY)))
+                .validateAll(ProposalBlock.parse(reply)));
+        return turn;
+    }
+
+    /** C3 (1.159.0): a pattern's term is logged with its pattern. */
+    @Test
+    void aLibraryCardIsLoggedWithItsPattern() throws IOException {
+        ConversationLog log = ConversationLog.start(dir, "t", header);
+        log.write(Arrays.asList(fromTheLibrary()), Collections.<String>emptyList(),
+                proposal -> null);
+        String text = read(log);
+        assertTrue(text.contains("  - reuses: http://example.org/price#Price, from the pattern"
+                + " library: price\n"), text);
+    }
 }

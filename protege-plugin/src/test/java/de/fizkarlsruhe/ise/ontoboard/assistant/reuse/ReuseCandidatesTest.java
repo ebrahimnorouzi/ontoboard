@@ -141,4 +141,134 @@ class ReuseCandidatesTest {
                 () -> assertTrue(text.contains("imported already"), text),
                 () -> assertTrue(text.contains("never name another"), text));
     }
+
+    /**
+     * A place of given terms - a pattern's - gives those whose label holds the words; an empty
+     * word gives them all, as many as a place gives (1.159.0, C3).
+     */
+    @Test
+    void aPlaceOfGivenTermsGivesThoseForTheWords() {
+        List<ReuseCandidates.Candidate> given = Arrays.asList(
+                new ReuseCandidates.Candidate("agent", "http://example.org/role#Agent", "Class",
+                        null, "agentrole", ReuseCandidates.Where.LIBRARY),
+                new ReuseCandidates.Candidate("role", "http://example.org/role#Role", "Class",
+                        null, "agentrole", ReuseCandidates.Where.LIBRARY),
+                new ReuseCandidates.Candidate("plays role", "http://example.org/role#playsRole",
+                        "Object property", null, "agentrole", ReuseCandidates.Where.LIBRARY));
+        List<ReuseCandidates.Place> place = Arrays.asList(
+                new ReuseCandidates.Place(ReuseCandidates.Where.LIBRARY, given));
+        List<ReuseCandidates.Candidate> role = ReuseCandidates.of(Arrays.asList("Role"), place,
+                5);
+        List<ReuseCandidates.Candidate> all = ReuseCandidates.of(Arrays.asList(""), place, 2);
+        assertAll(
+                () -> assertEquals(Arrays.asList(given.get(1), given.get(2)), role),
+                () -> assertEquals(Arrays.asList(given.get(0), given.get(1)), all));
+    }
+
+    /**
+     * The terms the project imports already (1.159.0, C3): each ontology of its imports closure
+     * a place, under its IRI; the project's own terms are not among them.
+     */
+    @Test
+    void eachImportIsAPlace() throws OWLOntologyCreationException {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLOntology foods = manager.createOntology(IRI.create("http://example.org/foods"));
+        manager.addAxiom(foods, factory.getOWLDeclarationAxiom(
+                factory.getOWLClass(IRI.create("http://example.org/foods#cheese_topping"))));
+        OWLOntology pizza = manager.createOntology(IRI.create("http://example.org/pizza"));
+        manager.addAxiom(pizza, factory.getOWLDeclarationAxiom(
+                factory.getOWLClass(IRI.create("http://example.org/pizza#cheese_topping_pizza"))));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(pizza,
+                factory.getOWLImportsDeclaration(IRI.create("http://example.org/foods"))));
+        List<ReuseCandidates.Place> places = ReuseCandidates.importedPlaces(pizza);
+        List<ReuseCandidates.Candidate> found = ReuseCandidates.of(Arrays.asList("cheese"),
+                places, 5);
+        assertAll(
+                () -> assertEquals(1, places.size(), "the one import: " + places.size()),
+                () -> assertEquals(ReuseCandidates.Where.IMPORTED,
+                        places.isEmpty() ? null : places.get(0).getWhere()),
+                () -> assertEquals("http://example.org/foods",
+                        places.isEmpty() ? null : places.get(0).getSource()),
+                () -> assertEquals(1, found.size(), "the imported term only: " + found),
+                () -> assertEquals("http://example.org/foods#cheese_topping",
+                        found.isEmpty() ? null : found.get(0).getIri()));
+    }
+
+    /**
+     * A pattern's terms as candidates (1.159.0, C3): each with its label, its kind and the
+     * pattern's id as its source; one the project imports already is used as it is.
+     */
+    @Test
+    void aPatternsTermsAreCandidates() throws Exception {
+        de.fizkarlsruhe.ise.ontoboard.pattern.DesignPattern price =
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.find("price");
+        de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.Contents contents =
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.contentsOf(price);
+        IRI first = contents.getTerms().get(0);
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLDataFactory factory = manager.getOWLDataFactory();
+        OWLOntology module = manager.createOntology(IRI.create("http://example.org/module"));
+        manager.addAxiom(module, factory.getOWLDeclarationAxiom(factory.getOWLClass(first)));
+        OWLOntology yours = manager.createOntology(IRI.create("http://example.org/yours"));
+        manager.applyChange(new org.semanticweb.owlapi.model.AddImport(yours,
+                factory.getOWLImportsDeclaration(IRI.create("http://example.org/module"))));
+        List<ReuseCandidates.Candidate> found = ReuseCandidates.ofPattern(price, contents, null);
+        List<ReuseCandidates.Candidate> withYours = ReuseCandidates.ofPattern(price, contents,
+                yours);
+        String label = contents.labelOf(first) != null ? contents.labelOf(first)
+                : TermSearch.localName(first.toString());
+        assertAll(
+                () -> assertEquals(contents.getTerms().size(), found.size()),
+                () -> assertEquals(first.toString(), found.isEmpty() ? null : found.get(0).getIri()),
+                () -> assertEquals(label, found.isEmpty() ? null : found.get(0).getLabel()),
+                () -> assertEquals("price", found.isEmpty() ? null : found.get(0).getSource()),
+                () -> assertEquals(ReuseCandidates.Where.LIBRARY,
+                        found.isEmpty() ? null : found.get(0).getWhere()),
+                () -> {
+                    for (ReuseCandidates.Candidate one : found) {
+                        assertEquals(contents.isClass(IRI.create(one.getIri())),
+                                "Class".equals(one.getKind()), one + " " + one.getKind());
+                        assertTrue(one.getKind().equals("Class")
+                                || one.getKind().endsWith("property"), one.getKind());
+                    }
+                },
+                () -> assertEquals(ReuseCandidates.Where.IMPORTED,
+                        withYours.isEmpty() ? null : withYours.get(0).getWhere()),
+                () -> assertTrue(withYours.size() < 2
+                        || withYours.get(1).getWhere() == ReuseCandidates.Where.LIBRARY,
+                        "only what the imports have: " + withYours));
+    }
+
+    /**
+     * The pattern library as a place (1.159.0, C3): the patterns that have a term called by the
+     * words, their terms the candidates.
+     */
+    @Test
+    void theLibraryPlaceHoldsThePatternsWhoseTermsMatch() {
+        de.fizkarlsruhe.ise.ontoboard.pattern.DesignPattern price =
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.find("price");
+        String words = price.getTermLabels().get(0);
+        List<String> queries = Arrays.asList(words);
+        int every = de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.all().size();
+        List<ReuseCandidates.Candidate> found = ReuseCandidates.of(queries,
+                Arrays.asList(ReuseCandidates.libraryPlace(queries, every)), 10000);
+        boolean fromPrice = false;
+        for (ReuseCandidates.Candidate one : found) {
+            fromPrice |= "price".equals(one.getSource());
+        }
+        boolean priceToo = fromPrice;
+        assertAll(
+                () -> assertTrue(!found.isEmpty(), "found for " + words),
+                () -> assertTrue(priceToo, "the price pattern's term: " + found),
+                () -> {
+                    for (ReuseCandidates.Candidate one : found) {
+                        assertEquals(ReuseCandidates.Where.LIBRARY, one.getWhere());
+                        assertTrue(one.getLabel().toLowerCase(java.util.Locale.ROOT).contains(
+                                words.toLowerCase(java.util.Locale.ROOT)), one.toString());
+                        assertTrue(de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.find(
+                                one.getSource()) != null, one.getSource());
+                    }
+                });
+    }
 }

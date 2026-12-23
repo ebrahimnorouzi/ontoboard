@@ -11,4 +11,11 @@ public interface ImportRunner {
 
     /** @return whether the person pressed Import - false when the form was closed */
     boolean open(ReuseCandidates.Candidate candidate, TermExtract.Method method);
+
+    /** Opens a pattern's term in the pattern library, any other in Import terms. */
+    static ImportRunner byPlace(ImportRunner fromSource, ImportRunner fromLibrary) {
+        return (candidate, method) -> candidate != null
+                && candidate.getWhere() == ReuseCandidates.Where.LIBRARY
+                        ? fromLibrary.open(candidate, method) : fromSource.open(candidate, method);
+    }
 }

@@ -457,10 +457,15 @@ public class AssistantView extends AbstractOWLViewComponent {
         // A test card writes into the project around the ontology's file (1.159.0, C4).
         session.setTestWriter(de.fizkarlsruhe.ise.ontoboard.menu.ProjectTestWriter
                 .forOntologyFile(fileOf(ontology)));
-        // A reuse card opens Import terms, filled in (1.159.0, C3).
-        session.setImportRunner((candidate, method) -> de.fizkarlsruhe.ise.ontoboard.menu
-                .ImportTermsAction.openForReuse(getOWLEditorKit(), candidate.getSource(),
-                        candidate.getIri(), method));
+        // A reuse card opens Import terms, filled in; a pattern's term, the pattern library at
+        // the pattern (1.159.0, C3).
+        session.setImportRunner(de.fizkarlsruhe.ise.ontoboard.assistant.session.ImportRunner
+                .byPlace((candidate, method) -> de.fizkarlsruhe.ise.ontoboard.menu
+                        .ImportTermsAction.openForReuse(getOWLEditorKit(), candidate.getSource(),
+                                candidate.getIri(), method),
+                        (candidate, method) -> de.fizkarlsruhe.ise.ontoboard.menu
+                                .PatternLibraryAction.openAt(getOWLEditorKit(),
+                                        candidate.getSource(), candidate.getIri())));
         // The task prompts, from the same place as the role (1.159.0, Phase 2).
         session.setPrompts(new de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary(project != null ? project.tasks(this::knownKeys)
                 : preferences.tasks()));

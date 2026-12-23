@@ -693,6 +693,11 @@ public class ImportTermsAction extends OntoBoardAction {
     /** Whether the form was submitted, for {@link #openForReuse}. */
     private volatile boolean configured = false;
 
+    /** Whether the last run went past its form, for the pattern library's import (C3). */
+    boolean wentAhead() {
+        return configured;
+    }
+
     /** A kind of module as the form offers it: in plain words, ODK's name in brackets. */
     static String kindLabel(ImportProducts.Kind kind) {
         return kind.words() + " (" + kind.odkName() + ")";

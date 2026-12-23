@@ -75,6 +75,87 @@ public class PatternLibraryAction extends ProtegeOWLAction {
     private JButton importButton;
     private JDialog dialog;
 
+    /** The pattern, and a term of it, to open at: for the assistant's card (1.159.0, C3). */
+    private String startAt;
+    private String startTerm;
+
+    /** Whether an import was handed to Import terms, for {@link #openAt}. */
+    private volatile boolean handedOff;
+
+    /** Terms at most a pattern sends the assistant (C3): every pattern shipped has fewer. */
+    static final int PATTERN_TERMS = 120;
+
+    /**
+     * The library opened by the assistant's reuse card (1.159.0, C3): at the pattern, with the
+     * term selected. The person presses Import terms there; nothing is imported without it.
+     *
+     * @return whether an import was handed to Import terms
+     */
+    public static boolean openAt(org.protege.editor.owl.OWLEditorKit kit, String patternId,
+            String termIri) {
+        PatternLibraryAction library = new PatternLibraryAction();
+        library.setEditorKit(kit);
+        library.initialise();
+        library.startAt = patternId;
+        library.startTerm = termIri;
+        library.actionPerformed(null);
+        return library.handedOff;
+    }
+
+    /** Selects the pattern, found by its name, and the term (1.159.0, C3). */
+    private void showAt(String patternId, String termIri) {
+        DesignPattern wanted = null;
+        for (DesignPattern one : everything) {
+            if (one.getId().equals(patternId)) {
+                wanted = one;
+                break;
+            }
+        }
+        if (wanted == null) {
+            return;
+        }
+        search.setText(wanted.getName());
+        patterns.setSelectedValue(wanted, true);
+        if (termIri != null) {
+            terms.setSelectedValue(IRI.create(termIri), true);
+        }
+    }
+
+    /**
+     * Asks the assistant which of the pattern's terms to reuse (1.159.0, C3). The library closes
+     * first - it holds every other window while it is open, the assistant's column too - and a
+     * card's Accept opens it again at the pattern.
+     */
+    private void askAboutPattern(ResultDialog.Asking asking, DesignPattern chosen) {
+        if (asking == null || chosen == null) {
+            return;
+        }
+        PatternLibrary.Contents contents;
+        try {
+            contents = PatternLibrary.contentsOf(chosen);
+        } catch (IOException unreadable) {
+            JOptionPane.showMessageDialog(dialog, unreadable.getMessage(),
+                    "Could not read the pattern", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        List<de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate> found =
+                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.of(
+                        java.util.Collections.singletonList(""),
+                        java.util.Collections.singletonList(
+                                new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates
+                                        .Place(de.fizkarlsruhe.ise.ontoboard.assistant.reuse
+                                                .ReuseCandidates.Where.LIBRARY,
+                                        de.fizkarlsruhe.ise.ontoboard.assistant.reuse
+                                                .ReuseCandidates.ofPattern(chosen, contents,
+                                                        getOWLModelManager()
+                                                                .getActiveOntology()))),
+                        PATTERN_TERMS);
+        dialog.dispose();
+        asking.ask(java.util.Collections.singletonList(
+                de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(found)),
+                asking.prompts().ask("suggest-reuse"));
+    }
+
     /**
      * The orderings offered, with the suggestions first.
      *
@@ -262,7 +343,20 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                                 + "title and a sentence on what is wrong are all it asks for.");
             }
         });
+        // C3 (1.159.0): which of this pattern's terms to reuse, asked of the assistant.
+        final JButton askAbout = new JButton(ResultDialog.ASK);
+        final ResultDialog.Asking asking = ResultDialog.asker(getOWLWorkspace());
+        askAbout.setVisible(asking != null);
+        askAbout.setEnabled(false);
+        askAbout.setToolTipText("Asks the assistant which of this pattern's terms your ontology"
+                + " could reuse. The library closes; accepting a card opens it again at the"
+                + " pattern, where you press Import terms.");
+        askAbout.addActionListener(event -> askAboutPattern(asking, patterns.getSelectedValue()));
+        patterns.addListSelectionListener(
+                event -> askAbout.setEnabled(patterns.getSelectedValue() != null));
         JPanel reportRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 4));
+        reportRow.add(askAbout);
+        reportRow.add(javax.swing.Box.createHorizontalStrut(6));
         reportRow.add(report);
         JPanel detailsColumn = new JPanel(new BorderLayout());
         detailsColumn.add(detailsPane, BorderLayout.CENTER);
@@ -357,6 +451,9 @@ public class PatternLibraryAction extends ProtegeOWLAction {
             rescan();
         } finally {
             getOWLWorkspace().setCursor(java.awt.Cursor.getDefaultCursor());
+        }
+        if (startAt != null) {
+            showAt(startAt, startTerm);
         }
         dialog.pack();
         dialog.setLocationRelativeTo(getOWLWorkspace());
@@ -856,6 +953,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
             importer.withoutAsking();
         }
         importer.actionPerformed(null);
+        handedOff = importer.wentAhead();
     }
 
     /**

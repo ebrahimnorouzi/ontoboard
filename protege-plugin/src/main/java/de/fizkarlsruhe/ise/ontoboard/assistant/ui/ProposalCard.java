@@ -207,6 +207,12 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                 + " this card's Undo, not Edit > Undo."
                 : reuse && next.getReuse().isImportedAlready()
                         ? "Use it as it is: the project imports it already."
+                : reuse && next.getReuse().getCandidate() != null
+                        && next.getReuse().getCandidate().getWhere()
+                                == ReuseCandidates.Where.LIBRARY
+                        ? "Open the pattern library at this pattern, with the term selected; you"
+                                + " press Import terms there. It says what it wrote, and its"
+                                + " files stay in the project."
                 : reuse ? "Open Import terms with this term, its source and method filled in;"
                         + " you press Import there. It says what it wrote, and its files stay"
                         + " in the project."
@@ -302,7 +308,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                             added);
                     document.insertString(document.getLength(), found.getWhere().getWords()
                             + ": " + found.getSource() + (next.getReuse().isImportedAlready()
-                                    ? "" : "\nImport terms brings it with "
+                                    ? "" : found.getWhere() == ReuseCandidates.Where.LIBRARY
+                                    ? "\nThe pattern library brings it: you choose there which"
+                                            + " of the pattern's terms come with it"
+                                    : "\nImport terms brings it with "
                                             + next.getReuse().getMethod().getDisplayName())
                             + (found.getDefinition() == null ? ""
                                     : "\n" + found.getDefinition()), old(old));
