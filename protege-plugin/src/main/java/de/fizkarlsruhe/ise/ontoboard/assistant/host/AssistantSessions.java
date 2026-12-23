@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.host;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -329,6 +330,35 @@ public final class AssistantSessions {
             gone(BOARDS, editorKit, board);
             boardsChanged(editorKit);
         }
+    }
+
+    /** By window, its sheet editors in the order they were opened: the last is the window's. */
+    private static final Map<Object, List<SheetEditing>> SHEETS =
+            Collections.synchronizedMap(new WeakHashMap<Object, List<SheetEditing>>());
+
+    /**
+     * Registers a sheet editor of the window (C5, 1.159.0): the only way the assistant changes a
+     * sheet, so that every change is in the editor, unsaved and one undo away. The last one
+     * opened is the window's, as with boards.
+     */
+    public static void register(Object editorKit, SheetEditing sheets) {
+        if (editorKit == null || sheets == null) {
+            return;
+        }
+        placed(SHEETS, editorKit, sheets);
+    }
+
+    /** The window's sheet editor - the one opened last - or null where none is open. */
+    public static SheetEditing sheetsOf(Object editorKit) {
+        return last(SHEETS, editorKit);
+    }
+
+    /** Forgets a sheet editor of the window: the one opened before it is the window's again. */
+    public static void unregister(Object editorKit, SheetEditing sheets) {
+        if (editorKit == null || sheets == null) {
+            return;
+        }
+        gone(SHEETS, editorKit, sheets);
     }
 
     /** Tells the window's columns that a board opened or closed (N6, 1.159.0). */

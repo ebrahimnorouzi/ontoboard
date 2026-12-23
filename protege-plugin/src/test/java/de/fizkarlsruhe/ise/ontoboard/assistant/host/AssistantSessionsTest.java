@@ -12,6 +12,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalBlock;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalValidator;
+import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -86,6 +87,41 @@ class AssistantSessionsTest {
     }
 
     /** N10 (1.158.0): the column finds the window's board to draw an answer's changes on. */
+    @Test
+    void theSheetEditorOpenedLastIsTheWindowsUntilItGoes() {
+        Object kit = new Object();
+        SheetEditing first = sheets();
+        SheetEditing second = sheets();
+        assertNull(AssistantSessions.sheetsOf(kit));
+        AssistantSessions.register(kit, first);
+        assertSame(first, AssistantSessions.sheetsOf(kit));
+        AssistantSessions.register(kit, second);
+        assertSame(second, AssistantSessions.sheetsOf(kit));
+        assertNull(AssistantSessions.sheetsOf(new Object()), "another window's");
+        AssistantSessions.unregister(kit, second);
+        assertSame(first, AssistantSessions.sheetsOf(kit), "the one opened before is the window's");
+        AssistantSessions.unregister(kit, first);
+        assertNull(AssistantSessions.sheetsOf(kit));
+    }
+
+    /** A sheet editor that answers nothing but who it is. */
+    private static SheetEditing sheets() {
+        return (SheetEditing) java.lang.reflect.Proxy.newProxyInstance(
+                SheetEditing.class.getClassLoader(), new Class<?>[] {SheetEditing.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "equals":
+                            return proxy == args[0];
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "toString":
+                            return "a sheet editor";
+                        default:
+                            return null;
+                    }
+                });
+    }
+
     @Test
     void aBoardIsTheWindowsUntilItGoes() {
         Object kit = new Object();

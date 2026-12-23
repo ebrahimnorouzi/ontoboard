@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.views;
 
 import de.fizkarlsruhe.ise.ontoboard.Counted;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantSessions;
 import de.fizkarlsruhe.ise.ontoboard.menu.TemplateAction;
 import de.fizkarlsruhe.ise.ontoboard.prov.Provenance;
 import de.fizkarlsruhe.ise.ontoboard.prov.ProvenanceSettings;
@@ -109,6 +110,47 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     private static final Logger LOGGER = LoggerFactory.getLogger(SheetEditorView.class);
 
     private SheetBook book = SheetBook.empty();
+
+    /**
+     * This editor as the assistant reads and changes it (C5, 1.159.0), registered with the
+     * window while the view is open. Every change the assistant makes to a sheet comes through
+     * here, into this book, where it shows, is unsaved and is one undo away.
+     */
+    private final SheetBookEditing editing = new SheetBookEditing(new SheetBookEditing.Editor() {
+        @Override
+        public SheetBook book() {
+            return book;
+        }
+
+        @Override
+        public String shownSheet() {
+            return SheetEditorView.this.shownSheet();
+        }
+
+        @Override
+        public List<Integer> selectedRows() {
+            List<Integer> rows = new ArrayList<Integer>();
+            String shown = SheetEditorView.this.shownSheet();
+            SheetTable table = selectedTableOrNull();
+            SheetTableModel model = shown == null ? null : models.get(shown);
+            if (table == null || model == null) {
+                return rows;
+            }
+            for (int row : table.getSelectedRows()) {
+                rows.add(model.sheetRowOf(table.convertRowIndexToModel(row)));
+            }
+            return rows;
+        }
+
+        @Override
+        public void changed(String sheet) {
+            SheetTableModel model = models.get(sheet);
+            if (model != null) {
+                model.fireTableDataChanged();
+            }
+            recheck();
+        }
+    });
     private File folder;
 
     /**
@@ -178,6 +220,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             buildView();
             getOWLModelManager().addListener(ontologyListener);
             getOWLModelManager().addOntologyChangeListener(ontologyChanges);
+            AssistantSessions.register(getOWLEditorKit(), editing);
         } catch (RuntimeException | Error broke) {
             ViewHealth.failed(getClass().getSimpleName(), broke);
             throw broke;
@@ -401,6 +444,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     protected void disposeOWLView() {
         getOWLModelManager().removeListener(ontologyListener);
         getOWLModelManager().removeOntologyChangeListener(ontologyChanges);
+        AssistantSessions.unregister(getOWLEditorKit(), editing);
         // Unsaved edits are deliberately not written here: closing a view is not consent.
     }
 
