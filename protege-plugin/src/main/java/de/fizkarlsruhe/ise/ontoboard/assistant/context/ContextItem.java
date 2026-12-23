@@ -68,6 +68,14 @@ public final class ContextItem {
                 "", "");
     }
 
+    /**
+     * The chips a reuse ask sends (R7, 1.159.0): the ontology's class hierarchy, then "Terms to
+     * reuse". With the terms alone the model cannot see what they would replace.
+     */
+    public static List<ContextItem> forReuse(List<ReuseCandidates.Candidate> found) {
+        return java.util.Arrays.asList(hierarchy(), candidates(found));
+    }
+
     public static ContextItem hierarchy() {
         return new ContextItem(Kind.HIERARCHY, null, false, "", "");
     }

@@ -151,8 +151,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
                                                                 .getActiveOntology()))),
                         PATTERN_TERMS);
         dialog.dispose();
-        asking.ask(java.util.Collections.singletonList(
-                de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.candidates(found)),
+        asking.ask(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.forReuse(found),
                 asking.prompts().ask("suggest-reuse"));
     }
 

@@ -271,4 +271,57 @@ class ReuseCandidatesTest {
                     }
                 });
     }
+
+    /**
+     * R7 (1.159.0), from the Claude probe: a pattern's terms carry their definitions, read as
+     * Find terms reads a source's - the IAO definition, SKOS's, then a comment - so the model
+     * judges a pattern's term from what it means, as it does a loaded source's.
+     */
+    @Test
+    void aPatternsTermsCarryTheirDefinitions() throws Exception {
+        de.fizkarlsruhe.ise.ontoboard.pattern.DesignPattern price =
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.find("price");
+        de.fizkarlsruhe.ise.ontoboard.pattern.DesignPattern bfo =
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.find(
+                        "bfo-specific-dependence-and-inherence");
+        List<ReuseCandidates.Candidate> prices = ReuseCandidates.ofPattern(price,
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.contentsOf(price), null);
+        List<ReuseCandidates.Candidate> bfos = ReuseCandidates.ofPattern(bfo,
+                de.fizkarlsruhe.ise.ontoboard.pattern.PatternLibrary.contentsOf(bfo), null);
+        String realizes = definitionOf(bfos, "http://purl.obolibrary.org/obo/BFO_0000055");
+        assertAll(
+                () -> assertEquals("The amount of money expected, required, or given in payment"
+                        + " for something.", definitionOf(prices,
+                                "http://www.ontologydesignpatterns.org/cp/owl/price.owl#Price")),
+                () -> assertTrue(String.valueOf(realizes).startsWith(
+                        "(Elucidation) realizes is a relation"), String.valueOf(realizes)));
+    }
+
+    private static String definitionOf(List<ReuseCandidates.Candidate> found, String iri) {
+        for (ReuseCandidates.Candidate one : found) {
+            if (one.getIri().equals(iri)) {
+                return one.getDefinition();
+            }
+        }
+        return "not found: " + iri;
+    }
+
+    /**
+     * R7 (1.159.0), from the Claude probe: a reuse ask carries the ontology's class hierarchy
+     * beside the terms to reuse. Asked with the terms alone, the model said each time that it
+     * could not see what they would replace.
+     */
+    @Test
+    void aReuseAskCarriesTheClassHierarchyWithTheTerms() throws OWLOntologyCreationException {
+        List<ReuseCandidates.Candidate> found = ReuseCandidates.of(Arrays.asList("topping"),
+                places(), 5);
+        List<de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem> chips =
+                de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem.forReuse(found);
+        assertAll(
+                () -> assertEquals(2, chips.size(), chips.toString()),
+                () -> assertEquals(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                        .hierarchy(), chips.isEmpty() ? null : chips.get(0)),
+                () -> assertEquals(found, chips.size() < 2 ? null
+                        : chips.get(1).getCandidates()));
+    }
 }

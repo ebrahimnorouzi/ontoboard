@@ -518,6 +518,26 @@ public final class TermSearch {
         return shown.startsWith("www.") ? shown.substring(4) : shown;
     }
 
+    /**
+     * What {@code entity} means in {@code source} and its imports, read as a term's definition
+     * is: the IAO definition, SKOS's, then a comment; "" when none says (R7, 1.159.0).
+     */
+    public static String definitionOf(OWLOntology source, OWLEntity entity) {
+        String definition = "";
+        int rank = Integer.MAX_VALUE;
+        for (OWLOntology part : source.getImportsClosure()) {
+            for (OWLAnnotationAssertionAxiom axiom
+                    : part.getAnnotationAssertionAxioms(entity.getIRI())) {
+                int at = DEFINITIONS.indexOf(axiom.getProperty().getIRI().toString());
+                if (at >= 0 && at < rank && axiom.getValue() instanceof OWLLiteral) {
+                    definition = ((OWLLiteral) axiom.getValue()).getLiteral();
+                    rank = at;
+                }
+            }
+        }
+        return definition;
+    }
+
     /** The part of an IRI after its last {@code #} or {@code /}. */
     public static String localName(String iri) {
         int cut = Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/'));

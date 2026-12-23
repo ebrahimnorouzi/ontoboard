@@ -619,8 +619,9 @@ public class FindTermsAction extends ProtegeOWLAction {
     /**
      * Asks the assistant which terms found for {@code words} to reuse (1.159.0, C3): from what
      * the project imports already, the source shown and the pattern library - found off the event
-     * thread, reading the imports and the patterns - sent as the chip "Terms to reuse" with the
-     * task that asks for reuse cards. Nothing found is said, and nothing is asked.
+     * thread, reading the imports and the patterns - sent as the chip "Terms to reuse", with
+     * the class hierarchy (R7), and the task that asks for reuse cards. Nothing found is said,
+     * and nothing is asked.
      */
     private void askAboutReuse(String words) {
         final ResultDialog.Asking asking = ResultDialog.asker(getOWLWorkspace());
@@ -660,9 +661,8 @@ public class FindTermsAction extends ProtegeOWLAction {
                 window.status(de.fizkarlsruhe.ise.ontoboard.Counted.of(found.size(), "term",
                         "terms") + " found for \"" + words + "\": asked in the assistant's"
                         + " column.");
-                asking.ask(java.util.Collections.singletonList(
-                        de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
-                                .candidates(found)), asking.prompts().ask("suggest-reuse"));
+                asking.ask(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                        .forReuse(found), asking.prompts().ask("suggest-reuse"));
             }
         }.execute();
     }

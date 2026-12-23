@@ -309,10 +309,12 @@ public final class PatternLibrary {
         private final List<IRI> imports;
         private final IRI ontologyIri;
         private final Map<IRI, String> labels;
+        private final Map<IRI, String> definitions;
 
         Contents(List<OWLEntity> classes, List<OWLEntity> properties, List<IRI> imports,
-                IRI ontologyIri, Map<IRI, String> labels) {
+                IRI ontologyIri, Map<IRI, String> labels, Map<IRI, String> definitions) {
             this.labels = Collections.unmodifiableMap(labels);
+            this.definitions = Collections.unmodifiableMap(definitions);
             this.classes = Collections.unmodifiableList(classes);
             this.properties = Collections.unmodifiableList(properties);
             this.imports = Collections.unmodifiableList(imports);
@@ -334,6 +336,14 @@ public final class PatternLibrary {
          */
         public String labelOf(IRI term) {
             return labels.get(term);
+        }
+
+        /**
+         * What a term means in the pattern - its definition, or a comment - or null if nothing
+         * says (R7, 1.159.0): what the assistant judges a pattern's term from.
+         */
+        public String definitionOf(IRI term) {
+            return definitions.get(term);
         }
 
         /** Whether a term is a class rather than a property. */
@@ -461,9 +471,15 @@ public final class PatternLibrary {
         Collections.sort(imports);
         com.google.common.base.Optional<IRI> iri = ontology.getOntologyID().getOntologyIRI();
         Map<IRI, String> labels = new java.util.HashMap<IRI, String>();
+        Map<IRI, String> definitions = new java.util.HashMap<IRI, String>();
         List<OWLEntity> named = new ArrayList<OWLEntity>(classes);
         named.addAll(properties);
         for (OWLEntity entity : named) {
+            String definition = de.fizkarlsruhe.ise.ontoboard.robot.TermSearch.definitionOf(
+                    ontology, entity);
+            if (!definition.trim().isEmpty()) {
+                definitions.put(entity.getIRI(), definition.trim());
+            }
             String label = de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels.forEntity(ontology,
                     entity);
             if (label != null && !label.trim().isEmpty()
@@ -472,7 +488,7 @@ public final class PatternLibrary {
             }
         }
         return new Contents(classes, properties, imports, iri.isPresent() ? iri.get() : null,
-                labels);
+                labels, definitions);
     }
 
     private static <T extends OWLEntity> List<T> sorted(java.util.Set<T> entities) {

@@ -279,7 +279,8 @@ public final class ReuseCandidates {
 
     /**
      * A pattern's terms as candidates, classes first: each with its label - its IRI's last part
-     * when the pattern gives none - its kind and the pattern's id as its source. One that an
+     * when the pattern gives none - its definition (R7), its kind and the pattern's id as its
+     * source. One that an
      * import of {@code yours} declares already is used as it is, from that import.
      */
     public static List<Candidate> ofPattern(DesignPattern pattern,
@@ -295,10 +296,11 @@ public final class ReuseCandidates {
             String label = contents.labelOf(iri) != null ? contents.labelOf(iri)
                     : TermSearch.localName(iri.toString());
             OWLOntology importing = importDeclaring(yours, iri);
+            String definition = contents.definitionOf(iri);
             found.add(importing != null
-                    ? new Candidate(label, iri.toString(), kindOf(entity), null,
+                    ? new Candidate(label, iri.toString(), kindOf(entity), definition,
                             nameOf(importing), Where.IMPORTED)
-                    : new Candidate(label, iri.toString(), kindOf(entity), null,
+                    : new Candidate(label, iri.toString(), kindOf(entity), definition,
                             pattern.getId(), Where.LIBRARY));
         }
         return found;

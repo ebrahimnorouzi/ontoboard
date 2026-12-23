@@ -201,6 +201,12 @@ class TaskPromptsTest {
                 () -> assertTrue(asked != null && asked.contains("never name"), "only those"),
                 () -> assertTrue(asked != null && asked.contains("reuse block"), "a reuse card"),
                 () -> assertTrue(asked != null && asked.contains("as they are"),
-                        "imported already"));
+                        "imported already"),
+                // R7 (1.159.0), from the Claude probe: the ontology's own classes come with the
+                // terms, and a list asked later leaves an earlier answer as it stands.
+                () -> assertTrue(asked != null && asked.contains("class hierarchy"),
+                        "the ontology's own classes"),
+                () -> assertTrue(asked != null && asked.contains("earlier answer"),
+                        "an earlier list is not this one"));
     }
 }
