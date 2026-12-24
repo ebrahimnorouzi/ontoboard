@@ -482,8 +482,9 @@ choosing terms to reuse among those OntoBoard found; proposing rows for a sheet,
 findings; and saying what comes next in the project. A question you type has none: your words are
 the prompt.
 
-Settings → **Tasks** shows each task's prompt, and you can change it. **Save** keeps it,
-**Discard** drops what you typed, and **Reset** brings OntoBoard's own prompt back. An edited
+Settings → **Tasks** shows each task's prompt, and you can change it. **Save** keeps what you
+typed and **Discard** drops it - both wait until you type - and **Reset**, on an edited prompt,
+brings OntoBoard's own back. An edited
 prompt is saved in `assistant/tasks/` beside the ontology, so the team shares it, or in your
 Protégé preferences while the ontology has no file; the line under the text says which, and
 whether the prompt is edited.
