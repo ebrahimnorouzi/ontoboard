@@ -1,9 +1,11 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.Window;
@@ -44,6 +46,18 @@ public final class Windows {
         Insets bars = Toolkit.getDefaultToolkit().getScreenInsets(screen);
         return new Rectangle(bounds.x + bars.left, bounds.y + bars.top,
                 bounds.width - bars.left - bars.right, bounds.height - bars.top - bars.bottom);
+    }
+
+    /**
+     * Where a dialog goes to be centred over {@code frame}, kept inside {@code usable} (L1,
+     * 1.160.0): under Xvfb the question about a release that did not finish opened at the
+     * screen's corner while Protégé's window was elsewhere. One larger than {@code usable} goes
+     * to its corner.
+     */
+    public static Point centredOver(Rectangle frame, Dimension dialog, Rectangle usable) {
+        return insideUsable(new Rectangle(frame.x + (frame.width - dialog.width) / 2,
+                frame.y + (frame.height - dialog.height) / 2, dialog.width, dialog.height),
+                usable).getLocation();
     }
 
     /** {@code window}, placed already, kept inside the usable part of {@code owner}'s screen. */

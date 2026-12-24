@@ -3,6 +3,8 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.awt.Dimension;
+import java.awt.Point;
 import java.awt.Rectangle;
 import org.junit.jupiter.api.Test;
 
@@ -40,5 +42,26 @@ class WindowsTest {
                         "past the right and the bottom: moved back inside"),
                 () -> assertEquals(inside, Windows.insideUsable(inside, USABLE),
                         "inside already: where it was"));
+    }
+
+    /**
+     * L1 (1.160.0): under Xvfb the question about a release that did not finish opened at 0,0
+     * while Protégé's window was at 448,156, 1,024 x 768 (the Linux hand check of 1.157.0). A
+     * dialog is centred over its frame and kept inside the usable screen.
+     */
+    @Test
+    void aDialogIsCentredOverItsFrameInsideTheScreen() {
+        Rectangle usable = new Rectangle(0, 0, 1920, 1080);
+        Dimension question = new Dimension(743, 173);
+
+        assertAll(
+                () -> assertEquals(new Point(588, 453), Windows.centredOver(
+                        new Rectangle(448, 156, 1024, 768), question, usable)),
+                () -> assertEquals(new Point(0, 907), Windows.centredOver(
+                        new Rectangle(-500, 900, 1024, 768), question, usable),
+                        "a frame partly off the screen: the dialog inside it"),
+                () -> assertEquals(new Point(0, 0), Windows.centredOver(
+                        new Rectangle(0, 0, 400, 100), new Dimension(2000, 1200), usable),
+                        "larger than the screen: at its corner"));
     }
 }

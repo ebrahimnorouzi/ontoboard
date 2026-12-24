@@ -7,6 +7,10 @@ import de.fizkarlsruhe.ise.ontoboard.odk.OdkRoute;
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseProducts;
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseSnapshot;
 import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
+import java.awt.Component;
+import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -19,6 +23,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import javax.swing.JDialog;
+import javax.swing.JOptionPane;
 import org.protege.editor.owl.OWLEditorKit;
 import org.protege.editor.owl.model.OWLModelManager;
 import org.protege.editor.owl.model.event.EventType;
@@ -483,6 +489,73 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
         }
     }
 
+    /**
+     * Runs {@code show} once {@code over} is showing with a size: now, or at the first shown or
+     * resized event that finds it so - once (L1, 1.160.0). Under Xvfb the question opened at
+     * the screen's corner while Protégé's window was elsewhere, asked - the tester guessed -
+     * while the window was still being laid out after the project opened.
+     */
+    static void whenItHasASize(final Component over, final Runnable show) {
+        if (hasASize(over)) {
+            show.run();
+            return;
+        }
+        over.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent event) {
+                ifItHasOne();
+            }
+
+            @Override
+            public void componentResized(ComponentEvent event) {
+                ifItHasOne();
+            }
+
+            private void ifItHasOne() {
+                if (hasASize(over)) {
+                    over.removeComponentListener(this);
+                    show.run();
+                }
+            }
+        });
+    }
+
+    private static boolean hasASize(Component over) {
+        return over.isShowing() && over.getWidth() > 0 && over.getHeight() > 0;
+    }
+
+    /** The window {@code part} is in; {@code part} itself while it is in none. */
+    private static Component windowOf(Component part) {
+        java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(part);
+        return window != null ? window : part;
+    }
+
+    /**
+     * The question in a dialog centred over {@code over} and kept inside its screen (L1,
+     * 1.160.0), starting on its last button: the button chosen, or -1 when it was closed.
+     */
+    private static int chosenIn(Component over, Question question) {
+        Object[] labels = question.labels().toArray();
+        Object later = labels[labels.length - 1];
+        JOptionPane pane = new JOptionPane(ReleaseAction.wrapped(question.text()),
+                JOptionPane.WARNING_MESSAGE, JOptionPane.DEFAULT_OPTION, null, labels, later);
+        pane.setInitialValue(later);
+        pane.setComponentOrientation(over.getComponentOrientation());
+        JDialog dialog = pane.createDialog(over, TITLE);
+        pane.selectInitialValue();
+        dialog.setLocation(Windows.centredOver(new Rectangle(over.getLocationOnScreen(),
+                over.getSize()), dialog.getSize(), Windows.usableScreenOf(over)));
+        dialog.setVisible(true);
+        dialog.dispose();
+        Object value = pane.getValue();
+        for (int at = 0; at < labels.length; at++) {
+            if (labels[at].equals(value)) {
+                return at;
+            }
+        }
+        return -1;
+    }
+
     /** On the event thread: the opened ontology's file, looked at off it - git may be asked. */
     private void lookNow() {
         if (asking) {
@@ -519,22 +592,32 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
     }
 
     /**
+     * On the event thread: asks once Protégé's window is showing with a size, over it (L1,
+     * 1.160.0). One question at a time still: none is looked for while this one waits.
+     */
+    private void ask(final Question question, final OWLOntology openedAt) {
+        if (question == null || laterAt.get(question.mark()) == openedAt) {
+            asking = false;
+            return;
+        }
+        try {
+            final Component over = windowOf(kit.getWorkspace());
+            whenItHasASize(over, () -> askNow(question, openedAt, over));
+        } catch (Throwable notAsked) {
+            asking = false;
+            LOGGER.warn("OntoBoard could not ask about a release that did not finish", notAsked);
+        }
+    }
+
+    /**
      * On the event thread: asks, starting on Later - Put them back writes files - and does what
      * the answer says. What Protégé has open from a file put back is read again.
      */
-    private void ask(Question question, OWLOntology openedAt) {
+    private void askNow(Question question, OWLOntology openedAt, Component over) {
         boolean handedOn = false;
         try {
-            if (question == null || laterAt.get(question.mark()) == openedAt) {
-                return;
-            }
             LOGGER.info("OntoBoard: {}", question.text());
-            Object[] labels = question.labels().toArray();
-            int chosen = javax.swing.JOptionPane.showOptionDialog(kit.getWorkspace(),
-                    ReleaseAction.wrapped(question.text()), TITLE,
-                    javax.swing.JOptionPane.DEFAULT_OPTION,
-                    javax.swing.JOptionPane.WARNING_MESSAGE, null, labels,
-                    labels[labels.length - 1]);
+            int chosen = chosenIn(over, question);
             Answer answer = chosen < 0 ? Answer.LATER : question.answers().get(chosen);
             if (answer == Answer.LATER) {
                 laterAt.put(question.mark(), openedAt);

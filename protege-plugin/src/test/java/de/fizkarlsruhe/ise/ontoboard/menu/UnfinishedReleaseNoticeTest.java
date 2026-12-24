@@ -45,6 +45,49 @@ class UnfinishedReleaseNoticeTest {
     private final long started = LocalDateTime.of(2026, 12, 2, 14, 5)
             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
 
+    /**
+     * L1 (1.160.0): under Xvfb the question opened at the screen's corner, 0,0, while Protégé's
+     * window was elsewhere - asked, the tester guessed, while the window was still being laid
+     * out after the project opened. Until the window is showing with a size the question waits;
+     * then it is asked, once.
+     */
+    @Test
+    void aQuestionWaitsForAWindowWithASize() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
+                "the window needs a display");
+        java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        javax.swing.JFrame frame = FindTermsWindowTest.onTheEventThread(() -> {
+            javax.swing.JFrame protege = new javax.swing.JFrame("Protégé");
+            UnfinishedReleaseNotice.whenItHasASize(protege, asked::incrementAndGet);
+            return protege;
+        });
+        try {
+            FindTermsWindowTest.onTheEventThread(() -> {
+                assertEquals(0, asked.get(), "no size, and not showing: not asked");
+                frame.setSize(1024, 768);
+                frame.dispatchEvent(new java.awt.event.ComponentEvent(frame,
+                        java.awt.event.ComponentEvent.COMPONENT_RESIZED));
+                assertEquals(0, asked.get(), "a size, and not showing yet: not asked");
+                frame.setVisible(true);
+                return null;
+            });
+            // What showing the frame posted is handled before this.
+            FindTermsWindowTest.onTheEventThread(() -> {
+                assertEquals(1, asked.get(), "showing, with a size: asked");
+                frame.dispatchEvent(new java.awt.event.ComponentEvent(frame,
+                        java.awt.event.ComponentEvent.COMPONENT_RESIZED));
+                assertEquals(1, asked.get(), "asked once");
+                return null;
+            });
+        } finally {
+            FindTermsWindowTest.onTheEventThread(() -> {
+                frame.dispose();
+                return null;
+            });
+        }
+    }
+
     private static void write(File file, String text) throws IOException {
         Files.createDirectories(file.getParentFile().toPath());
         Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
