@@ -51,6 +51,7 @@ The defects fixed in each release, newest first. Each release's notes on
 - Selecting a term showed its lines in the assistant's column from the last line, the first ones scrolled out of sight, and every edit scrolled them back there. They now start at the first line, and an edit leaves them where you scrolled to.
 - When the assistant asked to see more terms, the button that adds them and asks again ran past the edge of a narrow assistant column, so not every term it would add and send could be read. Its words now wrap at the column's width, and the lines naming the terms it leaves out start under it, at the left edge.
 - When a card's check by the reasoner came after the answer, the assistant's conversation stayed where it was, and the newest card's *Accept* and *Reject* went out of sight under the check's words. While you are at its end, the conversation now stays there; a selection you drag past its edge still scrolls it.
+- Under *Remember the key on this computer*, Settings said the key was stored, and how to erase it, also while the box was unticked and nothing was kept. Unticked, it now says where a tick would keep the key.
 
 ## 1.159.0
 
