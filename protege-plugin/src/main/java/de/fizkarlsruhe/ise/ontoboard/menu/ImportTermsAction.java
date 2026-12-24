@@ -1644,8 +1644,10 @@ public class ImportTermsAction extends OntoBoardAction {
                     + "(OntoBoard > Reuse > Refresh imports...).";
         }
         return kept + " ODK's Makefile does not have them yet, so no import was refreshed with "
-                + "them now: once the project's files are in line (OntoBoard > Project > Update "
-                + "project files...), each import keeps them from its next refresh "
+                + "them now: once the project's files are in line "
+                // One literal: MenuPathsInMessagesTest reads a menu path within one.
+                + "(OntoBoard > Project > Update project files...), "
+                + "each import keeps them from its next refresh "
                 + "(OntoBoard > Reuse > Refresh imports...).";
     }
 
