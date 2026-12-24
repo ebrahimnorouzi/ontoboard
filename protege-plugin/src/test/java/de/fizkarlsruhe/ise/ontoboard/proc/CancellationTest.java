@@ -136,6 +136,118 @@ class CancellationTest {
         }
     }
 
+    /** Something that says it has started, then runs long enough to be stopped. */
+    private static List<String> aLongCommandThatSaysSo() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
+                .contains("win")
+                ? Arrays.asList("cmd", "/c", "ping", "-n", "60", "127.0.0.1")
+                : Arrays.asList("sh", "-c", "echo started; sleep 60");
+    }
+
+    /**
+     * A tree that records each process it was asked to end, and ends it as the system's tree
+     * does - with what it started, so that no test leaves a program running.
+     */
+    private static final class Recording extends ProcessTree {
+        private final List<Process> asked =
+                new java.util.concurrent.CopyOnWriteArrayList<Process>();
+        private final CountDownLatch once = new CountDownLatch(1);
+
+        @Override
+        public boolean seesChildren() {
+            return true;
+        }
+
+        @Override
+        public void killAll(Process process) {
+            asked.add(process);
+            ProcessTree.system().killAll(process);
+            once.countDown();
+        }
+    }
+
+    /**
+     * Runs the long command on a thread of its own, through the tree, until it has said that it
+     * started; what it came to, when it ends, in {@code outcome}.
+     */
+    private static Thread runUntilStarted(final Recording tree,
+            final ProcessRunner.Cancellation cancellation,
+            final AtomicReference<ProcessRunner.Outcome> outcome, final CountDownLatch done)
+            throws InterruptedException {
+        final CountDownLatch said = new CountDownLatch(1);
+        Thread worker = new Thread(() -> {
+            ProcessRunner.cancelWith(cancellation);
+            try {
+                outcome.set(ProcessRunner.real(tree).run(null, aLongCommandThatSaysSo(), 5,
+                        line -> said.countDown()));
+            } catch (java.io.IOException notStarted) {
+                said.countDown();
+            } finally {
+                ProcessRunner.stopCancelling();
+                done.countDown();
+            }
+        }, "cancellation-tree-test");
+        worker.setDaemon(true);
+        worker.start();
+        assertTrue(said.await(20, TimeUnit.SECONDS), "the command never said it started");
+        return worker;
+    }
+
+    /**
+     * S3 (1.160.0): a stop, a time that ran out and an interrupt each end the command through its
+     * process tree - what it started first, then the command - and never the command alone, which
+     * left a script's programs running.
+     */
+    @Test
+    void cancelKillsTheChildrenFirst() throws Exception {
+        Recording onCancel = new Recording();
+        ProcessRunner.Cancellation cancellation = new ProcessRunner.Cancellation(onCancel);
+        AtomicReference<ProcessRunner.Outcome> cancelled =
+                new AtomicReference<ProcessRunner.Outcome>();
+        CountDownLatch cancelDone = new CountDownLatch(1);
+        runUntilStarted(onCancel, cancellation, cancelled, cancelDone);
+        cancellation.cancel();
+        assertTrue(cancelDone.await(20, TimeUnit.SECONDS), "a stop ends the run");
+        assertEquals(1, onCancel.asked.size(), "a stop goes through the tree");
+        assertTrue(cancelled.get().wasCancelled(), String.valueOf(cancelled.get()));
+
+        // A limit of no minutes on a command that runs for one: past as soon as it is asked.
+        Recording onTimeout = new Recording();
+        ProcessRunner.Outcome timedOut = ProcessRunner.real(onTimeout).run(null,
+                aLongCommandThatSaysSo(), 0, null);
+        assertTrue(timedOut.timedOut(), timedOut.toString());
+        assertEquals(1, onTimeout.asked.size(), "a time that ran out goes through the tree");
+
+        Recording onInterrupt = new Recording();
+        AtomicReference<ProcessRunner.Outcome> interrupted =
+                new AtomicReference<ProcessRunner.Outcome>();
+        CountDownLatch interruptDone = new CountDownLatch(1);
+        Thread worker = runUntilStarted(onInterrupt, null, interrupted, interruptDone);
+        worker.interrupt();
+        assertTrue(interruptDone.await(20, TimeUnit.SECONDS), "an interrupt ends the run");
+        assertEquals(1, onInterrupt.asked.size(), "an interrupt goes through the tree");
+        assertTrue(interrupted.get().wasCancelled(), String.valueOf(interrupted.get()));
+    }
+
+    /** A stop after the command ended - twice - kills nothing, and throws nothing. */
+    @Test
+    void stopAfterTheEndKillsNothing() throws Exception {
+        Recording tree = new Recording();
+        ProcessRunner.Cancellation cancellation = new ProcessRunner.Cancellation(tree);
+        ProcessRunner.cancelWith(cancellation);
+        try {
+            assertTrue(ProcessRunner.real(tree).run(null, echo(), 2, null).isSuccess());
+        } finally {
+            ProcessRunner.stopCancelling();
+        }
+
+        cancellation.cancel();
+        cancellation.cancel();
+
+        assertFalse(tree.once.await(500, TimeUnit.MILLISECONDS), "nothing was asked to end");
+        assertTrue(tree.asked.isEmpty());
+    }
+
     /** The default outcome constructor still reports not-cancelled, for every existing caller. */
     @Test
     void theOlderConstructorIsUnchanged() {

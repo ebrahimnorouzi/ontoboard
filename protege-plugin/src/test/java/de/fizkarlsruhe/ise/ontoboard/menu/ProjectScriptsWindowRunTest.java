@@ -253,6 +253,16 @@ class ProjectScriptsWindowRunTest {
         waitFor(() -> window.said().startsWith("Stopped hello.sh "), "the run stopped");
         assertFalse(onTheEventThread(() -> window.stopButton().isEnabled()));
         assertTrue(onTheEventThread(() -> window.runButton().isEnabled()));
+
+        // S3 (1.160.0): the words say what Stop ended - the script with what it started, or,
+        // where Java cannot tell those, that they may still run.
+        boolean sees = de.fizkarlsruhe.ise.ontoboard.proc.ProcessTree.system().seesChildren();
+        String stopped = said(window);
+        assertTrue(sees ? stopped.contains(", with the programs it started.")
+                : stopped.contains("Programs it started may still run"), stopped);
+        String tip = onTheEventThread(() -> window.stopButton().getToolTipText());
+        assertTrue(sees ? tip.contains("and the programs it started")
+                : tip.contains("Programs it started may go on"), tip);
     }
 
     /** Closing the window while a script runs asks, and stops it. */

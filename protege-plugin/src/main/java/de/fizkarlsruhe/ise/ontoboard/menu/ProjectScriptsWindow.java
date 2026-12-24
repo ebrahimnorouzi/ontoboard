@@ -7,6 +7,7 @@ import de.fizkarlsruhe.ise.ontoboard.odk.ScriptArguments;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptRun;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptText;
 import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessTree;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -260,7 +261,12 @@ final class ProjectScriptsWindow {
         newScript.setToolTipText("A new script, from a template with the header that says what "
                 + "it is for");
         whyButton.setToolTipText("What scripts are for, and where else a step can go");
-        stop.setToolTipText("Kill the script that runs. It may have changed the project by then.");
+        // S3 (1.160.0): what Stop ends, as this Java can tell it.
+        stop.setToolTipText(ProcessTree.system().seesChildren()
+                ? "Kill the script that runs, and the programs it started. It may have changed "
+                        + "the project by then."
+                : "Kill the script that runs. Programs it started may go on: Java 8 on Windows "
+                        + "cannot tell which they are. It may have changed the project by then.");
 
         edit.addActionListener(event -> startEditing());
         save.addActionListener(event -> saveIt());
@@ -777,13 +783,18 @@ final class ProjectScriptsWindow {
             return;
         }
         ProcessRunner.Outcome outcome = ran.outcome();
+        // S3 (1.160.0): a stop and a time that ran out end the script with what it started,
+        // where this Java can tell those.
+        ProcessTree tree = ProcessTree.system();
         String said;
         if (outcome.wasCancelled()) {
-            said = "Stopped " + name + " " + took + ". It may have changed the project before "
-                    + "it was killed.";
+            said = "Stopped " + name + " " + took
+                    + (tree.seesChildren() ? ", with the programs it started" : "")
+                    + ". It may have changed the project before it was killed."
+                    + tree.whatAStopLeaves();
         } else if (outcome.timedOut()) {
             said = name + " did not finish within " + ScriptRun.TIMEOUT_MINUTES + " minutes and "
-                    + "was stopped.";
+                    + "was stopped." + tree.whatAStopLeaves();
         } else if (outcome.isSuccess()) {
             said = name + " finished with exit code 0 " + took + ".";
         } else {

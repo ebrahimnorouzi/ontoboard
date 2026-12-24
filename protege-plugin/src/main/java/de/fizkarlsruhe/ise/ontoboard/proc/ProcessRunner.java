@@ -109,7 +109,7 @@ public final class ProcessRunner {
      * <p>It is deliberately not an interrupt. Interrupting the worker thread would also land on
      * the in-process ROBOT operations, which have no cancellation hook and would either ignore
      * it or fail somewhere unrelated with an interrupt nobody raised on purpose. This kills a
-     * child process and touches nothing else.
+     * child process, and what it started (1.160.0, S3), and touches nothing else.
      */
     public static final class Cancellation {
         private final java.util.concurrent.atomic.AtomicReference<Process> current =
@@ -119,6 +119,20 @@ public final class ProcessRunner {
         /** What else has to stop with the process: the container it started. */
         private final java.util.concurrent.atomic.AtomicReference<Runnable> also =
                 new java.util.concurrent.atomic.AtomicReference<Runnable>();
+        /**
+         * How the process is ended: with what it started. Stop killed a script's shell alone,
+         * and make, ROBOT and Java went on writing into the project under nobody.
+         */
+        private final ProcessTree tree;
+
+        public Cancellation() {
+            this(ProcessTree.system());
+        }
+
+        /** With a tree of the caller's: a test's, which records what it was asked to end. */
+        Cancellation(ProcessTree tree) {
+            this.tree = tree;
+        }
 
         /**
          * Kills the running command, now or as soon as one starts.
@@ -129,7 +143,15 @@ public final class ProcessRunner {
          */
         public void cancel() {
             cancelled.set(true);
-            destroy(current.get());
+            Process running = current.get();
+            if (running != null) {
+                // On a thread of its own, as the container's stop: the button is pressed on the
+                // event thread, and reading what a process started takes a moment - under Java
+                // 8 on Linux and macOS, a pgrep for each generation.
+                Thread stopper = new Thread(() -> tree.killAll(running), "ontoboard-process-stop");
+                stopper.setDaemon(true);
+                stopper.start();
+            }
             stopAlso(also.get());
         }
 
@@ -150,7 +172,8 @@ public final class ProcessRunner {
             current.set(process);
             also.set(alsoStop);
             if (cancelled.get()) {
-                destroy(process);
+                // Here, on the thread that runs the command and waits for its end anyway.
+                tree.killAll(process);
                 stopAlso(alsoStop);
             }
         }
@@ -167,14 +190,6 @@ public final class ProcessRunner {
                 Thread stopper = new Thread(alsoStop, "ontoboard-container-stop");
                 stopper.setDaemon(true);
                 stopper.start();
-            }
-        }
-
-        private static void destroy(Process process) {
-            if (process != null) {
-                // Forcibly: destroy() is a polite signal that a make running a container happily
-                // ignores, and the point of the button is that the thing stops.
-                process.destroyForcibly();
             }
         }
     }
@@ -316,6 +331,14 @@ public final class ProcessRunner {
 
     /** Runs commands for real. */
     public static Runner real() {
+        return real(ProcessTree.system());
+    }
+
+    /**
+     * Runs commands for real, ending one whose time ran out, or whose thread was interrupted,
+     * through {@code tree}: with what it started.
+     */
+    static Runner real(final ProcessTree tree) {
         return new Runner() {
             @Override
             public Outcome run(File workingDirectory, List<String> command, long timeoutMinutes,
@@ -393,8 +416,10 @@ public final class ProcessRunner {
                 try {
                     finished = process.waitFor(timeoutMinutes, TimeUnit.MINUTES);
                 } catch (InterruptedException interrupted) {
+                    // Before the flag is set again: a tree that waits for pgrep would be
+                    // interrupted in its turn, and leave what the command started.
+                    tree.killAll(process);
                     Thread.currentThread().interrupt();
-                    process.destroyForcibly();
                     if (takeAway != null) {
                         Thread stopper = new Thread(takeAway, "ontoboard-container-stop");
                         stopper.setDaemon(true);
@@ -403,8 +428,10 @@ public final class ProcessRunner {
                     return done(cancellation, new Outcome(-1, snapshot(collected), false, true));
                 }
                 if (!finished) {
-                    // destroyForcibly closes the pipe, which unblocks the reader at end of stream.
-                    process.destroyForcibly();
+                    // The process's end closes the pipe, which unblocks the reader at end of
+                    // stream - unless something it started holds the pipe too, which is one more
+                    // reason to end those as well.
+                    tree.killAll(process);
                     if (takeAway != null) {
                         // The time is up for the container as well, not only for its client.
                         takeAway.run();
