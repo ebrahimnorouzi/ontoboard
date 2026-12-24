@@ -2130,4 +2130,132 @@ class AssistantPanelTest {
         assertTrue(item != null, "a What next? item in More");
         assertEquals(1, whatNextAsked, "it asks what comes next");
     }
+
+    /**
+     * Task 44 (1.160.0): a term opens at its first line. Each line is a text area, and the caret
+     * of a new one, put in place after the area was made, scrolled the lines to itself: the last
+     * line won, and a term showed its last line with the first ones out of sight - seen in
+     * Protege on pizza's Pizza, in a column with room for one line.
+     */
+    @Test
+    void aTermOpensAtItsFirstLine() throws Exception {
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("A term's first line"));
+        try {
+            AssistantPanel panel = shownIn(frame);
+            javax.swing.JViewport port = linesPort(panel);
+
+            refreshed(panel, frame);
+
+            overflowing(port);
+            assertEquals(0, (int) onEdt(() -> port.getViewPosition().y),
+                    "the first line is at the top");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** Task 44 (1.160.0): an edit refreshes the lines; they stay where they were being read. */
+    @Test
+    void theSameTermKeepsWhereItsLinesWereRead() throws Exception {
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("The same term again"));
+        try {
+            AssistantPanel panel = shownIn(frame);
+            javax.swing.JViewport port = linesPort(panel);
+            refreshed(panel, frame);
+            overflowing(port);
+            scrolledTo(port, 7);
+
+            refreshed(panel, frame);
+
+            assertEquals(7, (int) onEdt(() -> port.getViewPosition().y),
+                    "where the person had scrolled to");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** Task 44 (1.160.0): another term starts at its first line, wherever the last one was. */
+    @Test
+    void anotherTermStartsAtItsFirstLine() throws Exception {
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Another term"));
+        try {
+            AssistantPanel panel = shownIn(frame);
+            javax.swing.JViewport port = linesPort(panel);
+            refreshed(panel, frame);
+            overflowing(port);
+            scrolledTo(port, 7);
+
+            hostSelected = MiniPizza.iri("Margherita");
+            refreshed(panel, frame);
+
+            assertEquals(0, (int) onEdt(() -> port.getViewPosition().y),
+                    "the other term's first line is at the top");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** The panel shown in a window too short for its term's lines. */
+    private AssistantPanel shownIn(javax.swing.JFrame frame) throws Exception {
+        AssistantSession session = session(Collections.<String>emptyList());
+        AssistantPanel panel = onEdt(() -> {
+            AssistantPanel built = new AssistantPanel(new TestHost());
+            built.showSession(session);
+            frame.setContentPane(built);
+            frame.setSize(300, 440);
+            frame.setVisible(true);
+            return built;
+        });
+        settle();
+        return panel;
+    }
+
+    /**
+     * Refreshed as a selection or an edit refreshes it, and laid out before the new lines' carets
+     * have their say - as in Protege, where the header's new words had the layout queued first.
+     */
+    private static void refreshed(AssistantPanel panel, javax.swing.JFrame frame)
+            throws Exception {
+        onEdt(() -> {
+            panel.refresh();
+            frame.validate();
+            return null;
+        });
+        settle();
+    }
+
+    /** Runs what the event thread was given: a new caret puts itself in place later. */
+    private static void settle() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            onEdt(() -> null);
+        }
+    }
+
+    /** The lines need more room than they have, or where they start says nothing. */
+    private static void overflowing(javax.swing.JViewport port) throws Exception {
+        int lacking = onEdt(() -> port.getView().getHeight() - port.getExtentSize().height);
+        assertTrue(lacking > 20, "the lines' room is short of what they need by " + lacking
+                + " px, not more than 20");
+    }
+
+    private static void scrolledTo(javax.swing.JViewport port, int y) throws Exception {
+        onEdt(() -> {
+            port.setViewPosition(new java.awt.Point(0, y));
+            return null;
+        });
+        assertEquals(y, (int) onEdt(() -> port.getViewPosition().y), "scrolled to " + y);
+    }
+
+    private static javax.swing.JViewport linesPort(AssistantPanel panel) throws Exception {
+        java.lang.reflect.Field kept = AssistantPanel.class.getDeclaredField("lines");
+        kept.setAccessible(true);
+        return (javax.swing.JViewport) ((Component) kept.get(panel)).getParent();
+    }
+
+    private static void disposed(javax.swing.JFrame frame) throws Exception {
+        onEdt(() -> {
+            frame.dispose();
+            return null;
+        });
+    }
 }

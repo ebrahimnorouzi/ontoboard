@@ -8,6 +8,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.AssistantSession;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SessionListener;
+import de.fizkarlsruhe.ise.ontoboard.canvas.StillCaret;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -200,6 +201,8 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     private String unsentSentence = "";
     private final JButton whyUnsatisfiable = new JButton("Why is this unsatisfiable?");
     private final LinesPanel lines = new LinesPanel();
+    /** The term whose lines are shown: another term's start at the top (Task 44, 1.160.0). */
+    private IRI linesOf;
     private final List<JButton> sparks = new ArrayList<JButton>();
     private final List<JPopupMenu> menus = new ArrayList<JPopupMenu>();
     private final ConversationPanel conversation;
@@ -561,6 +564,9 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     }
 
     private void rebuildLines(List<TermLine> termLines) {
+        IRI term = host.selectedIri();
+        boolean another = !java.util.Objects.equals(term, linesOf);
+        linesOf = term;
         lines.removeAll();
         sparks.clear();
         menus.clear();
@@ -588,6 +594,9 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         lines.add(Box.createVerticalGlue());
         lines.revalidate();
         lines.repaint();
+        if (another && lines.getParent() instanceof javax.swing.JViewport) {
+            ((javax.swing.JViewport) lines.getParent()).setViewPosition(new java.awt.Point(0, 0));
+        }
     }
 
     private JComponent row(final TermLine line) {
@@ -598,6 +607,10 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         key.setVerticalAlignment(JLabel.TOP);
         key.setPreferredSize(new Dimension(86, key.getPreferredSize().height));
         JTextArea text = new JTextArea(line.getText());
+        // Its caret never scrolls the lines (Task 44, 1.160.0): the last line's scrolled
+        // them to itself, and a term opened at its end. Where the lines stand is the
+        // person's, or rebuildLines's for another term.
+        text.setCaret(new StillCaret());
         text.setEditable(false);
         text.setLineWrap(true);
         text.setWrapStyleWord(true);

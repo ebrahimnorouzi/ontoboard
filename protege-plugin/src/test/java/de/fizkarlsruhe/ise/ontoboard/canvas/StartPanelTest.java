@@ -146,4 +146,55 @@ class StartPanelTest {
             }
         }
     }
+
+    /**
+     * Task 44 (1.160.0): in a board shorter than the card, the card opens at its heading. Its
+     * sentences are text areas, and the caret of a new one, put in place after the area was
+     * made, scrolls what holds it to itself - the assistant's term lines opened at their last
+     * line so. Laid out first, as a window that validates at once would.
+     */
+    @Test
+    void theCardOpensAtItsHeading() throws Exception {
+        Runnable nothing = () -> { };
+        javax.swing.JViewport port = onEdt(() -> {
+            StartPanel panel = new StartPanel(nothing, nothing, nothing, nothing, nothing, nothing);
+            panel.setSize(400, 220);
+            layOut(panel);
+            layOut(panel);
+            for (Component part : everythingIn(panel)) {
+                if (part instanceof javax.swing.JViewport) {
+                    return (javax.swing.JViewport) part;
+                }
+            }
+            return null;
+        });
+        assertNotNull(port, "the card is in a scroll pane");
+        for (int round = 0; round < 5; round++) {
+            onEdt(() -> null);
+        }
+
+        int lacking = onEdt(() -> port.getView().getHeight() - port.getExtentSize().height);
+        assertTrue(lacking > 20, "the board is shorter than the card by " + lacking
+                + " px, not more than 20");
+        int top = onEdt(() -> port.getViewPosition().y);
+        assertTrue(top == 0, "the card opens at its heading, not " + top + " px down");
+    }
+
+    private static <T> T onEdt(java.util.concurrent.Callable<T> work) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<T> result =
+                new java.util.concurrent.atomic.AtomicReference<T>();
+        java.util.concurrent.atomic.AtomicReference<Exception> failure =
+                new java.util.concurrent.atomic.AtomicReference<Exception>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                result.set(work.call());
+            } catch (Exception thrown) {
+                failure.set(thrown);
+            }
+        });
+        if (failure.get() != null) {
+            throw failure.get();
+        }
+        return result.get();
+    }
 }
