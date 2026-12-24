@@ -960,6 +960,9 @@ public class SchemaGraph extends mxGraph {
         routeEdges(EdgeRouter.now() + EdgeRouter.MOST_TIME);
     }
 
+    /** How much more time a board cut short must be given before it is routed again: 250 ms. */
+    private static final long CLEARLY_MORE = 250_000_000L;
+
     /**
      * The same, with no line looked for after {@code deadline}, a reading of
      * {@link EdgeRouter#now()}: one moment for everything one action does, however often it
@@ -970,10 +973,20 @@ public class SchemaGraph extends mxGraph {
      * <p>A board routed in full, or as far as the same time took it, is not routed again until
      * something on it changes; one cut short is, when a later call brings more time.
      */
-    /** How much more time a board cut short must be given before it is routed again: 250 ms. */
-    private static final long CLEARLY_MORE = 250_000_000L;
-
     public void routeEdges(long deadline) {
+        routeEdges(deadline, ITS_OWN_WALL_CLOCK);
+    }
+
+    /** No wall clock given: the router stops on its own, at three times the budget. */
+    static final long ITS_OWN_WALL_CLOCK = Long.MIN_VALUE;
+
+    /**
+     * The same, stopped on the wall clock at {@code wallCap}, a reading of
+     * {@link System#nanoTime()}, or where the router stops on its own
+     * ({@link #ITS_OWN_WALL_CLOCK}): for a test that gives a board all the time it needs on both
+     * clocks, so that what is routed never depends on how fast the machine is (1.160.0, T1).
+     */
+    void routeEdges(long deadline, long wallCap) {
         java.util.List<de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Box> boxes =
                 new java.util.ArrayList<de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Box>();
         java.util.List<de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Box> frames =
@@ -1048,8 +1061,10 @@ public class SchemaGraph extends mxGraph {
         routedLines.clear();
         linesToRoute = links.size();
         Map<String, de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Route> found =
-                de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.routeAround(boxes, frames, links,
-                        deadline, keptChips);
+                wallCap == ITS_OWN_WALL_CLOCK
+                        ? EdgeRouter.routeAround(boxes, frames, links, deadline, keptChips)
+                        : EdgeRouter.routeAround(boxes, frames, links, deadline, wallCap,
+                                keptChips);
         cutShortAfter = found.size() < links.size() && EdgeRouter.now() > deadline ? budget
                 : Long.MIN_VALUE;
         for (Map.Entry<String, de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter.Route> routed
@@ -1169,7 +1184,7 @@ public class SchemaGraph extends mxGraph {
             links.add(lineOf(shown.get(id), id, false, label));
         }
         Set<String> failed = new HashSet<String>();
-        Map<String, EdgeRouter.Route> found = EdgeRouter.routeAmong(boxes, frames, framesNames(),
+        Map<String, EdgeRouter.Route> found = routeAmong(boxes, frames, framesNames(),
                 fixed, routed, links, deadline, failed);
         for (Map.Entry<String, EdgeRouter.Route> one : found.entrySet()) {
             Object edge = shown.get(one.getKey());
@@ -1197,6 +1212,18 @@ public class SchemaGraph extends mxGraph {
             }
         }
         return true;
+    }
+
+    /**
+     * Routes the lines a selection shows among the board's: {@link EdgeRouter#routeAmong}, always
+     * through this method, so that a test can stand in for the router and see the deadline each
+     * routing is given and the event it runs in (1.160.0, T1).
+     */
+    Map<String, EdgeRouter.Route> routeAmong(java.util.List<EdgeRouter.Box> boxes,
+            java.util.List<EdgeRouter.Box> frames, java.util.List<EdgeRouter.Box> names,
+            java.util.List<EdgeRouter.Link> fixed, Map<String, EdgeRouter.Route> routed,
+            java.util.List<EdgeRouter.Link> links, long deadline, Collection<String> noWay) {
+        return EdgeRouter.routeAmong(boxes, frames, names, fixed, routed, links, deadline, noWay);
     }
 
     /**
