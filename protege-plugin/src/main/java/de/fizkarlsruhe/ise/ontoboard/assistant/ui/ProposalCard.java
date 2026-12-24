@@ -6,6 +6,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import de.fizkarlsruhe.ise.ontoboard.canvas.StillCaret;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -101,6 +102,7 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 10));
         title.setFont(title.getFont().deriveFont(Font.BOLD));
+        change.setCaret(new StillCaret());
         change.setEditable(false);
         change.setOpaque(false);
         change.setBorder(BorderFactory.createEmptyBorder());
@@ -163,6 +165,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
 
     static JTextArea area() {
         JTextArea area = new JTextArea();
+        // Its caret never scrolls the conversation (Task 44, 1.160.0): a check's verdict,
+        // set after the answer, scrolled the column to the verdict's end, and the card's
+        // Accept and Reject under it went out of sight.
+        area.setCaret(new StillCaret());
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);

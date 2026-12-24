@@ -1,5 +1,6 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.ui;
 
+import de.fizkarlsruhe.ise.ontoboard.canvas.StillCaret;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -46,6 +47,10 @@ final class Bubble extends JPanel implements StackLayout.Measured {
         base = base.deriveFont(Font.PLAIN);
         meta.setFont(base.deriveFont(base.getSize2D() - 1f));
         meta.setForeground(muted());
+        // Its caret never scrolls the conversation (Task 44, 1.160.0): put at the end of new
+        // words, it scrolled the column to them, and a card's buttons under them went out of
+        // sight. Where the conversation stands is the person's, or its following of the newest.
+        text.setCaret(new StillCaret());
         text.setFont(base);
         text.setEditable(false);
         text.setLineWrap(true);

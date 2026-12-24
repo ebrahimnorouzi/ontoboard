@@ -5,6 +5,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.chat.Turn;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Reply;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
+import de.fizkarlsruhe.ise.ontoboard.canvas.StillCaret;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -112,7 +113,12 @@ final class ConversationPanel extends JPanel implements Scrollable {
         changed(follow);
     }
 
+    /**
+     * A card decided, or a bar made out again: the conversation stays at its end if the person
+     * was there (Task 44, 1.160.0), as for the newest message.
+     */
     void proposalChanged(Proposal proposal) {
+        boolean follow = atBottom();
         for (ProposalCard card : cards()) {
             if (card.getProposal().getId() == proposal.getId()) {
                 card.show(proposal);
@@ -121,30 +127,41 @@ final class ConversationPanel extends JPanel implements Scrollable {
         for (AnswerBar bar : bars()) {
             bar.refresh();
         }
-        changed(false);
+        changed(follow);
     }
 
+    /**
+     * A card's check, which comes after the answer and makes the card taller: the conversation
+     * stays at its end if the person was there (Task 44, 1.160.0). It stayed where it was, and
+     * the newest card's Accept and Reject went out of sight under the check's words.
+     */
     void proposalChecked(Proposal proposal, ProposalCheck.Check check) {
+        boolean follow = atBottom();
         for (ProposalCard card : cards()) {
             if (card.getProposal().getId() == proposal.getId()) {
                 card.setCheck(check);
             }
         }
-        changed(false);
+        changed(follow);
     }
 
-    /** What the reasoner found of an answer's changes together (N9): said on its bar. */
+    /**
+     * What the reasoner found of an answer's changes together (N9): said on its bar, the
+     * conversation kept at its end if the person was there (Task 44, 1.160.0).
+     */
     void togetherChecked(Turn turn) {
+        boolean follow = atBottom();
         for (AnswerBar bar : bars()) {
             if (bar.getTurn() == turn) {
                 bar.refresh();
             }
         }
-        changed(false);
+        changed(follow);
     }
 
     private static JTextArea line(String text) {
         JTextArea area = new JTextArea(text);
+        area.setCaret(new StillCaret());
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);

@@ -2333,6 +2333,227 @@ class AssistantPanelTest {
         }
     }
 
+    /**
+     * Task 44 (1.160.0): the conversation follows the newest while the person is at its end,
+     * also when a card's check comes after the answer and makes the card taller. It stayed where
+     * it was, so the newest card's Accept and Reject went out of view below the check's words -
+     * seen in Protege with Claude's card on the inconsistent pizza.
+     */
+    @Test
+    void aCheckThatComesAfterTheAnswerKeepsTheConversationAtItsEnd() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```";
+        AssistantSession session = session(Arrays.asList(reply));
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                .newFactory(), "HermiT");
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("A check that comes later"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(300, 640);
+                frame.setVisible(true);
+                return built;
+            });
+            settle();
+            for (int turn = 1; turn <= 3; turn++) {
+                onEdt(() -> {
+                    session.send("One axiom, as a card.");
+                    return null;
+                });
+                settle();
+                if (turn < 3) {
+                    checked(queued);
+                }
+            }
+            javax.swing.JViewport port = (javax.swing.JViewport) onEdt(
+                    () -> find(panel, ConversationPanel.class).getParent());
+            overflowing(port);
+            assertEquals("at its end", onEdt(() -> end(port)), "the answer has come");
+
+            checked(queued);
+
+            assertEquals("at its end", onEdt(() -> end(port)), "its card's check has come");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /**
+     * Task 44 (1.160.0): a person reading higher up stays there when a card's check comes - the
+     * check's words no longer scroll the conversation to themselves.
+     */
+    @Test
+    void aCheckThatComesWhileThePersonReadsHigherUpLeavesThemThere() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```";
+        AssistantSession session = session(Arrays.asList(reply));
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                .newFactory(), "HermiT");
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Reading higher up"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(300, 640);
+                frame.setVisible(true);
+                return built;
+            });
+            settle();
+            for (int turn = 1; turn <= 3; turn++) {
+                onEdt(() -> {
+                    session.send("One axiom, as a card.");
+                    return null;
+                });
+                settle();
+                if (turn < 3) {
+                    checked(queued);
+                }
+            }
+            javax.swing.JViewport port = (javax.swing.JViewport) onEdt(
+                    () -> find(panel, ConversationPanel.class).getParent());
+            overflowing(port);
+            onEdt(() -> {
+                port.setViewPosition(new java.awt.Point(0, 40));
+                return null;
+            });
+            settle();
+            assertEquals(40, (int) onEdt(() -> port.getViewPosition().y), "reading at 40");
+
+            checked(queued);
+
+            assertEquals(40, (int) onEdt(() -> port.getViewPosition().y),
+                    "still where the person reads");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /**
+     * Task 44 (1.160.0): the person's own drag still scrolls the conversation - selecting an
+     * answer past the edge of what shows - though its text's carets no longer scroll it on
+     * their own.
+     */
+    @Test
+    void aDragPastTheConversationsEdgeStillScrollsIt() throws Exception {
+        StringBuilder reply = new StringBuilder();
+        for (int i = 1; i <= 40; i++) {
+            reply.append("Line ").append(i).append(" of a long answer.\n");
+        }
+        AssistantSession session = session(Arrays.asList(reply.toString()));
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("A drag past the edge"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(300, 640);
+                frame.setVisible(true);
+                return built;
+            });
+            settle();
+            onEdt(() -> {
+                session.send("A long answer.");
+                return null;
+            });
+            settle();
+            javax.swing.JViewport port = (javax.swing.JViewport) onEdt(
+                    () -> find(panel, ConversationPanel.class).getParent());
+            javax.swing.JTextArea answer = onEdt(() -> startingWith(port.getView(), "Line 1 "));
+            org.junit.jupiter.api.Assertions.assertNotNull(answer, "the answer's text");
+            int top = onEdt(() -> {
+                int y = SwingUtilities.convertPoint(answer, 0, 0, port.getView()).y;
+                port.setViewPosition(new java.awt.Point(0, y));
+                return y;
+            });
+            settle();
+            assertEquals(top, (int) onEdt(() -> port.getViewPosition().y), "at the answer's top");
+
+            onEdt(() -> {
+                int below = port.getViewRect().y + port.getViewRect().height + 40
+                        - SwingUtilities.convertPoint(answer, 0, 0, port.getView()).y;
+                answer.dispatchEvent(mouse(answer, java.awt.event.MouseEvent.MOUSE_PRESSED, 5));
+                answer.dispatchEvent(mouse(answer, java.awt.event.MouseEvent.MOUSE_DRAGGED,
+                        below));
+                return null;
+            });
+            settle();
+            int after = onEdt(() -> port.getViewPosition().y);
+            onEdt(() -> {
+                answer.dispatchEvent(mouse(answer, java.awt.event.MouseEvent.MOUSE_RELEASED, 5));
+                return null;
+            });
+
+            assertTrue(after > top, "the drag scrolled the conversation from " + top + " to "
+                    + after);
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** The left button's press, drag or release at {@code y} in {@code area}. */
+    private static java.awt.event.MouseEvent mouse(Component area, int id, int y) {
+        return new java.awt.event.MouseEvent(area, id, System.currentTimeMillis(),
+                java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 10, y, 1, false,
+                id == java.awt.event.MouseEvent.MOUSE_DRAGGED
+                        ? java.awt.event.MouseEvent.NOBUTTON
+                        : java.awt.event.MouseEvent.BUTTON1);
+    }
+
+    /** The first text area under {@code root} whose words start so. */
+    private static javax.swing.JTextArea startingWith(Component root, String start) {
+        if (root instanceof javax.swing.JTextArea
+                && ((javax.swing.JTextArea) root).getText().startsWith(start)) {
+            return (javax.swing.JTextArea) root;
+        }
+        if (root instanceof Container) {
+            for (Component child : ((Container) root).getComponents()) {
+                javax.swing.JTextArea found = startingWith(child, start);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The one check that waits, run on the event thread, as the session hands its result. */
+    private static void checked(List<Runnable> queued) throws Exception {
+        assertEquals(1, queued.size(), "one check waits");
+        onEdt(() -> {
+            queued.remove(0).run();
+            return null;
+        });
+        settle();
+    }
+
+    /** "at its end", the newest card's Accept shown whole; or where the conversation is. */
+    private static String end(javax.swing.JViewport port) {
+        java.awt.Rectangle shown = port.getViewRect();
+        Container view = (Container) port.getView();
+        AbstractButton accept = null;
+        for (AbstractButton button : buttons(view)) {
+            if ("Accept".equals(button.getText())) {
+                accept = button;
+            }
+        }
+        java.awt.Rectangle at = accept == null ? null : SwingUtilities.convertRectangle(
+                accept.getParent(), accept.getBounds(), view);
+        int below = view.getHeight() - (shown.y + shown.height);
+        if (below <= 0 && at != null && shown.contains(at)) {
+            return "at its end";
+        }
+        return "showing " + shown.y + ".." + (shown.y + shown.height) + " of " + view.getHeight()
+                + " (" + below + " px below), the newest Accept at "
+                + (at == null ? "none" : at.y + ".." + (at.y + at.height));
+    }
+
     /** The panel shown in a window too short for its term's lines. */
     private AssistantPanel shownIn(javax.swing.JFrame frame) throws Exception {
         AssistantSession session = session(Collections.<String>emptyList());
