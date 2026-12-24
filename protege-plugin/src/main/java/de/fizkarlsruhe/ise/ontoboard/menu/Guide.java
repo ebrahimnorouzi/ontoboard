@@ -348,7 +348,8 @@ public final class Guide {
         // the step for an empty table told a newcomer the work was done when it had not begun.
         facts.hasRequirements = hasAQuestion(new File(root, "docs/requirements.md"))
                 || hasAQuestion(new File(root, "docs/xd/requirements.md"));
-        facts.importModules = ImportModules.modulesIn(root).size();
+        facts.importModules = ImportModules.modulesAcross(
+                ImportModules.importsDirectoriesFor(ontologyDirectory, root)).size();
         // A question - a .rq file in src/sparql - is a test of one's own in every project;
         // in an ODK project so is a check of one's own that the configuration lists.
         if (OdkRelease.isOdkProject(editFile)) {

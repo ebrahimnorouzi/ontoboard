@@ -295,6 +295,17 @@ public class ImportTermsAction extends OntoBoardAction {
      * @param typed where the source was read from, as typed
      */
     static String moduleNameFor(File projectRoot, final OWLOntology source, String typed) {
+        return moduleNameFor(projectRoot == null ? java.util.Collections.<File>emptyList()
+                : java.util.Collections.singletonList(ImportModules.importsDirectoryIn(
+                        projectRoot)), source, typed);
+    }
+
+    /**
+     * The same, looking in every folder the imports of an edit file can be in (1.160.0, F2):
+     * {@link #importsFoldersOf}.
+     */
+    static String moduleNameFor(java.util.List<File> importsFolders, final OWLOntology source,
+            String typed) {
         java.util.List<String> sources = new ArrayList<String>();
         if (typed != null) {
             sources.add(typed.trim());
@@ -319,7 +330,7 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         // What the source declares tells its lists from another's, whatever address each recorded;
         // a list named for no source of this one is taken only by the source's own terms.
-        return ImportModules.nameFor(projectRoot, TermExtract.shortNameOf(source),
+        return ImportModules.nameFor(importsFolders, TermExtract.shortNameOf(source),
                 TermExtract.recognisableNameOf(source), sources, source == null ? null
                         : iri -> source.containsEntityInSignature(iri,
                                 org.semanticweb.owlapi.model.parameters.Imports.INCLUDED),
@@ -1143,9 +1154,9 @@ public class ImportTermsAction extends OntoBoardAction {
         // import has (1.135.2 review).
         moduleName = patternBeingImported() != null
                 ? de.fizkarlsruhe.ise.ontoboard.odk.ImportModules.nameForPattern(
-                        projectRootFor(ontology), TermExtract.shortNameOf(source),
+                        importsFoldersOf(fileOf(ontology)), TermExtract.shortNameOf(source),
                         patternBeingImported(), sourceText)
-                : moduleNameFor(projectRootFor(ontology), source, sourceText);
+                : moduleNameFor(importsFoldersOf(fileOf(ontology)), source, sourceText);
         IRI moduleIri = odkModuleIri(ontology, moduleName);
         if (moduleIri == null) {
             moduleIri = TermExtract.moduleIriIn(
@@ -1247,8 +1258,11 @@ public class ImportTermsAction extends OntoBoardAction {
                 || patternBeingImported() != null) {
             return requested;
         }
-        File list = ImportModules.termsFileFor(projectRoot, moduleName(source));
-        File module = ImportModules.moduleFileFor(projectRoot, moduleName(source));
+        // Where the edit file's imports are (1.160.0, F2): for a plain file the list 1.159.0
+        // wrote under src/ontology/imports is still read.
+        File editFile = fileOf(ontology);
+        File list = ImportModules.termsFileIn(importsFoldersOf(editFile), moduleName(source));
+        File module = defaultModuleFileFor(editFile, moduleName(source));
         File written = moduleFileFor(ontology, source);
         if (written != null && module.getAbsoluteFile().equals(written.getAbsoluteFile())
                 && leftByAnImportTakenBack(ontology, list, module)) {
@@ -2267,10 +2281,16 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         try {
             String pattern = patternBeingImported();
-            File existing = ImportModules.termsFileFor(projectRoot,
+            // Beside the module (1.160.0, F2): for a plain edit file, imports/ beside it, not
+            // the project root's src/ontology/imports, which only an ODK project has.
+            File editFile = fileOf(ontology);
+            File folder = ImportModules.importsDirectoryFor(editFile);
+            File target = ImportModules.termsFileIn(folder, moduleName(source));
+            File existing = ImportModules.termsFileIn(importsFoldersOf(editFile),
                     moduleName(source));
             if (existing.isFile() && pattern == null && !listStartsAfresh) {
-                // Spliced, not rewritten, so its comments and its order stay as they were.
+                // Spliced, not rewritten, so its comments and its order stay as they were. A list
+                // 1.159.0 wrote in the old place is spliced into the new one.
                 String before = new String(java.nio.file.Files.readAllBytes(existing.toPath()),
                         java.nio.charset.StandardCharsets.UTF_8);
                 Map<IRI, String> labels = new LinkedHashMap<IRI, String>();
@@ -2279,10 +2299,14 @@ public class ImportTermsAction extends OntoBoardAction {
                 }
                 String after = ImportModules.withRepository(
                         ImportedTerms.withTerms(before, labels), repositories.get(sourceText));
-                if (!after.equals(before)) {
-                    java.nio.file.Files.write(existing.toPath(),
+                boolean moved = !target.getAbsoluteFile().equals(existing.getAbsoluteFile());
+                if (!after.equals(before) || moved) {
+                    if (!folder.isDirectory() && !folder.mkdirs()) {
+                        throw new IOException("Could not create " + folder.getAbsolutePath());
+                    }
+                    java.nio.file.Files.write(target.toPath(),
                             after.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    result.wrote(existing);
+                    result.wrote(target);
                 }
                 return;
             }
@@ -2290,7 +2314,7 @@ public class ImportTermsAction extends OntoBoardAction {
             for (IRI term : terms) {
                 labels.put(term, labelIn(source, term));
             }
-            File written = ImportModules.writeTerms(projectRoot, moduleName(source),
+            File written = ImportModules.writeTermsIn(folder, moduleName(source),
                     terms, recordedSource(source, sourceIri, pattern), pattern, labels,
                     pattern == null ? repositories.get(sourceText) : null);
             result.wrote(written);
@@ -2463,8 +2487,25 @@ public class ImportTermsAction extends OntoBoardAction {
         if (ontologyFile == null || ontologyFile.getParentFile() == null) {
             return null;
         }
-        return new File(new File(ontologyFile.getParentFile(), "imports"),
-                moduleName(source) + "_import.owl");
+        return defaultModuleFileFor(ontologyFile, moduleName(source));
+    }
+
+    /** Where a module goes when no file is given: the edit file's imports folder (F2). */
+    static File defaultModuleFileFor(File editFile, String name) {
+        return editFile == null ? null
+                : ImportModules.moduleFileIn(ImportModules.importsDirectoryFor(editFile), name);
+    }
+
+    /**
+     * Every folder the imports of an edit file can be in, the one written to first (1.160.0,
+     * F2): see {@link ImportModules#importsDirectoriesFor}. None for an ontology never saved.
+     */
+    static java.util.List<File> importsFoldersOf(File editFile) {
+        if (editFile == null) {
+            return java.util.Collections.<File>emptyList();
+        }
+        return ImportModules.importsDirectoriesFor(editFile.getAbsoluteFile().getParentFile(),
+                ReleaseAction.projectRootOf(editFile));
     }
 
     /**

@@ -64,6 +64,42 @@ class ANewModuleIsNamedRecognisablyTest {
     }
 
     /**
+     * NFDIcore's IRI is https://nfdi.fiz-karlsruhe.de/ontology: its last part says nothing, and
+     * its module was listed as "ontology" (1.159.0's E4, M12). The title it gives names it.
+     */
+    @Test
+    void aGenericLastPartTakesTheTitle() throws Exception {
+        OWLOntology nfdicore = titled("https://nfdi.fiz-karlsruhe.de/ontology", "NFDIcore");
+
+        assertEquals("nfdicore", TermExtract.recognisableNameOf(nfdicore));
+    }
+
+    @Test
+    void aGenericLastPartWithoutATitleTakesTheHost() throws Exception {
+        assertEquals("nfdi", TermExtract.recognisableNameOf(
+                ontology("https://nfdi.fiz-karlsruhe.de/ontology")));
+    }
+
+    /** A title of several words is not a name; the part of the IRI before "ontology" is. */
+    @Test
+    void aTitleOfSeveralWordsGivesWayToThePartBefore() throws Exception {
+        OWLOntology materials = titled("https://example.org/materials/ontology",
+                "The Materials Ontology");
+
+        assertEquals("materials", TermExtract.recognisableNameOf(materials));
+    }
+
+    private static OWLOntology titled(String iri, String title) throws Exception {
+        OWLOntology made = ontology(iri);
+        OWLOntologyManager manager = made.getOWLOntologyManager();
+        OWLDataFactory df = manager.getOWLDataFactory();
+        manager.applyChange(new org.semanticweb.owlapi.model.AddOntologyAnnotation(made,
+                df.getOWLAnnotation(df.getOWLAnnotationProperty(IRI.create(
+                        "http://purl.org/dc/terms/title")), df.getOWLLiteral(title))));
+        return made;
+    }
+
+    /**
      * nfdicore's term lists record no source, as ODK's own do, and IAO's signature holds BFO's
      * terms as well as its own: importing a term from IAO went into the BFO module - the first
      * list, alphabetically, whose terms IAO declares (Phase 7, probe host, 2026-11-20). The list

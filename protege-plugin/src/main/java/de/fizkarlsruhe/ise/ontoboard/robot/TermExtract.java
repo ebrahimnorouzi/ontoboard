@@ -673,6 +673,20 @@ public final class TermExtract {
                 }
             }
         }
+        if (GENERIC_NAMES.contains(before) && source.getOntologyID().getOntologyIRI().isPresent()) {
+            // NFDIcore is https://nfdi.fiz-karlsruhe.de/ontology, and its module was listed as
+            // "ontology" (1.160.0, M12): a one-word title names it, else the part of the IRI
+            // before, else the host's first label.
+            String titled = oneWordTitleOf(source);
+            if (titled != null) {
+                return titled;
+            }
+            String named = nameAroundGeneric(source.getOntologyID().getOntologyIRI().get()
+                    .toString());
+            if (named != null) {
+                return named;
+            }
+        }
         if (before.length() <= 2 && source.getOntologyID().getOntologyIRI().isPresent()) {
             String iri = source.getOntologyID().getOntologyIRI().get().toString();
             if (iri.endsWith("/") || iri.endsWith("#")) {
@@ -686,6 +700,65 @@ public final class TermExtract {
             }
         }
         return before;
+    }
+
+    /** Last parts of an IRI that say nothing of the ontology (1.160.0, M12). */
+    private static final java.util.Set<String> GENERIC_NAMES = new java.util.HashSet<String>(
+            java.util.Arrays.asList("ontology", "onto", "core", "schema", "vocab", "vocabulary"));
+
+    /** The title properties an ontology names itself with, in the order they are asked. */
+    private static final List<String> TITLES = java.util.Arrays.asList(
+            "http://purl.org/dc/terms/title", "http://purl.org/dc/elements/1.1/title",
+            "http://www.w3.org/2000/01/rdf-schema#label");
+
+    /** The ontology's title as a name when it is one word of three letters or more, else null. */
+    private static String oneWordTitleOf(OWLOntology source) {
+        for (String property : TITLES) {
+            for (org.semanticweb.owlapi.model.OWLAnnotation annotation : source.getAnnotations()) {
+                if (!property.equals(annotation.getProperty().getIRI().toString())
+                        || !annotation.getValue().asLiteral().isPresent()) {
+                    continue;
+                }
+                String title = annotation.getValue().asLiteral().get().getLiteral().trim();
+                if (title.isEmpty() || title.matches(".*\\s.*")) {
+                    continue;
+                }
+                String name = asName(title);
+                if (name.length() > 2 && !GENERIC_NAMES.contains(name)) {
+                    return name;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * For an IRI whose last part is generic: the nearest part of its path before it that is not,
+     * {@code https://example.org/materials/ontology} gives {@code materials}; with none, the
+     * host's first label, {@code https://nfdi.fiz-karlsruhe.de/ontology} gives {@code nfdi}.
+     */
+    private static String nameAroundGeneric(String iri) {
+        String trimmed = iri.endsWith("/") || iri.endsWith("#")
+                ? iri.substring(0, iri.length() - 1) : iri;
+        String[] parts = trimmed.split("/");
+        // "https:", "", the host, then the path: the last part is the generic one.
+        for (int at = parts.length - 2; at >= 3; at--) {
+            String name = asName(parts[at]);
+            if (name.length() > 2 && !GENERIC_NAMES.contains(name)) {
+                return name;
+            }
+        }
+        if (parts.length < 3) {
+            return null;
+        }
+        String[] labels = parts[2].split("\\.");
+        for (String label : labels) {
+            String name = asName(label);
+            if (!name.isEmpty() && !"www".equals(name)) {
+                return name;
+            }
+        }
+        return null;
     }
 
     /** Text as a module name: lower case, letters, digits, - and _ only. */

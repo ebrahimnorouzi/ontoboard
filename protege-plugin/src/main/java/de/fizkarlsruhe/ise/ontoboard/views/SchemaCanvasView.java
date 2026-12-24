@@ -7674,16 +7674,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // A 1.135.0 board's pattern frames: titled with the pattern's name, without the
                 // pattern field. That pattern's again, so an empty one goes at the next drawing as
                 // an empty pattern frame does, rather than pushing the outline (1.135.2).
-                // Modules go beside the edit file, term lists to the project's imports directory:
-                // the same folder only when the edit file is in src/ontology (1.135.2 review).
+                // Modules and, since 1.160.0 (F2), term lists go beside the edit file; lists of
+                // a plain file written before then are under the root's src/ontology/imports.
                 java.io.File root =
                         de.fizkarlsruhe.ise.ontoboard.menu.ReleaseAction.projectRootOf(
                                 currentOntologyFile);
-                final java.util.List<java.io.File> imports = java.util.Arrays.asList(
-                        new java.io.File(currentOntologyFile.getParentFile(), "imports"),
-                        root == null ? null
-                                : de.fizkarlsruhe.ise.ontoboard.odk.ImportModules
-                                        .importsDirectoryIn(root));
+                final java.util.List<java.io.File> imports =
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportModules.importsDirectoriesFor(
+                                currentOntologyFile.getAbsoluteFile().getParentFile(), root);
                 int adopted = layout.adoptPatternFramesSavedBy1350(SchemaCanvasView::patternIdNamed,
                         id -> de.fizkarlsruhe.ise.ontoboard.odk.ImportModules
                                 .patternImportedOnceIn(imports, id));
