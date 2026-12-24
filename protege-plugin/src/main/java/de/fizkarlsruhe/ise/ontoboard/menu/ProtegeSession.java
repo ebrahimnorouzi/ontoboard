@@ -14,9 +14,11 @@ import org.semanticweb.owlapi.io.IRIDocumentSource;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.MissingImportHandlingStrategy;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyIRIMapper;
 import org.semanticweb.owlapi.model.OWLOntologyLoaderConfiguration;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.parameters.OntologyCopy;
+import org.semanticweb.owlapi.util.SimpleIRIMapper;
 
 /**
  * Protege, as ODK's update needs whoever has the project open: whether the person stopped
@@ -127,7 +129,9 @@ final class ProtegeSession implements OdkUpdateForm.Session {
      * import is added by hand ({@code AddImportsStrategy}). Protege's reload reads the
      * edit file in a manager without the catalog, where an import resolves only if
      * Protege has it loaded already; a new one was looked for on the web and the reload
-     * failed (seen in a running Protege: "Could not load imported ontology").
+     * failed (seen in a running Protege: "Could not load imported ontology"). Each such
+     * import also gets a mapper to its file ({@link #mapToItsFile}), which the reload heeds:
+     * a module that calls itself by another IRI than the imported one is found through it.
      *
      * <p>Then Protege's own reload ({@code OWLModelManager.reload}), on the dispatch
      * thread, where it shows its progress: what is open is patched to what the file now
@@ -170,12 +174,35 @@ final class ProtegeSession implements OdkUpdateForm.Session {
             } catch (Exception | LinkageError notLoaded) {
                 // Said by the reload below.
             }
+            mapToItsFile(owl, IRI.create(served.getKey()), served.getValue());
         }
         String failure = OntoBoardAction.readAgainFromItsFile(models, open);
         if (failure == null) {
             takeOverTheSyntaxOf(editFile, open);
         }
         return failure;
+    }
+
+    /**
+     * A mapper from an imported IRI to the file the catalog serves it from, in Protege's own
+     * manager, kept while Protege runs (M4, 1.160.0). A module moved in above is held by the IRI
+     * it calls itself, and ODK's placeholder for the DOSDP patterns' definitions calls itself
+     * {@code http://purl.obolibary.org/obo/<id>/definitions.owl} where the edit file imports
+     * {@code <uribase>/<id>/patterns/definitions.owl}: Protege's reload then said "Could not load
+     * imported ontology", and the person had to close the project and open it again. In a probe
+     * Protege 5.6.9 the same reload found the module through such a mapper. Only mappers of this
+     * kind are asked whether one is there already: Protege's own may ask the person where a
+     * missing import is.
+     */
+    private static void mapToItsFile(OWLOntologyManager owl, IRI imported, File file) {
+        IRI document = IRI.create(file.getAbsoluteFile());
+        for (OWLOntologyIRIMapper mapper : owl.getIRIMappers()) {
+            if (mapper instanceof SimpleIRIMapper
+                    && document.equals(mapper.getDocumentIRI(imported))) {
+                return;
+            }
+        }
+        owl.getIRIMappers().add(new SimpleIRIMapper(imported, document));
     }
 
     /**
