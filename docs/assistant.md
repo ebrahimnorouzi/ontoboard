@@ -440,7 +440,9 @@ With no model set up, the column shows the step and its button above **Set up a 
 What next? works without a model too. The guide's button and a step card run a step the same way.
 
 The state is worked out again when the ontology, the edit file, git's index or HEAD, the tests,
-the requirements or the import modules change. The last *Build* and *Release* are those run on
+the requirements or the import modules change. The competency questions' tests are asked again
+only when the ontology, the tests, the requirements or the import modules change: a save without
+edits reads git and the files again, but asks no test. The last *Build* and *Release* are those run on
 this computer: OntoBoard keeps each one's result in your own Protégé preferences.
 
 ## Taking a change back
