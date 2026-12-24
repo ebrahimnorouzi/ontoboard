@@ -734,6 +734,36 @@ class AssistantSessionTest {
         assertTrue(session.context().contains(term), "a term's chip stays: " + session.context());
     }
 
+    /**
+     * 1.160.0, Phase 2's end (after F5): chips handed over together for one question are sent
+     * together. Fill hands over a sheet's rows and its labels, both results, and each replaced the
+     * results there before it - so the labels replaced the rows, and Claude, asked for rows like
+     * the rows in "Rows of", was sent none (2026-12-21, 16:00). A result asked about before still
+     * goes (N6).
+     */
+    @Test
+    void resultsHandedOverTogetherAreSentTogether() {
+        session.addContext(ContextItem.result("Result: Build failed", "BUILD LOG"));
+        session.send("Why did the build fail?");
+
+        session.addTogether(java.util.Arrays.asList(
+                ContextItem.result("Rows of pizzas", "ROW 9: Gorgonzola"),
+                ContextItem.result("Labels in pizzas", "LABELS: Aurora, Gorgonzola")));
+        session.send("Propose new rows for this sheet.");
+
+        String system = client.asked.getSystem();
+        assertTrue(system.contains("ROW 9: Gorgonzola") && system.contains("LABELS: Aurora"),
+                system);
+        assertFalse(system.contains("BUILD LOG"), system);
+        List<String> results = new ArrayList<String>();
+        for (ContextItem item : session.context()) {
+            if (item.getKind() == ContextItem.Kind.RESULT) {
+                results.add(item.getTitle());
+            }
+        }
+        assertEquals(java.util.Arrays.asList("Rows of pizzas", "Labels in pizzas"), results);
+    }
+
     /** Review #4: consent was given to one host; another host is asked about again. */
     @Test
     void aSecondCloudHostIsAskedAgain() {

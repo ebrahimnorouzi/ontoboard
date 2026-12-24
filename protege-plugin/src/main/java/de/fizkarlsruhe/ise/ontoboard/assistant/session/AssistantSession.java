@@ -697,6 +697,27 @@ public final class AssistantSession {
         fireContextChanged();
     }
 
+    /**
+     * Adds chips handed over together, for one question (1.160.0, Phase 2's end), in their order:
+     * each as {@link #addContext} adds it, except that the results among them replace only the
+     * result chips there before, never one another. Fill hands over a sheet's rows and its labels
+     * together, and the labels replaced the rows.
+     */
+    public void addTogether(List<ContextItem> items) {
+        boolean resultSeen = false;
+        for (ContextItem item : items) {
+            if (item != null && item.getKind() == ContextItem.Kind.RESULT && resultSeen) {
+                added.remove(item);
+                added.add(item);
+                sentenceChips.remove(item);
+                continue;
+            }
+            resultSeen |= item != null && item.getKind() == ContextItem.Kind.RESULT;
+            addContext(item);
+        }
+        fireContextChanged();
+    }
+
     /** The ontology changed: every chip is rendered again the next time it is needed. */
     public void ontologyChanged() {
         ontologyChanged(true);

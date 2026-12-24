@@ -674,9 +674,7 @@ public class AssistantView extends AbstractOWLViewComponent {
             panel.onNotice("Open an ontology first.");
             return null;
         }
-        for (ContextItem item : items) {
-            shown.addContext(item);
-        }
+        shown.addTogether(items);
         return panel.ask(question);
     }
 
