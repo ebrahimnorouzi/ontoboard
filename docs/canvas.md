@@ -119,14 +119,14 @@ shapes *Board settings* gives each kind are drawn in both.
 | | Cards | Classic |
 |---|---|---|
 | Boxes | a soft shadow, painted outside the box, so none shows through an imported term's faded fill; every rounded box has the same corner | a flat grey copy 2 px below; a corner that grows with the box |
-| Frames | white panels with a solid outline, behind every line and box | a dashed outline, no fill |
+| Frames | white panels with a solid outline, behind every line and box; an imported term's faded box in one looks as it does on the canvas | a dashed outline, no fill |
 | Sticky notes | no outline, a soft shadow | an outline, no shadow |
 | Line labels | rounded chips with a light hairline | square chips |
 
 The rest is the same in both styles:
 
-- A selection is a solid blue outline with white handles ringed in blue, and the rubber band is a
-  faint blue.
+- A selection is a solid blue outline in the box's own shape - round on a rounded box - with
+  white handles ringed in blue, and the rubber band is a faint blue.
 - The zoom controls and the Overview float on rounded cards.
 - The toolbar's buttons are flat: a background under the pointer, and a blue one while a mode such
   as *Focus* is on.
