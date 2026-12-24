@@ -6,16 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter;
 import de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup;
+import de.fizkarlsruhe.ise.ontoboard.layout.RouterAccess;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasEdge;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
 import de.fizkarlsruhe.ise.ontoboard.model.NodeKind;
 import de.fizkarlsruhe.ise.ontoboard.model.OntologyProjection;
 import de.fizkarlsruhe.ise.ontoboard.model.Projection;
+import java.awt.AWTEvent;
+import java.awt.EventQueue;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,43 +37,37 @@ import org.junit.jupiter.api.Test;
  * them held the board for 2 seconds and still left 3 of its 19 lines drawn straight through 8
  * boxes; selecting every term held it for 2.2 seconds.
  *
- * <p>How long the board is held is counted in the Swing thread's processor time, as the router
- * counts its budgets in its own (1.135.2). On the wall clock it counted whatever else the machine
- * ran: under a full test suite a line a click shows lost its half second to other programs and was
- * drawn straight through the boxes, and the test failed for a board that did no more work. A router
- * grown slower still holds the thread longer and still runs out of its budgets, leaving a line
- * unrouted: shown failing against a deliberately slowed router.
+ * <p>What is held to here is what the board decides (1.160.0, T1): the click's own routing is
+ * given at most {@link SchemaGraph#CLICK_TIME}, and what it leaves is routed in slices of at most
+ * {@link SchemaGraph#SLICE_TIME}, each an event of its own on the Swing thread, so that whatever a
+ * person does meanwhile comes first. The router stands in as {@link LineByLineBoard}: one line a
+ * call, with all the time that line needs, so that a click always leaves lines waiting and every
+ * line is routed, however fast or busy the machine. Until 1.160.0 this timed the Swing thread on
+ * the real router, and failed beside a Maven run on another system for a board that did no more
+ * work. How much the router searches for each of these lines is held to its steps by
+ * {@code ClickRoutingStepsTest}.
  */
 class ClickRoutingTimeTest {
 
     private static final String NS = "urn:hub#";
 
-    /** Longer than this and a click, or the routing that follows it, is felt as the board stuck. */
-    private static final long FELT = 1000;
-
-    /** The threads' processor time, which the router counts its budgets in. */
-    private static final java.lang.management.ThreadMXBean THREADS =
-            java.lang.management.ManagementFactory.getThreadMXBean();
-
-    /** How long thread {@code id} has run, in ns: its processor time, else the wall clock. */
-    private static long ranSoFar(long id) {
-        long ran = THREADS.isThreadCpuTimeSupported() ? THREADS.getThreadCpuTime(id) : -1;
-        return ran >= 0 ? ran : System.nanoTime();
+    /** 6 frames of 20 classes and a section of 30 properties: see {@link #board(SchemaGraph)}. */
+    static SchemaGraph board() {
+        return board(new SchemaGraph());
     }
 
     /**
      * 6 frames of 20 classes, 30 relations, and a section of 30 properties under them, two thirds
      * of whose domains are the first class of the first frame and two thirds of whose ranges are the
-     * first class of the second.
+     * first class of the second, drawn on {@code graph}.
      */
-    static SchemaGraph board() {
+    static <G extends SchemaGraph> G board(G graph) {
         java.util.Random random = new java.util.Random(1351L);
         int frames = 6;
         int each = 20;
         String[] words = {"process", "quality", "material", "device", "specimen", "data set",
             "report", "role", "function", "value", "unit", "property", "measurement", "setting",
             "sample", "plan", "site", "agent", "event", "document"};
-        SchemaGraph graph = new SchemaGraph();
         List<CanvasNode> nodes = new ArrayList<CanvasNode>();
         List<CanvasEdge> edges = new ArrayList<CanvasEdge>();
         CanvasLayout row = new CanvasLayout();
@@ -228,32 +226,27 @@ class ClickRoutingTimeTest {
 
     /**
      * Selects {@code ids} on the Swing thread, as a click does, and follows what happens after:
-     * how long the click took, how long the board was busy at the longest while the lines came -
-     * both in the Swing thread's processor time - every line drawn without a route meanwhile, and
-     * every line that moved once it was drawn.
+     * every routing the click and the slices after it ask for, every line drawn without a route
+     * meanwhile, and every line that moved once it was drawn.
      */
-    private static void clickAndFollow(SchemaGraph graph, List<String> ids, String what)
+    private static void clickAndFollow(LineByLineBoard graph, List<String> ids, String what)
             throws Exception {
-        long[] took = new long[1];
-        long[] swing = new long[1];
+        graph.forgetRoutings();
+        AWTEvent[] click = new AWTEvent[1];
+        int[] waiting = new int[1];
         SwingUtilities.invokeAndWait(() -> {
-            swing[0] = Thread.currentThread().getId();
-            long started = EdgeRouter.now();
+            click[0] = EventQueue.getCurrentEvent();
             graph.setFocus(ids);
-            took[0] = (EdgeRouter.now() - started) / 1_000_000;
             graph.getView().validate();
+            waiting[0] = notYetRouted(graph, ids).size();
         });
         Set<String> plain = new LinkedHashSet<String>();
         Set<String> left = new LinkedHashSet<String>();
         Map<String, String> first = new HashMap<String, String>();
         Set<String> moved = new LinkedHashSet<String>();
-        long busiest = 0;
-        // What the Swing thread runs between two looks - a slice of the routing, and the look -
-        // counted in its own processor time, so that other programs' time is not counted as the
-        // board's.
-        long ran = ranSoFar(swing[0]);
         long started = System.nanoTime();
-        long until = started + 60_000_000_000L;
+        // Never, for lines given all the time they need: a guard, not a measure.
+        long until = started + 120_000_000_000L;
         while (System.nanoTime() < until) {
             SwingUtilities.invokeAndWait(() -> {
                 graph.getView().validate();
@@ -269,26 +262,47 @@ class ClickRoutingTimeTest {
                 left.clear();
                 left.addAll(notYetRouted(graph, ids));
             });
-            long now = ranSoFar(swing[0]);
-            busiest = Math.max(busiest, (now - ran) / 1_000_000);
-            ran = now;
             if (left.isEmpty()) {
                 break;
             }
             Thread.sleep(15);
         }
         long followed = (System.nanoTime() - started) / 1_000_000;
-        System.out.println(what + ": the click took " + took[0] + "ms; its lines were all routed "
-                + followed + "ms later, the board busy for " + busiest + "ms at the longest; "
-                + "drawn without a route meanwhile: " + plain + "; left: " + left);
-        assertTrue(took[0] < FELT, what + ": the click held the board for " + took[0] + "ms");
+        List<LineByLineBoard.Routing> routings = graph.routings();
+        System.out.println(what + ": the click left " + waiting[0] + " lines waiting, all routed "
+                + followed + "ms later; " + routings.size() + " routings, the first "
+                + (routings.isEmpty() ? "none" : routings.get(0)) + "; drawn without a route "
+                + "meanwhile: " + plain + "; left: " + left);
+        List<LineByLineBoard.Routing> inTheClick = new ArrayList<LineByLineBoard.Routing>();
+        List<LineByLineBoard.Routing> after = new ArrayList<LineByLineBoard.Routing>();
+        for (LineByLineBoard.Routing routing : routings) {
+            assertTrue(!routing.wholeBoard,
+                    what + ": the board's own lines routed again for a click: " + routing);
+            assertTrue(routing.onTheEventThread && routing.event != null,
+                    what + ": routed outside the Swing thread's events: " + routing);
+            (routing.event == click[0] ? inTheClick : after).add(routing);
+        }
+        assertEquals(1, inTheClick.size(), what + ": routings in the click's own event");
+        assertTrue(inTheClick.get(0).given() <= SchemaGraph.CLICK_TIME, what + ": the click's "
+                + "routing was given " + inTheClick.get(0).given() / 1_000_000 + "ms, not "
+                + SchemaGraph.CLICK_TIME / 1_000_000);
+        assertTrue(waiting[0] > 0,
+                what + ": the click left no line waiting, and nothing here shows the slices");
+        Set<AWTEvent> slices = Collections.newSetFromMap(new IdentityHashMap<AWTEvent, Boolean>());
+        for (LineByLineBoard.Routing routing : after) {
+            assertTrue(routing.given() <= SchemaGraph.SLICE_TIME, what + ": a slice was given "
+                    + routing.given() / 1_000_000 + "ms, not "
+                    + SchemaGraph.SLICE_TIME / 1_000_000);
+            assertTrue(slices.add(routing.event),
+                    what + ": two routings in one event after the click: " + routing);
+        }
+        assertEquals(waiting[0], after.size(),
+                what + ": slices after the click, one for each line it left waiting");
         assertEquals(Collections.emptySet(), plain,
                 what + ": lines drawn straight, through the boxes, before they were routed");
         assertEquals(Collections.emptySet(), left, what + ": lines never routed");
         assertEquals(Collections.emptySet(), moved,
                 what + ": lines drawn that moved while the others came");
-        assertTrue(busiest < FELT, what + ": the routing after the click held the board for "
-                + busiest + "ms");
         BoardMeasures measured = new BoardMeasures(what, graph);
         List<String> through = new ArrayList<String>();
         for (String one : measured.through) {
@@ -299,11 +313,18 @@ class ClickRoutingTimeTest {
         assertEquals(new ArrayList<String>(), through, what + ": revealed lines through boxes");
     }
 
+    /** The board, its own lines routed with all the time they need, as a stand-in routes. */
+    static LineByLineBoard routedBoard() {
+        LineByLineBoard graph = board(new LineByLineBoard());
+        graph.routeEdges(EdgeRouter.now() + RouterAccess.ALL_THE_TIME,
+                System.nanoTime() + RouterAccess.ALL_THE_TIME);
+        graph.getView().validate();
+        return graph;
+    }
+
     @Test
     void aClickOnAClassManyLinesMeetAtAnswersAtOnceAndItsLinesFollowRouted() throws Exception {
-        SchemaGraph graph = board();
-        graph.routeEdges();
-        graph.getView().validate();
+        LineByLineBoard graph = routedBoard();
         assertTrue(!graph.isDense() && graph.isFullyRouted(), "a board the router routes in full");
         Set<String> base = new HashSet<String>();
         for (Object edge : edges(graph)) {
@@ -319,9 +340,7 @@ class ClickRoutingTimeTest {
 
     @Test
     void selectingEveryTermAnswersAtOnceAndTheLinesFollowRouted() throws Exception {
-        SchemaGraph graph = board();
-        graph.routeEdges();
-        graph.getView().validate();
+        LineByLineBoard graph = routedBoard();
         clickAndFollow(graph, terms(graph), "every term");
     }
 }

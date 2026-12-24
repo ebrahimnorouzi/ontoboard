@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter;
+import de.fizkarlsruhe.ise.ontoboard.layout.RouterAccess;
 import de.fizkarlsruhe.ise.ontoboard.layout.RouterReplay;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +35,8 @@ final class ReplayedBoard {
     final List<String[]> drawnBoxes = new ArrayList<String[]>();
     /** The lines this router left unrouted when the board was routed again here. */
     final List<String> unrouted = new ArrayList<String>();
+    /** The router's steps when the board was routed again here: see {@link #routedHere}. */
+    long steps;
 
     private ReplayedBoard(List<String> records) {
         String name = "";
@@ -76,11 +79,17 @@ final class ReplayedBoard {
     /**
      * The lines routed again here from what the board's router was given there, drawn as the board
      * draws a routed line. A line this router does not route is left out, and named in
-     * {@link #unrouted}.
+     * {@link #unrouted}. Routed with all the time it needs on both clocks, so that the router's
+     * steps alone decide, however slow or busy the machine (1.160.0, T1); {@link #steps} says how
+     * many it took.
      */
     BoardMeasures routedHere() {
-        Map<String, EdgeRouter.Route> routes = EdgeRouter.route(replay.boxes, replay.frames,
-                replay.links);
+        long before = EdgeRouter.searchedOnThisThread();
+        Map<String, EdgeRouter.Route> routes = EdgeRouter.routeAround(replay.boxes, replay.frames,
+                replay.links, EdgeRouter.now() + RouterAccess.ALL_THE_TIME,
+                System.nanoTime() + RouterAccess.ALL_THE_TIME,
+                java.util.Collections.<double[]>emptyList());
+        steps = EdgeRouter.searchedOnThisThread() - before;
         List<BoardMeasures.Line> lines = new ArrayList<BoardMeasures.Line>();
         unrouted.clear();
         for (Map.Entry<String, double[][]> line : rebuilt(routes).entrySet()) {
