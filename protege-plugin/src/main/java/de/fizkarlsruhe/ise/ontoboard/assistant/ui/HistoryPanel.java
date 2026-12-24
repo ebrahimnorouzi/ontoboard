@@ -45,6 +45,8 @@ public final class HistoryPanel extends JPanel {
 
     private final Supplier<ProjectFolder> project;
     private final Supplier<OWLOntology> ontology;
+    private final Supplier<File> projectRoot;
+    private final Supplier<File> sheetsFolder;
     private final DefaultListModel<String> names = new DefaultListModel<String>();
     private final JList<String> list = new JList<String>(names);
     private final JTextArea shown = new JTextArea();
@@ -66,9 +68,22 @@ public final class HistoryPanel extends JPanel {
      *     (C7, N7); null from the supplier when none is
      */
     public HistoryPanel(Supplier<ProjectFolder> project, Supplier<OWLOntology> ontology) {
+        this(project, ontology, () -> null, () -> null);
+    }
+
+    /**
+     * @param projectRoot the project around the open ontology, whose src/sparql holds the tests
+     *     accepted (1.160.0, M9); null from the supplier when there is none
+     * @param sheetsFolder the folder of its sheets, where accepted sheet changes are looked for
+     *     (M15); null from the supplier when there is none
+     */
+    public HistoryPanel(Supplier<ProjectFolder> project, Supplier<OWLOntology> ontology,
+            Supplier<File> projectRoot, Supplier<File> sheetsFolder) {
         super(new BorderLayout(0, 4));
         this.project = project;
         this.ontology = ontology;
+        this.projectRoot = projectRoot;
+        this.sheetsFolder = sheetsFolder;
         setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.addListSelectionListener(event -> {
@@ -110,7 +125,8 @@ public final class HistoryPanel extends JPanel {
             summary = DecisionSummary.of(folder);
             OWLOntology open = ontology.get();
             if (open != null) {
-                summary.checkedAgainst(open, DecisionSummary.nameOf(open));
+                summary.checkedAgainst(open, DecisionSummary.nameOf(open), projectRoot.get(),
+                        sheetsFolder.get());
             }
         }
         // Listed whenever something was saved: it also names what it could not count.

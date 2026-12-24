@@ -469,9 +469,25 @@ class DecisionTableTest {
                 () -> assertEquals("", cell.get("adds")),
                 () -> assertEquals("", cell.get("removes")),
                 () -> assertEquals("Change a sheet", added.get("kind")),
-                () -> assertEquals("a new row of pizzas", added.get("term")),
+                () -> assertEquals("the new row \"hawaii\" of pizzas", added.get("term")),
                 () -> assertEquals("", added.get("was")),
                 () -> assertEquals("Label: hawaii | Kind: ex:Pizza", added.get("now")));
+    }
+
+    /**
+     * M16 (1.160.0): a new row is named by its label - "the new row "hawaii" of pizza-extras" -
+     * whichever cell holds it; only a row without a label cell is "a new row of" its sheet.
+     */
+    @Test
+    void anAcceptedRowIsNamedByItsLabel() {
+        String reply = "I suggest:\n" + block("action: add-row\nsheet: pizza-extras\n"
+                + "cell Kind: ex:Pizza\ncell pizza label: hawaii")
+                + block("action: add-row\nsheet: pizza-extras\ncell Kind: ex:Pizza");
+        List<Map<String, String>> rows = DecisionTable.rows(Arrays.asList(answered(
+                "Add a pizza.", reply)), proposal -> null);
+
+        assertEquals("the new row \"hawaii\" of pizza-extras", rows.get(0).get("term"));
+        assertEquals("a new row of pizza-extras", rows.get(1).get("term"));
     }
 
     /** C3 (1.159.0): a pattern's term is brought by the pattern library: its row says so. */

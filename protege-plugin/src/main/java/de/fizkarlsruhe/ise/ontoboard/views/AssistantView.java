@@ -215,8 +215,11 @@ public class AssistantView extends AbstractOWLViewComponent {
         tabs.addTab("Assistant", cards);
         tabs.addTab("Settings", settings);
         // The accepted changes are checked against the ontology open now (C7, 1.158.0).
+        // Tests and sheet changes are checked in the project's files (1.160.0, M9, M15).
         history = new HistoryPanel(this::projectFolder,
-                () -> getOWLModelManager().getActiveOntology());
+                () -> getOWLModelManager().getActiveOntology(),
+                () -> projectRootOf(fileOf(getOWLModelManager().getActiveOntology())),
+                () -> sheetsFolderOf(fileOf(getOWLModelManager().getActiveOntology())));
         tabs.addTab("History", history);
         tabs.addChangeListener(event -> {
             if (tabs.getSelectedComponent() == history) {
@@ -855,6 +858,21 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     private ProjectFolder projectFolder() {
         return ProjectFolder.of(fileOf(getOWLModelManager().getActiveOntology()));
+    }
+
+    /** The project around an ontology's file, whose src/sparql holds its tests; null for none. */
+    private static File projectRootOf(File ontologyFile) {
+        return ontologyFile == null ? null
+                : de.fizkarlsruhe.ise.ontoboard.menu.ProjectTestWriter.projectRootOf(ontologyFile);
+    }
+
+    /** The folder of the sheets the Sheets tab would open for an ontology's file; null for none. */
+    private static File sheetsFolderOf(File ontologyFile) {
+        if (ontologyFile == null) {
+            return null;
+        }
+        TemplateDiscovery.Candidate chosen = TemplateDiscovery.of(ontologyFile).getChosen();
+        return chosen == null || !chosen.exists() ? null : chosen.getFolder();
     }
 
     private static File fileOf(OWLOntology ontology) {

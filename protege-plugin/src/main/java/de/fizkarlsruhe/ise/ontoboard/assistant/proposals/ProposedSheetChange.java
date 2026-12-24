@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -62,15 +63,40 @@ public final class ProposedSheetChange {
         return cells;
     }
 
-    /** "row 4 of pizzas, Toppings", or "a new row of pizzas": where the card changes a sheet. */
+    /**
+     * "row 4 of pizzas, Toppings", or "the new row "hawaii" of pizzas" - by its label (1.160.0,
+     * M16), and "a new row of pizzas" only without one: where the card changes a sheet.
+     */
     public String where(Proposal.Action action) {
         String name = sheet == null || sheet.isEmpty() ? "a sheet" : sheet;
         if (action == Proposal.Action.ADD_ROW) {
-            return "a new row of " + name;
+            String label = label();
+            return label.isEmpty() ? "a new row of " + name
+                    : "the new row \"" + label + "\" of " + name;
         }
         String row = rowText == null || rowText.trim().isEmpty() ? "?" : rowText.trim();
         return "row " + row + " of " + name
                 + (heading == null || heading.isEmpty() ? "" : ", " + heading);
+    }
+
+    /**
+     * A new row's label: the cell headed "label", any case, else the first whose heading holds
+     * "label"; empty for none. The row's identifier is minted when it is made, so it is not known
+     * here.
+     */
+    private String label() {
+        String holding = null;
+        for (Map.Entry<String, String> cell : cells.entrySet()) {
+            String heading = cell.getKey() == null ? ""
+                    : cell.getKey().trim().toLowerCase(Locale.ROOT);
+            if (heading.equals("label")) {
+                return oneLine(cell.getValue());
+            }
+            if (holding == null && heading.contains("label")) {
+                holding = oneLine(cell.getValue());
+            }
+        }
+        return holding == null ? "" : holding;
     }
 
     /** A new row's cells on one line: "Label: hawaii | Kind: ex:Pizza". */
