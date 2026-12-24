@@ -5,6 +5,9 @@ import java.io.File;
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
 import org.protege.editor.owl.OWLEditorKit;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 
 /**
  * Opening an ODK repository somebody already has.
@@ -185,6 +188,16 @@ public final class ProjectOpener {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
+        // L2 (1.160.0): another copy of this project's ontology held here is refused before the
+        // ranges question writes to this copy, and before anything is read into the window.
+        String elsewhere = heldElsewhere(editorKit.getModelManager().getOWLOntologyManager(),
+                project.getEditFile());
+        if (elsewhere != null) {
+            ProjectWizard.showTheBoard(parent);
+            JOptionPane.showMessageDialog(parent, ProjectWizard.wrapped(notOpened(elsewhere,
+                    project.getEditFile())), "Not opened", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         claimARangeFirst(parent, project.getEditFile());
         try {
             // handleLoadFrom, not loadOntologyFromOntologyDocument. The latter loads the
@@ -241,6 +254,63 @@ public final class ProjectOpener {
     static org.semanticweb.owlapi.model.OWLOntology openFrom(
             org.semanticweb.owlapi.model.OWLOntologyManager manager, java.io.File editFile) {
         return ImportLinks.readFrom(manager, editFile);
+    }
+
+    /** Where {@link #heldElsewhere} says an ontology is held that was not read from a file. */
+    static final String NOT_A_FILE = "a source that is not a file";
+
+    /**
+     * Where this window holds the ontology a project's edit file holds, when not from that file
+     * (L2, 1.160.0): the other file's path, or {@link #NOT_A_FILE} - opened from a URL, say.
+     * Protégé keeps an ontology it has under the same IRI and opens nothing new, and a second
+     * copy of an open project then opened as the project - its scripts listed - while the
+     * window went on showing the first (the Linux hand check of 1.157.0). Asked before anything
+     * is read into the window; the file's IRI is read from it alone, nothing it imports fetched.
+     *
+     * @return null when the manager holds no ontology with that IRI, or holds it from this file,
+     *     and when the file's IRI cannot be read: Protégé's own load then says why
+     */
+    static String heldElsewhere(OWLOntologyManager manager, File editFile) {
+        String iri;
+        try {
+            iri = ImportGuard.iriOf(editFile);
+        } catch (java.io.IOException cannotTell) {
+            return null;
+        }
+        if (iri == null) {
+            return null;
+        }
+        for (OWLOntology one : manager.getOntologies()) {
+            if (!one.getOntologyID().getOntologyIRI().isPresent()
+                    || !iri.equals(one.getOntologyID().getOntologyIRI().get().toString())) {
+                continue;
+            }
+            IRI document = manager.getOntologyDocumentIRI(one);
+            if (document == null || !"file".equalsIgnoreCase(document.getScheme())) {
+                return NOT_A_FILE;
+            }
+            File from;
+            try {
+                from = new File(java.net.URI.create(document.toString()));
+            } catch (IllegalArgumentException notAFile) {
+                return NOT_A_FILE;
+            }
+            if (!sameFile(from, editFile)) {
+                return from.getAbsolutePath();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * What the person reads when the project's ontology is held in this window from elsewhere
+     * (L2, 1.160.0): where, that nothing was read, and how to work in this copy.
+     */
+    static String notOpened(String where, File editFile) {
+        return "Not opened: an ontology with the same IRI is already open, from\n" + where
+                + "\n\nNothing was read from " + editFile.getName() + ". To work in "
+                + editFile.getAbsolutePath() + ", quit Protege, start it again, and open the"
+                + " project from here.";
     }
 
     /**
