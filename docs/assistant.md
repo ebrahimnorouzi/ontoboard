@@ -348,7 +348,10 @@ where it was found, and the ontology's class hierarchy, so that the assistant ca
 would sit. A term the project imports already comes first, and is offered to be used as it is.
 
 The answer comes as **reuse cards**. Each names a term, with its IRI and where it was found, and
-how to bring it in: BOT by default, or TOP, STAR, MIREOT or SUBSET. A term that was not among
+how to bring it in: BOT by default, or TOP, STAR, MIREOT or SUBSET. The card says in words what
+the method brings - for BOT, the term with everything it says about its ancestors, up to the root,
+from a large ontology often hundreds of axioms: how many is known only once *Import terms* has
+extracted them, and the assistant is asked not to guess. A term that was not among
 those found is not offered. A reuse card imports nothing itself. **Accept** opens *Import terms*
 with the term, its source and the method filled in. In an ODK project the form opens at the
 nearest ODK kind; a MIREOT card opens at *custom*, cut by MIREOT, since ODK has no MIREOT kind.
@@ -423,12 +426,15 @@ again after the next change.
 
 The assistant says the step in its own words and offers its button as a **step card**. **Accept**
 runs the step as its button does: *Build...*, *Release...*, *Write a test from a question...* and
-the rest. For **Turn your questions into tests**, *Write a test from a question...* opens on the
+the rest; the card then reads *Ran*, as OntoBoard cannot tell whether a form the button opened
+was cancelled. For **Turn your questions into tests**, *Write a test from a question...* opens on the
 first question without a test: its words stay in the question box while you pick the rule and its
 terms, so the test is saved under that question. A step card runs only the step OntoBoard offered with that question; any other is
 refused. The assistant may add cards for the step, such as a definition, one term at a time, or a
 test for a question that has none. Asked again after the project changed, it says what the state
-is now.
+is now. The chip says its facts are read from the project's files at that moment, and names a test
+a card of this conversation wrote that is not there any more, as moved or removed outside the
+assistant.
 
 With no model set up, the column shows the step and its button above **Set up a model...**, so
 What next? works without a model too. The guide's button and a step card run a step the same way.
@@ -490,7 +496,10 @@ OntoBoard's fixed rules go with every request, whatever a prompt says, and canno
 "What is sent" names the task prompt above a question a button asked, with a short hash of the
 prompt's text, and says whether it is edited. A saved conversation records the same with each
 turn, and its decisions' table has them in the `prompt` column (`suggest-definition@a1b2c3d4`),
-so a decision can be traced to the words that asked for it.
+so a decision can be traced to the words that asked for it. A button's question that waited in
+the box and was edited before **Send** is still its task's: the saved conversation and the
+decisions' table say *edited before sending* (`what-next@a1b2c3d4 edited before sending`).
+Emptying the box makes what you type next your own question.
 
 ## Comparing models
 
