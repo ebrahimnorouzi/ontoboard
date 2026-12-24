@@ -378,7 +378,9 @@ good; the OntoBoard tab keeps its column.
 
 The question carries a **Rows of ⟨sheet⟩** chip: what each column means, read from its template,
 then the rows asked about with the check's findings in them. It holds at most 6,000 characters and
-says what it left out ("and 1374 more rows, not sent."). Only those rows are read, and keys are
+says what it left out ("and 1374 more rows, not sent."). The columns take at most half of it: a
+sheet with many long template strings has the rest of its columns named in one line, their
+template strings not sent, so the rows still fit. Only those rows are read, and keys are
 taken out of the cells.
 
 The answer comes as **sheet cards**: *set a cell* (the sheet, the row, the column, what the cell
