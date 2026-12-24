@@ -97,7 +97,8 @@ and title. The whole ontology is never sent unless you choose to send it.
 The **context chips** above the input show what goes with your next question. The first follows
 your selection. **Add selected** keeps a term; typing a name adds one; **More ▾** adds the class
 hierarchy or the whole ontology, showing its size first; on the board, right-click a term and
-choose **Add to assistant context**. Each chip shows its size in tokens; × removes it.
+choose **Add to assistant context**: it goes to the column in the board's tab, or to the window's
+column where that tab has none. Each chip shows its size in tokens; × removes it.
 
 **What is sent**, beside **Send**, shows the exact request before it goes: the destination and
 model, the role's instructions and OntoBoard's fixed rules, the context, the conversation so far
@@ -208,7 +209,8 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   before any of them - on the offer to download DOSDP-Tools, and in *Project scripts* after a
   script fails, with its command and the last lines of its output. Asked about, *Cannot build with
   those boxes* does not bring Build's form back in front of the answer. With no model set up, or
-  while an answer is still coming, the question waits in the box.
+  while an answer is still coming, the question waits in the box. The Sheets tab says which: it
+  says *Asked the assistant* only once the question is sent.
 
 A plain question works too; any change the model writes comes as a card.
 
@@ -387,7 +389,8 @@ never the headings or the template, and never writes an identifier: **Accept** g
 its identifier as *Generate IRIs...* would.
 
 **Accept** makes the change in the sheet editor as one change, which the Sheets tab's **Undo**
-takes back, and the sheets are checked again. Nothing is written to the file until you press
+takes back - the column then says *Taken back in the Sheets tab*, and the card stays accepted -
+and the sheets are checked again. Nothing is written to the file until you press
 **Save**. With no sheet editor open, Accept offers to open the Sheets tab. **Accept all** makes an
 answer's sheet cards as one change, and its bar says that the Sheets tab's Undo takes them back,
 not *Edit → Undo*. In an answer that also changes the ontology, each sheet card is accepted on its
