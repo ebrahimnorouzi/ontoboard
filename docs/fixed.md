@@ -50,6 +50,7 @@ The defects fixed in each release, newest first. Each release's notes on
 - *Find terms* cut its labels at the column's edge and ran a definition on one line wider than its pane; *Create relation* cut its rows in the middle of a word; *Imports graph* cut every term's IRI; on Linux the pattern library's list scrolled sideways.
 - Selecting a term showed its lines in the assistant's column from the last line, the first ones scrolled out of sight, and every edit scrolled them back there. They now start at the first line, and an edit leaves them where you scrolled to.
 - When the assistant asked to see more terms, the button that adds them and asks again ran past the edge of a narrow assistant column, so not every term it would add and send could be read. Its words now wrap at the column's width, and the lines naming the terms it leaves out start under it, at the left edge.
+- When a card's check by the reasoner came after the answer, the assistant's conversation stayed where it was, and the newest card's *Accept* and *Reject* went out of sight under the check's words. While you are at its end, the conversation now stays there; a selection you drag past its edge still scrolls it.
 
 ## 1.159.0
 
