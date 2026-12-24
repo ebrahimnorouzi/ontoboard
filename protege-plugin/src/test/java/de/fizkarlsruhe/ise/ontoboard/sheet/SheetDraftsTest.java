@@ -92,6 +92,23 @@ class SheetDraftsTest {
         assertNull(drafts.draftFor(folder), "nothing unsaved, nothing kept");
     }
 
+    /**
+     * Task 44 (1.160.0): a sheet taken back to its file keeps no draft. Undo leaves a sheet marked
+     * unsaved, and the draft held the file's own words: the next open asked to restore changes
+     * there were none of - seen in Protege after the Sheets tab's Undo of the assistant's row.
+     */
+    @Test
+    void aSheetUndoneToItsFileKeepsNoDraft() throws Exception {
+        SheetBook book = SheetBook.open(folder);
+        book.setCell("pizza-extras", 3, 2, "anchovies");
+        drafts.keep(folder, book);
+
+        book.undo();
+        drafts.keep(folder, book);
+
+        assertNull(drafts.draftFor(folder), "the sheet is as its file is: nothing to keep");
+    }
+
     @Test
     void discardRemovesTheDraft() throws Exception {
         SheetBook book = SheetBook.open(folder);

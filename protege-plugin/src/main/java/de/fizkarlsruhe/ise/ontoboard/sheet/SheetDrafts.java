@@ -62,7 +62,7 @@ public final class SheetDrafts {
         for (SheetBook.Sheet sheet : book.getSheets()) {
             // A sheet never on disk has no file to come back to; the editor writes new sheets
             // at once, so there is none in practice.
-            if (sheet.isUnsaved() && sheet.getFile() != null) {
+            if (sheet.isUnsaved() && sheet.getFile() != null && !asItsFileIs(book, sheet)) {
                 unsaved.add(sheet);
             }
         }
@@ -114,6 +114,16 @@ public final class SheetDrafts {
                 }
             }
         }
+    }
+
+    /**
+     * Whether a sheet's words are its file's as the book last read or wrote it (Task 44, 1.160.0):
+     * Undo can take a sheet back there and leave it marked unsaved, with nothing to keep.
+     */
+    private static boolean asItsFileIs(SheetBook book, SheetBook.Sheet sheet) {
+        String base = book.baseHashOf(sheet.getName());
+        return base != null
+                && base.equals(SheetBook.hashOf(book.render(sheet.getName()).getBytes(UTF8)));
     }
 
     /** The draft kept for {@code folder}, or null when there is none to offer. */
