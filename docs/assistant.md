@@ -132,9 +132,11 @@ Your messages are on the right, the assistant's on the left; each answer names t
 and the tokens. The line above the input says what is happening ("Waiting for qwen2.5:7b…",
 "Checking 1 proposal with HermiT…"), and **Stop** ends an answer, keeping what arrived. An answer
 cut at the model's length limit says so, with the limit and where to raise it, and a model that
-declines to answer is said too. The conversation is kept per ontology until **Clear** or until
-Protégé closes. The OntoBoard tab's column and the Sheets tab's show the same conversation: a
-question, a card or a chip added in one is in the other, and so are Settings changed in either.
+declines to answer is said too. Claude thinks before it answers and gets room for that beyond the
+connection's **Max answer length**, so its thinking does not shorten the answer. The conversation
+is kept per ontology until **Clear** or until Protégé closes. The OntoBoard tab's column and the
+Sheets tab's show the same conversation: a question, a card or a chip added in one is in the
+other, and so are Settings changed in either.
 
 ### Saving conversations in the project
 
@@ -232,8 +234,10 @@ A plain question works too; any change the model writes comes as a card.
 
 A card shows what would change (the old value struck through, the new one under it), why, and for
 logic what the reasoner says about a copy with the change: "HermiT, on a copy with this change:
-Margherita, cheese topping become unsatisfiable." An `only` with no `some` for the same property
-gets a note that `only` alone does not say there is a value.
+Margherita, cheese topping become unsatisfiable." On an ontology that is inconsistent, and stays
+so with the change, the check says that it cannot show what the change does to the classes; that
+shows once the ontology is consistent. An `only` with no `some` for the same property gets a note
+that `only` alone does not say there is a value.
 
 - **Accept** applies it as one change, checked once more against the ontology as it is now.
 - **Reject** leaves the ontology as it is.
@@ -389,7 +393,8 @@ good; the OntoBoard tab keeps its column.
   findings of the rows you chose, or of every row with one. *Check sheets...* offers it on its
   result too.
 - **For new rows:** a data row's right-click has **Ask the assistant for rows like this**. The row,
-  or the rows chosen with it, go with the question, and the assistant proposes at most five rows.
+  or the rows chosen with it, go with the question, with the labels the sheet's rows have already
+  (up to 2,000 characters of them), and the assistant proposes at most five rows.
 - **For a fix:** a marked cell whose finding OntoBoard cannot fix itself, such as a wording, a near
   duplicate or a name two terms share, has **Ask the assistant for a fix**.
 
@@ -403,9 +408,10 @@ taken out of the cells.
 The answer comes as **sheet cards**: *set a cell* (the sheet, the row, the column, what the cell
 held and what it should hold) or *add a row*. A card is checked as the editor checks a fix: the
 sheet and the column must be there, the cell must still hold what the assistant read, and every
-name it writes must name one thing the sheets or the ontology have. A card changes data rows only,
-never the headings or the template, and never writes an identifier: **Accept** gives an added row
-its identifier as *Generate IRIs...* would.
+name it writes must name one thing the sheets or the ontology have. A card that would give a row a
+label another row has already, or another term of the open ontology, is refused, and says where
+that label is. A card changes data rows only, never the headings or the template, and never
+writes an identifier: **Accept** gives an added row its identifier as *Generate IRIs...* would.
 
 **Accept** makes the change in the sheet editor as one change, which the Sheets tab's **Undo**
 takes back - the column then says *Taken back in the Sheets tab*, and the card stays accepted -
@@ -430,7 +436,8 @@ state** chip. OntoBoard decides the step, not the model, in this order:
 4. **Turn your questions into tests**: a question with no test;
 5. **Define your terms**: the ontology's own terms that have no definition;
 6. **Import the terms you chose**: a term a reuse card proposed, whose import was not made;
-7. **Clean the sheets**: findings in the project's sheets;
+7. **Clean the sheets**: findings in the project's sheets, read from their files where the
+   Sheets tab has not been shown yet;
 8. **Release the changes**: files changed since the newest release;
 9. otherwise, **Nothing waits** - or, when something could not be read (a git that did not
    answer, say), **Nothing waits that OntoBoard could read**, which names it.
