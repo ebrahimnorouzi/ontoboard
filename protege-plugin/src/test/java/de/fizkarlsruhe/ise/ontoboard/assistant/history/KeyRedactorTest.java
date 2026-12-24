@@ -839,4 +839,37 @@ class KeyRedactorTest {
             assertEquals(text, redacted, "no address with a name or password");
         }
     }
+
+    /**
+     * K1 (1.160.0): a remembered key kept in the operating system's store is read once, in the
+     * background; what is written is redacted against it from memory, starting no process.
+     */
+    @Test
+    void aStoredKeyIsRedactedWithoutAProcess() {
+        String key = "Mx7pLq2Rt9Vw4Yz8Ab3Cd6Ef1Gh5Jk0";
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.FakePreferences preferences =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.FakePreferences();
+        new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences(preferences)
+                .saveConnections(Collections.singletonList(
+                        Connection.of("Claude", ConnectionKind.ANTHROPIC)));
+        preferences.putBoolean("assistant.rememberKey.Claude", true);
+        preferences.putBoolean("assistant.keyIn.Claude", true);
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.FakeVault vault =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.FakeVault();
+        vault.kept.put("assistant.keyProtected.Claude", key);
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.QueuedBackground background =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.QueuedBackground();
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences store =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences(
+                        preferences, vault, background);
+        background.runAll();
+        int read = vault.calls.get();
+
+        String redacted = KeyRedactor.redact("the key " + key + " in a role",
+                KeyRedactor.everKnown(store.connections(), Collections.<String, String>emptyMap(),
+                        store::rememberedKey));
+
+        assertFalse(redacted.contains(key), redacted);
+        assertEquals(read, vault.calls.get(), "redacting started a process");
+    }
 }

@@ -92,6 +92,8 @@ public class AssistantView extends AbstractOWLViewComponent {
     /** This column, as the window's conversations know it. */
     private WindowSessions.Viewer<AssistantSession> viewer;
     private AssistantPreferences preferences;
+    /** Closed: what arrives later on the event thread leaves it alone. */
+    private boolean disposed;
     private AssistantPanel panel;
     private SettingsPanel settings;
     private HistoryPanel history;
@@ -184,6 +186,14 @@ public class AssistantView extends AbstractOWLViewComponent {
     private void build() {
         setLayout(new BorderLayout());
         preferences = AssistantPreferences.load();
+        // A key kept in the operating system's store is read in the background (K1, 1.160.0):
+        // once it is, the shown conversation takes it. Asked before this column first reads a
+        // key, so a read that ends in between is not missed.
+        preferences.whenKeysRead(() -> SwingUtilities.invokeLater(() -> {
+            if (!disposed) {
+                settingsChanged();
+            }
+        }));
         window = WindowSessions.of(getOWLEditorKit());
         viewer = new WindowSessions.Viewer<AssistantSession>() {
             @Override
@@ -339,6 +349,7 @@ public class AssistantView extends AbstractOWLViewComponent {
 
     @Override
     protected void disposeOWLView() {
+        disposed = true;
         getOWLWorkspace().getOWLSelectionModel().removeListener(selectionListener);
         getOWLModelManager().removeListener(modelListener);
         getOWLModelManager().removeOntologyChangeListener(changeListener);

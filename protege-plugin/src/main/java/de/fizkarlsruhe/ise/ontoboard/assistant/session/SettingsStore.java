@@ -33,6 +33,11 @@ public interface SettingsStore {
     /** Where a remembered key is stored, in words: shown next to the tick box. */
     String keyStorageDescription();
 
+    /** Empty, or why a remembered key is not where it should be (K1, 1.160.0). */
+    default String keyStorageProblem() {
+        return "";
+    }
+
     String roleId();
 
     void setRoleId(String id);
