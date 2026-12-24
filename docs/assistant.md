@@ -298,20 +298,25 @@ A project's competency questions are kept in two places: its tests, `src/sparql/
 line is the question, and the requirements table the guide writes (`| CQ | Question | Story | Test
 |`). **More ▾ → Competency questions** asks every question's test of the ontology first - the
 asserted axioms with the imports, as Build asks them - and then gives the assistant the result as
-a chip: each question answered, not answered yet (with what breaks it), with no test yet, or with a
-test that names a term the ontology does not have, which passes without answering anything. The
+a chip: each question answered, not answered yet (with what breaks it), with no test yet, with a
+test that names a term the ontology does not have, which passes without answering anything, or
+with a test that cannot be asked. A missing term is one in the namespace of the ontology's terms;
+the ontology's own IRI, or any other resource a test names as a value, is not. A test that asks
+another endpoint (`SERVICE`) is never run: a project test asks the ontology. The
 states are OntoBoard's; the assistant is told not to decide them again, and says which questions
 cannot be answered yet and why.
 
 For a question not answered yet it proposes the axioms that would answer it. For a question with no
 test it proposes a **test card**: the question, and one of the six rules of *Write a test from a
 question...* with its terms, or a SPARQL SELECT. The card names the file it writes and shows the
-query. Its terms must be in the ontology and of the kind the rule asks; SPARQL must be a SELECT.
+query. Its terms must be in the ontology and of the kind the rule asks; SPARQL must be a SELECT
+that asks no other endpoint.
 
 **Accept** writes `src/sparql/<name>.rq`, as *Write a test from a question...* does, and in an ODK
 project adds the rule that asks the project's questions to its own makefile. It never writes over
 another test of the same name. A test is a file, not a change to the ontology, so *Edit → Undo*
 does not take it back: the card's own **Undo** removes the file, if it is as the card wrote it.
+A file that was there before **Accept**, with the same test, is left as it is.
 **Accept all** applies the ontology's changes and leaves a test card to be accepted on its own.
 
 *Write a test from a question...* asks its test without holding Protégé, and a test that does not
@@ -400,7 +405,9 @@ state** chip. OntoBoard decides the step, not the model, in this order:
 
 The assistant says the step in its own words and offers its button as a **step card**. **Accept**
 runs the step as its button does: *Build...*, *Release...*, *Write a test from a question...* and
-the rest. A step card runs only the step OntoBoard offered with that question; any other is
+the rest. For **Turn your questions into tests**, *Write a test from a question...* opens on the
+first question without a test: its words stay in the question box while you pick the rule and its
+terms, so the test is saved under that question. A step card runs only the step OntoBoard offered with that question; any other is
 refused. The assistant may add cards for the step, such as a definition, one term at a time, or a
 test for a question that has none. Asked again after the project changed, it says what the state
 is now.
@@ -418,7 +425,7 @@ this computer: OntoBoard keeps each one's result in your own Protégé preferenc
 |---|---|---|
 | A label, definition, comment, synonym or example; an axiom; a new class or relation | changes the ontology | *Edit → Undo* |
 | **Accept all** over changes to the ontology | changes the ontology, as one change | one *Edit → Undo* |
-| A test card | writes `src/sparql/<name>.rq` | the card's own **Undo**, which removes the file if it is as the card wrote it |
+| A test card | writes `src/sparql/<name>.rq` | the card's own **Undo**, which removes the file if the card wrote it and it is as the card wrote it |
 | A reuse card | opens *Import terms*, filled in, where you press **Import** | not *Edit → Undo*: the files *Import terms* wrote stay in the project, as after any import |
 | A sheet card, or **Accept all** over sheet cards | changes the sheet in the editor, unsaved: **Save** in the Sheets tab keeps it; Protégé's *Exit* does not ask, but the change is kept aside and offered back the next time the sheets open | the Sheets tab's **Undo** |
 | A step card | runs the step | nothing: a run is not undone, and its row in the decisions' table says *ran* |
