@@ -217,6 +217,33 @@ class BoardCanvasTest {
                 () -> assertEquals(-1, gapAt, "a solid outline down its left side"));
     }
 
+    /**
+     * 1.160.0, M7: an imported box inside a frame looks as one on the canvas - its fade lands on
+     * the canvas's grey, not on the frame's white panel, where it read nearly white.
+     */
+    @Test
+    void anImportedBoxInAFrameLooksAsOnTheCanvas() {
+        SchemaGraph graph = new SchemaGraph();
+        graph.useLook(BoardLook.defaults().with(BoardLook.STYLE, "cards"));
+        Object parent = graph.getDefaultParent();
+        graph.insertVertex(parent, SchemaGraph.FRAME_ID_PREFIX + "f", "", 200, 40, 180, 320,
+                SchemaStyles.FRAME);
+        graph.insertVertex(parent, "http://example.org/a", "", 20, 100, 140, 50,
+                SchemaStyles.IMPORTED);
+        graph.insertVertex(parent, "http://example.org/b", "", 220, 100, 140, 50,
+                SchemaStyles.IMPORTED);
+        BufferedImage image = drawn(graph);
+        Color outside = new Color(image.getRGB(90, 125));
+        Color inside = new Color(image.getRGB(290, 125));
+        int apart = Math.max(Math.abs(outside.getRed() - inside.getRed()), Math.max(
+                Math.abs(outside.getGreen() - inside.getGreen()),
+                Math.abs(outside.getBlue() - inside.getBlue())));
+
+        assertTrue(apart <= 2, "on the canvas " + hex(outside.getRGB()) + ", in the frame "
+                + hex(inside.getRGB()));
+        assertEquals("FFFFFF", hex(image.getRGB(290, 300)), "the frame is white round it");
+    }
+
     /** A sticky note on Cards has no outline, and lifts off the board as a box does. */
     @Test
     void aStickyNoteHasNoOutlineAndASoftShadow() {
@@ -355,8 +382,12 @@ class BoardCanvasTest {
             g.dispose();
             Rectangle at = graph.getView().getState(box).getRectangle();
             // The top edge from the corner's handle to the middle's: every pixel the outline's.
+            // On Cards it starts after the rounded corner, which the outline follows (1.160.0,
+            // M8).
+            int from = at.x + Math.max(half + 2,
+                    "cards".equals(style) ? SchemaStyles.CARD_CORNER + 1 : 0);
             Set<String> edge = new LinkedHashSet<String>();
-            for (int x = at.x + half + 2; x <= at.x + at.width / 2 - half - 2; x++) {
+            for (int x = from; x <= at.x + at.width / 2 - half - 2; x++) {
                 edge.add(hex(image.getRGB(x, at.y)));
             }
             mxRubberband band = new mxRubberband(board);

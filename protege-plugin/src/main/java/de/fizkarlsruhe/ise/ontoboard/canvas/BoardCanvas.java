@@ -53,6 +53,9 @@ public final class BoardCanvas extends mxInteractiveCanvas {
     /** The shadow's colour: the ink of JGraphX's own shadow on the board, a deep slate. */
     private static final Color SHADE = new Color(0x0F, 0x17, 0x2A);
 
+    /** What a faded box over a frame is painted on first (1.160.0, M7): the canvas's colour. */
+    private static final Color UNDER = Color.decode(SchemaStyles.CANVAS_BACKGROUND);
+
     /**
      * A rounded chip's corner at 100%, the boxes' own: a label of one line, lower than twice this,
      * gets round ends.
@@ -174,7 +177,62 @@ public final class BoardCanvas extends mxInteractiveCanvas {
                 && state.getView().getGraph().getModel().isVertex(state.getCell())) {
             paintSoftShadow(state, style);
         }
+        if (g != null && style != null
+                && mxUtils.getFloat(style, mxConstants.STYLE_OPACITY, 100) < 100
+                && overAFilledFrame(state)) {
+            paintUnder(state, style);
+        }
         return super.drawCell(state);
+    }
+
+    /**
+     * Whether this box is faded over a filled frame - Cards' white panel (1.160.0, M7): its fade
+     * would land on the frame's white, where an imported term read nearly white, not on the
+     * canvas's grey as everywhere else. A box is over the frame its centre is in.
+     */
+    static boolean overAFilledFrame(mxCellState state) {
+        mxGraph graph = state.getView().getGraph();
+        Object cell = state.getCell();
+        if (!(graph instanceof SchemaGraph) || !graph.getModel().isVertex(cell)) {
+            return false;
+        }
+        SchemaGraph board = (SchemaGraph) graph;
+        if (board.isFilledFrame(cell)) {
+            return false;
+        }
+        Object parent = board.getModel().getParent(cell);
+        int count = board.getModel().getChildCount(parent);
+        for (int i = 0; i < count; i++) {
+            Object child = board.getModel().getChildAt(parent, i);
+            if (child == cell || !board.isFilledFrame(child)) {
+                continue;
+            }
+            mxCellState frame = state.getView().getState(child);
+            if (frame != null && frame.getRectangle().contains(state.getCenterX(),
+                    state.getCenterY())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The box's outline filled with the canvas's colour, opaque, under its faded paint. */
+    private void paintUnder(mxCellState state, Map<String, Object> style) {
+        Shape outline = outlineOf(state, style);
+        if (outline == null) {
+            return;
+        }
+        Graphics2D under = (Graphics2D) g.create();
+        try {
+            // Where JGraphX paints the shape, as for the soft shadow.
+            under.translate(translate.getX(), translate.getY());
+            under.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            under.setColor(UNDER);
+            under.fill(outline);
+        } finally {
+            under.dispose();
+        }
     }
 
     private void paintSoftShadow(mxCellState state, Map<String, Object> style) {
@@ -219,7 +277,7 @@ public final class BoardCanvas extends mxInteractiveCanvas {
      * The box's outline as JGraphX paints it: the rounded rectangle its rectangle shape fills, the
      * rectangle, or the shape a basic shape makes - an ellipse, a hexagon.
      */
-    private Shape outlineOf(mxCellState state, Map<String, Object> style) {
+    Shape outlineOf(mxCellState state, Map<String, Object> style) {
         Rectangle box = state.getRectangle();
         mxIShape painter = getShape(style);
         if (painter instanceof mxRectangleShape || painter == null) {
