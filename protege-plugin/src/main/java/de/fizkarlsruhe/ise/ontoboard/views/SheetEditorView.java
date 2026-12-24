@@ -122,6 +122,33 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     private SheetBook book = SheetBook.empty();
 
     /**
+     * Where unsaved sheets are kept outside the project, and how the next open asks about them
+     * (1.160.0, F3). Protégé's Exit asks only about ontologies, so an unsaved sheet was lost
+     * there. Null until Protégé initialises the view: one built in a test keeps nothing unless
+     * told where.
+     */
+    private de.fizkarlsruhe.ise.ontoboard.sheet.SheetDrafts drafts;
+    private DraftOffer draftOffer = this::askToRestore;
+    /** Whether the open folder's draft is this view's, so that a save may remove it. */
+    private boolean keptHere;
+    /** Whether the open folder's draft could not be kept: said once, not after every edit. */
+    private boolean draftTrouble;
+    /** While the offer is asked, the draft is left alone. */
+    private boolean offering;
+    /** A little after the last edit, the draft is kept. */
+    private final javax.swing.Timer draftSoon = new javax.swing.Timer(1500,
+            event -> keepDraftNow());
+
+    {
+        draftSoon.setRepeats(false);
+    }
+
+    /** What the next open of a folder with a draft asks: true puts the changes back. */
+    interface DraftOffer {
+        boolean restore(de.fizkarlsruhe.ise.ontoboard.sheet.SheetDrafts.Draft draft);
+    }
+
+    /**
      * This editor as the assistant reads and changes it (C5, 1.159.0), registered with the
      * window while the view is open. Every change the assistant makes to a sheet comes through
      * here, into this book, where it shows, is unsaved and is one undo away.
@@ -251,6 +278,9 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     @Override
     protected void initialiseOWLView() {
         try {
+            // Before the view is built: building it opens the project's sheets, and that open
+            // is when a draft is offered.
+            drafts = de.fizkarlsruhe.ise.ontoboard.sheet.SheetDrafts.inUserHome();
             buildView();
             getOWLModelManager().addListener(ontologyListener);
             getOWLModelManager().addOntologyChangeListener(ontologyChanges);
@@ -484,10 +514,14 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     @Override
     protected void disposeOWLView() {
+        // First, so that nothing below can stop it (1.160.0, F3): Protégé's Exit asks only about
+        // ontologies, and this is the last the editor hears before its edits are gone.
+        keepDraftNow();
         getOWLModelManager().removeListener(ontologyListener);
         getOWLModelManager().removeOntologyChangeListener(ontologyChanges);
         AssistantSessions.unregister(getOWLEditorKit(), editing);
-        // Unsaved edits are deliberately not written here: closing a view is not consent.
+        // Unsaved edits are deliberately not written here: closing a view is not consent. The
+        // draft kept above is outside the project, and the next open offers it back.
     }
 
     /** The file row: where the sheets come from and where they go. */
@@ -830,7 +864,10 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     /** Package-visible so a test can open a book without a file chooser. */
     void open(SheetBook opened) {
+        draftSoon.stop();
         book = opened;
+        keptHere = false;
+        draftTrouble = false;
         lastFound = null;
         models.clear();
         sheets.removeAll();
@@ -839,6 +876,8 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             final String name = sheet.getName();
             SheetTableModel model = new SheetTableModel(book, name);
             models.put(name, model);
+            // A cell typed into changes the model and nothing else, so the draft hears it here.
+            model.addTableModelListener(event -> draftSoon());
             final SheetTable table = new SheetTable(model);
             table.addMouseListener(new RightClick(table, model));
             SheetClipboard.install(table, new Runnable() {
@@ -867,6 +906,113 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         }
         tellAboutWhatDidNotOpen();
         recheck();
+        offerDraft();
+    }
+
+    // ---------------------------------------------------------------- drafts (1.160.0, F3)
+
+    /** For a test: where drafts are kept, and what the offer answers. */
+    void draftsWith(de.fizkarlsruhe.ise.ontoboard.sheet.SheetDrafts store, DraftOffer offer) {
+        drafts = store;
+        draftOffer = offer;
+    }
+
+    /** The folder the open sheets were read from, or null for a book with no file. */
+    private File draftFolder() {
+        for (SheetBook.Sheet sheet : book.getSheets()) {
+            if (sheet.getFile() != null) {
+                return sheet.getFile().getParentFile();
+            }
+        }
+        return null;
+    }
+
+    /** Keeps the draft a little after the last edit. */
+    private void draftSoon() {
+        if (drafts != null && !offering && book.isUnsaved()) {
+            draftSoon.restart();
+        }
+    }
+
+    /**
+     * Keeps every unsaved sheet outside the project now, or removes this view's draft when
+     * nothing is unsaved. A store that cannot be written is said once; editing goes on.
+     */
+    void keepDraftNow() {
+        draftSoon.stop();
+        File where = draftFolder();
+        if (drafts == null || where == null || offering || (!book.isUnsaved() && !keptHere)) {
+            return;
+        }
+        try {
+            drafts.keep(where, book);
+            keptHere = book.isUnsaved();
+            draftTrouble = false;
+        } catch (IOException | RuntimeException cannot) {
+            if (!draftTrouble) {
+                draftTrouble = true;
+                LOGGER.warn("OntoBoard: the sheets' draft could not be kept", cannot);
+                say("Unsaved changes cannot be kept outside the sheets (" + cannot.getMessage()
+                        + "): if Protégé closes now they are lost, so save them to keep them.");
+            }
+        }
+    }
+
+    /** The draft is not wanted: the person chose to discard what it keeps. */
+    private void discardDraft() {
+        draftSoon.stop();
+        File where = draftFolder();
+        if (drafts != null && where != null) {
+            drafts.discard(where);
+        }
+        keptHere = false;
+    }
+
+    /** Offers the open folder's draft, if there is one: Restore puts its changes back. */
+    private void offerDraft() {
+        File where = draftFolder();
+        if (drafts == null || where == null || book.size() == 0) {
+            return;
+        }
+        de.fizkarlsruhe.ise.ontoboard.sheet.SheetDrafts.Draft draft = drafts.draftFor(where);
+        if (draft == null) {
+            return;
+        }
+        boolean restore;
+        offering = true;
+        try {
+            restore = draftOffer.restore(draft);
+        } finally {
+            offering = false;
+        }
+        if (!restore) {
+            drafts.discard(where);
+            say("Discarded the changes that were not saved.");
+            return;
+        }
+        List<String> back = drafts.restore(draft, book);
+        for (String name : back) {
+            SheetTableModel model = models.get(name);
+            if (model != null) {
+                model.fireTableDataChanged();
+            }
+        }
+        keptHere = true;
+        recheck();
+        say(back.isEmpty() ? "Nothing of the draft could be put back: its sheets are gone."
+                : "Restored the changes not saved in " + String.join(", ", back)
+                        + ". They are not saved yet: save to keep them.");
+    }
+
+    /** The offer as a question: Restore or Discard, with the draft's own words. */
+    private boolean askToRestore(de.fizkarlsruhe.ise.ontoboard.sheet.SheetDrafts.Draft draft) {
+        Object[] answers = new Object[] {"Restore", "Discard"};
+        int answer = JOptionPane.showOptionDialog(this, wrap(draft.describe()
+                + "\n\nRestore puts them back, unsaved, one Undo away. Discard forgets them; the"
+                + " files are as they are on disk."), "Changes not saved",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, answers,
+                answers[0]);
+        return answer == 0;
     }
 
     /**
@@ -1051,6 +1197,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
     // ---------------------------------------------------------------- checking and fixing
 
     private void recheck() {
+        draftSoon();
         if (book.size() == 0) {
             return;
         }
@@ -1640,6 +1787,10 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             said = "Nothing had changed.";
         }
         say(said);
+        if (!written.isEmpty()) {
+            // Saved sheets need no draft; with nothing left unsaved the draft goes (F3).
+            keepDraftNow();
+        }
         if (!written.isEmpty() && graphShowing()) {
             redrawGraph();
         }
@@ -2031,7 +2182,12 @@ public class SheetEditorView extends AbstractOWLViewComponent {
             save(true);
             return book.isUnsaved() ? Unsaved.CANCEL : Unsaved.DEALT_WITH;
         }
-        return answer == 1 ? Unsaved.DISCARD : Unsaved.CANCEL;
+        if (answer == 1) {
+            // Discarded here means discarded: the next open must not offer them back (F3).
+            discardDraft();
+            return Unsaved.DISCARD;
+        }
+        return Unsaved.CANCEL;
     }
 
     /** The unsaved sheets, named, because "some sheets" is not enough to decide by. */
