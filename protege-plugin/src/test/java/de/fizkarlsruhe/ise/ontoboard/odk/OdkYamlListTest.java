@@ -307,4 +307,88 @@ class OdkYamlListTest {
         assertThrows(OdkYaml.UnreadableException.class,
                 () -> OdkYaml.removeFrom(FILE, "export_formats[9]"));
     }
+
+    /**
+     * S6 (1.160.0): a flow list written over lines, a comment on one, was written again on one
+     * line - its lines and the comment went. The item goes before the closing bracket, on a line
+     * of its own at the last item's indent; every old line stays byte for byte. (Quoted: the
+     * SnakeYAML OntoBoard reads with takes a colon in a flow list's plain scalar for an error.)
+     */
+    @Test
+    void aMultiLineFlowListKeepsItsCommentsAndLines() {
+        String before = String.join("\n", "id: p", "import_group:",
+                "  annotation_properties: [",
+                "    \"rdfs:label\",  # name",
+                "    \"IAO:0000115\"",
+                "  ]",
+                "  products:",
+                "    - id: ro",
+                "");
+
+        String after = OdkYaml.withItemsAdded(before, "import_group.annotation_properties",
+                ImportAnnotations.ODK_DEFAULTS, java.util.Collections.singletonList(
+                        "skos:altLabel"));
+
+        List<String> now = java.util.Arrays.asList(after.split("\n", -1));
+        for (String line : before.split("\n", -1)) {
+            assertTrue(now.contains(line), "lost: '" + line + "' in\n" + after);
+        }
+        assertEquals(before.split("\n", -1).length + 1, now.size(), after);
+        assertEquals(java.util.Arrays.asList("rdfs:label", "IAO:0000115", "skos:altLabel"),
+                ImportAnnotations.keptBy(after));
+    }
+
+    /** S6: a trailing comma after the last item is kept, and the new item needs none. */
+    @Test
+    void aFlowListWithATrailingCommaTakesTheItemWithoutAnother() {
+        String before = String.join("\n", "id: p", "import_group:",
+                "  annotation_properties: [",
+                "    \"rdfs:label\",",
+                "    \"IAO:0000115\",  # definitions",
+                "  ]",
+                "");
+
+        String after = OdkYaml.withItemsAdded(before, "import_group.annotation_properties",
+                ImportAnnotations.ODK_DEFAULTS, java.util.Collections.singletonList(
+                        "skos:altLabel"));
+
+        assertTrue(after.contains("    \"IAO:0000115\",  # definitions\n    \"skos:altLabel\"\n"),
+                after);
+        assertEquals(java.util.Arrays.asList("rdfs:label", "IAO:0000115", "skos:altLabel"),
+                ImportAnnotations.keptBy(after));
+    }
+
+    /** S6: a list over lines closed on its last item's line takes the item there. */
+    @Test
+    void aFlowListClosedOnItsLastItemsLineTakesTheItemThere() {
+        String before = String.join("\n", "id: p", "import_group:",
+                "  annotation_properties: [\"rdfs:label\",",
+                "    \"IAO:0000115\"]  # kept",
+                "");
+
+        String after = OdkYaml.withItemsAdded(before, "import_group.annotation_properties",
+                ImportAnnotations.ODK_DEFAULTS, java.util.Collections.singletonList(
+                        "skos:altLabel"));
+
+        assertTrue(after.contains("\n    \"IAO:0000115\", \"skos:altLabel\"]  # kept\n"), after);
+        assertEquals(java.util.Arrays.asList("rdfs:label", "IAO:0000115", "skos:altLabel"),
+                ImportAnnotations.keptBy(after));
+    }
+
+    /** S6: null's own word is a key that holds nothing too. */
+    @Test
+    void anEmptyKeyWrittenAsNullTakesTheItems() {
+        String before = String.join("\n", "id: p", "import_group:",
+                "  annotation_properties: null",
+                "  products:",
+                "    - id: ro",
+                "");
+
+        String after = OdkYaml.withItemsAdded(before, "import_group.annotation_properties",
+                ImportAnnotations.ODK_DEFAULTS, java.util.Collections.singletonList(
+                        "skos:altLabel"));
+
+        assertTrue(after.contains("\n  annotation_properties: [\"rdfs:label\", \"IAO:0000115\", "
+                + "\"OMO:0002000\", \"skos:altLabel\"]\n  products:\n"), after);
+    }
 }
