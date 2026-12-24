@@ -60,6 +60,17 @@ class FixedRulesTest {
         assertTrue(rules.contains("never name another"), rules);
     }
 
+    /**
+     * 1.160.0, M14: the size of what Import terms brings is known only once it is extracted, so
+     * the rules ask the model not to guess it.
+     */
+    @Test
+    void theRulesSayAModulesSizeIsNotGuessed() {
+        String rules = FixedRules.text();
+
+        assertTrue(rules.contains("never guess how many axioms"), rules);
+    }
+
     /** C1 (1.158.0): the rules name both new actions and say how a small hierarchy is written. */
     @Test
     void theRulesSayHowNewTermsAreProposed() {

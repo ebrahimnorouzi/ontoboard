@@ -210,6 +210,11 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         return chips;
     }
     private final JTextArea input = new JTextArea(3, 20);
+    /**
+     * The question {@link #ask} left waiting in the box (1.160.0, M31): a task's, edited before
+     * Send, is still the task's. Null once sent, or once the box is emptied.
+     */
+    private String placed;
     private final JButton send = new JButton("Send");
     private final JButton stop = new JButton("Stop");
     private final StatusLine status = new StatusLine(stop);
@@ -405,6 +410,28 @@ public final class AssistantPanel extends JPanel implements SessionListener {
 
         input.setLineWrap(true);
         input.setWrapStyleWord(true);
+        // 1.160.0, M31: a box emptied holds no task's question any more. Looked at once the
+        // change is over: setText, and typing over a selection, empty it on the way.
+        input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                if (input.getText().trim().isEmpty()) {
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        if (input.getText().trim().isEmpty()) {
+                            placed = null;
+                        }
+                    });
+                }
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+            }
+        });
         input.setToolTipText("Ask about the selected term or the ontology. Ctrl+Enter sends.");
         input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER,
                 InputEvent.CTRL_DOWN_MASK), "send");
@@ -635,9 +662,12 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         }
         showNotice(null);
         int before = session.turns().size();
+        // 1.160.0, M31: a task's question edited in the box is the task's still.
+        de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.carry(placed, text);
         session.send(text);
         if (session.turns().size() > before) {
             input.setText("");
+            placed = null;
         }
     }
 
@@ -692,6 +722,7 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         }
         String typed = input.getText().replaceAll("\\s+$", "");
         input.setText(typed.isEmpty() ? question : typed + "\n" + question);
+        placed = question;
         if (wasBusy) {
             showNotice("An answer is still coming: the question waits in the box. Send it when"
                     + " the answer has finished.");

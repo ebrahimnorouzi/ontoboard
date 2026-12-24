@@ -1388,6 +1388,22 @@ class AssistantSessionProposalsTest {
     }
 
     /**
+     * 1.160.0, M37: a test file an accepted card wrote that is not there now - moved or removed
+     * outside the assistant - is listed for What next?'s chip.
+     */
+    @Test
+    void aTestFileRemovedOutsideTheAssistantIsListedAsGone() {
+        writesTests();
+        Proposal card = answerWith(block(TEST_CARD));
+        session.accept(card);
+        List<String> there = session.testsGone();
+        files.remove(TEST_FILE);
+
+        assertEquals(java.util.Collections.emptyList(), there, "there while it is");
+        assertEquals(java.util.Arrays.asList(TEST_FILE), session.testsGone());
+    }
+
+    /**
      * A file that was there before Accept, with the same test, is not the card's to remove: its
      * Undo leaves it and says so (1.160.0, M30).
      */

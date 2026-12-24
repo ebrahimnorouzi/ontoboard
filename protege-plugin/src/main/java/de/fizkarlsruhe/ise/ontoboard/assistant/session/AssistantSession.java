@@ -364,6 +364,29 @@ public final class AssistantSession {
     }
 
     /**
+     * The test files this conversation's accepted cards wrote that are not there now (1.160.0,
+     * M37): moved or removed since, outside the assistant, as What next? says. Empty with no
+     * place to write tests.
+     */
+    public List<String> testsGone() {
+        List<String> gone = new ArrayList<String>();
+        if (testWriter == null) {
+            return gone;
+        }
+        for (Turn turn : turns()) {
+            for (Proposal card : turn.getProposals()) {
+                String path = card.getTest().getFile();
+                if (card.getAction() == Proposal.Action.ADD_TEST
+                        && card.getStatus() == Proposal.Status.ACCEPTED && path != null
+                        && !gone.contains(path) && testWriter.textAt(path) == null) {
+                    gone.add(path);
+                }
+            }
+        }
+        return gone;
+    }
+
+    /**
      * A test card's Undo (1.159.0, C4): its file removed, if it is as the card wrote it.
      *
      * @return whether the file was removed

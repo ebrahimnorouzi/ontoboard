@@ -784,7 +784,11 @@ public class AssistantView extends AbstractOWLViewComponent {
                     }
                     panel.onNotice(" ");
                     AssistantSession now = current();
-                    explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
+                    // 1.160.0, M37: with the tests this conversation's cards wrote that are
+                    // gone, read now.
+                    explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state,
+                            now == null ? java.util.Collections.<String>emptyList()
+                                    : now.testsGone()),
                             Questions.whatNext(now == null
                                     ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks
                                             .TaskLibrary.shipped() : now.prompts()));

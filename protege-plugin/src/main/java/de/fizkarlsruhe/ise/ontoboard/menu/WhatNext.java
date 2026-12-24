@@ -29,16 +29,29 @@ public final class WhatNext {
 
     /** The "Project state" chip: what OntoBoard found, and the next step, offered alone. */
     public static ContextItem chip(ProjectState state) {
+        return chip(state, Collections.<String>emptyList());
+    }
+
+    /**
+     * The chip, naming the tests this conversation's cards wrote that are not there now
+     * (1.160.0, M37): moved or removed since, outside the assistant.
+     */
+    public static ContextItem chip(ProjectState state, List<String> gone) {
         ProjectState.Step next = state.next();
-        return ContextItem.projectState(describe(state, next), next.getAction() == null
+        return ContextItem.projectState(describe(state, next, gone), next.getAction() == null
                 ? Collections.<ProposedStep>emptyList()
                 : Collections.singletonList(offered(next)));
     }
 
     /** What What next? sends: the chip, and for a term to define, that term's own chip. */
     public static List<ContextItem> chips(ProjectState state) {
+        return chips(state, Collections.<String>emptyList());
+    }
+
+    /** The chips, naming the tests this conversation's cards wrote that are gone (M37). */
+    public static List<ContextItem> chips(ProjectState state, List<String> gone) {
         List<ContextItem> chips = new ArrayList<ContextItem>();
-        chips.add(chip(state));
+        chips.add(chip(state, gone));
         ProjectState.Step next = state.next();
         if (next.getKind() == ProjectState.Kind.NO_DEFINITION && next.getTerm() != null) {
             chips.add(ContextItem.term(IRI.create(next.getTerm()), false));
@@ -48,6 +61,11 @@ public final class WhatNext {
 
     /** The chip's text: the step, its button, then every fact OntoBoard found. */
     static String describe(ProjectState state, ProjectState.Step next) {
+        return describe(state, next, Collections.<String>emptyList());
+    }
+
+    /** The chip's text, naming the tests this conversation's cards wrote that are gone (M37). */
+    static String describe(ProjectState state, ProjectState.Step next, List<String> gone) {
         StringBuilder out = new StringBuilder();
         out.append("The next step, worked out by OntoBoard: ").append(next.getTitle())
                 .append('\n').append(next.getWords()).append('\n');
@@ -58,7 +76,8 @@ public final class WhatNext {
                     .append(". A run block offers to press it, with step: ").append(next.getId())
                     .append('\n');
         }
-        out.append("\nWhat OntoBoard found:\n");
+        // 1.160.0, M37: read now, so a file changed outside this conversation reads as it is.
+        out.append("\nWhat OntoBoard found, read from the project's files now:\n");
         out.append("- The last Build here: ").append(run(state.getLastBuild())).append('\n');
         out.append("- The last Release here: ").append(run(state.getLastRelease())).append('\n');
         out.append("- Questions not answered: ").append(listed(quoted(state.getFailing())))
@@ -82,6 +101,11 @@ public final class WhatNext {
                 .append('\n');
         out.append("- Files changed since the newest release: ")
                 .append(listed(state.getUnreleased())).append('\n');
+        if (gone != null && !gone.isEmpty()) {
+            out.append("- Tests a card of this conversation wrote that are not there now: ")
+                    .append(listed(gone)).append(" (moved or removed since, outside the"
+                            + " assistant)\n");
+        }
         if (!state.getUnread().isEmpty()) {
             // 1.160.0, M25: a "none" above may only mean it could not be read.
             out.append("- OntoBoard could not read: ").append(String.join("; ",

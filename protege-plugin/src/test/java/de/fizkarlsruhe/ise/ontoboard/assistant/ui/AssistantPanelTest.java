@@ -823,6 +823,36 @@ class AssistantPanelTest {
         assertEquals(Arrays.asList("two", "the step", "what runs", "its tip"), seen);
     }
 
+    /**
+     * 1.160.0, M27: an accepted step card reads "Ran", as the decisions' table records it - Accept
+     * pressed its button, which cannot tell whether its form was then cancelled.
+     */
+    @Test
+    void aRunCardReadsRan() throws Exception {
+        String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
+                + "reason: The build failed.\n```";
+
+        String badge = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .projectState("The last build failed.", Arrays.asList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep
+                                    .offered("failed-build", "Make the build pass",
+                                            "The last build failed at make test.",
+                                            "de.fizkarlsruhe.ise.ontoboard.menu.BuildAction",
+                                            "Build..."))));
+            panel.showSession(session);
+            session.send("What next?");
+            ProposalCard card = find(panel, ProposalCard.class);
+            card.show(card.getProposal().withStatus(
+                    de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal.Status.ACCEPTED));
+            return card.text().split("\n")[1];
+        });
+
+        assertEquals("Ran", badge);
+    }
+
     /** A host whose window has a board, or not, and that records what is shown on it. */
     private final class BoardHost extends TestHost {
         /** Whether the window has a board: a board opened or closed changes it. */
@@ -1227,6 +1257,73 @@ class AssistantPanelTest {
         assertEquals("Explain this result.", onEdt(input::getText));
         String said = onEdt(area(panel, "notice")::getText);
         assertTrue(said.contains("An answer is still coming"), said);
+    }
+
+    /**
+     * 1.160.0, M31: a task's question that waited in the box and was edited before Send keeps
+     * its task, recorded as edited before sending; it was known by its exact text alone.
+     */
+    @Test
+    void anEditedTaskQuestionKeepsItsTask() throws Exception {
+        AssistantSession session = session(Arrays.asList("Build first."));
+        session.setConnection(null, "");
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+        String asked = de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions.whatNext(
+                de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped());
+
+        onEdt(() -> {
+            panel.ask(asked);
+            session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA).withModel("m"),
+                    "");
+            input.setText(input.getText() + "\nKeep it to one step.");
+            for (AbstractButton button : buttons(panel)) {
+                if ("Send".equals(button.getText())) {
+                    button.doClick();
+                }
+            }
+            return null;
+        });
+
+        assertEquals(1, session.turns().size(), "sent");
+        de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse task =
+                session.turns().get(0).getTask();
+        assertTrue(task != null && task.getId().equals("what-next"), String.valueOf(task));
+        assertTrue(task.describe().contains("edited before sending"), task.describe());
+        assertTrue(task.record().contains("edited before sending"), task.record());
+    }
+
+    /**
+     * 1.160.0, M31: a box emptied and typed again is the person's own question, not the task's.
+     */
+    @Test
+    void aQuestionTypedAfterTheBoxWasEmptiedIsNoTasks() throws Exception {
+        AssistantSession session = session(Arrays.asList("Build first."));
+        session.setConnection(null, "");
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+        String asked = de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions.whatNext(
+                de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped());
+
+        onEdt(() -> {
+            panel.ask(asked);
+            session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA).withModel("m"),
+                    "");
+            input.setText("");
+            return null;
+        });
+        onEdt(() -> {
+            input.setText("Which pizzas have no base?");
+            for (AbstractButton button : buttons(panel)) {
+                if ("Send".equals(button.getText())) {
+                    button.doClick();
+                }
+            }
+            return null;
+        });
+
+        assertEquals(1, session.turns().size(), "sent");
+        assertEquals(null, session.turns().get(0).getTask());
     }
 
     /**
@@ -1801,6 +1898,31 @@ class AssistantPanelTest {
                 () -> assertTrue(seen[0].contains("MIREOT"), seen[0]),
                 () -> assertTrue(seen[1].contains("Import terms"), seen[1]),
                 () -> assertTrue(seen[1].contains("files"), seen[1]));
+    }
+
+    /**
+     * 1.160.0, M14: a reuse card says what its method brings in words - BOT the term with all it
+     * says about its ancestors, often hundreds of axioms - not the method's name alone.
+     */
+    @Test
+    void aReuseCardSaysWhatBotBrings() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: BOT\n```";
+        String text = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                                "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            return panel.cards().get(0).text();
+        });
+
+        assertTrue(text.contains("everything it says about its ancestors"), text);
+        assertTrue(text.contains("BOT"), text);
     }
 
     /** C3 (1.159.0): a pattern's term: its Accept opens the pattern library at the pattern. */

@@ -134,6 +134,30 @@ public final class TermExtract {
             }
         }
 
+        /**
+         * What it brings with one term, in words, as a reuse card says it (1.160.0, M14): its
+         * size is known only once it is extracted, so the card says what it often is.
+         */
+        public String getBrings() {
+            switch (this) {
+                case BOT:
+                    return "the term with everything it says about its ancestors, up to the root"
+                            + " - from a large ontology often hundreds of axioms";
+                case TOP:
+                    return "the term with everything beneath it - for a term high in a large"
+                            + " ontology often thousands of axioms";
+                case STAR:
+                    return "the smallest piece that keeps the term's meaning - from a plain"
+                            + " hierarchy often only its labels";
+                case SUBSET:
+                    return "only the terms chosen, with the links between them";
+                case MIREOT:
+                default:
+                    return "the term and its parents, with their labels and definitions but no"
+                            + " logic";
+            }
+        }
+
         /** What this method does differently, for the parameter dialog's "?". */
         public String getHelp() {
             return help;

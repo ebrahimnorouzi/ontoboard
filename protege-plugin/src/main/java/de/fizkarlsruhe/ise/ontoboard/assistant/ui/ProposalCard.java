@@ -187,7 +187,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         // hover (N6, 1.159.0).
         title.setToolTipText(next.describe());
         Proposal.Status status = next.getStatus();
-        badge.setText(status == Proposal.Status.ACCEPTED ? "Accepted ✓"
+        // 1.160.0, M27: Accept pressed a step's button, which cannot say whether its form then
+        // ran: the card says "Ran", as the decisions' table records it.
+        badge.setText(status == Proposal.Status.ACCEPTED && next.getAction() == Proposal.Action.RUN
+                ? "Ran" : status == Proposal.Status.ACCEPTED ? "Accepted ✓"
                 : status == Proposal.Status.REJECTED ? "Rejected"
                         : status == Proposal.Status.REVISED ? "Revision asked"
                                 : status == Proposal.Status.INVALID ? "Cannot be applied" : "");
@@ -335,8 +338,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                                     ? "" : found.getWhere() == ReuseCandidates.Where.LIBRARY
                                     ? "\nThe pattern library brings it: you choose there which"
                                             + " of the pattern's terms come with it"
+                                    // 1.160.0, M14: what the method brings, in words.
                                     : "\nImport terms brings it with "
-                                            + next.getReuse().getMethod().getDisplayName())
+                                            + next.getReuse().getMethod().getLabel() + ": "
+                                            + next.getReuse().getMethod().getBrings())
                             + (found.getDefinition() == null ? ""
                                     : "\n" + found.getDefinition()), old(old));
                 }
