@@ -40,11 +40,13 @@ public final class ProposalBlock {
 
     /**
      * A test card's keys besides (1.159.0, C4): read only in a block whose action is add-test, so
-     * that a Manchester frame's "Class:" line inside another card's axiom is never cut off.
+     * that a Manchester frame's "Class:" line inside another card's axiom is never cut off. The
+     * second class also by the template's own words, "second class" (1.160.0, F7): Claude wrote
+     * it so, and it was read as a second line of the property.
      */
     private static final Pattern TEST_KEY_LINE = Pattern.compile(
             "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
-                    + "|reason|question|template|class|second|most|sparql)\\s*:"
+                    + "|reason|question|template|class|second(?:[ _-]+class)?|most|sparql)\\s*:"
                     + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
 
     /** A block's action line, to know which keys it has. */
@@ -190,7 +192,8 @@ public final class ProposalBlock {
             b.templateText = value;
         } else if ("class".equals(key)) {
             b.className = value.isEmpty() ? null : value;
-        } else if ("second".equals(key)) {
+        } else if (key.startsWith("second")) {
+            // "second", "second class", "second_class" or "second-class" (F7).
             b.second = value.isEmpty() ? null : value;
         } else if ("most".equals(key)) {
             b.most = value;
