@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -104,6 +105,57 @@ class ImportsOutsideAnOdkProjectTest {
         assertEquals("bfo-core", ImportTermsAction.moduleNameFor(
                 ImportTermsAction.importsFoldersOf(new File(folder, "pizza.owl")), bfo,
                 BFO_SOURCE), "the project's own name for the source, found where the list is");
+    }
+
+    @Test
+    void refreshImportsFindsTheImportBesideAPlainFile() throws Exception {
+        // The final review's finding 2: Refresh imports read only the root's src/ontology/imports,
+        // so for a plain file whose module and list are beside it it said "No imports".
+        OWLOntology pizza = pizzaImportingItsBfoModule();
+        ImportModules.writeTermsIn(new File(folder, "imports"), "bfo",
+                Arrays.asList(IRI.create(BFO)), BFO_SOURCE, null,
+                Collections.<IRI, String>emptyMap(), null);
+
+        OperationResult report = refreshImports().run(pizza);
+
+        assertEquals(1, report.getRows().size(), report.getSummary() + " " + report.getRows());
+        List<String> bfo = report.getRows().get(0);
+        assertEquals("bfo", bfo.get(0), bfo.toString());
+        assertEquals("present", bfo.get(2), "its module, beside the file: " + bfo);
+        assertEquals("present", bfo.get(3), "its list, beside the module: " + bfo);
+        for (String line : report.getLog()) {
+            assertFalse(line.contains(ImportModules.IMPORTS_DIRECTORY), "another folder: " + line);
+        }
+    }
+
+    @Test
+    void refreshImportsNamesTheFolderItLookedIn() throws Exception {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        File pizzaFile = new File(folder, "pizza.owl");
+        OWLOntology pizza = manager.createOntology(IRI.create("http://example.org/pizza"));
+        manager.saveOntology(pizza, new RDFXMLDocumentFormat(), IRI.create(pizzaFile));
+        manager.setOntologyDocumentIRI(pizza, IRI.create(pizzaFile));
+
+        OperationResult report = refreshImports().run(pizza);
+
+        assertTrue(report.getSummary().startsWith("No imports."), report.getSummary());
+        assertTrue(report.getSummary().contains("nothing under imports in "
+                + folder.getAbsolutePath()), report.getSummary());
+    }
+
+    /**
+     * Refresh imports without Protégé: the file an ontology is in, from its own manager, as
+     * Protégé's model manager would give it.
+     */
+    private static RefreshImportsAction refreshImports() {
+        return new RefreshImportsAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected File fileOf(OWLOntology ontology) {
+                return OntoBoardAction.fileOf(null, ontology);
+            }
+        };
     }
 
     /** pizza.owl in the folder, importing imports/bfo_import.owl, both open in one manager. */
