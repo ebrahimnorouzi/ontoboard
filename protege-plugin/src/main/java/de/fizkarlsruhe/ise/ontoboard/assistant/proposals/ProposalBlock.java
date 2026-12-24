@@ -71,6 +71,13 @@ public final class ProposalBlock {
     private static final Pattern CELL_LINE = Pattern.compile(
             "^\\s*(?:[-*]\\s+)?cell\\s+([^:]+?)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
 
+    /**
+     * A cell line whose heading ends at the first colon followed by a space (1.160.0, M22): a
+     * heading may hold a colon, as rdfs:label does. {@link #CELL_LINE} where there is none.
+     */
+    private static final Pattern SPACED_CELL_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?cell\\s+(.+?):\\s+(.*)$", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern SHEET = Pattern.compile("(?im)^\\s*(?:[-*]\\s+)?action\\s*:"
             + "\\s*[\"'`]?(?:set[- _]cell|add[- _]row)[\"'`]?\\s*$");
 
@@ -121,7 +128,13 @@ public final class ProposalBlock {
                 : sheet ? SHEET_KEY_LINE
                 : RUN.matcher(body).find() ? RUN_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
-            Matcher cell = sheet ? CELL_LINE.matcher(line) : null;
+            Matcher cell = null;
+            if (sheet) {
+                cell = SPACED_CELL_LINE.matcher(line);
+                if (!cell.matches()) {
+                    cell = CELL_LINE.matcher(line);
+                }
+            }
             Matcher matcher = keys.matcher(line);
             if (cell != null && cell.matches()) {
                 put(b, key, value.toString());

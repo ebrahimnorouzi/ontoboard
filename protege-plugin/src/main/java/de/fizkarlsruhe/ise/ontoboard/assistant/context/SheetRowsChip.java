@@ -36,6 +36,13 @@ public final class SheetRowsChip {
     /** Room kept for the line that says what was left out. */
     private static final int NOTE = 80;
 
+    /**
+     * The most the columns' lines take (1.160.0, M23): beyond it only the headings of the rest are
+     * named, so the rows asked about always have room. Forty long template strings took it all,
+     * and the row was sent as "...".
+     */
+    static final int COLUMNS = CAP / 2;
+
     private SheetRowsChip() {
     }
 
@@ -88,8 +95,24 @@ public final class SheetRowsChip {
                 + "cell. Never write an identifier: OntoBoard gives an added row its own. A cell "
                 + "that names a term uses a name the sheets or the ontology have.\n");
         text.append("Columns, each with its template string and what it means:\n");
-        for (TemplateColumns.Column column : columns.getColumns()) {
-            text.append("- ").append(cut(redacted(described(column), keys), CELL)).append('\n');
+        int columnsEnd = text.length() + COLUMNS;
+        List<TemplateColumns.Column> all = columns.getColumns();
+        int listed = 0;
+        for (; listed < all.size(); listed++) {
+            String line = "- " + cut(redacted(described(all.get(listed)), keys), CELL) + "\n";
+            if (text.length() + line.length() > columnsEnd) {
+                break;
+            }
+            text.append(line);
+        }
+        if (listed < all.size()) {
+            List<String> rest = new ArrayList<String>();
+            for (TemplateColumns.Column column : all.subList(listed, all.size())) {
+                rest.add(oneLine(column.getHeading()));
+            }
+            text.append(cut(redacted("and " + count(rest.size(), "more column") + ", their "
+                    + "template strings not sent: " + String.join(", ", rest) + ".", keys),
+                    2 * CELL)).append('\n');
         }
         if (rows == null || rows.isEmpty()) {
             text.append("No rows are selected.\n");

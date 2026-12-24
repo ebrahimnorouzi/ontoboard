@@ -280,7 +280,7 @@ final class SheetBookEditing implements SheetEditing {
         if (row == 0) {
             return null;
         }
-        for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+        for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
             book.setCell(sheet, row, columnOf(sheet, cell.getKey()),
                     cell.getValue() == null ? "" : cell.getValue());
         }
@@ -379,7 +379,7 @@ final class SheetBookEditing implements SheetEditing {
             return "A new row needs at least one cell.";
         }
         List<String> unknown = new ArrayList<String>();
-        for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+        for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
             int column = columnOf(sheet, cell.getKey());
             if (column < 1) {
                 unknown.add("\"" + cell.getKey() + "\"");
@@ -394,6 +394,33 @@ final class SheetBookEditing implements SheetEditing {
             return sheet + " has no column headed " + String.join(" or ", unknown) + ".";
         }
         return null;
+    }
+
+    /**
+     * A new row's cells by the sheet's headings (1.160.0, M22): a heading the sheet does not have,
+     * whose value starts with the rest of one it has - "rdfs" holding "label:hawaii", where the
+     * sheet has a column headed rdfs:label - is that one, as a card written without the space
+     * after the heading's colon splits it.
+     */
+    private Map<String, String> cellsOf(String sheet, Map<String, String> cells) {
+        Map<String, String> found = new java.util.LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> cell : cells.entrySet()) {
+            String heading = cell.getKey();
+            String value = cell.getValue();
+            if (columnOf(sheet, heading) < 1 && value != null) {
+                for (int colon = value.indexOf(':'); colon >= 0;
+                        colon = value.indexOf(':', colon + 1)) {
+                    String longer = heading + ":" + value.substring(0, colon);
+                    if (columnOf(sheet, longer) > 0) {
+                        heading = longer;
+                        value = value.substring(colon + 1).trim();
+                        break;
+                    }
+                }
+            }
+            found.put(heading, value);
+        }
+        return found;
     }
 
     /** Whether two or more columns of the sheet have this heading (E1, M6). */
@@ -435,7 +462,7 @@ final class SheetBookEditing implements SheetEditing {
         if (change.addsARow()) {
             copy.add(new ArrayList<String>());
             row = copy.size();
-            for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+            for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
                 int column = columnOf(sheet, cell.getKey());
                 put(copy.get(row - 1), column, cell.getValue());
                 columns.add(column);

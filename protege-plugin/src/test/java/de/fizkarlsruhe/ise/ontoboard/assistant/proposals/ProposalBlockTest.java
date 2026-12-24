@@ -225,4 +225,21 @@ class ProposalBlockTest {
         assertEquals("", cell.getWas());
         assertEquals("tomato", read.get(1).getValue());
     }
+
+    /**
+     * A heading may hold a colon (1.160.0, M22): "cell rdfs:label: hawaii" was read as the heading
+     * "rdfs" holding "label: hawaii", and the sheet had no column headed rdfs. A heading ends at
+     * the first colon followed by a space; at the first colon where there is none.
+     */
+    @Test
+    void aCellHeadingMayHoldAColon() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: add-row\n"
+                + "sheet: pizzas\ncell rdfs:label: hawaii\ncell Label: a: b\n"
+                + "cell Kind:ex:Pizza\nreason: On the menu.\n```\n");
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("rdfs:label", "hawaii");
+        cells.put("Label", "a: b");
+        cells.put("Kind", "ex:Pizza");
+        assertEquals(cells, read.get(0).getSheetChange().getCells());
+    }
 }

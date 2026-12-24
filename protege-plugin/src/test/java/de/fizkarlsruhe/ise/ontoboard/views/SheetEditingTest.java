@@ -154,6 +154,29 @@ class SheetEditingTest {
         assertEquals(1, takenBack.size(), takenBack.toString());
     }
 
+    /**
+     * A heading with a colon, split short by a card written without the space after it (1.160.0,
+     * M22): "cell rdfs:label:hawaii" reads as "rdfs" holding "label:hawaii"; the sheet has a
+     * column headed rdfs:label, so that is the cell meant, and it holds "hawaii".
+     */
+    @Test
+    void aHeadingWithAColonSplitShortIsFound() throws Exception {
+        write("labels.tsv", "ID\trdfs:label\tKind\n"
+                + "ID\tLABEL\tTYPE\n"
+                + "ex:tomato\ttomato\tex:Topping\n");
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("rdfs", "label:hawaii");
+        cells.put("Kind", "ex:Pizza");
+
+        assertNull(SheetChange.addRow("labels", cells).apply(editing));
+
+        assertEquals(4, book.get("labels").getLastRow());
+        assertEquals("hawaii", book.cell("labels", 4, 2));
+        assertEquals("ex:Pizza", book.cell("labels", 4, 3));
+    }
+
     @Test
     void aNewRowWithAColumnTheSheetLacksAddsNothing() {
         Map<String, String> cells = new LinkedHashMap<String, String>();

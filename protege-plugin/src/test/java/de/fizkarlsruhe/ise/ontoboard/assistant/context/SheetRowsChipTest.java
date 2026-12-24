@@ -119,6 +119,34 @@ class SheetRowsChipTest {
         line(text, "Notes []", "not used");
     }
 
+    /**
+     * Many long columns leave room for the row (1.160.0, M23): every column's line was sent, up to
+     * 500 characters each and nothing capping them all, and the row asked about was cut to "...".
+     */
+    @Test
+    void manyLongColumnsLeaveRoomForTheRow() {
+        List<String> headings = new ArrayList<String>();
+        List<String> specs = new ArrayList<String>();
+        List<String> cells = new ArrayList<String>();
+        StringBuilder long400 = new StringBuilder();
+        while (long400.length() < 400) {
+            long400.append("specimenProperty");
+        }
+        for (int column = 1; column <= 40; column++) {
+            headings.add("Column " + column);
+            specs.add("A ex:" + long400.substring(0, 400) + column);
+            cells.add(column == 1 ? "ex:margherita" : "value " + column);
+        }
+        Folder wide = Folder.of("wide", headings, specs, cells);
+
+        String text = SheetRowsChip.text(wide, "wide", Arrays.asList(3), NO_KEYS);
+
+        assertTrue(text.contains("Row 3:"), text);
+        assertTrue(text.contains("ex:margherita"), text);
+        assertTrue(text.contains("Column 40"), "every column is named: " + text);
+        assertTrue(text.length() <= SheetRowsChip.CAP, text.length() + " characters");
+    }
+
     @Test
     void itIsTheAskedRowsOfOneSheetAndNothingElse() {
         Folder pizzas = Folder.of("pizzas", row("ID", "Label"), row("ID", "LABEL"),
