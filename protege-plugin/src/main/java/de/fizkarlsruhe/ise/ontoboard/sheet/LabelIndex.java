@@ -333,6 +333,27 @@ public final class LabelIndex {
     }
 
     /**
+     * Every thing this exact label names but {@code own} (1.160.0, F5): a CURIE counted as the IRI
+     * it expands to, as {@link #ambiguous} counts one, so that a sheet's row and the ontology's
+     * IRI for it are one thing. Null for {@code own} - a row with no identifier yet - makes every
+     * thing another.
+     */
+    public List<Entry> namingOtherThan(String label, IRI own) {
+        List<Entry> named = lookup(label);
+        if (own == null || named.isEmpty()) {
+            return named;
+        }
+        IRI self = identityOf(own);
+        List<Entry> other = new ArrayList<Entry>();
+        for (Entry entry : named) {
+            if (!identityOf(entry.getIri()).equals(self)) {
+                other.add(entry);
+            }
+        }
+        return other;
+    }
+
+    /**
      * The one IRI this label names, or null when it names none or several.
      *
      * <p>Null for "several" on purpose: picking one would be the silent behaviour this class

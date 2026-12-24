@@ -173,6 +173,51 @@ class SheetRowsChipTest {
         assertTrue(text.contains("the key is"), text);
     }
 
+    /**
+     * 1.160.0, F5 (Claude in a probe): asked for rows like row 9, Claude was shown row 9 alone,
+     * proposed a pizza row 5 already is, and said it could not check. Fill is given the labels the
+     * sheet's rows have, in order, keys taken out, empty ones skipped.
+     */
+    @Test
+    void theLabelsChipListsTheSheetsLabels() {
+        String key = "my-own-secret-key-1160-abcdef";
+        Folder pizzas = Folder.of("pizzas", row("ID", "Label"), row("ID", "LABEL"),
+                row("ex:a", "margherita"), row("ex:b", "capricciosa " + key), row("ex:c", ""),
+                row("ex:d", "funghi"));
+
+        ContextItem chip = SheetRowsChip.labels(pizzas, "pizzas", Arrays.asList(key));
+        String text = chip.getText();
+
+        assertEquals("Labels in pizzas", chip.getTitle());
+        assertTrue(text.contains("margherita") && text.contains("capricciosa")
+                && text.indexOf("margherita") < text.indexOf("funghi"), text);
+        assertFalse(text.contains(key), text);
+        assertFalse(text.contains("not sent"), text);
+    }
+
+    /** A sheet of MatWerk's size: as many labels as fit, then how many were left out. */
+    @Test
+    void theLabelsChipStopsAtItsCap() {
+        String biggest = SHAPED.sheets().get(0);
+
+        String text = SheetRowsChip.labels(SHAPED, biggest, NO_KEYS).getText();
+
+        assertTrue(text.length() <= SheetRowsChip.LABELS, text.length() + " characters");
+        assertTrue(text.contains("more labels, not sent"),
+                text.substring(Math.max(0, text.length() - 200)));
+    }
+
+    @Test
+    void aSheetWithoutALabelColumnSaysSo() {
+        Folder notes = Folder.of("notes", row("ID", "Comment"), row("ID", "A rdfs:comment"),
+                row("ex:a", "kept"));
+
+        String text = SheetRowsChip.labels(notes, "notes", NO_KEYS).getText();
+
+        assertTrue(text.contains("no label column"), text);
+        assertFalse(text.contains("kept"), text);
+    }
+
     private static void line(String text, String start, String... words) {
         for (String line : text.split("\n")) {
             if (line.startsWith("- " + start + ":")) {

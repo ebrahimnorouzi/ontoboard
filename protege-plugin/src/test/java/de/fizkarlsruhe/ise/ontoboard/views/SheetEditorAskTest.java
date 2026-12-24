@@ -168,6 +168,29 @@ class SheetEditorAskTest {
     }
 
     /**
+     * 1.160.0, F5: rows like a row are asked with the sheet's labels beside the row, so that the
+     * model can propose no row the sheet has already.
+     */
+    @Test
+    void fillSendsTheRowsAndTheLabels() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the editor needs a display");
+        Asked asked = new Asked();
+        final SheetEditorView view = opened(asked, true);
+
+        onTheEventThread(() -> {
+            item(menuAt(view, 3), ASK_ROWS).doClick();
+            return null;
+        });
+
+        List<ContextItem> chips = asked.chips.get(0);
+        assertEquals(2, chips.size(), "the row and the labels: " + chips);
+        assertEquals("Rows of pizzas", chips.get(0).getTitle());
+        assertEquals("Labels in pizzas", chips.get(1).getTitle());
+        assertTrue(chips.get(1).getText().contains("margherita")
+                && chips.get(1).getText().contains("odder pizza"), chips.get(1).getText());
+    }
+
+    /**
      * S7 (1.159.0, C5): a finding OntoBoard cannot fix itself is asked for a fix, right after it is
      * asked about - its row a chip, asked with the clean prompt. One OntoBoard fixes offers its own
      * change instead.

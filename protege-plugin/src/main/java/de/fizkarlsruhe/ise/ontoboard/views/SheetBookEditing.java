@@ -5,6 +5,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns;
 import de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator;
+import de.fizkarlsruhe.ise.ontoboard.sheet.LabelIndex;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.semanticweb.owlapi.model.IRI;
 
 /**
  * The sheet editor's book, as the assistant reads and changes it (C5, 1.159.0).
@@ -366,7 +368,7 @@ final class SheetBookEditing implements SheetEditing {
             return heading + " in row " + row + " of " + sheet + " already holds \"" + now
                     + "\".";
         }
-        return null;
+        return labelInUse(sheet, column, change.getValue(), row, identifierOf(sheet, row));
     }
 
     /** Why a row cannot be added as the change says, or null. */
@@ -393,7 +395,77 @@ final class SheetBookEditing implements SheetEditing {
         if (!unknown.isEmpty()) {
             return sheet + " has no column headed " + String.join(" or ", unknown) + ".";
         }
+        return labelInUse(sheet, change);
+    }
+
+    /**
+     * A label the new row would give that already names something, in a sheet or the ontology
+     * (1.160.0, F5: Claude proposed a pizza row 5 already was). An added row is given a new
+     * identifier, so the label would name two things. Null when every label is the row's own.
+     */
+    private String labelInUse(String sheet, SheetChange change) {
+        for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
+            String refused = labelInUse(sheet, columnOf(sheet, cell.getKey()), cell.getValue(),
+                    0, null);
+            if (refused != null) {
+                return refused;
+            }
+        }
         return null;
+    }
+
+    /**
+     * A label a cell would hold that names something other than its row's own thing, in a sheet
+     * or the ontology (1.160.0, F5, and its sibling: a label set on a row that has one). Null
+     * when the column holds no label, or the label is the row's own.
+     *
+     * @param row the row, or 0 for a new row
+     * @param own the row's identifier; null for a new row, which is given a new one, so that
+     *     every thing the label names is another
+     */
+    private String labelInUse(String sheet, int column, String value, int row, IRI own) {
+        String label = value == null ? "" : value.trim();
+        if (label.isEmpty() || !labelColumn(sheet, column)) {
+            return null;
+        }
+        List<LabelIndex.Entry> named = editor.book().index().namingOtherThan(label, own);
+        if (named.isEmpty()) {
+            return null;
+        }
+        String where = named.get(0).where()
+                + (named.size() > 1 ? " and " + (named.size() - 1) + " more" : "");
+        return row == 0
+                ? "\"" + label + "\" is already a label in " + where + ": a second row with it"
+                        + " would make the name mean two things. Change that row instead, or"
+                        + " give the new row another label."
+                : "\"" + label + "\" is already a label in " + where + ": row " + row + " with"
+                        + " it too would make the name mean two things. If the two are one"
+                        + " thing, merge them in the sheet editor; else give row " + row
+                        + " another label.";
+    }
+
+    /** Whether the column holds a label, as the sheet check reads one. */
+    private boolean labelColumn(String sheet, int column) {
+        for (TemplateColumns.Column each : editor.book().get(sheet).getColumns().labelColumns()) {
+            if (each.getNumber() == column) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The row's identifier, as the label index reads it; null for none. */
+    private IRI identifierOf(String sheet, int row) {
+        int column = identifierColumn(sheet);
+        String identifier = column < 1 ? "" : editor.book().cell(sheet, row, column).trim();
+        if (identifier.isEmpty()) {
+            return null;
+        }
+        try {
+            return IRI.create(identifier);
+        } catch (RuntimeException notAnIri) {
+            return null;
+        }
     }
 
     /**

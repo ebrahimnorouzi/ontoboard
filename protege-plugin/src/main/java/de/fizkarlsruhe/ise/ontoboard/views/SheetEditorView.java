@@ -2345,7 +2345,8 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     /**
      * Asks the assistant for rows like {@code sheetRow} of {@code sheet} - or like the rows chosen,
-     * when it is among them (S6): the rows a chip, asked with the fill prompt.
+     * when it is among them (S6): the rows a chip, asked with the fill prompt, and the sheet's
+     * labels a second chip, so that no row the sheet has is proposed again (1.160.0, F5).
      */
     private void askForRows(ResultDialog.Asking asking, String sheet, int sheetRow) {
         List<Integer> chosen = sheet.equals(shownSheet()) ? editing.selectedRows()
@@ -2353,8 +2354,10 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         List<Integer> rows = chosen.contains(sheetRow)
                 ? new ArrayList<Integer>(new java.util.TreeSet<Integer>(chosen))
                 : java.util.Collections.singletonList(sheetRow);
-        ask(asking, java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
-                ResultContext.knownKeys())), Questions.fillSheet(asking.prompts()),
+        ask(asking, java.util.Arrays.asList(
+                SheetRowsChip.of(editing, sheet, rows, ResultContext.knownKeys()),
+                SheetRowsChip.labels(editing, sheet, ResultContext.knownKeys())),
+                Questions.fillSheet(asking.prompts()),
                 "for rows like " + (rows.size() == 1 ? "row " + sheetRow
                         : Counted.of(rows.size(), "row", "rows")) + " of " + sheet,
                 "its cards come in its column");
