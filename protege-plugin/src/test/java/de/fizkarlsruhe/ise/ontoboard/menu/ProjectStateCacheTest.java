@@ -113,6 +113,35 @@ class ProjectStateCacheTest {
         assertEquals(rewritten, ProjectStateCache.keyOf(edit, 7L), "nothing more changed");
     }
 
+    /**
+     * 1.160.0, M21: the questions' key is what the tests read - the ontology, its changes, the
+     * tests, the requirements, the import modules - and not the edit file's time, so a save
+     * without edits keeps it.
+     */
+    @Test
+    void theQuestionsKeyKeepsASaveAndFollowsTheTests() throws IOException {
+        File edit = new File(root, "src/ontology/pizza-edit.owl");
+        edit.getParentFile().mkdirs();
+        Files.write(edit.toPath(), "x".getBytes("UTF-8"));
+        Object ontology = new Object();
+
+        Object before = ProjectStateCache.questionsKeyOf(edit, ontology, 7L);
+        assertTrue(edit.setLastModified(edit.lastModified() + 5000L));
+        Object saved = ProjectStateCache.questionsKeyOf(edit, ontology, 7L);
+        Object edited = ProjectStateCache.questionsKeyOf(edit, ontology, 8L);
+        Object another = ProjectStateCache.questionsKeyOf(edit, new Object(), 7L);
+        File sparql = new File(root, "src/sparql");
+        sparql.mkdirs();
+        Files.write(new File(sparql, "cq3_which_pizzas_are_spicy.rq").toPath(),
+                "# Which pizzas are spicy?\n".getBytes("UTF-8"));
+        Object tested = ProjectStateCache.questionsKeyOf(edit, ontology, 7L);
+
+        assertEquals(before, saved, "a save without edits");
+        assertTrue(!saved.equals(edited), "an edit");
+        assertTrue(!saved.equals(another), "another ontology from the same file");
+        assertTrue(!saved.equals(tested), "a test written");
+    }
+
     /** In a worktree, .git is a file that names the folder git keeps the index in. */
     @Test
     void aWorktreesIndexIsReadWhereItsGitFileSays() throws IOException {

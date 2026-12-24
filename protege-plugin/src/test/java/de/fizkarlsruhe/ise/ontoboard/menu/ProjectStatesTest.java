@@ -182,6 +182,53 @@ class ProjectStatesTest {
                 MiniPizza.iri(localClass), MiniPizza.iri("hasTopping"), null, 0));
     }
 
+    /**
+     * 1.160.0, M21: a save without edits re-reads git and the files' times, not every test - the
+     * questions' answers are kept until the ontology or the tests change.
+     */
+    @Test
+    void aSaveWithoutEditsAsksNoTestAgain() throws IOException {
+        String question = "Every kind of margherita has some topping";
+        write("docs/requirements.md", "# Requirements\n\n## Competency questions\n\n"
+                + "| CQ | Question | Story | Test |\n|---|---|---|---|\n"
+                + "| CQ1 | " + question + " | S1 | `src/sparql/"
+                + QuestionTests.fileNameFor(question) + "` |\n");
+        test(question, "Margherita");
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        OWLOntology pizza = MiniPizza.load();
+        ProjectStates.Answers answers = new ProjectStates.Answers();
+        final int[] runs = {0};
+        de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.QueryRunner counting =
+                (data, sparql, limit) -> {
+                    runs[0]++;
+                    return de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.JENA
+                            .run(data, sparql, limit);
+                };
+
+        ProjectStates.of(inputs(edit, pizza, 7L, answers, counting));
+        assertTrue(edit.setLastModified(edit.lastModified() + 5000L));
+        ProjectState saved = ProjectStates.of(inputs(edit, pizza, 7L, answers, counting));
+        int afterTheSave = runs[0];
+        ProjectStates.of(inputs(edit, pizza, 8L, answers, counting));
+
+        assertAll(
+                () -> assertEquals(1, afterTheSave, "one run for the ask and the save"),
+                () -> assertTrue(saved.getFailing().isEmpty() && saved.getWithoutTest().isEmpty(),
+                        "the kept answers: " + saved.getFailing() + saved.getWithoutTest()),
+                () -> assertEquals(2, runs[0], "an edit asks again"));
+    }
+
+    private ProjectStates.Inputs inputs(File edit, OWLOntology ontology, long changes,
+            ProjectStates.Answers answers,
+            de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.QueryRunner runner) {
+        ProjectStates.Inputs inputs = new ProjectStates.Inputs(edit, ontology);
+        inputs.git = new Git(0);
+        inputs.runner = runner;
+        inputs.answers = answers;
+        inputs.questionsKey = ProjectStateCache.questionsKeyOf(edit, ontology, changes);
+        return inputs;
+    }
+
     /** The whole state, from the inputs: an ontology in no project is the guide's first step. */
     @Test
     void anOntologyInNoProjectStartsWithTheGuidesFirstStep() {

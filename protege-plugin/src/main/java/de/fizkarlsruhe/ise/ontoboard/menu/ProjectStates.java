@@ -55,11 +55,48 @@ public final class ProjectStates {
         public List<String> importsNotMade = Collections.emptyList();
         public Map<String, Integer> sheetFindings = Collections.emptyMap();
         public Definitions definitions = ProjectStates::withoutDefinition;
+        /** How each test is asked: Jena with What next?'s limit, or a stand-in (1.160.0, M21). */
+        public ProjectQuestions.QueryRunner runner = ProjectQuestions.JENA;
+        /**
+         * What the questions read, as {@link ProjectStateCache#questionsKeyOf} gives it; null
+         * asks them every time (1.160.0, M21).
+         */
+        public Object questionsKey;
+        /** Where the questions' answers are kept for {@link #questionsKey}; null keeps none. */
+        public Answers answers;
 
         /** @param editFile the ontology's file, or null for one never saved */
         public Inputs(File editFile, OWLOntology ontology) {
             this.editFile = editFile;
             this.ontology = ontology;
+        }
+    }
+
+    /**
+     * The questions' answers kept from one state to the next (1.160.0, M21): asked again only
+     * when what they read changes, so a save without edits re-reads git and the files' times,
+     * not every test. The last answers only; answers that could not be read are not kept.
+     */
+    public static final class Answers {
+        private Object keptFor;
+        private List<String> notAnswered = Collections.emptyList();
+        private List<String> noTest = Collections.emptyList();
+
+        /** Fills the two lists with the answers kept for {@code key}: false for none. */
+        synchronized boolean read(Object key, List<String> intoNotAnswered,
+                List<String> intoNoTest) {
+            if (key == null || !key.equals(keptFor)) {
+                return false;
+            }
+            intoNotAnswered.addAll(notAnswered);
+            intoNoTest.addAll(noTest);
+            return true;
+        }
+
+        synchronized void keep(Object key, List<String> answeredNot, List<String> withoutTest) {
+            keptFor = key;
+            notAnswered = new ArrayList<String>(answeredNot);
+            noTest = new ArrayList<String>(withoutTest);
         }
     }
 
@@ -89,7 +126,14 @@ public final class ProjectStates {
             List<String> notAnswered = new ArrayList<String>();
             List<String> noTest = new ArrayList<String>();
             try {
-                questions(root, in.ontology, notAnswered, noTest);
+                // 1.160.0, M21: kept while the ontology and the tests are as they were.
+                if (in.answers == null
+                        || !in.answers.read(in.questionsKey, notAnswered, noTest)) {
+                    questions(root, in.ontology, in.runner, notAnswered, noTest);
+                    if (in.answers != null && in.questionsKey != null) {
+                        in.answers.keep(in.questionsKey, notAnswered, noTest);
+                    }
+                }
                 state.failing(notAnswered).withoutTest(noTest);
             } catch (RuntimeException editedMeanwhile) {
                 // Asked again after the next edit; said meanwhile (1.160.0, M25).
@@ -213,7 +257,13 @@ public final class ProjectStates {
      */
     static void questions(File root, OWLOntology ontology, List<String> notAnswered,
             List<String> noTest) {
-        for (Question question : ProjectQuestions.of(root, ontology)) {
+        questions(root, ontology, ProjectQuestions.JENA, notAnswered, noTest);
+    }
+
+    /** The same, each test asked by {@code runner} (1.160.0, M21). */
+    static void questions(File root, OWLOntology ontology, ProjectQuestions.QueryRunner runner,
+            List<String> notAnswered, List<String> noTest) {
+        for (Question question : ProjectQuestions.of(root, ontology, runner)) {
             switch (question.getState()) {
                 case NOT_ANSWERED:
                 case TERMS_MISSING:

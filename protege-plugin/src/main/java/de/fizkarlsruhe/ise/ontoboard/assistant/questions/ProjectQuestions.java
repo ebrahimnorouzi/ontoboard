@@ -94,6 +94,14 @@ public final class ProjectQuestions {
     }
 
     /**
+     * The same, each test asked by {@code runner} with What next?'s limit (1.160.0, M21): Jena,
+     * or a stand-in that counts the runs.
+     */
+    public static List<Question> of(File root, OWLOntology ontology, QueryRunner runner) {
+        return of(root, ontology, OntologyDataset::modelOf, runner, LIMIT_MILLIS);
+    }
+
+    /**
      * The same, the ontology made RDF by {@code toModel} (E1, 1.159.0, M4): once for all of the
      * project's tests, and only when one of them is asked.
      */

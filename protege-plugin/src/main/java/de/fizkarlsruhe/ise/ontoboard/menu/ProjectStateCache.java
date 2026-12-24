@@ -37,6 +37,8 @@ public final class ProjectStateCache {
     private String failure;
     private final Map<Object, List<Consumer<ProjectState>>> waiting =
             new HashMap<Object, List<Consumer<ProjectState>>>();
+    /** The questions' answers, kept across states (1.160.0, M21). */
+    private final ProjectStates.Answers answers = new ProjectStates.Answers();
 
     /**
      * @param worker where a state is worked out
@@ -126,6 +128,14 @@ public final class ProjectStateCache {
         return failure;
     }
 
+    /**
+     * Where the states this cache works out keep the questions' answers (1.160.0, M21): a save
+     * without edits is a new state, and its questions are the ones kept.
+     */
+    public ProjectStates.Answers answers() {
+        return answers;
+    }
+
     /** The last state kept, whatever it was worked out for; null before the first. */
     public ProjectState last() {
         return kept;
@@ -162,6 +172,26 @@ public final class ProjectStateCache {
             key.add(filesIn(new File(editFile.getParentFile(), "imports")));
         }
         key.addAll(Arrays.asList(alsoRead));
+        return key;
+    }
+
+    /**
+     * What the questions read, as a key (1.160.0, M21): the ontology - which one, and its count
+     * of changes, which a reload's patch raises too - the tests, the requirements and the import
+     * modules. Not the edit file's time and not git: a save without edits keeps it.
+     */
+    public static Object questionsKeyOf(File editFile, Object ontology, long ontologyChanges) {
+        List<Object> key = new ArrayList<Object>();
+        key.add(editFile == null ? "" : editFile.getAbsolutePath());
+        key.add(System.identityHashCode(ontology));
+        key.add(ontologyChanges);
+        File root = editFile == null ? null : ReleaseAction.projectRootOf(editFile);
+        if (root != null) {
+            key.add(filesIn(new File(root, "src/sparql")));
+            key.add(new File(root, "docs/requirements.md").lastModified());
+            key.add(new File(root, "docs/xd/requirements.md").lastModified());
+            key.add(filesIn(new File(editFile.getParentFile(), "imports")));
+        }
         return key;
     }
 

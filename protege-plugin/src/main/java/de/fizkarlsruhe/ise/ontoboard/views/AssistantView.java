@@ -850,6 +850,10 @@ public class AssistantView extends AbstractOWLViewComponent {
         if (session != null) {
             in.importsNotMade = session.importsNotMade();
         }
+        // 1.160.0, M21: a save without edits asks no test again.
+        in.questionsKey = de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.questionsKeyOf(
+                editFile, ontology, ontologyChanges);
+        in.answers = states.answers();
         de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing sheets =
                 AssistantSessions.sheetsOf(getOWLEditorKit());
         if (sheets != null) {
