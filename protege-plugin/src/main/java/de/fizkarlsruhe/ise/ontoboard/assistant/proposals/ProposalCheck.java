@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.proposals;
 
 import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
+import de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -11,8 +12,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.OWLAxiom;
@@ -47,10 +46,8 @@ public final class ProposalCheck {
     /** How long past the timeout a reasoner that ignores interrupt is waited for. */
     private static volatile long graceMillis = 5_000L;
 
-    /** How often a reasoning past its deadline, or stopped, is interrupted again. */
+    /** How often the wait for a reasoning looks whether it was stopped or is out of time. */
     private static final long TICK_MILLIS = 200L;
-
-    private static final ScheduledThreadPoolExecutor WATCHDOG = watchdog();
 
     /**
      * Each reasoning runs on a thread of its own, so a reasoner that never answers its interrupt
@@ -61,18 +58,6 @@ public final class ProposalCheck {
         thread.setDaemon(true);
         return thread;
     });
-
-    private static ScheduledThreadPoolExecutor watchdog() {
-        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, work -> {
-            Thread thread = new Thread(work, "OntoBoard assistant check watchdog");
-            thread.setDaemon(true);
-            return thread;
-        });
-        // A cancelled task holds its reasoner, and the reasoner its copy of the ontology: gone
-        // from the queue at once, not when its delay would have passed (review 1.139.0 M1).
-        executor.setRemoveOnCancelPolicy(true);
-        return executor;
-    }
 
     /** How long one reasoning may take before it is interrupted and the check says so. */
     public static long timeoutMillis() {
@@ -93,25 +78,25 @@ public final class ProposalCheck {
         graceMillis = millis;
     }
 
-    /** For tests: watchdog tasks still queued. */
+    /**
+     * For tests: watchdog tasks still queued - {@link BoundedReasoning}'s, which keeps the
+     * watchdog these checks had (1.160.0, M1).
+     */
     static int queuedWatchdogTasks() {
-        return WATCHDOG.getQueue().size();
+        return BoundedReasoning.queuedWatchdogTasks();
     }
 
     /** One answer's checks: Stop interrupts the reasoning under way and skips the rest. */
     public static final class Run {
-        private volatile OWLReasoner reasoning;
+        private volatile BoundedReasoning reasoning;
         private volatile boolean cancelled;
 
         public void cancel() {
             cancelled = true;
-            OWLReasoner current = reasoning;
+            BoundedReasoning current = reasoning;
             if (current != null) {
-                try {
-                    current.interrupt();
-                } catch (RuntimeException ignored) {
-                    // A reasoner that cannot be interrupted finishes; its verdict is dropped.
-                }
+                // A reasoner that cannot be interrupted finishes; its verdict is dropped.
+                current.cancel();
             }
         }
 
@@ -432,20 +417,22 @@ public final class ProposalCheck {
     private static Verdict reasonNow(Set<OWLAxiom> axioms, OWLReasonerFactory factory,
             final Run run, final long deadline) throws Exception {
         OWLOntology copy = OWLManager.createOWLOntologyManager().createOntology(axioms);
-        final OWLReasoner reasoner = factory.createReasoner(copy);
-        run.reasoning = reasoner;
         // Interrupted again on every tick once the deadline has passed or Stop was pressed:
         // HermiT clears its flag when each tableau test starts, so one interrupt that lands
-        // between two tests is lost (review 1.139.0 I4).
-        ScheduledFuture<?> watchdog = WATCHDOG.scheduleWithFixedDelay(() -> {
-            if (run.isCancelled() || System.currentTimeMillis() >= deadline) {
-                try {
-                    reasoner.interrupt();
-                } catch (RuntimeException ignored) {
-                    // Nothing more can be done; the reasoner finishes on its own.
-                }
-            }
-        }, TICK_MILLIS, TICK_MILLIS, TimeUnit.MILLISECONDS);
+        // between two tests is lost (review 1.139.0 I4). The watchdog is BoundedReasoning's.
+        final BoundedReasoning bound = BoundedReasoning.until(deadline);
+        run.reasoning = bound;
+        if (run.isCancelled()) {
+            bound.cancel();
+        }
+        final OWLReasoner reasoner;
+        try {
+            reasoner = bound.wrap(factory).createReasoner(copy);
+        } catch (RuntimeException | Error notMade) {
+            bound.close();
+            run.reasoning = null;
+            throw notMade;
+        }
         try {
             if (run.isCancelled()) {
                 throw new ReasonerInterruptedException();
@@ -463,7 +450,7 @@ public final class ProposalCheck {
             }
             return verdict;
         } finally {
-            watchdog.cancel(false);
+            bound.close();
             run.reasoning = null;
             try {
                 reasoner.dispose();

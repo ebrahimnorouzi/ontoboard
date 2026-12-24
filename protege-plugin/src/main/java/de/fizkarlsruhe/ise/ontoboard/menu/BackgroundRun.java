@@ -45,7 +45,8 @@ import javax.swing.SwingWorker;
  *
  * <p>An in-process ROBOT operation is not interruptible - there is no cancellation hook in
  * {@code ReportOperation} - so for those the button returns Protege to the user while the thread
- * finishes in the background. What it can still do is stop the work taking effect:
+ * finishes in the background. Its reasoning is, since 1.160.0 (M2): the reasoners the work makes
+ * through {@link #reasoned} are interrupted, and none is made after Stop. What it can still do is stop the work taking effect:
  * {@link #abandoned()} lets an operation check, before it writes anything, whether the user has
  * walked away. An operation that applied changes to the ontology after the user cancelled would
  * be worse than one that could not be cancelled at all.
@@ -69,6 +70,14 @@ public final class BackgroundRun {
      * that need it would be worse than asking.
      */
     private static final ThreadLocal<AtomicBoolean> ABANDONED = new ThreadLocal<AtomicBoolean>();
+
+    /**
+     * The run's reasoning (1.160.0, M2), set beside {@link #ABANDONED}: the reasoners the work
+     * makes through it are interrupted by Stop. ROBOT's operations have no cancel of their own,
+     * and Stop only stopped waiting for them.
+     */
+    private static final ThreadLocal<de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning>
+            REASONING = new ThreadLocal<de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning>();
 
     /**
      * How many questions the work on this thread has open on the dispatch thread now - see
@@ -164,6 +173,21 @@ public final class BackgroundRun {
         return ASKING.get();
     }
 
+    /** The reasoning of the run on this thread, which its Stop ends; null off a run's thread. */
+    public static de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning reasoning() {
+        return REASONING.get();
+    }
+
+    /**
+     * The factory as the work on this thread should reason with it: its reasoners stopped by the
+     * run's Stop (M2); the factory itself off a run's thread, or for none.
+     */
+    public static org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasoned(
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory factory) {
+        de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning reasoning = REASONING.get();
+        return reasoning == null || factory == null ? factory : reasoning.wrap(factory);
+    }
+
     /**
      * Whether the user has stopped waiting for the work running on this thread.
      *
@@ -213,12 +237,16 @@ public final class BackgroundRun {
         // otherwise cancel nothing.
         final de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Cancellation cancellation =
                 new de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner.Cancellation();
+        // The same for the reasoning the work starts in process (M2).
+        final de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning reasoning =
+                new de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning(0);
 
         final SwingWorker<OperationResult, Void> worker =
                 new SwingWorker<OperationResult, Void>() {
             @Override
             protected OperationResult doInBackground() throws Exception {
                 ABANDONED.set(abandoned);
+                REASONING.set(reasoning);
                 ASKING.set(asking);
                 NAME.set(what);
                 KEPT_BEHIND.set(behind);
@@ -227,6 +255,8 @@ public final class BackgroundRun {
                     return work.call();
                 } finally {
                     ABANDONED.remove();
+                    REASONING.remove();
+                    reasoning.close();
                     ASKING.remove();
                     NAME.remove();
                     KEPT_BEHIND.remove();
@@ -263,10 +293,12 @@ public final class BackgroundRun {
         };
         final Runnable stop = () -> {
             abandoned.set(true);
-            // Kills the external command if there is one. An in-process ROBOT operation keeps
-            // going - it has no cancellation hook - but a build, a script or a git command stops
-            // here rather than holding a container for the rest of its run.
+            // Kills the external command if there is one: a build, a script or a git command
+            // stops here rather than holding a container for the rest of its run. The reasoners
+            // the work made are interrupted (M2); a ROBOT step that does not reason has no
+            // cancellation hook and finishes alone.
             cancellation.cancel();
+            reasoning.cancel();
             dialog.dispose();
             if (behind.get()) {
                 BEHIND.remove(what);
@@ -342,10 +374,10 @@ public final class BackgroundRun {
         // "Did not finish (0 ms)" after 19 s.
         return OperationResult.of(what)
                 .failed("Stopped after " + (ran / 1000) + "s.")
-                .note("An external command - a build, a script, a git command - was killed. An "
-                        + "in-process ROBOT operation cannot be interrupted and may still be "
-                        + "finishing in the background, but nothing it produces will be applied "
-                        + "or shown.")
+                .note("An external command - a build, a script, a git command - was killed, and "
+                        + "the reasoning the operation started was interrupted. A ROBOT step that "
+                        + "does not reason cannot be interrupted and may still be finishing in the "
+                        + "background, but nothing it produces will be applied or shown.")
                 .build().tookAtLeast(ran);
     }
 
@@ -412,8 +444,9 @@ public final class BackgroundRun {
 
         JButton abandon = new JButton("Stop");
         abandon.setToolTipText("<html>Kills an external command - a build, a script, a git "
-                + "command - outright.<br>An in-process ROBOT operation cannot be interrupted "
-                + "and may keep running,<br>but nothing it produces will be applied.</html>");
+                + "command - outright,<br>and interrupts the reasoning an operation started.<br>"
+                + "A ROBOT step that does not reason may keep running,<br>but nothing it "
+                + "produces will be applied.</html>");
         JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
         if (canGoBehind) {
             JButton keep = new JButton("Keep working");

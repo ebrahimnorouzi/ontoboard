@@ -920,15 +920,23 @@ public class AssistantView extends AbstractOWLViewComponent {
             return;
         }
         final Object[] reasoner = runningReasoner();
-        panel.onNotice("Running " + reasoner[1] + "…");
+        // On the status line, with Stop beside it, which ends the reasoning; and within a limit
+        // (1.160.0, M1): it ran with neither.
+        final de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning bound =
+                session.startReasoning("Running " + reasoner[1] + "…");
         new SwingWorker<Explanations.Result, Void>() {
             @Override
             protected Explanations.Result doInBackground() {
-                return Problems.diagnose(ontology, (OWLReasonerFactory) reasoner[0]);
+                return Problems.diagnose(ontology, (OWLReasonerFactory) reasoner[0], bound);
             }
 
             @Override
             protected void done() {
+                session.reasoned(bound, " ");
+                if (bound.isCancelled()) {
+                    // Stop said so, on the status line.
+                    return;
+                }
                 Explanations.Result result;
                 try {
                     result = get();
@@ -974,7 +982,8 @@ public class AssistantView extends AbstractOWLViewComponent {
     private void explainClass(final OWLOntology ontology, final Object[] reasoner,
             final OWLClass cls, final AssistantSession session) {
         final String label = DisplayLabels.forEntity(ontology, cls);
-        panel.onNotice("Explaining why " + label + " is unsatisfiable…");
+        final de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning bound =
+                session.startReasoning("Explaining why " + label + " is unsatisfiable…");
         new SwingWorker<ContextItem, Void>() {
             @Override
             protected ContextItem doInBackground() {
@@ -982,11 +991,15 @@ public class AssistantView extends AbstractOWLViewComponent {
                 // classification, and the question was sent whatever the reasoner found now
                 // (1.151.0, asked by the person).
                 return Problems.now(ontology, (OWLReasonerFactory) reasoner[0], cls.getIRI(),
-                        (String) reasoner[1]);
+                        (String) reasoner[1], bound);
             }
 
             @Override
             protected void done() {
+                session.reasoned(bound, " ");
+                if (bound.isCancelled()) {
+                    return;
+                }
                 ContextItem found;
                 try {
                     found = get();

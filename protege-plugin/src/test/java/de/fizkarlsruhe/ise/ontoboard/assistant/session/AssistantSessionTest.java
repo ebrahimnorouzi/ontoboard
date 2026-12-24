@@ -536,6 +536,35 @@ class AssistantSessionTest {
         assertTrue(client.asked.getSystem().contains("clashOld"), client.asked.getSystem());
     }
 
+    /**
+     * M1 (1.160.0): Stop while the reasoner asks again ends the reasoning itself, not only the
+     * wait for it; the reasoning went on in the background for as long as the reasoner took.
+     */
+    @Test
+    void stopWhileTheProblemIsAskedAboutAgainEndsTheReasoning() throws Exception {
+        session.setCheckExecutor(work -> {
+            Thread thread = new Thread(work, "asked again");
+            thread.setDaemon(true);
+            thread.start();
+        });
+        List<org.semanticweb.owlapi.model.OWLAxiom> clash = clash("clashOld");
+        session.addContext(explained());
+        de.fizkarlsruhe.ise.ontoboard.reason.BlockingReasoners blocking =
+                new de.fizkarlsruhe.ise.ontoboard.reason.BlockingReasoners();
+        session.setReasoner(blocking.factory(), "Blocking");
+        pizza.getOWLOntologyManager().removeAxiom(pizza, clash.get(1));
+        session.ontologyChanged();
+
+        session.send("What next?");
+        assertTrue(blocking.entered.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                "the reasoner was not asked again");
+        session.stop();
+
+        assertTrue(blocking.interrupted.await(2, java.util.concurrent.TimeUnit.SECONDS),
+                "the reasoning went on after Stop");
+        assertEquals(0, client.calls, "nothing is sent once stopped");
+    }
+
     /** Stop while the reasoner asks again: nothing is sent, and the session is free again. */
     @Test
     void stopWhileTheProblemIsAskedAboutAgainSendsNothing() {

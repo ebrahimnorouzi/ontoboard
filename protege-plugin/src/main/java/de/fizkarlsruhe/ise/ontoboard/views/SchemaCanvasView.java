@@ -8594,7 +8594,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         final OWLOntology ontology = getOWLModelManager().getActiveOntology();
         final String reasonerName = reasonerName();
         de.fizkarlsruhe.ise.ontoboard.menu.BackgroundRun.execute(this, EXPLAIN_EDGE,
-                () -> explanationOf(ontology, factory, edgeId, reasonerName),
+                // The reasoners it makes are stopped with the run's Stop (1.160.0, M2).
+                () -> explanationOf(ontology,
+                        de.fizkarlsruhe.ise.ontoboard.menu.BackgroundRun.reasoned(factory), edgeId,
+                        reasonerName),
                 result -> de.fizkarlsruhe.ise.ontoboard.menu.ResultDialog.show(this, result));
     }
 

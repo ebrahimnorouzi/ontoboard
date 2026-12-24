@@ -107,8 +107,9 @@ public class TransformAction extends OntoBoardAction {
 
     @Override
     protected OperationResult run(OWLOntology ontology) {
+        // Stopped with the run's Stop (1.160.0, M2).
         OWLReasonerFactory reasonerFactory =
-                kind.needsReasoner() ? reasoner.newFactory() : null;
+                kind.needsReasoner() ? BackgroundRun.reasoned(reasoner.newFactory()) : null;
         RobotTransform.Diff diff = RobotTransform.preview(ontology, kind, reasonerFactory);
 
         OperationResult.Builder result = OperationResult.of(operationName())

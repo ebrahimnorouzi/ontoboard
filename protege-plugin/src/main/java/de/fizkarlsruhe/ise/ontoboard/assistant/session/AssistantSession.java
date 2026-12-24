@@ -29,6 +29,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
+import de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -478,6 +479,13 @@ public final class AssistantSession {
     /** Checks under way, by answer; {@link #stop()} cancels them. Touched on the UI executor. */
     private final List<ProposalCheck.Run> runs = new ArrayList<ProposalCheck.Run>();
     /**
+     * The column's own reasoning under way - the asking again, Explain the reasoner problem, Why
+     * is this unsatisfiable? - which {@link #stop()} ends too (1.160.0, M1): Stop dropped the wait
+     * and the reasoning went on. Ended by any thread.
+     */
+    private final Set<BoundedReasoning> reasonings = java.util.Collections.newSetFromMap(
+            new java.util.concurrent.ConcurrentHashMap<BoundedReasoning, Boolean>());
+    /**
      * How many times the logic of the ontology has changed, and the count at which each problem
      * chip was explained. A chip is what the reasoner found then: every later question told the
      * model the ontology was inconsistent - after the repair was accepted too - without asking
@@ -777,17 +785,20 @@ public final class AssistantSession {
         }
         status("The ontology changed since the problem was explained: " + name + " checks it"
                 + " again…", true);
+        final BoundedReasoning bound = startReasoning(null);
         Runnable work = () -> {
             List<ContextItem> found = new ArrayList<ContextItem>();
             String failure = null;
             try {
                 OWLOntology copy = copyOf(id, snapshot);
                 for (ContextItem problem : stale) {
-                    found.add(Problems.now(copy, factory, problem.getSubject(), name));
+                    found.add(Problems.now(copy, factory, problem.getSubject(), name, bound));
                 }
             } catch (Throwable failed) {
                 failure = failed.getMessage() == null ? failed.getClass().getSimpleName()
                         : failed.getMessage();
+            } finally {
+                reasoned(bound, null);
             }
             final List<ContextItem> now = found;
             final String why = failure;
@@ -796,8 +807,34 @@ public final class AssistantSession {
         try {
             (checkExecutor != null ? checkExecutor : background).execute(work);
         } catch (RuntimeException refused) {
+            reasoned(bound, null);
             askedAgain(token, stale, new ArrayList<ContextItem>(), "it could not start: "
                     + refused, at, name);
+        }
+    }
+
+    /**
+     * A reasoning of the column's own, bounded by {@link Problems#LIMIT_MILLIS}, that Stop ends
+     * (1.160.0, M1); with {@code status}, the column says it is working - and offers Stop - until
+     * {@link #reasoned}.
+     */
+    public BoundedReasoning startReasoning(String status) {
+        BoundedReasoning bound = new BoundedReasoning(Problems.LIMIT_MILLIS);
+        reasonings.add(bound);
+        if (status != null) {
+            status(status, true);
+        }
+        return bound;
+    }
+
+    /**
+     * That reasoning is over: its watchdog ended and forgotten; with {@code status}, the column
+     * says it - " " for nothing - unless Stop has ended the reasoning and said so already.
+     */
+    public void reasoned(BoundedReasoning bound, String status) {
+        bound.close();
+        if (reasonings.remove(bound) && status != null && !bound.isCancelled()) {
+            status(status, false);
         }
     }
 
@@ -2143,6 +2180,14 @@ public final class AssistantSession {
     public void stop() {
         for (ProposalCheck.Run run : new ArrayList<ProposalCheck.Run>(runs)) {
             run.cancel();
+        }
+        boolean reasoning = false;
+        for (BoundedReasoning bound : new ArrayList<BoundedReasoning>(reasonings)) {
+            bound.cancel();
+            reasoning = true;
+        }
+        if (reasoning && asking == null) {
+            status("Stopped.", false);
         }
         ModelClient client = current;
         if (client != null) {
