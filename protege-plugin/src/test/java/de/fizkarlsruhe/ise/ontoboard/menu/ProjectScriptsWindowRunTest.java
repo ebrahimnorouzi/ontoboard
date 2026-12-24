@@ -254,15 +254,67 @@ class ProjectScriptsWindowRunTest {
         assertFalse(onTheEventThread(() -> window.stopButton().isEnabled()));
         assertTrue(onTheEventThread(() -> window.runButton().isEnabled()));
 
-        // S3 (1.160.0): the words say what Stop ended - the script with what it started, or,
-        // where Java cannot tell those, that they may still run.
-        boolean sees = de.fizkarlsruhe.ise.ontoboard.proc.ProcessTree.system().seesChildren();
+        // S3 (1.160.0): the words say what Stop ended - the script with what it started, as
+        // this run's stop left nothing to add.
         String stopped = said(window);
-        assertTrue(sees ? stopped.contains(", with the programs it started.")
-                : stopped.contains("Programs it started may still run"), stopped);
+        assertTrue(stopped.matches("Stopped hello\\.sh (within a second|after \\d+:\\d\\d), "
+                + "with the programs it started\\. It may have changed the project before it "
+                + "was killed\\."), stopped);
+        // And the button says what this Java can tell, before any run.
+        boolean sees = de.fizkarlsruhe.ise.ontoboard.proc.ProcessTree.system().seesChildren();
         String tip = onTheEventThread(() -> window.stopButton().getToolTipText());
         assertTrue(sees ? tip.contains("and the programs it started")
                 : tip.contains("Programs it started may go on"), tip);
+    }
+
+    /** What a test's stop says it could not end. */
+    private static final String LEFT =
+            " Programs it started may still run: a test's tree could not tell.";
+
+    /**
+     * S3 on Windows (1.160.0): where the stop could not tell all that the script had started,
+     * the words say so, and no longer that its programs ended with it. Seen in Protégé on
+     * 2026-12-22: "with the programs it started", and the script's sleep still running.
+     */
+    @Test
+    void aStopThatCouldNotEndAllSaysSo() throws Exception {
+        actions.running = (plan, output, stop) -> untilStopped(plan, output, stop).leaving(LEFT);
+        ProjectScriptsWindow window = opened();
+        click(window.runButton());
+        waitFor(() -> window.stopButton().isEnabled(), "Stop");
+        click(window.stopButton());
+        waitFor(() -> window.said().startsWith("Stopped hello.sh "), "the run stopped");
+
+        String stopped = said(window);
+        assertTrue(stopped.matches("Stopped hello\\.sh (within a second|after \\d+:\\d\\d)\\. "
+                + "It may have changed the project before it was killed\\. Programs it started "
+                + "may still run: a test's tree could not tell\\."), stopped);
+    }
+
+    /** A time that ran out ends the script as a stop does, and says the same of what it left. */
+    @Test
+    void aTimeThatRanOutSaysWhatItLeft() throws Exception {
+        actions.running = (plan, output, stop) -> new ProcessRunner.Outcome(-1,
+                Collections.<String>emptyList(), true).leaving(LEFT);
+        ProjectScriptsWindow window = opened();
+        click(window.runButton());
+        waitFor(() -> window.said().contains("did not finish within"), "the run");
+
+        assertEquals("hello.sh did not finish within " + ScriptRun.TIMEOUT_MINUTES
+                + " minutes and was stopped." + LEFT, said(window));
+    }
+
+    /** And nothing more where the time's stop ended all that the script had started. */
+    @Test
+    void aTimeThatRanOutAndEndedAllSaysNoMore() throws Exception {
+        actions.running = (plan, output, stop) -> new ProcessRunner.Outcome(-1,
+                Collections.<String>emptyList(), true);
+        ProjectScriptsWindow window = opened();
+        click(window.runButton());
+        waitFor(() -> window.said().contains("did not finish within"), "the run");
+
+        assertEquals("hello.sh did not finish within " + ScriptRun.TIMEOUT_MINUTES
+                + " minutes and was stopped.", said(window));
     }
 
     /** Closing the window while a script runs asks, and stops it. */

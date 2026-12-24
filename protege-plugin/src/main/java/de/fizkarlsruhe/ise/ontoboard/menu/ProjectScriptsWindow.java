@@ -783,18 +783,18 @@ final class ProjectScriptsWindow {
             return;
         }
         ProcessRunner.Outcome outcome = ran.outcome();
-        // S3 (1.160.0): a stop and a time that ran out end the script with what it started,
-        // where this Java can tell those.
-        ProcessTree tree = ProcessTree.system();
+        // S3 (1.160.0): a stop and a time that ran out end the script with what it started -
+        // and where this run's stop could not tell all of that, it says so in the outcome:
+        // Java 8 on Windows, and a shell whose own list of its programs could not be read.
+        String left = outcome.whatAStopLeft();
         String said;
         if (outcome.wasCancelled()) {
             said = "Stopped " + name + " " + took
-                    + (tree.seesChildren() ? ", with the programs it started" : "")
-                    + ". It may have changed the project before it was killed."
-                    + tree.whatAStopLeaves();
+                    + (left.isEmpty() ? ", with the programs it started" : "")
+                    + ". It may have changed the project before it was killed." + left;
         } else if (outcome.timedOut()) {
             said = name + " did not finish within " + ScriptRun.TIMEOUT_MINUTES + " minutes and "
-                    + "was stopped." + tree.whatAStopLeaves();
+                    + "was stopped." + left;
         } else if (outcome.isSuccess()) {
             said = name + " finished with exit code 0 " + took + ".";
         } else {
