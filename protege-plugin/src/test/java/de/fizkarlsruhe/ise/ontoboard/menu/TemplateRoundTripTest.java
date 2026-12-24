@@ -72,6 +72,8 @@ class TemplateRoundTripTest {
     private ProvenanceSettings settings = NEVER;
     private OperationResult.Builder result;
     private int adoptionAsked;
+    /** The count the adoption question was last asked with. */
+    private int adoptionCount;
     private boolean adoptionAnswer;
     private int previewsShown;
     private boolean previewAnswer = true;
@@ -80,6 +82,7 @@ class TemplateRoundTripTest {
         @Override
         public boolean takeAsTheirs(int axioms) {
             adoptionAsked++;
+            adoptionCount = axioms;
             return adoptionAnswer;
         }
 
@@ -563,6 +566,34 @@ class TemplateRoundTripTest {
 
         assertEquals(Collections.singleton("Alice"), labelsOf("PB_0000301"));
         assertFalse(graph.containsAxiom(isA("Baker", "PB_0000301")));
+    }
+
+    /**
+     * S8 (1.160.0): a new sheet built first into a graph without a record. The graph has none of
+     * its terms, so the count over its own output was 0 and nothing was asked; the record then
+     * held the new sheet alone, and the sheets beside it lost their claim to what they built.
+     * The count runs over the sheets beside as well.
+     */
+    @Test
+    void aFirstBuildOfANewSheetStillAsksAboutTheSheetsBeside() throws Exception {
+        Map<String, List<List<String>>> beside = sheets(
+                BAKERS, rows(HEADINGS, TEMPLATE, "kg:PB_0000301\tpz:Baker\tAlice"),
+                PEOPLE, rows(HEADINGS, TEMPLATE, "kg:PB_0000401\tpz:Person\tCarol"));
+        build(beside);
+        // As a graph built before 1.156.0 is: no record.
+        java.nio.file.Files.delete(BuildRecord.fileFor(graphFile).toPath());
+        int theirs = TemplateAction.alreadyInTheGraph(graph, outputsOf(beside));
+        assertTrue(theirs > 0, "the graph has what the two sheets built");
+        adoptionAnswer = true;
+        String ovens = "templates/20_ovens.tsv";
+
+        build(sheets(ovens, rows(HEADINGS, TEMPLATE, "kg:PB_0000501\tpz:Baker\tEve")),
+                key -> false, false, beside);
+
+        assertEquals(1, adoptionAsked, "asked about the sheets beside");
+        assertEquals(theirs, adoptionCount, "with what the sheets beside built");
+        assertEquals(new HashSet<String>(Arrays.asList(BAKERS, PEOPLE, ovens)),
+                new HashSet<String>(BuildRecord.read(BuildRecord.fileFor(graphFile)).sheets()));
     }
 
     /** A recorded sheet is gone when its file is not at its path from the graph's folder (N56). */
