@@ -49,7 +49,8 @@ per thing.
 
 Leave the ID blank on new rows. *Knowledge graph → Edit sheets* opens the project's sheets; select a
 sheet and press **Generate IRIs...** - from your ID range, continuing the numbering, a timestamp,
-a UUID or the label. It never reuses an identifier. **Save** writes the files.
+a UUID or the label. It never reuses an identifier. **Save** writes the files. Changes not saved
+when Protégé closes are kept aside, and the next time the sheets open you can restore them.
 
 ## 3. Check the sheets
 

@@ -157,7 +157,9 @@ What OntoBoard does not do today, and the constraints of what it does.
   (`2026-11-01T18:00:00^^xsd:dateTime`).
 - **The sheet editor looks for templates in four places**; others are opened with *Open folder...*.
 - **Protégé's *Exit* asks only about ontologies.** A sheet's unsaved changes, yours or a sheet
-  card's, are lost when Protégé closes: press **Save** in the Sheets tab first.
+  card's, are not written to the sheet when Protégé closes. They are kept aside, in
+  `~/.ontoboard/sheet-drafts`, and the next time those sheets open you are asked to restore or
+  discard them.
 
 **Other**
 
