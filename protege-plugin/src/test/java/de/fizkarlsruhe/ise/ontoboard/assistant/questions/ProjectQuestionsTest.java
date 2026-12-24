@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.questions;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
@@ -165,6 +166,69 @@ class ProjectQuestionsTest {
                         : remote.getState(), String.valueOf(all)),
                 () -> assertTrue(remote != null && String.valueOf(remote.getWhy())
                         .contains("remote endpoint"), "why: " + remote));
+    }
+
+    /**
+     * The same when the endpoint is named under a prefix (the final review's finding 9): Jena
+     * writes it back as a prefixed name, which a reading of the text did not see.
+     */
+    @Test
+    void aTestWithServiceUnderAPrefixIsNotRun() throws IOException {
+        write("src/sparql/remote.rq", "# Nothing is asked elsewhere\n"
+                + "PREFIX : <http://127.0.0.1:9/>\n"
+                + "SELECT ?term WHERE { SERVICE :sparql { ?term a ?kind } }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question remote = find(all, "Nothing is asked elsewhere");
+        assertAll(
+                () -> assertEquals(Question.State.CANNOT_RUN, remote == null ? null
+                        : remote.getState(), String.valueOf(all)),
+                () -> assertTrue(remote != null && String.valueOf(remote.getWhy())
+                        .contains("remote endpoint"), "why: " + remote));
+    }
+
+    /**
+     * Whatever the check before it misses, the runner a project test is asked with sends nothing
+     * to another endpoint (the final review's finding 9): Jena is told SERVICE is not allowed,
+     * and refuses it before any HTTP code runs. The endpoint is a socket listening on this
+     * computer, so a request would be seen, not only an error. (Here, as in the plugin's jar,
+     * Jena's HTTP code cannot run anyway: httpclient 4.3.6 lacks a method Jena 3.17 calls.)
+     */
+    @Test
+    void theRunnerSendsNothingToAnotherEndpoint() throws Exception {
+        try (java.net.ServerSocket endpoint = new java.net.ServerSocket(0, 1,
+                java.net.InetAddress.getByName("127.0.0.1"))) {
+            String sparql = "SELECT ?t WHERE { SERVICE <http://127.0.0.1:"
+                    + endpoint.getLocalPort() + "/sparql> { ?t ?p ?o } }";
+            java.util.concurrent.atomic.AtomicReference<Throwable> said =
+                    new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Thread asking = new Thread(() -> {
+                try {
+                    ProjectQuestions.JENA.run(
+                            () -> org.apache.jena.query.DatasetFactory.create(), sparql, 5000L);
+                } catch (Throwable stopped) {
+                    said.set(stopped);
+                }
+            }, "asks-a-test");
+            asking.setDaemon(true);
+            asking.start();
+            endpoint.setSoTimeout(200);
+            boolean reached = false;
+            // Watched while the runner runs, and once more after it has finished.
+            for (int look = 0; look < 50 && !reached; look++) {
+                boolean finished = !asking.isAlive();
+                try (java.net.Socket request = endpoint.accept()) {
+                    reached = true;
+                } catch (java.net.SocketTimeoutException nothing) {
+                    if (finished) {
+                        break;
+                    }
+                }
+            }
+            asking.join(10000L);
+            assertFalse(reached, "a request reached the endpoint the test names");
+            assertTrue(said.get() != null && String.valueOf(said.get().getMessage())
+                    .contains("SERVICE not allowed"), "the runner refused it itself: " + said.get());
+        }
     }
 
     /**

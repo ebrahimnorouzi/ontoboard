@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import org.apache.jena.query.Dataset;
@@ -16,7 +17,25 @@ import org.apache.jena.query.QueryExecutionFactory;
 import org.apache.jena.query.QueryFactory;
 import org.apache.jena.query.QuerySolution;
 import org.apache.jena.query.ResultSet;
+import org.apache.jena.query.SortCondition;
 import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.sparql.algebra.Algebra;
+import org.apache.jena.sparql.algebra.Op;
+import org.apache.jena.sparql.algebra.OpVisitorBase;
+import org.apache.jena.sparql.algebra.op.OpAssign;
+import org.apache.jena.sparql.algebra.op.OpExtend;
+import org.apache.jena.sparql.algebra.op.OpFilter;
+import org.apache.jena.sparql.algebra.op.OpGroup;
+import org.apache.jena.sparql.algebra.op.OpLeftJoin;
+import org.apache.jena.sparql.algebra.op.OpOrder;
+import org.apache.jena.sparql.algebra.op.OpService;
+import org.apache.jena.sparql.algebra.op.OpTopN;
+import org.apache.jena.sparql.algebra.walker.Walker;
+import org.apache.jena.sparql.expr.Expr;
+import org.apache.jena.sparql.expr.ExprAggregator;
+import org.apache.jena.sparql.expr.ExprFunction;
+import org.apache.jena.sparql.expr.ExprFunctionOp;
+import org.apache.jena.sparql.expr.ExprList;
 import org.semanticweb.owlapi.model.OWLOntology;
 
 /**
@@ -191,19 +210,102 @@ public final class SparqlQuery {
         return runOn(() -> datasetOf(ontology, withImports), sparql);
     }
 
-    /** SERVICE as a keyword, never a name: a part of a query asked of another endpoint. */
-    private static final java.util.regex.Pattern SERVICE = java.util.regex.Pattern.compile(
-            "(?i)(?<![\\w:?$])SERVICE\\s+(SILENT\\s+)?[<?$\\w]");
-
     /**
-     * Whether {@code query} asks another endpoint (1.160.0, M29): a SERVICE anywhere in it, in a
-     * sub-query or a FILTER EXISTS too. Read from Jena's own writing of the parsed query, its
-     * strings set aside, so a comment or a literal that says SERVICE is no SERVICE.
+     * Whether {@code query} asks another endpoint (1.160.0, M29): a SERVICE anywhere in it - in a
+     * sub-query, or in an EXISTS or NOT EXISTS wherever one can be. Decided on the query's
+     * algebra, not on its text (the final review's finding 9): Jena writes a SERVICE's IRI back
+     * under a prefix that fits it, which a reading of the text did not see. The expressions are
+     * searched here, not by Jena's walker, which in 3.17 passes over ORDER BY's and OPTIONAL's.
      */
     public static boolean asksAnotherEndpoint(Query query) {
-        String written = query.serialize()
-                .replaceAll("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'", "\"\"");
-        return SERVICE.matcher(written).find();
+        return asksAnotherEndpoint(Algebra.compile(query));
+    }
+
+    private static boolean asksAnotherEndpoint(Op op) {
+        if (op == null) {
+            return false;
+        }
+        final boolean[] found = {false};
+        Walker.walk(op, new OpVisitorBase() {
+            @Override
+            public void visit(OpService service) {
+                found[0] = true;
+            }
+
+            @Override
+            public void visit(OpFilter filter) {
+                found[0] |= anyAsks(filter.getExprs());
+            }
+
+            @Override
+            public void visit(OpLeftJoin join) {
+                found[0] |= anyAsks(join.getExprs());
+            }
+
+            @Override
+            public void visit(OpExtend extend) {
+                found[0] |= anyAsks(extend.getVarExprList().getExprs().values());
+            }
+
+            @Override
+            public void visit(OpAssign assign) {
+                found[0] |= anyAsks(assign.getVarExprList().getExprs().values());
+            }
+
+            @Override
+            public void visit(OpOrder order) {
+                found[0] |= anySortAsks(order.getConditions());
+            }
+
+            @Override
+            public void visit(OpTopN top) {
+                found[0] |= anySortAsks(top.getConditions());
+            }
+
+            @Override
+            public void visit(OpGroup group) {
+                found[0] |= anyAsks(group.getGroupVars().getExprs().values())
+                        || anyAsks(group.getAggregators());
+            }
+        });
+        return found[0];
+    }
+
+    private static boolean anyAsks(ExprList expressions) {
+        return expressions != null && anyAsks(expressions.getList());
+    }
+
+    private static boolean anyAsks(Collection<? extends Expr> expressions) {
+        for (Expr expression : expressions) {
+            if (asks(expression)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean anySortAsks(List<SortCondition> conditions) {
+        for (SortCondition condition : conditions) {
+            if (asks(condition.getExpression())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether an expression holds an EXISTS or NOT EXISTS whose pattern asks another endpoint. */
+    private static boolean asks(Expr expression) {
+        if (expression instanceof ExprFunctionOp
+                && asksAnotherEndpoint(((ExprFunctionOp) expression).getGraphPattern())) {
+            return true;
+        }
+        if (expression instanceof ExprFunction) {
+            return anyAsks(((ExprFunction) expression).getArgs());
+        }
+        if (expression instanceof ExprAggregator) {
+            return anyAsks(((ExprAggregator) expression).getAggregator().getExprList());
+        }
+        return false;
     }
 
     /**
@@ -236,6 +338,22 @@ public final class SparqlQuery {
      */
     public static Answer runOn(java.util.function.Supplier<Dataset> data, String sparql,
             long limitMillis) {
+        return runOn(data, sparql, limitMillis, true);
+    }
+
+    /**
+     * A project's test, asked with no click - What next?, the questions' chip: as
+     * {@link #runOn(java.util.function.Supplier, String, long)}, with Jena told that SERVICE is
+     * not allowed (the final review's finding 9), so a SERVICE {@link #asksAnotherEndpoint} did
+     * not see sends no request; it fails with Jena's "SERVICE not allowed".
+     */
+    public static Answer runAsATest(java.util.function.Supplier<Dataset> data, String sparql,
+            long limitMillis) {
+        return runOn(data, sparql, limitMillis, false);
+    }
+
+    private static Answer runOn(java.util.function.Supplier<Dataset> data, String sparql,
+            long limitMillis, boolean otherEndpoints) {
         if (sparql == null || sparql.trim().isEmpty()) {
             throw new RobotException("There is no query to run.");
         }
@@ -251,6 +369,10 @@ public final class SparqlQuery {
 
         Dataset dataset = data.get();
         QueryExecution execution = QueryExecutionFactory.create(query, dataset);
+        if (!otherEndpoints) {
+            execution.getContext().setFalse(
+                    org.apache.jena.sparql.engine.http.Service.serviceAllowed);
+        }
         if (limitMillis > 0L) {
             execution.setTimeout(limitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
         }

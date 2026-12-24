@@ -68,8 +68,11 @@ public final class ProjectQuestions {
         SparqlQuery.Answer run(Supplier<Dataset> data, String sparql, long limitMillis);
     }
 
-    /** Asked by Jena, which stops a query at its limit. */
-    public static final QueryRunner JENA = SparqlQuery::runOn;
+    /**
+     * Asked by Jena, which stops a query at its limit and, told so, refuses SERVICE (the final
+     * review's finding 9).
+     */
+    public static final QueryRunner JENA = SparqlQuery::runAsATest;
 
     /**
      * How long What next? and the questions' chip wait for one test (1.160.0, M20); Build asks

@@ -463,6 +463,17 @@ class ProposalValidatorTest {
     }
 
     /**
+     * The same when the endpoint is named under a prefix (the final review's finding 9): Jena
+     * writes it back as a prefixed name, which a reading of the text did not see.
+     */
+    @Test
+    void aTestCardWithServiceUnderAPrefixIsRefused() {
+        invalid(validate("action: add-test\nquestion: Nothing is a city\n"
+                + "sparql: PREFIX : <http://127.0.0.1:9/> SELECT ?term WHERE { SERVICE :sparql"
+                + " { ?term a <" + MiniPizza.iri("City") + "> } }"), "remote endpoint");
+    }
+
+    /**
      * A test card's terms are of the kind its template asks (1.159.0, C4): a property named as
      * the class would write a test that nothing can break, and it would pass for ever.
      */
