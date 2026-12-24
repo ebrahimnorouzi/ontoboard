@@ -9,7 +9,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import org.protege.editor.core.prefs.Preferences;
 
@@ -38,11 +40,14 @@ final class RememberedKeys {
     private final Map<String, String> read = new ConcurrentHashMap<String, String>();
     private final Map<String, Integer> generations = new HashMap<String, Integer>();
     private final List<Runnable> listeners = new ArrayList<Runnable>();
+    /** Told after each answer of the store (Settings' words, Task 36). */
+    private final CopyOnWriteArrayList<Runnable> watchers = new CopyOnWriteArrayList<Runnable>();
     private boolean preloading;
     private boolean loaded;
-    private volatile String problem = "";
-    /** The last key the store did not take stayed plain text, so the words say plain text. */
-    private volatile boolean plainAfterFailure;
+    /** Why a connection's key is not where it should be, by connection name. */
+    private final Map<String, String> problems = new ConcurrentHashMap<String, String>();
+    /** The connections whose key the store did not take: their words say plain text. */
+    private final Set<String> plainAfterFailure = ConcurrentHashMap.newKeySet();
 
     RememberedKeys(Preferences preferences, KeyVault vault, Executor background) {
         this.preferences = preferences;
@@ -81,9 +86,19 @@ final class RememberedKeys {
                     }
                 } finally {
                     told();
+                    changed();
                 }
             }
         });
+    }
+
+    /** Told after each answer of the store, on the thread that got it, until unwatched. */
+    void watch(Runnable watcher) {
+        watchers.addIfAbsent(watcher);
+    }
+
+    void unwatch(Runnable watcher) {
+        watchers.remove(watcher);
     }
 
     /** Runs once the store has been read, on the thread that read it; never once it has been. */
@@ -132,11 +147,13 @@ final class RememberedKeys {
             generation = next(name);
             read.put(name, trimmed);
             preferences.putBoolean(flag(name), true);
+            clearTrouble(name);
         }
         background.execute(new Runnable() {
             @Override
             public void run() {
                 keep(name, trimmed, generation);
+                changed();
             }
         });
     }
@@ -145,20 +162,41 @@ final class RememberedKeys {
         drop(name, false);
     }
 
-    /** The store in use, or where the plain text is when there is none or it did not take one. */
+    /** The store in use, or where the plain text is when there is none. */
     String description() {
-        if (vault == null || plainAfterFailure) {
-            return "plain text in " + PreferenceStorage.where();
+        if (vault == null) {
+            return plainWords();
         }
         return vault.where();
     }
 
-    /** Empty, or why a key is plain text or could not be read. */
+    /** Where this connection's key is: plain text too when the store did not take it. */
+    String description(String name) {
+        if (vault == null || plainAfterFailure.contains(name)) {
+            return plainWords();
+        }
+        return vault.where();
+    }
+
+    /** Empty, or why no key can go to the store on this computer. */
     String problem() {
         if (missing != null) {
             return capitalised(missing.where()) + " is not available on this computer.";
         }
-        return problem;
+        return "";
+    }
+
+    /** Empty, or why this connection's key is plain text or could not be read. */
+    String problem(String name) {
+        if (missing != null) {
+            return problem();
+        }
+        String why = problems.get(name);
+        return why == null ? "" : why;
+    }
+
+    private static String plainWords() {
+        return "plain text in " + PreferenceStorage.where();
     }
 
     private void readOrMove(String name, int generation) {
@@ -174,7 +212,11 @@ final class RememberedKeys {
                     }
                 }
             } catch (IOException unreadable) {
-                problem = said(unreadable);
+                synchronized (this) {
+                    if (isCurrent(name, generation)) {
+                        problems.put(name, said(unreadable));
+                    }
+                }
             }
             return;
         }
@@ -211,8 +253,6 @@ final class RememberedKeys {
             read.put(name, key);
             preferences.putString(plain(name), "");
             preferences.putBoolean(marker(name), true);
-            problem = "";
-            plainAfterFailure = false;
         }
     }
 
@@ -222,20 +262,27 @@ final class RememberedKeys {
         }
         preferences.putString(plain(name), key);
         preferences.putBoolean(marker(name), false);
-        problem = why;
-        plainAfterFailure = true;
+        problems.put(name, why);
+        plainAfterFailure.add(name);
+    }
+
+    private void clearTrouble(String name) {
+        problems.remove(name);
+        plainAfterFailure.remove(name);
     }
 
     /** Forgets the key, keeping the tick or not; the store forgets it in the background. */
     private void drop(final String name, boolean tick) {
         boolean wasKept;
+        final int generation;
         synchronized (this) {
-            next(name);
+            generation = next(name);
             wasKept = read.remove(name) != null || preferences.getBoolean(flag(name), false)
                     || preferences.getBoolean(marker(name), false);
             preferences.putString(plain(name), "");
             preferences.putBoolean(flag(name), tick);
             unmark(name);
+            clearTrouble(name);
         }
         if (vault != null && wasKept) {
             background.execute(new Runnable() {
@@ -244,8 +291,13 @@ final class RememberedKeys {
                     try {
                         vault.remove(account(name));
                     } catch (IOException failed) {
-                        problem = said(failed);
+                        synchronized (RememberedKeys.this) {
+                            if (isCurrent(name, generation)) {
+                                problems.put(name, said(failed));
+                            }
+                        }
                     }
+                    changed();
                 }
             });
         }
@@ -266,6 +318,12 @@ final class RememberedKeys {
         }
         for (Runnable listener : waiting) {
             listener.run();
+        }
+    }
+
+    private void changed() {
+        for (Runnable watcher : watchers) {
+            watcher.run();
         }
     }
 

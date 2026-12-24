@@ -209,9 +209,10 @@ class AssistantPreferencesTest {
         assertFalse(preferences.getBoolean("assistant.keyIn.Claude", false));
         assertEquals("sk-old", store.rememberedKey("Claude"));
         assertTrue(store.isKeyRemembered("Claude"));
-        assertTrue(store.keyStorageDescription().contains("plain text"),
-                store.keyStorageDescription());
-        assertTrue(store.keyStorageProblem().contains("another key"), store.keyStorageProblem());
+        assertTrue(store.keyStorageDescription("Claude").contains("plain text"),
+                store.keyStorageDescription("Claude"));
+        assertTrue(store.keyStorageProblem("Claude").contains("another key"),
+                store.keyStorageProblem("Claude"));
 
         // A store that does not answer: the same.
         FakePreferences other = new FakePreferences();
@@ -229,7 +230,106 @@ class AssistantPreferencesTest {
         assertEquals("sk-old", other.getString("assistant.key.Claude", ""));
         assertEquals("sk-old", waiting.rememberedKey("Claude"));
         assertEquals("The stand-in store did not answer within 20 seconds.",
-                waiting.keyStorageProblem());
+                waiting.keyStorageProblem("Claude"));
+    }
+
+    @Test
+    void aFailureIsSaidForItsOwnConnectionOnly() {
+        // The probe's finding (Task 36): one connection's failed move made every connection's
+        // words say plain text, and they still did once that key was forgotten.
+        AssistantPreferences store = withTheStore();
+        background.runAll();
+        store.rememberKey("Claude", "sk-claude");
+        background.runAll();
+        vault.failure = new IOException("The stand-in store did not answer within 20 seconds.");
+        store.rememberKey("Gemini", "gm-gemini");
+        background.runAll();
+
+        assertEquals("the stand-in store", store.keyStorageDescription("Claude"));
+        assertEquals("", store.keyStorageProblem("Claude"));
+        assertEquals("plain text in " + PreferenceStorage.where(),
+                store.keyStorageDescription("Gemini"));
+        assertEquals("The stand-in store did not answer within 20 seconds.",
+                store.keyStorageProblem("Gemini"));
+        assertEquals("the stand-in store", store.keyStorageDescription(), "a new connection's");
+        assertEquals("", store.keyStorageProblem(), "a new connection's");
+
+        vault.failure = null;
+        store.forgetKey("Gemini");
+        background.runAll();
+
+        assertEquals("the stand-in store", store.keyStorageDescription("Gemini"));
+        assertEquals("", store.keyStorageProblem("Gemini"), "said after the key was forgotten");
+    }
+
+    @Test
+    void aStoredKeyThatCannotBeReadIsSaidForItsOwnConnection() {
+        rememberedBy1159("Claude", "");
+        preferences.putBoolean("assistant.keyIn.Claude", true);
+        vault.kept.put("assistant.keyProtected.Claude", "sk-kept");
+        vault.failure = new IOException("The stand-in store did not answer within 20 seconds.");
+        AssistantPreferences store = withTheStore();
+
+        background.runAll();
+
+        assertEquals("", store.rememberedKey("Claude"), "nothing was read");
+        assertTrue(store.isKeyRemembered("Claude"), "the key is still in the store");
+        assertEquals("the stand-in store", store.keyStorageDescription("Claude"));
+        assertEquals("The stand-in store did not answer within 20 seconds.",
+                store.keyStorageProblem("Claude"));
+        assertEquals("", store.keyStorageProblem("Ollama"));
+        assertEquals("", store.keyStorageProblem(), "a new connection's");
+
+        // Typed and remembered again: said at once, and after the store answers.
+        vault.failure = null;
+        store.rememberKey("Claude", "sk-typed");
+        assertEquals("", store.keyStorageProblem("Claude"), "said at once");
+        background.runAll();
+        assertEquals("", store.keyStorageProblem("Claude"));
+        assertEquals("sk-typed", vault.kept.get("assistant.keyProtected.Claude"));
+
+        // A key given while the store was being read: the read's failure is not said of it.
+        vault.failure = new IOException("The stand-in store did not answer within 20 seconds.");
+        final AssistantPreferences[] again = new AssistantPreferences[1];
+        vault.onGet = () -> {
+            vault.onGet = null;
+            again[0].rememberKey("Claude", "sk-meanwhile");
+        };
+        again[0] = withTheStore();
+        assertTrue(background.runNext(), "the read was queued");
+        assertEquals("", again[0].keyStorageProblem("Claude"), "the read's failure");
+        vault.failure = null;
+        background.runAll();
+        assertEquals("sk-meanwhile", vault.kept.get("assistant.keyProtected.Claude"));
+        assertEquals("", again[0].keyStorageProblem("Claude"));
+    }
+
+    @Test
+    void aFailedRemovalIsSaidOnlyWhileTheKeyStaysForgotten() {
+        AssistantPreferences store = withTheStore();
+        background.runAll();
+        store.rememberKey("Claude", "sk-secret");
+        background.runAll();
+        vault.failure = new IOException("The stand-in store did not answer within 20 seconds.");
+
+        // A removal that fails after the key was given again says nothing of the new key.
+        store.forgetKey("Claude");
+        store.rememberKey("Claude", "sk-again");
+        assertTrue(background.runNext(), "the removal was queued");
+        assertEquals("", store.keyStorageProblem("Claude"), "the old removal's failure");
+        vault.failure = null;
+        background.runAll();
+        assertEquals("sk-again", vault.kept.get("assistant.keyProtected.Claude"));
+        assertEquals("", store.keyStorageProblem("Claude"));
+
+        // Forgotten for good: said, for that connection only.
+        vault.failure = new IOException("The stand-in store did not answer within 20 seconds.");
+        store.forgetKey("Claude");
+        background.runAll();
+        assertEquals("The stand-in store did not answer within 20 seconds.",
+                store.keyStorageProblem("Claude"));
+        assertEquals("", store.keyStorageProblem("Ollama"));
+        assertEquals("", store.keyStorageProblem(), "a new connection's");
     }
 
     @Test
@@ -363,5 +463,28 @@ class AssistantPreferencesTest {
         store.whenKeysRead(() -> seen.add("again"));
         background.runAll();
         assertEquals(Arrays.asList("sk-kept"), seen, "told again once read");
+    }
+
+    @Test
+    void aWatcherIsToldAfterEachAnswerOfTheStoreUntilItStops() {
+        // Settings' words follow what the store answers in the background (K1, 1.160.0).
+        AssistantPreferences store = withTheStore();
+        final AtomicInteger told = new AtomicInteger();
+        Runnable watcher = told::incrementAndGet;
+        store.watchKeys(watcher);
+        store.watchKeys(watcher);
+
+        background.runAll();
+        assertEquals(1, told.get(), "once the keys were read, and once per watcher");
+
+        store.rememberKey("Claude", "sk-secret");
+        assertEquals(1, told.get(), "told before the store answered");
+        background.runAll();
+        assertEquals(2, told.get());
+
+        store.unwatchKeys(watcher);
+        store.forgetKey("Claude");
+        background.runAll();
+        assertEquals(2, told.get(), "told after it stopped watching");
     }
 }

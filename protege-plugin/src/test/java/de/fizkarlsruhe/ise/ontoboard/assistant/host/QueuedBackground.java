@@ -22,6 +22,16 @@ public final class QueuedBackground implements Executor {
         }
     }
 
+    /** Runs the first work queued, alone; false when nothing was queued. */
+    public boolean runNext() {
+        Runnable next = take();
+        if (next == null) {
+            return false;
+        }
+        next.run();
+        return true;
+    }
+
     public synchronized boolean isEmpty() {
         return queued.isEmpty();
     }

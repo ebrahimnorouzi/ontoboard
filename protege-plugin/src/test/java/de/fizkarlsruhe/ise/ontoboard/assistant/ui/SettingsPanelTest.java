@@ -9,9 +9,12 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences;
 import de.fizkarlsruhe.ise.ontoboard.assistant.host.FakePreferences;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.FakeVault;
+import de.fizkarlsruhe.ise.ontoboard.assistant.host.QueuedBackground;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.Role;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
+import de.fizkarlsruhe.ise.ontoboard.tools.PreferenceStorage;
 import java.awt.Color;
 import java.awt.GraphicsEnvironment;
 import java.io.File;
@@ -306,10 +309,87 @@ class SettingsPanelTest {
 
     @Test
     void rememberingTheKeyNamesWhereItGoes() throws Exception {
-        String shown = onEdt(() -> panel(null).connectionEditor().storageText());
+        // No store works here: plain text, and where.
+        assertEquals("Stored as plain text in " + PreferenceStorage.where()
+                + ". Untick to erase it.",
+                onEdt(() -> panel(null).connectionEditor().storageText()));
+        // Each system's own store (K1, 1.160.0), in its words.
+        for (String where : Arrays.asList("Windows' protected store for your account",
+                "your login keychain", "your keyring (Secret Service)")) {
+            FakeVault vault = new FakeVault();
+            vault.where = where;
+            AssistantPreferences kept = new AssistantPreferences(new FakePreferences(), vault,
+                    new QueuedBackground());
+            String shown = onEdt(() -> new SettingsPanel(kept, () -> null,
+                    changes::incrementAndGet, NO_ENVIRONMENT).connectionEditor().storageText());
+            assertEquals("Stored in " + where + ". Untick to erase it.", shown, where);
+        }
+    }
 
-        assertTrue(shown.contains(store.keyStorageDescription()), shown);
-        assertTrue(shown.contains("plain text"), shown);
+    @Test
+    void aFailedMoveIsShownBesideTheBox() throws Exception {
+        FakeVault vault = new FakeVault();
+        vault.givesBack = "sk-something-else";
+        QueuedBackground background = new QueuedBackground();
+        AssistantPreferences kept = new AssistantPreferences(new FakePreferences(), vault,
+                background);
+        kept.saveConnections(Arrays.asList(
+                Connection.of("Claude", ConnectionKind.ANTHROPIC).withModel("claude-x")));
+        kept.setActiveConnection("Claude");
+        SettingsPanel panel = onEdt(() -> {
+            SettingsPanel shown = new SettingsPanel(kept, () -> null, changes::incrementAndGet,
+                    NO_ENVIRONMENT);
+            laidOut(shown, 430, 800);
+            ConnectionEditor editor = shown.connectionEditor();
+            editor.typeKey("sk-typed");
+            editor.rememberBox().setSelected(true);
+            editor.save();
+            return shown;
+        });
+        ConnectionEditor editor = panel.connectionEditor();
+        assertEquals("Stored in the stand-in store. Untick to erase it.",
+                onEdt(editor::storageText), "while the store has it");
+
+        background.runAll();
+
+        assertEquals("Stored as plain text in " + PreferenceStorage.where() + ". The stand-in"
+                + " store gave back another key, so it stays as plain text. Untick to erase it.",
+                onEdt(editor::storageText));
+        assertEquals(new Color(0x9a, 0x4f, 0x00), onEdt(editor::storageColour));
+
+        // A new connection's form carries none of it: the probe's finding was one connection's
+        // failure said for every connection.
+        assertEquals("Stored in the stand-in store. Untick to erase it.", onEdt(() -> {
+            editor.newConnection();
+            return editor.storageText();
+        }));
+        assertEquals(Color.GRAY, onEdt(editor::storageColour));
+
+        // Shown again, and saved again once the store works: said at once, and after it answers.
+        vault.givesBack = null;
+        assertTrue(onEdt(() -> {
+            editor.load(kept.active());
+            return editor.storageText();
+        }).startsWith("Stored as plain text"), "Claude's own failure, shown again");
+        assertEquals("Stored in the stand-in store. Untick to erase it.", onEdt(() -> {
+            editor.typeKey("sk-typed");
+            editor.rememberBox().setSelected(true);
+            editor.save();
+            return editor.storageText();
+        }), "said at once");
+        background.runAll();
+        assertEquals("Stored in the stand-in store. Untick to erase it.",
+                onEdt(editor::storageText));
+
+        // A store whose program is not there: said before anything is asked of it.
+        FakeVault missing = new FakeVault();
+        missing.available = false;
+        AssistantPreferences plain = new AssistantPreferences(new FakePreferences(), missing,
+                new QueuedBackground());
+        assertEquals("Stored as plain text in " + PreferenceStorage.where() + ". The stand-in"
+                + " store is not available on this computer. Untick to erase it.",
+                onEdt(() -> new SettingsPanel(plain, () -> null, changes::incrementAndGet,
+                        NO_ENVIRONMENT).connectionEditor().storageText()));
     }
 
     @Test

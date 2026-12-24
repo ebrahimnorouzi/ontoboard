@@ -30,9 +30,12 @@ public final class FakeVault implements KeyVault {
     /** When set, run at each get before it answers: a look at that moment. */
     public Runnable onGet;
 
+    /** Its words: each system's store has its own. */
+    public String where = "the stand-in store";
+
     @Override
     public String where() {
-        return "the stand-in store";
+        return where;
     }
 
     @Override

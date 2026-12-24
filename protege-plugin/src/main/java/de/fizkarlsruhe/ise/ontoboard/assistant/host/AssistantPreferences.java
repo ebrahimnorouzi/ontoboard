@@ -191,12 +191,33 @@ public final class AssistantPreferences implements SettingsStore {
         return keys.problem();
     }
 
+    @Override
+    public String keyStorageDescription(String connectionName) {
+        return keys.description(connectionName);
+    }
+
+    @Override
+    public String keyStorageProblem(String connectionName) {
+        return keys.problem(connectionName);
+    }
+
     /**
      * Runs once the keys kept in the operating system's store have been read, on the thread that
      * read them; never when they were read before it was asked.
      */
     public void whenKeysRead(Runnable listener) {
         keys.whenRead(listener);
+    }
+
+    /** Told after each answer of the store, on the thread that got it (Settings' words). */
+    @Override
+    public void watchKeys(Runnable watcher) {
+        keys.watch(watcher);
+    }
+
+    @Override
+    public void unwatchKeys(Runnable watcher) {
+        keys.unwatch(watcher);
     }
 
     @Override
