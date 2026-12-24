@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -36,6 +37,41 @@ class NeedBlockTest {
     void anUnclosedBlockAtTheEndStillCounts() {
         assertEquals(Arrays.asList("hasTopping"),
                 NeedBlock.parse("Text.\n```ontoboard-need\nhasTopping\n"));
+    }
+
+    /**
+     * 1.160.0, F2: Claude's answer to "Find terms to reuse" (R7, turn 1) was cut at its length
+     * limit inside its need block, which ended "Spici", and the column offered to add "Spici".
+     * The reply's end as the person saw it.
+     */
+    private static final String CUT_INSIDE = "If the ontology's need turns out to be something"
+            + " else, look for a term whose definition matches *that* need, rather than one that"
+            + " only shares the word \"quality\".\n\nTo confirm the fit, I'd need to see the"
+            + " ontology's own terms:\n\n```ontoboard-need\nSpici";
+
+    @Test
+    void aNameTheAnswerWasCutInsideIsNotOffered() {
+        assertEquals(Collections.emptyList(), NeedBlock.parse(CUT_INSIDE));
+    }
+
+    /** A cut block's whole lines still count: only the line the cut fell in is dropped. */
+    @Test
+    void aCutBlockKeepsItsWholeLines() {
+        assertEquals(Arrays.asList("Spiciness"),
+                NeedBlock.parse("```ontoboard-need\nSpiciness\nhasSpici"));
+        assertEquals(Arrays.asList("Spiciness"),
+                NeedBlock.parse("```ontoboard-need\nSpiciness\n"));
+        assertEquals(Arrays.asList("Spiciness"),
+                NeedBlock.parse("```ontoboard-need\r\nSpiciness\r\nhasSpici"));
+    }
+
+    /** A cut block still asked, for the benchmark's "asked": its names may all be cut. */
+    @Test
+    void asksCountsACutBlock() {
+        assertTrue(NeedBlock.asks(CUT_INSIDE));
+        assertTrue(NeedBlock.asks("```ontoboard-need\nhasTopping\n```"));
+        assertFalse(NeedBlock.asks("No block here."));
+        assertFalse(NeedBlock.asks(null));
     }
 
     @Test
