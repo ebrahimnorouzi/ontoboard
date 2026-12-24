@@ -604,6 +604,132 @@ class OdkReleaseTest {
         assertTrue(outcome.isOk(), outcome.getFailure());
     }
 
+    /**
+     * S2 (1.160.0): the release names its container, and its mark says the name and the program
+     * that runs it before the container starts: a start after Protégé was closed during it asks
+     * whether that container still runs before it offers the files back.
+     */
+    @Test
+    void theMarkNamesTheReleasesContainer() throws IOException {
+        final OdkRelease.Odk building = odk();
+        final String image = "obolibrary/odkfull:v1.6.1";
+        final List<String> named = new ArrayList<String>();
+        final List<String> marked = new ArrayList<String>();
+        OdkRelease.Odk container = OdkRelease.inContainer("docker", image,
+                OdkContainer.Host.unknown(), ontology, (folder, command, minutes, sink) -> {
+                    int name = command.indexOf("--name");
+                    named.add(name < 0 ? "no name" : command.get(name + 1));
+                    ReleaseSnapshot.Mark mark = ReleaseSnapshot.Mark.read(
+                            ReleaseSnapshot.markBeside(edit));
+                    marked.add(mark == null ? "no mark" : mark.runtime() + " " + mark.container());
+                    int at = command.indexOf(image);
+                    return building.run(command.subList(at + 1, command.size()), false);
+                }, null);
+
+        OdkRelease.Outcome outcome = OdkRelease.run(new OdkRelease.Request(edit, "1.0.0",
+                VersionIriShape.of(VersionIriShape.Kind.ODK), false, true), container, git(),
+                staging -> true);
+
+        assertTrue(outcome.isOk(), outcome.getFailure());
+        assertTrue(named.size() >= 3, "clean, the build, its files: " + named);
+        assertTrue(named.get(0).startsWith("ontoboard-release-"), named.get(0));
+        for (int run = 0; run < named.size(); run++) {
+            assertEquals(named.get(0), named.get(run), "one name for the release's runs");
+            assertEquals("docker " + named.get(0), marked.get(run),
+                    "the mark names the container as each run starts");
+        }
+        assertFalse(ReleaseSnapshot.markBeside(edit).exists(), "taken away as the release ends");
+    }
+
+    /**
+     * S2 (1.160.0): Protégé's quit takes the release's container away, and the release, woken by
+     * its end, keeps its mark and its copy, and asks nothing: the next open asks about the files.
+     * A release that took them away would leave the run's files with nothing to say of them.
+     */
+    @Test
+    void aReleaseProtegeQuitsDuringKeepsItsMarkAndItsCopy() throws IOException {
+        final OdkRelease.Odk building = odk();
+        final List<List<String>> takenAway = new ArrayList<List<String>>();
+        final ReleaseSnapshot.Mark[] marked = new ReleaseSnapshot.Mark[1];
+        final List<String> askedToPutBack = new ArrayList<String>();
+        OdkRelease.Odk quitDuring = new OdkRelease.Odk() {
+            @Override
+            public ProcessRunner.Outcome run(List<String> inContainer, boolean passThroughRunSh)
+                    throws IOException {
+                if (inContainer.contains("clean")
+                        || inContainer.contains("show_release_assets")) {
+                    return building.run(inContainer, passThroughRunSh);
+                }
+                // The build's run, whichever target it is.
+                write(new File(root, "eggboil.owl"), "half a release");
+                marked[0] = ReleaseSnapshot.Mark.read(ReleaseSnapshot.markBeside(edit));
+                // Protégé quits: its hook takes the container away, and the client ends.
+                ReleaseContainers.quitHook((folder, command, minutes, sink) -> {
+                    takenAway.add(command);
+                    return ok();
+                }, ReleaseContainers.QUITTING).run();
+                return new ProcessRunner.Outcome(137, Collections.<String>emptyList(), false);
+            }
+
+            @Override
+            public String shown(List<String> inContainer, boolean passThroughRunSh) {
+                return building.shown(inContainer, passThroughRunSh);
+            }
+
+            @Override
+            public String runtime() {
+                return "docker";
+            }
+        };
+        try {
+            OdkRelease.Outcome outcome = OdkRelease.run(new OdkRelease.Request(edit, "1.0.0",
+                    VersionIriShape.of(VersionIriShape.Kind.ODK), false, true), quitDuring, git(),
+                    new OdkRelease.Asks() {
+                        @Override
+                        public boolean commit(ReleaseRun.Staging staging) {
+                            return true;
+                        }
+
+                        @Override
+                        public boolean putBack(List<File> changed, String why) {
+                            askedToPutBack.add(why);
+                            return true;
+                        }
+                    });
+
+            assertFalse(outcome.isOk());
+            assertNotNull(marked[0], "the run began with the mark written");
+            assertEquals(Collections.singletonList(Arrays.asList("docker", "rm", "-f",
+                    marked[0].container())), takenAway, "the quit took the release's container");
+            assertTrue(ReleaseSnapshot.markBeside(edit).isFile(), "the mark stays");
+            assertTrue(marked[0].copy().isDirectory(), "and the copy");
+            assertEquals(Collections.<String>emptyList(), askedToPutBack,
+                    "nobody is asked while Protégé quits");
+            assertEquals("half a release", text(new File(root, "eggboil.owl")),
+                    "and nothing is put back");
+        } finally {
+            ReleaseContainers.QUITTING.set(false);
+            ReleaseSnapshot.unmark(ReleaseSnapshot.markBeside(edit));
+            if (marked[0] != null) {
+                deleteTree(marked[0].copy());
+            }
+        }
+    }
+
+    private static void deleteTree(File folder) throws IOException {
+        if (!folder.exists()) {
+            return;
+        }
+        List<java.nio.file.Path> paths = new ArrayList<java.nio.file.Path>();
+        try (java.util.stream.Stream<java.nio.file.Path> walked = Files.walk(folder.toPath())) {
+            walked.forEach(paths::add);
+        }
+        Collections.reverse(paths);
+        for (java.nio.file.Path path : paths) {
+            Files.deleteIfExists(path);
+        }
+    }
+
     @Test
     void aBuildThatFailsStopsThereWithItsTranscript() {
         buildFails = true;

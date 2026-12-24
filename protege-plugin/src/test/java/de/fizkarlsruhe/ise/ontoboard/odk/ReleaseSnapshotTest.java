@@ -266,6 +266,56 @@ class ReleaseSnapshotTest {
                 () -> ReleaseSnapshot.Mark.read(mark));
     }
 
+    /**
+     * S2 (1.160.0): a mark names the release's container and the program that runs it, for the
+     * next open to ask whether the container still runs before it offers the files back.
+     */
+    @Test
+    void aMarkNamesItsContainer() throws IOException {
+        File mark = new File(ontology, ReleaseSnapshot.MARK);
+        ReleaseSnapshot.Mark.write(mark, "1.0.0", 1766300000000L, new File(temp, "copy"),
+                new File(ontology, "egg-edit.owl"), "podman", "ontoboard-release-19b3c1d2e40-1");
+
+        ReleaseSnapshot.Mark read = ReleaseSnapshot.Mark.read(mark);
+
+        assertEquals("podman", read.runtime());
+        assertEquals("ontoboard-release-19b3c1d2e40-1", read.container());
+    }
+
+    /** A mark 1.159.0 wrote, before a release named its container: none to ask about. */
+    @Test
+    void anOlderMarkReadsWithoutAContainer() throws IOException {
+        File mark = write(new File(ontology, ReleaseSnapshot.MARK), "{\"version\": \"1.0.0\","
+                + " \"started\": \"2026-12-02T14:05:00+01:00\", \"copy\": \"somewhere\","
+                + " \"editFile\": \"egg-edit.owl\"}\n");
+
+        ReleaseSnapshot.Mark read = ReleaseSnapshot.Mark.read(mark);
+
+        assertEquals("", read.container());
+        assertEquals("", read.runtime());
+    }
+
+    /**
+     * A container's name goes into a command at the next open: a mark that names one OntoBoard
+     * did not name - another container, words a command would take for an option - or names one
+     * with no program to run it, is not read.
+     */
+    @Test
+    void aMarkNamingAContainerOntoBoardDidNotNameIsNotRead() throws IOException {
+        String[][] named = {{"docker", "my-database"}, {"docker", "--help"},
+                {"docker", "ontoboard-release-19b3c1d2e40-1 x"},
+                {"", "ontoboard-release-19b3c1d2e40-1"}};
+        for (final String[] each : named) {
+            final File mark = write(new File(ontology, ReleaseSnapshot.MARK), "{\"version\": "
+                    + "\"1.0.0\", \"started\": \"2026-12-02T14:05:00+01:00\", \"copy\": "
+                    + "\"somewhere\", \"editFile\": \"egg-edit.owl\", \"runtime\": \"" + each[0]
+                    + "\", \"container\": \"" + each[1] + "\"}\n");
+
+            org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                    () -> ReleaseSnapshot.Mark.read(mark), Arrays.toString(each));
+        }
+    }
+
     private List<String> relative(List<File> files) {
         List<String> names = new ArrayList<String>();
         for (File file : files) {

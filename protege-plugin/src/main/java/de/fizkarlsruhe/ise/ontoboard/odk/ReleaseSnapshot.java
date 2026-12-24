@@ -273,13 +273,26 @@ public final class ReleaseSnapshot {
      * @throws IllegalStateException when the copy was taken without the edit file
      */
     public File mark(String version, long started) throws IOException {
+        return mark(version, started, null, null);
+    }
+
+    /**
+     * As {@link #mark(String, long)}, naming the release's container and the program that runs
+     * it (1.160.0, S2): the next open asks whether that container still runs before it offers
+     * the files back.
+     *
+     * @param runtime   null where no container runs
+     * @param container null where no container runs
+     */
+    public File mark(String version, long started, String runtime, String container)
+            throws IOException {
         if (editFile == null) {
             throw new IllegalStateException("The copy was taken without the edit file to mark");
         }
         File mark = markBeside(editFile.toFile());
         RUNNING.add(keyOf(mark));
         try {
-            Mark.write(mark, version, started, folder, editFile.toFile());
+            Mark.write(mark, version, started, folder, editFile.toFile(), runtime, container);
         } catch (IOException | RuntimeException notWritten) {
             RUNNING.remove(keyOf(mark));
             throw notWritten;
@@ -391,16 +404,22 @@ public final class ReleaseSnapshot {
         private final long started;
         private final File copy;
         private final File editFile;
+        /** The program that runs the release's container; "" for none (1.160.0, S2). */
+        private final String runtime;
+        /** The release's container, by the name it gave it; "" for none (1.160.0, S2). */
+        private final String container;
         /** What the question first found the run had changed: see {@link #writeSeen}. */
         private final java.util.Map<String, String> seen;
 
         private Mark(File file, String version, long started, File copy, File editFile,
-                java.util.Map<String, String> seen) {
+                String runtime, String container, java.util.Map<String, String> seen) {
             this.file = file;
             this.version = version;
             this.started = started;
             this.copy = copy;
             this.editFile = editFile;
+            this.runtime = runtime;
+            this.container = container;
             this.seen = seen == null ? null : Collections.unmodifiableMap(seen);
         }
 
@@ -410,6 +429,19 @@ public final class ReleaseSnapshot {
          */
         public static void write(File file, String version, long started, File copy,
                 File editFile) throws IOException {
+            write(file, version, started, copy, editFile, null, null);
+        }
+
+        /**
+         * As {@link #write(File, String, long, File, File)}, with the release's container and
+         * the program that runs it (1.160.0, S2): the next open asks it whether the container
+         * still runs before it offers the files back.
+         *
+         * @param runtime   null, or the program that runs the container
+         * @param container null, or the container's name, as {@link ReleaseContainers} gives it
+         */
+        public static void write(File file, String version, long started, File copy,
+                File editFile, String runtime, String container) throws IOException {
             ObjectNode root = MAPPER.createObjectNode();
             root.put("about", ABOUT);
             root.put("version", version);
@@ -417,6 +449,10 @@ public final class ReleaseSnapshot {
                     ZoneId.systemDefault()).toString());
             root.put("copy", copy.getAbsolutePath());
             root.put("editFile", editFile.getName());
+            if (container != null && runtime != null) {
+                root.put("runtime", runtime);
+                root.put("container", container);
+            }
             writeTree(file, root);
         }
 
@@ -472,6 +508,17 @@ public final class ReleaseSnapshot {
                 throw new IOException(file.getName() + " names an edit file that is not beside it: "
                         + editFile);
             }
+            // S2 (1.160.0): the release's container goes into a command at the next open, so a
+            // name OntoBoard did not give - another container, a word a command takes for an
+            // option - or one with no program to run it is not read. A mark 1.159.0 wrote has
+            // neither.
+            String container = root.path("container").asText("");
+            String runtime = container.isEmpty() ? "" : root.path("runtime").asText("");
+            if (!container.isEmpty() && (!ReleaseContainers.isAReleaseContainer(container)
+                    || runtime.trim().isEmpty())) {
+                throw new IOException(file.getName() + " names a container OntoBoard did not "
+                        + "name, or none to run it with: " + container);
+            }
             java.util.Map<String, String> seen = null;
             if (root.path("seen").isObject()) {
                 seen = new java.util.TreeMap<String, String>();
@@ -488,7 +535,8 @@ public final class ReleaseSnapshot {
                         OffsetDateTime.parse(root.path("started").asText()).toInstant()
                                 .toEpochMilli(),
                         new File(root.path("copy").asText()),
-                        new File(file.getAbsoluteFile().getParentFile(), editFile), seen);
+                        new File(file.getAbsoluteFile().getParentFile(), editFile), runtime,
+                        container, seen);
             } catch (java.time.format.DateTimeParseException notATime) {
                 throw new IOException(file.getName() + " says no time it began", notATime);
             }
@@ -507,6 +555,19 @@ public final class ReleaseSnapshot {
         /** When the release began, as the system's clock counts. */
         public long started() {
             return started;
+        }
+
+        /** The program that runs the release's container; "" when it ran none (S2, 1.160.0). */
+        public String runtime() {
+            return runtime;
+        }
+
+        /**
+         * The release's container, by the name the release gave it; "" when it ran none, or the
+         * mark is older than 1.160.0 (S2).
+         */
+        public String container() {
+            return container;
         }
 
         /**
