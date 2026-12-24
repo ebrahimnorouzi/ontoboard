@@ -2255,6 +2255,26 @@ public final class AssistantSession {
                 : ContextBuilder.titleOf(access.ontology(), ContextItem.term(selected, true));
     }
 
+    /**
+     * What a cut answer's notice says: the limit it reached and how to give it more. For a kind
+     * given room to think beyond the answer (1.160.0, F1), what was sent and how it was split, so
+     * the person's own number is not taken for the limit reached.
+     */
+    private String cutNotice() {
+        int answer = connection == null ? Connection.DEFAULT_MAX_OUTPUT_TOKENS
+                : connection.getMaxOutputTokens();
+        int room = connection == null ? 0 : connection.getKind().thinkingRoom();
+        if (room == 0) {
+            return "The answer was cut at its length limit, " + answer + " tokens. In Settings,"
+                    + " the connection's Max answer length gives it more; a model that thinks"
+                    + " first, as Claude Opus does, spends part of it thinking.";
+        }
+        int sent = connection.getKind().tokensSent(answer);
+        return String.format(Locale.ROOT, "The answer was cut at its length limit: %,d tokens,"
+                + " %,d for the answer and %,d for thinking. In Settings, the connection's Max"
+                + " answer length gives the answer more.", sent, answer, sent - answer);
+    }
+
     private void finish(Turn turn, Reply reply) {
         turn.finish(reply);
         busy = false;
@@ -2276,11 +2296,7 @@ public final class AssistantSession {
         // Said, not left to a sentence that stops mid-way (1.159.0, C4's probe: Claude Opus
         // thinks first, and its thinking counts toward the limit).
         if ("max_tokens".equals(stop) || "length".equals(stop)) {
-            notice("The answer was cut at its length limit, " + (connection == null
-                    ? Connection.DEFAULT_MAX_OUTPUT_TOKENS : connection.getMaxOutputTokens())
-                    + " tokens. In Settings, the connection's Max answer length gives it more; a"
-                    + " model that thinks first, as Claude Opus does, spends part of it"
-                    + " thinking.");
+            notice(cutNotice());
         } else if (declined) {
             notice("The model declined to answer this request: it stopped with a refusal."
                     + " Nothing it wrote is offered as a change.");

@@ -45,6 +45,35 @@ public enum ConnectionKind {
         return defaultKeyVariable;
     }
 
+    /** Claude's largest answer, thinking included: what a request never asks beyond. */
+    static final int MOST_OUTPUT = 128_000;
+
+    /** Room to think that an Anthropic request is given beyond the answer's length. */
+    static final int THINKING_ROOM = 6_144;
+
+    /**
+     * The tokens a model of this kind is given to think in, beyond the answer's length (1.160.0,
+     * F1): Claude thinks before it answers, and its thinking counts toward {@code max_tokens}.
+     * In Claude's saved answers the visible text was a quarter to two thirds of what it wrote,
+     * and at 2,048 tokens four answers were cut. Zero for the other kinds.
+     */
+    public int thinkingRoom() {
+        return this == ANTHROPIC ? THINKING_ROOM : 0;
+    }
+
+    /**
+     * What a request of this kind asks for, given the answer's length as the person set it: the
+     * length and the room to think, never beyond Claude's largest output unless the person's own
+     * number is, and never less than that number.
+     */
+    public int tokensSent(int answerLength) {
+        int room = thinkingRoom();
+        if (room == 0) {
+            return answerLength;
+        }
+        return Math.max(answerLength, Math.min(answerLength + room, MOST_OUTPUT));
+    }
+
     @Override
     public String toString() {
         return label;

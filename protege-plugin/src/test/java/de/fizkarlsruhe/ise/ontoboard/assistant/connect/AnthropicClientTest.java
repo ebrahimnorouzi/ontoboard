@@ -69,7 +69,8 @@ class AnthropicClientTest {
 
         JsonNode body = new ObjectMapper().readTree(server.lastBody());
         assertEquals("claude-x", body.path("model").asText());
-        assertEquals(2048, body.path("max_tokens").asInt());
+        // The answer's 2,048 and room to think (1.160.0, F1).
+        assertEquals(8192, body.path("max_tokens").asInt());
         assertEquals("You help.", body.path("system").asText());
         assertTrue(body.path("stream").asBoolean());
         assertEquals(2, body.path("messages").size());
@@ -79,6 +80,33 @@ class AnthropicClientTest {
         assertEquals("sk-test", server.lastHeaders().get("x-api-key"));
         assertEquals("2023-06-01", server.lastHeaders().get("anthropic-version"));
         assertTrue(server.lastHeaders().get("content-type").startsWith("application/json"));
+    }
+
+    private int maxTokensSentFor(int answerLength) throws Exception {
+        server.respond("/v1/messages", 200, SSE, start(3), delta("ok"), end(1));
+        new AnthropicClient(connection, "sk-test").chat(new ChatRequest("You help.",
+                Arrays.asList(Message.user("first")), answerLength), delta -> { });
+        return new ObjectMapper().readTree(server.lastBody()).path("max_tokens").asInt();
+    }
+
+    /**
+     * 1.160.0, F1 (Claude in probes): claude-opus-5-5 always thinks, and its thinking counts in
+     * max_tokens. At the stored 2,048 four answers were cut; the two that had room took 2,530
+     * and 3,046. The answer's length is the person's; the room to think comes on top.
+     */
+    @Test
+    void leavesRoomToThinkBeyondTheAnswerLength() throws Exception {
+        int sent = maxTokensSentFor(2048);
+
+        assertEquals(2048 + 6144, sent);
+        assertTrue(sent >= 3046, "the longest complete answer seen must fit: " + sent);
+    }
+
+    /** Never more than Claude's largest output; a person's own larger number is theirs. */
+    @Test
+    void theRoomNeverPassesClaudesLargestOutput() throws Exception {
+        assertEquals(128_000, maxTokensSentFor(127_000));
+        assertEquals(200_000, maxTokensSentFor(200_000));
     }
 
     @Test

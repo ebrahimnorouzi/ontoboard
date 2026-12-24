@@ -1201,4 +1201,20 @@ class AssistantSessionTest {
                         "the cut said: " + cut),
                 () -> assertTrue(declined.contains("declined"), "the refusal said: " + declined));
     }
+
+    /**
+     * 1.160.0, F1: Claude is sent the answer's length and room to think. A cut answer says what
+     * was sent and how it was split, so the person's 2,048 is not mistaken for the limit hit.
+     */
+    @Test
+    void aCutClaudeAnswerSaysWhatWasSentAndWhy() {
+        session.setConnection(claude, "sk-x");
+        client.answers("The first half of a long answer");
+        client.stopReason = "max_tokens";
+        session.send("Explain everything.");
+        String cut = heard.notices.isEmpty() ? "" : heard.notices.get(heard.notices.size() - 1);
+
+        assertTrue(cut.contains("8,192") && cut.contains("2,048") && cut.contains("thinking")
+                && cut.contains("Max answer length"), "the cut said: " + cut);
+    }
 }
