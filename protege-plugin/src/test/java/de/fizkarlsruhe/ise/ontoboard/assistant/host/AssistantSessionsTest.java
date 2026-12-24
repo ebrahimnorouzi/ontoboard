@@ -305,6 +305,105 @@ class AssistantSessionsTest {
         AssistantSessions.unregister(kit);
     }
 
+    /** A column placed in {@code tab} that writes down the terms added to its context. */
+    private static AssistantSessions.Column adding(List<IRI> added, Object tab) {
+        AssistantSessions.Column placed = column(new ArrayList<String>(), tab);
+        return new AssistantSessions.Column() {
+            @Override
+            public void showSettings() {
+            }
+
+            @Override
+            public boolean askAboutSelected() {
+                return false;
+            }
+
+            @Override
+            public void explain(List<ContextItem> items, String question) {
+            }
+
+            @Override
+            public boolean isIn(Object container) {
+                return placed.isIn(container);
+            }
+
+            @Override
+            public boolean addTerm(IRI iri) {
+                return added.add(iri);
+            }
+        };
+    }
+
+    /**
+     * Add to assistant context goes to the column in the board's own tab (1.160.0, M5): it went
+     * to the window's column placed last, which may be the Sheets tab's.
+     */
+    @Test
+    void addToContextGoesToTheColumnInTheBoardsTab() {
+        Object kit = new Object();
+        Object boardsTab = new Object();
+        Object sheetsTab = new Object();
+        List<IRI> inTheBoardsTab = new ArrayList<IRI>();
+        List<IRI> inTheSheetsTab = new ArrayList<IRI>();
+        List<IRI> lastAdder = new ArrayList<IRI>();
+        AssistantSessions.Column boards = adding(inTheBoardsTab, boardsTab);
+        AssistantSessions.Column sheets = adding(inTheSheetsTab, sheetsTab);
+        AssistantSessions.register(kit, boards);
+        AssistantSessions.register(kit, sheets);
+        AssistantSessions.register(kit, (java.util.function.Consumer<IRI>) lastAdder::add);
+        IRI margherita = IRI.create("http://example.org/pizza#margherita");
+
+        assertTrue(AssistantSessions.canAdd(kit, boardsTab));
+        assertTrue(AssistantSessions.addTerm(kit, boardsTab, margherita));
+
+        assertEquals(Arrays.asList(margherita), inTheBoardsTab);
+        assertTrue(inTheSheetsTab.isEmpty(), inTheSheetsTab.toString());
+        assertTrue(lastAdder.isEmpty(), lastAdder.toString());
+
+        // From a tab with no column: the window's, as before.
+        Object otherTab = new Object();
+        assertTrue(AssistantSessions.addTerm(kit, otherTab, margherita));
+        assertEquals(Arrays.asList(margherita), lastAdder);
+        AssistantSessions.unregister(kit);
+        assertFalse(AssistantSessions.canAdd(kit, boardsTab), "no column left");
+    }
+
+    /** The Sheets tab's Undo of a card's change reaches the window's columns (1.160.0, M36). */
+    @Test
+    void aSheetChangeTakenBackReachesTheWindowsColumns() {
+        Object kit = new Object();
+        final List<String> first = new ArrayList<String>();
+        final List<String> second = new ArrayList<String>();
+        for (final List<String> heard : Arrays.asList(first, second)) {
+            AssistantSessions.register(kit, new AssistantSessions.Column() {
+                @Override
+                public void showSettings() {
+                }
+
+                @Override
+                public boolean askAboutSelected() {
+                    return false;
+                }
+
+                @Override
+                public void explain(List<ContextItem> items, String question) {
+                }
+
+                @Override
+                public void takenBack(String what) {
+                    heard.add(what);
+                }
+            });
+        }
+
+        AssistantSessions.takenBack(kit, "the assistant's new row in pizzas");
+        AssistantSessions.takenBack(new Object(), "another window's");
+
+        assertEquals(Arrays.asList("the assistant's new row in pizzas"), first);
+        assertEquals(Arrays.asList("the assistant's new row in pizzas"), second);
+        AssistantSessions.unregister(kit);
+    }
+
     /** F7: the column in the tab shown is the one found, whichever registered last. */
     @Test
     void theColumnInTheTabShownIsTheOneFound() {

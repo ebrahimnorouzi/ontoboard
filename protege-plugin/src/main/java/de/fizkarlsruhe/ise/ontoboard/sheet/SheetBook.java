@@ -763,6 +763,15 @@ public final class SheetBook {
         return !history.isEmpty();
     }
 
+    /**
+     * What undoing would reverse, as an object that is that change and no other, or null when
+     * there is nothing (1.160.0, M36): who made a change can know it again when it is undone,
+     * whatever its name says.
+     */
+    public Object nextUndoToken() {
+        return history.isEmpty() ? null : history.get(history.size() - 1);
+    }
+
     /** Reverses the last change. Returns the sheet it was in, or empty. */
     public String undo() {
         if (history.isEmpty()) {

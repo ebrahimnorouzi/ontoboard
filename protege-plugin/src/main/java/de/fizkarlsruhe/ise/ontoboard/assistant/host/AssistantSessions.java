@@ -110,6 +110,31 @@ public final class AssistantSessions {
          */
         void explain(List<ContextItem> items, String question);
 
+        /**
+         * As {@link #explain(List, String)}, telling {@code heard} what came of it once the column
+         * has decided (1.160.0, M26): sent, or waiting in its box and why. A column that cannot
+         * tell leaves {@code heard} unheard.
+         */
+        default void explain(List<ContextItem> items, String question,
+                java.util.function.Consumer<Asked> heard) {
+            explain(items, question);
+        }
+
+        /**
+         * Adds the term to its context (1.160.0, M5); false where it has none to add to, and the
+         * window's adder is used.
+         */
+        default boolean addTerm(IRI iri) {
+            return false;
+        }
+
+        /**
+         * A card's sheet change was taken back by the Sheets tab's Undo (1.160.0, M36): its
+         * notice no longer says it is made.
+         */
+        default void takenBack(String what) {
+        }
+
         /** Whether the column is placed inside {@code container}, a tab of the window. */
         default boolean isIn(Object container) {
             return false;
@@ -190,7 +215,17 @@ public final class AssistantSessions {
      */
     public static void ask(Object editorKit, List<ContextItem> items, String question,
             Supplier<Column> showColumn) {
-        ask(editorKit, items, question, showColumn, System.currentTimeMillis());
+        ask(editorKit, items, question, showColumn, null, System.currentTimeMillis());
+    }
+
+    /**
+     * As {@link #ask(Object, List, String, Supplier)}, telling {@code heard} what came of it
+     * (1.160.0, M26): waiting for the column while it is placed, then what the column did with
+     * it - sent, or waiting in its box and why.
+     */
+    public static void ask(Object editorKit, List<ContextItem> items, String question,
+            Supplier<Column> showColumn, java.util.function.Consumer<Asked> heard) {
+        ask(editorKit, items, question, showColumn, heard, System.currentTimeMillis());
     }
 
     /**
@@ -204,11 +239,14 @@ public final class AssistantSessions {
         private final List<ContextItem> items;
         private final String question;
         private final long since;
+        private final java.util.function.Consumer<Asked> heard;
 
-        private Waiting(List<ContextItem> items, String question, long since) {
+        private Waiting(List<ContextItem> items, String question, long since,
+                java.util.function.Consumer<Asked> heard) {
             this.items = items;
             this.question = question;
             this.since = since;
+            this.heard = heard;
         }
     }
 
@@ -233,24 +271,44 @@ public final class AssistantSessions {
             showColumn.run();
             return null;
         };
-        ask(editorKit, items, question, showing, now);
+        ask(editorKit, items, question, showing, null, now);
     }
 
     /** As {@link #ask(Object, List, String, Supplier)}, at this time. */
     static void ask(Object editorKit, List<ContextItem> items, String question,
             Supplier<Column> showColumn, long now) {
+        ask(editorKit, items, question, showColumn, null, now);
+    }
+
+    /** As {@link #ask(Object, List, String, Supplier, java.util.function.Consumer)}, at this time. */
+    static void ask(Object editorKit, List<ContextItem> items, String question,
+            Supplier<Column> showColumn, java.util.function.Consumer<Asked> heard, long now) {
         if (editorKit == null || items == null || question == null) {
             return;
         }
         List<ContextItem> chips = Collections.unmodifiableList(new ArrayList<ContextItem>(items));
         Column column = columnOf(editorKit);
+        Waiting waiting = null;
         if (column == null) {
-            WAITING.put(editorKit, new Waiting(chips, question, now));
+            waiting = new Waiting(chips, question, now, heard);
+            WAITING.put(editorKit, waiting);
         }
         // Where the tab opens to show it, the column registers in here, and is asked then.
         Column shown = showColumn == null ? null : showColumn.get();
         if (column != null) {
-            (shown != null ? shown : column).explain(chips, question);
+            explain(shown != null ? shown : column, chips, question, heard);
+        } else if (heard != null && WAITING.get(editorKit) == waiting) {
+            heard.accept(Asked.WAITS_FOR_COLUMN);
+        }
+    }
+
+    /** {@code column} asked, {@code heard} told what came of it where it is given. */
+    private static void explain(Column column, List<ContextItem> chips, String question,
+            java.util.function.Consumer<Asked> heard) {
+        if (heard == null) {
+            column.explain(chips, question);
+        } else {
+            column.explain(chips, question, heard);
         }
     }
 
@@ -272,7 +330,7 @@ public final class AssistantSessions {
             placed(COLUMNS, editorKit, column);
             Waiting waiting = WAITING.remove(editorKit);
             if (waiting != null && now - waiting.since <= WAITS_FOR) {
-                column.explain(waiting.items, waiting.question);
+                explain(column, waiting.items, waiting.question, waiting.heard);
             }
         }
     }
@@ -378,6 +436,48 @@ public final class AssistantSessions {
         for (Column column : told) {
             column.boardsChanged();
         }
+    }
+
+    /**
+     * Tells the window's columns that the Sheets tab's Undo took back a card's change (1.160.0,
+     * M36): {@code what}, as Undo names it.
+     */
+    public static void takenBack(Object editorKit, String what) {
+        if (editorKit == null || what == null) {
+            return;
+        }
+        List<Column> told;
+        synchronized (COLUMNS) {
+            List<Column> placed = COLUMNS.get(editorKit);
+            told = placed == null ? Collections.<Column>emptyList() : new ArrayList<Column>(placed);
+        }
+        for (Column column : told) {
+            column.takenBack(what);
+        }
+    }
+
+    /**
+     * Whether a board in {@code container}, a tab of the window, has an assistant column to add
+     * to: the tab's own, or the window's (1.160.0, M5).
+     */
+    public static boolean canAdd(Object editorKit, Object container) {
+        return columnInside(editorKit, container) != null || canAdd(editorKit);
+    }
+
+    /**
+     * Adds the term to the context of the column in {@code container}, the tab the board is in,
+     * else of the window's (1.160.0, M5): Add to assistant context went to the column placed
+     * last, which may be another tab's. False when the window has no column.
+     */
+    public static boolean addTerm(Object editorKit, Object container, IRI iri) {
+        if (iri == null) {
+            return false;
+        }
+        Column inside = columnInside(editorKit, container);
+        if (inside != null && inside.addTerm(iri)) {
+            return true;
+        }
+        return addTerm(editorKit, iri);
     }
 
     /** Whether this window has an assistant column to add to, for enabling the menu item. */

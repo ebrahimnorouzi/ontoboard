@@ -80,6 +80,9 @@ public final class AssistantSession {
     private final Executor background;
     private final Executor ui;
     private final List<SessionListener> listeners = new CopyOnWriteArrayList<SessionListener>();
+
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger(AssistantSession.class);
     private final List<ContextItem> added = new ArrayList<ContextItem>();
     /** The chips the last sentence sent with "Write as OWL…" added; the next one replaces them. */
     private final List<ContextItem> sentenceChips = new ArrayList<ContextItem>();
@@ -212,6 +215,16 @@ public final class AssistantSession {
     }
 
     /** What a sheet card's Accept says: what it did, how to take it back, and who saves. */
+    /**
+     * A card's sheet change was taken back by the Sheets tab's Undo (1.160.0, M36): said in place
+     * of the notice that said it was made. The card stays as it is.
+     */
+    public void takenBackInTheSheets(String what) {
+        if (what != null && !what.trim().isEmpty()) {
+            notice("Taken back in the Sheets tab: " + what.trim() + ".");
+        }
+    }
+
     private static String madeInTheSheets(SheetEditing editor) {
         return (editor.lastChange() + " " + editor.undoHint()).trim() + " Edit > Undo does not"
                 + " reach it, and saving is yours: Save in the Sheets tab writes the sheet.";
@@ -1031,9 +1044,7 @@ public final class AssistantSession {
         busy = true;
         final ModelClient client = clientFactory.create(connection, apiKey);
         current = client;
-        for (SessionListener listener : listeners) {
-            listener.onTurnStarted(turn);
-        }
+        tell(listener -> listener.onTurnStarted(turn));
         final ChatRequest request = assembled.getRequest();
         words = 0;
         inWord = false;
@@ -1047,9 +1058,7 @@ public final class AssistantSession {
                 final Reply reply = client.chat(request, delta -> ui.execute(() -> {
                     turn.append(delta);
                     countWords(delta);
-                    for (SessionListener listener : listeners) {
-                        listener.onText(turn, delta);
-                    }
+                    tell(listener -> listener.onText(turn, delta));
                     status("Writing… " + words + (words == 1 ? " word" : " words"), true);
                 }));
                 ui.execute(() -> finish(turn, reply));
@@ -1882,17 +1891,7 @@ public final class AssistantSession {
         if (turn != null) {
             turn.replaceProposal(next);
         }
-        RuntimeException first = null;
-        for (SessionListener listener : listeners) {
-            try {
-                listener.onProposalChanged(next);
-            } catch (RuntimeException failed) {
-                if (first == null) {
-                    first = failed;
-                }
-            }
-        }
-        return first;
+        return tell(listener -> listener.onProposalChanged(next));
     }
 
     /**
@@ -2049,9 +2048,7 @@ public final class AssistantSession {
         togetherHeard.put(turn, check);
         ProposalCheck.Check shown = check.named(namesNow(turn));
         turn.setTogetherCheck(shown, changes);
-        for (SessionListener listener : listeners) {
-            listener.onTogetherChecked(turn, shown);
-        }
+        tell(listener -> listener.onTogetherChecked(turn, shown));
         pendingChecks--;
         if (pendingChecks == 0 && !busy) {
             status(done(turn), false);
@@ -2063,9 +2060,7 @@ public final class AssistantSession {
         ProposalCheck.Check shown = check.named(namesNow(turn));
         checks.put(proposal.getId(), shown);
         Proposal now = current(proposal);
-        for (SessionListener listener : listeners) {
-            listener.onProposalChecked(now == null ? proposal : now, shown);
-        }
+        tell(listener -> listener.onProposalChecked(now == null ? proposal : now, shown));
         pendingChecks--;
         if (pendingChecks == 0 && !busy) {
             status(done(turn), false);
@@ -2112,18 +2107,14 @@ public final class AssistantSession {
                 continue;
             }
             checks.put(card.getId(), shown);
-            for (SessionListener listener : listeners) {
-                listener.onProposalChecked(card, shown);
-            }
+            tell(listener -> listener.onProposalChecked(card, shown));
         }
         ProposalCheck.Check together = togetherHeard.get(turn);
         if (together != null) {
             ProposalCheck.Check shown = together.named(names);
             if (!sameNames(turn.getTogetherCheck(), shown)) {
                 turn.setTogetherCheck(shown, turn.getTogetherChanges());
-                for (SessionListener listener : listeners) {
-                    listener.onTogetherChecked(turn, shown);
-                }
+                tell(listener -> listener.onTogetherChecked(turn, shown));
             }
         }
     }
@@ -2151,9 +2142,7 @@ public final class AssistantSession {
     }
 
     private void status(String text, boolean working) {
-        for (SessionListener listener : listeners) {
-            listener.onStatus(text, working);
-        }
+        tell(listener -> listener.onStatus(text, working));
     }
 
     /** The terms the model asked for, added as chips; then the same question again. */
@@ -2213,9 +2202,7 @@ public final class AssistantSession {
             heardChecks.clear();
             togetherHeard.clear();
             lastMessage = null;
-            for (SessionListener listener : listeners) {
-                listener.onCleared();
-            }
+            tell(listener -> listener.onCleared());
         }
     }
 
@@ -2262,9 +2249,7 @@ public final class AssistantSession {
         for (Proposal proposal : proposals) {
             proposalTurns.put(proposal.getId(), turn);
         }
-        for (SessionListener listener : listeners) {
-            listener.onTurnFinished(turn);
-        }
+        tell(listener -> listener.onTurnFinished(turn));
         // Said, not left to a sentence that stops mid-way (1.159.0, C4's probe: Claude Opus
         // thinks first, and its thinking counts toward the limit).
         if ("max_tokens".equals(stop) || "length".equals(stop)) {
@@ -2278,9 +2263,7 @@ public final class AssistantSession {
                     + " Nothing it wrote is offered as a change.");
         }
         if (!proposals.isEmpty()) {
-            for (SessionListener listener : listeners) {
-                listener.onProposals(turn, proposals);
-            }
+            tell(listener -> listener.onProposals(turn, proposals));
         }
         if (check(proposals, turn) == 0) {
             status(done(turn), false);
@@ -2292,9 +2275,7 @@ public final class AssistantSession {
             for (String name : names) {
                 resolutions.add(resolver.resolve(name));
             }
-            for (SessionListener listener : listeners) {
-                listener.onNeeds(resolutions);
-            }
+            tell(listener -> listener.onNeeds(resolutions));
         }
     }
 
@@ -2303,25 +2284,42 @@ public final class AssistantSession {
         turn.fail(stopped ? "Stopped." : failure.getMessage());
         busy = false;
         current = null;
-        for (SessionListener listener : listeners) {
-            listener.onTurnFinished(turn);
-        }
+        tell(listener -> listener.onTurnFinished(turn));
         status(stopped ? "Stopped." : "Failed: " + failure.getMessage(), false);
         if (!stopped) {
             notice(failure.getMessage());
         }
     }
 
-    private void notice(String message) {
+    /**
+     * Tells every listener (1.160.0, M6): one that throws is logged and the rest are told all
+     * the same, and the session goes on. Only the cards' listeners were caught: a throw from
+     * onTurnFinished skipped the proposals and the last status, and one from onContextChanged
+     * reached whoever had changed the context.
+     *
+     * @return the first failure, or null
+     */
+    private RuntimeException tell(java.util.function.Consumer<SessionListener> what) {
+        RuntimeException first = null;
         for (SessionListener listener : listeners) {
-            listener.onNotice(message);
+            try {
+                what.accept(listener);
+            } catch (RuntimeException failed) {
+                LOGGER.warn("An assistant listener failed; the others were told", failed);
+                if (first == null) {
+                    first = failed;
+                }
+            }
         }
+        return first;
+    }
+
+    private void notice(String message) {
+        tell(listener -> listener.onNotice(message));
     }
 
     private void fireContextChanged() {
         List<ContextItem> items = context();
-        for (SessionListener listener : listeners) {
-            listener.onContextChanged(items);
-        }
+        tell(listener -> listener.onContextChanged(items));
     }
 }

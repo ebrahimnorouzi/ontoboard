@@ -5842,14 +5842,19 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                     // is where they hand one to the assistant (1.136.0). It joins the context
                     // chips in this window's assistant column; nothing is sent until they ask.
                     JMenuItem toAssistant = new JMenuItem("Add to assistant context");
+                    // To the column in the board's own tab, where it has one (1.160.0, M5).
+                    final java.awt.Container boardsTab = (java.awt.Container) javax.swing
+                            .SwingUtilities.getAncestorOfClass(org.protege.editor.core.ui.workspace
+                                    .WorkspaceTab.class, SchemaCanvasView.this);
                     boolean canAdd = de.fizkarlsruhe.ise.ontoboard.assistant.host
-                            .AssistantSessions.canAdd(getOWLEditorKit());
+                            .AssistantSessions.canAdd(getOWLEditorKit(), boardsTab);
                     toAssistant.setEnabled(canAdd);
                     toAssistant.setToolTipText(canAdd
                             ? "Send this term with the next questions to the assistant."
                             : "Open the Assistant column first.");
                     toAssistant.addActionListener(a -> de.fizkarlsruhe.ise.ontoboard.assistant
-                            .host.AssistantSessions.addTerm(getOWLEditorKit(), IRI.create(iri)));
+                            .host.AssistantSessions.addTerm(getOWLEditorKit(), boardsTab,
+                                    IRI.create(iri)));
                     menu.add(toAssistant);
                 }
 

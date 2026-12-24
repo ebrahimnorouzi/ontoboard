@@ -672,10 +672,13 @@ public final class AssistantPanel extends JPanel implements SessionListener {
      * Asks this question as Send asks what is typed (N12, 1.158.0), leaving what is typed in the
      * box as it is. Where it cannot be sent - no model set up, an answer still coming, a cloud
      * host not allowed - it waits in the box after what is there, and the column says why.
+     *
+     * @return what came of it, for the place that asked to say (1.160.0, M26); null when there
+     *     was nothing to ask
      */
-    public void ask(String question) {
+    public de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked ask(String question) {
         if (session == null || question == null || question.trim().isEmpty()) {
-            return;
+            return null;
         }
         boolean wasBusy = session.isBusy();
         int before = session.turns().size();
@@ -685,7 +688,7 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         }
         // Taken: sent, or waiting while the reasoner looks at a problem chip again first.
         if (session.turns().size() > before || !wasBusy && session.isBusy()) {
-            return;
+            return de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.SENT;
         }
         String typed = input.getText().replaceAll("\\s+$", "");
         input.setText(typed.isEmpty() ? question : typed + "\n" + question);
@@ -695,6 +698,10 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         }
         input.setCaretPosition(input.getDocument().getLength());
         input.requestFocusInWindow();
+        return wasBusy ? de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_ANSWER_COMING
+                : session.getConnection() == null
+                        ? de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_NO_MODEL
+                        : de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_DECLINED;
     }
 
     private void showNotice(String message) {

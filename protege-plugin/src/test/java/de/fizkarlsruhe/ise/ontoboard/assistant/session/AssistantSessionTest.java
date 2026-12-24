@@ -939,6 +939,69 @@ class AssistantSessionTest {
         return ContextItem.term(MiniPizza.iri(name), false);
     }
 
+    /**
+     * A listener that throws does not stop the others, nor the session (1.160.0, M6): only the
+     * cards' listeners were caught, and a throw from onTurnFinished skipped the proposals and the
+     * last status, and reached whoever had changed the context.
+     */
+    @Test
+    void aListenerThatThrowsDoesNotStopTheOthers() {
+        session.removeListener(heard);
+        session.addListener(new SessionListener() {
+            @Override
+            public void onContextChanged(List<ContextItem> items) {
+                throw new IllegalStateException("context");
+            }
+
+            @Override
+            public void onTurnFinished(Turn turn) {
+                throw new IllegalStateException("finished");
+            }
+
+            @Override
+            public void onNotice(String message) {
+                throw new IllegalStateException("notice");
+            }
+        });
+        session.addListener(heard);
+        final List<String> statuses = new ArrayList<String>();
+        session.addListener(new SessionListener() {
+            @Override
+            public void onStatus(String text, boolean working) {
+                statuses.add((working ? "working: " : "") + text);
+            }
+        });
+
+        session.addContext(chip("VegetarianTopping"));
+        assertEquals(session.context(), heard.context);
+        assertTrue(heard.context.contains(chip("VegetarianTopping")), heard.context.toString());
+
+        client.answers("A pizza with no meat.");
+        session.send("What is it?");
+        assertEquals(1, heard.finished.size());
+        assertFalse(session.isBusy());
+        assertFalse(statuses.get(statuses.size() - 1).startsWith("working: "), statuses.toString());
+
+        client.failure = new ModelCallException(ModelCallException.Kind.UNAUTHORIZED,
+                "The key was refused.");
+        session.send("And now?");
+        assertEquals(2, heard.finished.size());
+        assertTrue(heard.notices.contains("The key was refused."), heard.notices.toString());
+        assertFalse(session.isBusy());
+    }
+
+    /**
+     * A card's sheet change taken back by the Sheets tab's Undo is said in the column (1.160.0,
+     * M36): its notice went on saying the change was made.
+     */
+    @Test
+    void aSheetChangeTakenBackIsSaidInTheColumn() {
+        session.takenBackInTheSheets("the assistant's change to row 4 of pizzas");
+
+        assertEquals("Taken back in the Sheets tab: the assistant's change to row 4 of pizzas.",
+                heard.notices.get(heard.notices.size() - 1));
+    }
+
     /** 1.142.0 (review 1.141.0 I1): one sentence's terms at a time, not a growing pile. */
     @Test
     void aSecondSentenceReplacesTheFirstSentencesChips() {

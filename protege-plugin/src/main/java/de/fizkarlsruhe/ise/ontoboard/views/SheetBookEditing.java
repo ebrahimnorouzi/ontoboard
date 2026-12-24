@@ -50,6 +50,13 @@ final class SheetBookEditing implements SheetEditing {
         default IriGenerator identifiers(String sheet) {
             return null;
         }
+
+        /**
+         * Undo took back one of the assistant's changes, {@code what} as Undo names it (1.160.0,
+         * M36): the column is told.
+         */
+        default void takenBack(String what) {
+        }
     }
 
     private final Editor editor;
@@ -59,6 +66,29 @@ final class SheetBookEditing implements SheetEditing {
 
     SheetBookEditing(Editor editor) {
         this.editor = editor;
+    }
+
+    /**
+     * The changes made here, the assistant's, by the book's undo entry for each, with what Undo
+     * calls them (1.160.0, M36). Held weakly: an entry the book's history let go goes too.
+     */
+    private final Map<Object, String> made = new java.util.WeakHashMap<Object, String>();
+
+    /**
+     * The Sheets tab's Undo: the book's last change taken back, and where it was one of the
+     * assistant's, the editor told (1.160.0, M36) - the column's notice said it was made.
+     *
+     * @return the sheet it was in, or empty when there was nothing to undo
+     */
+    String undo() {
+        SheetBook book = editor.book();
+        Object next = book.nextUndoToken();
+        String where = book.undo();
+        String what = next == null || where.isEmpty() ? null : made.remove(next);
+        if (what != null) {
+            editor.takenBack(what);
+        }
+        return where;
     }
 
     @Override
@@ -176,7 +206,8 @@ final class SheetBookEditing implements SheetEditing {
         }
         final SheetBook book = editor.book();
         final List<String> said = new ArrayList<String>();
-        int made = book.asOneChange(what(changes), () -> {
+        final String named = what(changes);
+        int changed = book.asOneChange(named, () -> {
             int count = 0;
             for (SheetChange change : changes) {
                 String done = make(book, change);
@@ -187,8 +218,12 @@ final class SheetBookEditing implements SheetEditing {
             }
             return count;
         });
-        if (made == 0) {
+        if (changed == 0) {
             return "Nothing could be changed in " + changes.get(0).getSheet() + ".";
+        }
+        Object entry = book.nextUndoToken();
+        if (entry != null) {
+            made.put(entry, named);
         }
         Set<String> touched = new LinkedHashSet<String>();
         for (SheetChange change : changes) {

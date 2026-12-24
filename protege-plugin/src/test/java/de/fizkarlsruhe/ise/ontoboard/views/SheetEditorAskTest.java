@@ -222,6 +222,45 @@ class SheetEditorAskTest {
         }
     }
 
+    /** An assistant with no model set up: the question waits in its box, and it says so. */
+    static final class NoModel implements ResultDialog.Asking {
+        final List<String> questions = Collections.synchronizedList(new ArrayList<String>());
+
+        @Override
+        public void ask(List<ContextItem> with, String question) {
+            questions.add(question);
+        }
+
+        @Override
+        public void ask(List<ContextItem> with, String question,
+                java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked>
+                        heard) {
+            ask(with, question);
+            heard.accept(de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_NO_MODEL);
+        }
+    }
+
+    /**
+     * A question that waits in the assistant's box is not called asked (1.160.0, M26): with no
+     * model set up the Sheets tab said "Asked the assistant about 2 rows of pizzas: the answer
+     * comes in its column", and no answer came.
+     */
+    @Test
+    void aQuestionThatWaitsIsNotCalledAsked() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the editor needs a display");
+        NoModel asking = new NoModel();
+        final SheetEditorView view = opened(asking, true);
+
+        String said = onTheEventThread(() -> {
+            button(view, ASK).doClick();
+            return view.statusText();
+        });
+
+        assertEquals(1, asking.questions.size(), "asked once");
+        assertFalse(said.contains("Asked"), said);
+        assertTrue(said.contains("waits") && said.contains("no model"), said);
+    }
+
     /** The editor, built as Protégé builds it, on two sheets: rows 4 and 5 of pizzas marked. */
     private SheetEditorView opened(final ResultDialog.Asking asking, final boolean told)
             throws Exception {

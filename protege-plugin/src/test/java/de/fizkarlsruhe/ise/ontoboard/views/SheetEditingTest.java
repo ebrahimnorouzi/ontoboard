@@ -38,6 +38,7 @@ class SheetEditingTest {
 
     private SheetBook book;
     private final List<String> told = new ArrayList<String>();
+    private final List<String> takenBack = new ArrayList<String>();
     private SheetEditing editing;
 
     @BeforeEach
@@ -70,6 +71,11 @@ class SheetEditingTest {
             @Override
             public void changed(String sheet) {
                 told.add(sheet);
+            }
+
+            @Override
+            public void takenBack(String what) {
+                takenBack.add(what);
             }
         });
     }
@@ -124,6 +130,28 @@ class SheetEditingTest {
         assertEquals(Arrays.asList("pizzas"), told);
         book.undo();
         assertEquals(4, book.get("pizzas").getLastRow(), "one undo takes the whole row back");
+    }
+
+    /**
+     * The Sheets tab's Undo of a card's change tells the assistant's column (1.160.0, M36): its
+     * notice still said the change was made, and Undo had taken it back. A person's own change
+     * undone tells it nothing.
+     */
+    @Test
+    void undoOfACardsChangeTellsTheColumn() {
+        assertNull(SheetChange.set("pizzas", 4, "Toppings", "nothing called this", "ex:tomato")
+                .apply(editing));
+        book.setCell("pizzas", 3, 2, "margherita classica");
+
+        assertEquals("pizzas", ((SheetBookEditing) editing).undo());
+        assertTrue(takenBack.isEmpty(), "the person's own change: " + takenBack);
+
+        assertEquals("pizzas", ((SheetBookEditing) editing).undo());
+        assertEquals(Arrays.asList("the assistant's change to row 4 of pizzas"), takenBack);
+        assertEquals("nothing called this", book.cell("pizzas", 4, 4));
+
+        assertEquals("", ((SheetBookEditing) editing).undo(), "nothing left to undo");
+        assertEquals(1, takenBack.size(), takenBack.toString());
     }
 
     @Test

@@ -192,6 +192,18 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         public IriGenerator identifiers(String sheet) {
             return minterFor(sheet);
         }
+
+        /** Undo took back a card's change: the column is told (1.160.0, M36). */
+        @Override
+        public void takenBack(String what) {
+            Object kit;
+            try {
+                kit = getOWLEditorKit();
+            } catch (RuntimeException noWorkspace) {
+                return;
+            }
+            AssistantSessions.takenBack(kit, what);
+        }
     });
     private File folder;
 
@@ -1696,7 +1708,7 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         for (String open : models.keySet()) {
             columnsBefore.put(open, columnsOf(open));
         }
-        String where = book.undo();
+        String where = editing.undo();
         if (where.isEmpty()) {
             say("Nothing to undo.");
             return;
@@ -2282,10 +2294,53 @@ public class SheetEditorView extends AbstractOWLViewComponent {
 
     /** Asks the assistant about these rows of {@code sheet}, the rows a chip (S4). */
     private void askAbout(ResultDialog.Asking asking, String sheet, List<Integer> rows) {
-        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
-                ResultContext.knownKeys())), Questions.explainFindings(asking.prompts()));
-        say("Asked the assistant about " + Counted.of(rows.size(), "row", "rows") + " of "
-                + sheet + ": the answer comes in its column.");
+        ask(asking, java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
+                ResultContext.knownKeys())), Questions.explainFindings(asking.prompts()),
+                "about " + Counted.of(rows.size(), "row", "rows") + " of " + sheet,
+                "the answer comes in its column");
+    }
+
+    /**
+     * Asks, and says what came of it (1.160.0, M26): "Asked the assistant ..." once the column
+     * has sent it; where it waits in the column's box, that it waits, and why. It said "Asked"
+     * as soon as the question was handed over, and with no model set up no answer came.
+     *
+     * @param what "about 2 rows of pizzas"
+     * @param comes "the answer comes in its column"
+     */
+    private void ask(ResultDialog.Asking asking,
+            List<de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem> chips,
+            String question, final String what, final String comes) {
+        say("Asking the assistant " + what + "…");
+        asking.ask(chips, question, asked -> {
+            Runnable told = () -> say(said(asked, what, comes));
+            if (SwingUtilities.isEventDispatchThread()) {
+                told.run();
+            } else {
+                SwingUtilities.invokeLater(told);
+            }
+        });
+    }
+
+    /** What the status line says of a question handed to the assistant (M26). */
+    static String said(de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked asked, String what,
+            String comes) {
+        String waits = "The question " + what + " waits in the assistant's question box";
+        switch (asked) {
+            case SENT:
+                return "Asked the assistant " + what + ": " + comes + ".";
+            case WAITS_NO_MODEL:
+                return waits + ": no model is set up. Set one up in its Settings tab, then press"
+                        + " Send.";
+            case WAITS_ANSWER_COMING:
+                return waits + ": an answer is still coming. Press Send when it has finished.";
+            case WAITS_DECLINED:
+                return waits + ", not sent: the column says why.";
+            case WAITS_FOR_COLUMN:
+            default:
+                return "The question " + what + " waits for the Assistant column, which is"
+                        + " opening.";
+        }
     }
 
     /**
@@ -2298,11 +2353,11 @@ public class SheetEditorView extends AbstractOWLViewComponent {
         List<Integer> rows = chosen.contains(sheetRow)
                 ? new ArrayList<Integer>(new java.util.TreeSet<Integer>(chosen))
                 : java.util.Collections.singletonList(sheetRow);
-        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
-                ResultContext.knownKeys())), Questions.fillSheet(asking.prompts()));
-        say("Asked the assistant for rows like " + (rows.size() == 1 ? "row " + sheetRow
-                : Counted.of(rows.size(), "row", "rows")) + " of " + sheet
-                + ": its cards come in its column.");
+        ask(asking, java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet, rows,
+                ResultContext.knownKeys())), Questions.fillSheet(asking.prompts()),
+                "for rows like " + (rows.size() == 1 ? "row " + sheetRow
+                        : Counted.of(rows.size(), "row", "rows")) + " of " + sheet,
+                "its cards come in its column");
     }
 
     /**
@@ -2310,11 +2365,10 @@ public class SheetEditorView extends AbstractOWLViewComponent {
      * (S7): the row a chip, asked with the clean prompt.
      */
     private void askForAFix(ResultDialog.Asking asking, String sheet, int sheetRow) {
-        asking.ask(java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet,
+        ask(asking, java.util.Collections.singletonList(SheetRowsChip.of(editing, sheet,
                 java.util.Collections.singletonList(sheetRow), ResultContext.knownKeys())),
-                Questions.cleanSheet(asking.prompts()));
-        say("Asked the assistant for a fix for row " + sheetRow + " of " + sheet
-                + ": its cards come in its column.");
+                Questions.cleanSheet(asking.prompts()), "for a fix for row " + sheetRow + " of "
+                        + sheet, "its cards come in its column");
     }
 
     /** What the status line says, so a test can read it without a screen. */

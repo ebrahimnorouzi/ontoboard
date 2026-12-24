@@ -266,9 +266,40 @@ public class AssistantView extends AbstractOWLViewComponent {
 
             @Override
             public void explain(List<ContextItem> items, String question) {
+                explain(items, question, null);
+            }
+
+            @Override
+            public void explain(List<ContextItem> items, String question,
+                    java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked>
+                            heard) {
                 // Later on the event thread: a column placed for the question registers before
                 // it shows its session (N12, 1.158.0).
-                SwingUtilities.invokeLater(() -> AssistantView.this.explain(items, question));
+                SwingUtilities.invokeLater(() -> {
+                    de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked asked =
+                            AssistantView.this.explain(items, question);
+                    if (heard != null && asked != null) {
+                        heard.accept(asked);
+                    }
+                });
+            }
+
+            /** Add to assistant context from a board in this column's tab (1.160.0, M5). */
+            @Override
+            public boolean addTerm(IRI iri) {
+                adder.accept(iri);
+                return true;
+            }
+
+            /** The Sheets tab's Undo took back a card's change (1.160.0, M36). */
+            @Override
+            public void takenBack(String what) {
+                SwingUtilities.invokeLater(() -> {
+                    AssistantSession now = current();
+                    if (now != null) {
+                        now.takenBackInTheSheets(what);
+                    }
+                });
             }
 
             @Override
@@ -627,10 +658,13 @@ public class AssistantView extends AbstractOWLViewComponent {
      * A result handed to the assistant (N12, 1.158.0): the chat in front, the result's chips
      * added and its question asked as Send asks what is typed. Before a model is set up, the
      * column's first card says how, and the question waits in the box.
+     *
+     * @return what came of it (1.160.0, M26); null when nothing was asked
      */
-    void explain(List<ContextItem> items, String question) {
+    de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked explain(List<ContextItem> items,
+            String question) {
         if (tabs == null || panel == null) {
-            return;
+            return null;
         }
         tabs.setSelectedIndex(0);
         if (shown == null || shown != current()) {
@@ -638,12 +672,12 @@ public class AssistantView extends AbstractOWLViewComponent {
         }
         if (shown == null) {
             panel.onNotice("Open an ontology first.");
-            return;
+            return null;
         }
         for (ContextItem item : items) {
             shown.addContext(item);
         }
-        panel.ask(question);
+        return panel.ask(question);
     }
 
     private void showCurrent() {
