@@ -198,7 +198,11 @@ public final class ProposalCheck {
             }
             if (!consistentBefore) {
                 if (!consistentAfter) {
-                    return start + "the ontology is still inconsistent.";
+                    // F6 (1.160.0): no class can be told apart while it is inconsistent.
+                    return start + "the ontology is still inconsistent, so this check cannot show"
+                            + " what " + (what.startsWith("these ") ? "the changes do"
+                                    : "the change does")
+                            + " to its classes; that shows once the ontology is consistent.";
                 }
                 return start + "the ontology becomes consistent"
                         + (unsatisfiableAfter.isEmpty() ? "."

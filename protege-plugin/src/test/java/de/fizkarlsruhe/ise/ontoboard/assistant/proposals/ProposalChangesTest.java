@@ -323,6 +323,25 @@ class ProposalChangesTest {
         assertTrue(check.describe().contains("still inconsistent"), check.describe());
     }
 
+    /**
+     * 1.160.0, F6 (Claude in a probe): on an ontology inconsistent before and after, the check of
+     * Claude's add-axiom said only "the ontology is still inconsistent", so a card that would make
+     * a class unsatisfiable read the same as one that would not. While the ontology is
+     * inconsistent no class can be told apart: the words say what the check cannot show.
+     */
+    @Test
+    void stillInconsistentSaysWhatTheCheckCannotShow() {
+        ProposalCheck.Check check = new ProposalCheck.Check("HermiT", false, false,
+                java.util.Collections.<String>emptyList(),
+                java.util.Collections.<String>emptyList(), null, true);
+        String together = check.about("these 4 changes").describe();
+
+        assertTrue(check.describe().contains("still inconsistent"), check.describe());
+        assertTrue(check.describe().contains("cannot show what the change does to its classes"),
+                check.describe());
+        assertTrue(together.contains("cannot show what the changes do to its classes"), together);
+    }
+
     /** 1.139.0: an addition can break what was fine; the card says so first. */
     @Test
     void anAdditionThatMakesAClassUnsatisfiableIsReported() {
