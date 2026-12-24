@@ -255,6 +255,12 @@ jobs:
   test-macos:
     if: (github.event_name == 'pull_request' && github.base_ref == 'main') || startsWith(github.ref, 'refs/tags/')
     runs-on: macos-latest
+    # Temporary (fix/mac-tests-opengl): eight runs at once, to see the crash is gone. Reverted
+    # before the merge.
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
 
@@ -271,7 +277,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: surefire-reports-macos
+          name: surefire-reports-macos-${{ matrix.run }}
           path: |
             protege-plugin/target/surefire-reports/
             protege-plugin/target/surefire-reports-scaled/
