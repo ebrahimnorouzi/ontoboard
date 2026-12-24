@@ -48,6 +48,7 @@ The defects fixed in each release, newest first. Each release's notes on
 - *Find terms*, *Imports graph* and *Project scripts* could reach under the taskbar.
 - In *Settings → Tasks*, *Discard* and *Reset* were enabled with nothing typed.
 - *Find terms* cut its labels at the column's edge and ran a definition on one line wider than its pane; *Create relation* cut its rows in the middle of a word; *Imports graph* cut every term's IRI; on Linux the pattern library's list scrolled sideways.
+- Selecting a term showed its lines in the assistant's column from the last line, the first ones scrolled out of sight, and every edit scrolled them back there. They now start at the first line, and an edit leaves them where you scrolled to.
 
 ## 1.159.0
 
