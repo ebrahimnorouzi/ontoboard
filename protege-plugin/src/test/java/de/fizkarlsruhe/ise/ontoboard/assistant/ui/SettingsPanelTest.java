@@ -309,10 +309,16 @@ class SettingsPanelTest {
 
     @Test
     void rememberingTheKeyNamesWhereItGoes() throws Exception {
-        // No store works here: plain text, and where.
+        // No store works here: plain text, and where - what a tick does, then ticked (Task 44,
+        // 1.160.0: the words follow the box).
+        ConnectionEditor editor = onEdt(() -> panel(null).connectionEditor());
+        assertEquals("Ticked, the key is stored as plain text in " + PreferenceStorage.where()
+                + ".", onEdt(editor::storageText));
         assertEquals("Stored as plain text in " + PreferenceStorage.where()
-                + ". Untick to erase it.",
-                onEdt(() -> panel(null).connectionEditor().storageText()));
+                + ". Untick to erase it.", onEdt(() -> {
+                    editor.rememberBox().setSelected(true);
+                    return editor.storageText();
+                }));
         // Each system's own store (K1, 1.160.0), in its words.
         for (String where : Arrays.asList("Windows' protected store for your account",
                 "your login keychain", "your keyring (Secret Service)")) {
@@ -322,7 +328,7 @@ class SettingsPanelTest {
                     new QueuedBackground());
             String shown = onEdt(() -> new SettingsPanel(kept, () -> null,
                     changes::incrementAndGet, NO_ENVIRONMENT).connectionEditor().storageText());
-            assertEquals("Stored in " + where + ". Untick to erase it.", shown, where);
+            assertEquals("Ticked, the key is stored in " + where + ".", shown, where);
         }
     }
 
@@ -359,7 +365,7 @@ class SettingsPanelTest {
 
         // A new connection's form carries none of it: the probe's finding was one connection's
         // failure said for every connection.
-        assertEquals("Stored in the stand-in store. Untick to erase it.", onEdt(() -> {
+        assertEquals("Ticked, the key is stored in the stand-in store.", onEdt(() -> {
             editor.newConnection();
             return editor.storageText();
         }));
@@ -386,10 +392,58 @@ class SettingsPanelTest {
         missing.available = false;
         AssistantPreferences plain = new AssistantPreferences(new FakePreferences(), missing,
                 new QueuedBackground());
-        assertEquals("Stored as plain text in " + PreferenceStorage.where() + ". The stand-in"
-                + " store is not available on this computer. Untick to erase it.",
+        assertEquals("Ticked, the key is stored as plain text in " + PreferenceStorage.where()
+                + ". The stand-in store is not available on this computer.",
                 onEdt(() -> new SettingsPanel(plain, () -> null, changes::incrementAndGet,
                         NO_ENVIRONMENT).connectionEditor().storageText()));
+    }
+
+    @Test
+    void theWordsUnderRememberFollowTheBox() throws Exception {
+        // Unticked, nothing is kept: the line said "Stored as plain text ... Untick to erase it."
+        // all the same, in the warning colour where no store works (the Linux look, Task 44,
+        // 1.160.0). It says what a tick does, and follows the box however it changes.
+        FakeVault missing = new FakeVault();
+        missing.available = false;
+        AssistantPreferences plain = new AssistantPreferences(new FakePreferences(), missing,
+                new QueuedBackground());
+        ConnectionEditor editor = onEdt(() -> new SettingsPanel(plain, () -> null,
+                changes::incrementAndGet, NO_ENVIRONMENT).connectionEditor());
+        String unticked = "Ticked, the key is stored as plain text in "
+                + PreferenceStorage.where() + ". The stand-in store is not available on this"
+                + " computer.";
+        String ticked = "Stored as plain text in " + PreferenceStorage.where() + ". The stand-in"
+                + " store is not available on this computer. Untick to erase it.";
+        assertEquals(unticked, onEdt(editor::storageText), "a new connection's form");
+        assertEquals(new Color(0x9a, 0x4f, 0x00), onEdt(editor::storageColour));
+        assertEquals(ticked, onEdt(() -> {
+            editor.rememberBox().doClick();
+            return editor.storageText();
+        }), "the person's tick, said at once");
+        assertEquals(unticked, onEdt(() -> {
+            editor.rememberBox().doClick();
+            return editor.storageText();
+        }), "and the untick");
+        // A preset unticks the box on a new form: the words go with it.
+        assertEquals(unticked, onEdt(() -> {
+            editor.rememberBox().doClick();
+            editor.choosePreset("Mistral");
+            return editor.storageText();
+        }), "a preset chosen");
+
+        // A store that works, and a saved connection with no key kept: grey, what a tick does.
+        FakeVault vault = new FakeVault();
+        vault.where = "Windows' protected store for your account";
+        AssistantPreferences kept = new AssistantPreferences(new FakePreferences(), vault,
+                new QueuedBackground());
+        kept.saveConnections(Arrays.asList(
+                Connection.of("Claude", ConnectionKind.ANTHROPIC).withModel("claude-x")));
+        kept.setActiveConnection("Claude");
+        ConnectionEditor shown = onEdt(() -> new SettingsPanel(kept, () -> null,
+                changes::incrementAndGet, NO_ENVIRONMENT).connectionEditor());
+        assertEquals("Ticked, the key is stored in Windows' protected store for your account.",
+                onEdt(shown::storageText));
+        assertEquals(Color.GRAY, onEdt(shown::storageColour));
     }
 
     @Test

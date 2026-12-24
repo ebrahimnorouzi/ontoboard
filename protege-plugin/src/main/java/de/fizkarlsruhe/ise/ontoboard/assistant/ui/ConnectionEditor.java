@@ -137,8 +137,14 @@ public final class ConnectionEditor extends JPanel {
                 de.fizkarlsruhe.ise.ontoboard.assistant.history.KeyRedactor.noteKnownKeys(
                         store.connections(), environment, store::rememberedKey);
                 store.forgetKey(originalName);
+                // Forgotten, the connection's own failure goes: said at once (Task 44,
+                // 1.160.0).
+                showStorage();
             }
         });
+        // The words under the box follow it however it changes: the person's click, a
+        // preset, a connection loaded (Task 44, 1.160.0).
+        remember.addItemListener(event -> showStorage());
         plainHttp.addActionListener(event -> plainHttpWarning.setVisible(plainHttp.isSelected()));
         JButton fetch = new JButton("Fetch the list");
         fetch.setToolTipText("Ask the server which models it has. Nothing else is sent.");
@@ -493,7 +499,9 @@ public final class ConnectionEditor extends JPanel {
 
     /**
      * Where a remembered key is kept - the operating system's store, or plain text and where -
-     * and, in the warning colour, why it is not where it should be (K1, 1.160.0).
+     * and, in the warning colour, why it is not where it should be (K1, 1.160.0). Unticked,
+     * nothing is kept: the words say what a tick does. They said "Stored as plain text" and
+     * "Untick to erase it" all the same (Task 44, 1.160.0).
      */
     private void showStorage() {
         // A new connection has no key yet: the store's general words. Each saved one its own,
@@ -502,9 +510,10 @@ public final class ConnectionEditor extends JPanel {
                 : store.keyStorageDescription(originalName);
         String problem = (originalName == null ? store.keyStorageProblem()
                 : store.keyStorageProblem(originalName)).trim();
-        storage.setText((where.startsWith("plain text") ? "Stored as " : "Stored in ") + where
-                + "." + (problem.isEmpty() ? "" : " " + sentence(problem))
-                + " Untick to erase it.");
+        String placed = (where.startsWith("plain text") ? "as " : "in ") + where + "."
+                + (problem.isEmpty() ? "" : " " + sentence(problem));
+        storage.setText(remember.isSelected() ? "Stored " + placed + " Untick to erase it."
+                : "Ticked, the key is stored " + placed);
         storage.setForeground(problem.isEmpty() ? Color.GRAY : WARNING);
     }
 
