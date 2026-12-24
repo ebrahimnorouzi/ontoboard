@@ -167,6 +167,41 @@ class ProjectQuestionsTest {
                         .contains("remote endpoint"), "why: " + remote));
     }
 
+    /**
+     * A test that cannot finish does not hold What next?: it is stopped at its limit and is one
+     * that cannot be asked, saying it took too long (1.160.0, M20). The stand-in runner blocks
+     * until it is cancelled - no real slow query, no small limit given to a real one.
+     */
+    @Test
+    void aTestThatCannotFinishIsCannotRun() throws Exception {
+        test(MARGHERITA, "Margherita");
+        java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch cancelled =
+                new java.util.concurrent.CountDownLatch(1);
+        ProjectQuestions.QueryRunner blocks = (data, sparql, limit) -> {
+            try {
+                never.await();
+            } catch (InterruptedException stopped) {
+                cancelled.countDown();
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("stopped");
+        };
+        long start = System.nanoTime();
+        List<Question> all = ProjectQuestions.of(root, pizza,
+                de.fizkarlsruhe.ise.ontoboard.robot.OntologyDataset::modelOf, blocks, 200L);
+        long took = (System.nanoTime() - start) / 1000000L;
+        Question margherita = find(all, MARGHERITA);
+        boolean stopped = cancelled.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertAll(
+                () -> assertEquals(Question.State.CANNOT_RUN, margherita == null ? null
+                        : margherita.getState(), String.valueOf(all)),
+                () -> assertTrue(margherita != null && String.valueOf(margherita.getWhy())
+                        .contains("took longer than"), "why: " + margherita),
+                () -> assertTrue(took < 10000L, "not held: " + took + " ms"),
+                () -> assertTrue(stopped, "the run is cancelled, not left running"));
+    }
+
     /** The guide's starter test and the label check are not questions. */
     @Test
     void theStarterTestIsNoQuestion() throws IOException {

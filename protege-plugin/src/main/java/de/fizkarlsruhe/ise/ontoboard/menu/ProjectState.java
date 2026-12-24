@@ -184,6 +184,7 @@ public final class ProjectState {
     private final List<String> withoutDefinitionIris;
     private final List<String> importsNotMade;
     private final Map<String, Integer> sheetFindings;
+    private final List<String> unread;
 
     private ProjectState(Builder made) {
         guide = made.guide;
@@ -198,6 +199,7 @@ public final class ProjectState {
         importsNotMade = copy(made.importsNotMade);
         sheetFindings = Collections.unmodifiableMap(new LinkedHashMap<String, Integer>(
                 made.sheetFindings));
+        unread = copy(made.unread);
     }
 
     private static List<String> copy(List<String> list) {
@@ -222,6 +224,7 @@ public final class ProjectState {
         private List<String> withoutDefinitionIris = Collections.emptyList();
         private List<String> importsNotMade = Collections.emptyList();
         private Map<String, Integer> sheetFindings = Collections.emptyMap();
+        private final List<String> unread = new ArrayList<String>();
 
         private Builder(Guide.Facts guide) {
             this.guide = guide == null ? new Guide.Facts() : guide;
@@ -279,6 +282,17 @@ public final class ProjectState {
             return this;
         }
 
+        /**
+         * Something OntoBoard could not read, and why, in words a person can act on (1.160.0,
+         * M25): the state never says nothing waits over it.
+         */
+        public Builder unread(String what) {
+            if (what != null && !what.trim().isEmpty()) {
+                unread.add(what.trim());
+            }
+            return this;
+        }
+
         public ProjectState make() {
             return new ProjectState(this);
         }
@@ -322,6 +336,11 @@ public final class ProjectState {
 
     public Map<String, Integer> getSheetFindings() {
         return sheetFindings;
+    }
+
+    /** What could not be read, and why (1.160.0, M25); empty when everything was. */
+    public List<String> getUnread() {
+        return unread;
     }
 
     /** The one step this state calls for. */
@@ -413,6 +432,14 @@ public final class ProjectState {
                             + " release: " + named(unreleased) + ". Release makes them a version"
                             + " others can cite.",
                     MENU + "ReleaseAction", "Release...", null);
+        }
+        if (!unread.isEmpty()) {
+            // 1.160.0, M25: never "nothing waits" over something that could not be read.
+            return new Step(Kind.NONE, Kind.NONE.getId(), "Nothing waits that OntoBoard could"
+                    + " read", "Nothing waits that OntoBoard could read, but it could not read "
+                            + String.join("; ", unread) + ". Once that can be read, What next?"
+                            + " says more.",
+                    null, null, null);
         }
         return new Step(Kind.NONE, Kind.NONE.getId(), "Nothing waits",
                 "Nothing waits that OntoBoard can see: no Build or Release here has failed,"

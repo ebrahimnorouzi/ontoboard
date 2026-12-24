@@ -737,14 +737,20 @@ public class AssistantView extends AbstractOWLViewComponent {
         // E1 (M2): worked out for this ontology, it is asked about only while this one is shown.
         withState(NextStepTiming.<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState>onlyFor(
                 () -> getOWLModelManager().getActiveOntology(), ontology, state -> {
-                    panel.onNotice(" ");
-                    if (state != null) {
-                        AssistantSession now = current();
-                        explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
-                                Questions.whatNext(now == null
-                                        ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks
-                                                .TaskLibrary.shipped() : now.prompts()));
+                    if (state == null) {
+                        // 1.160.0, M20: said, never "Working out what comes next..." for good.
+                        String why = states.failure();
+                        panel.onNotice("What next? could not be worked out"
+                                + (why == null ? "" : ": " + why) + ". Ask again after the next"
+                                + " change; Protégé's log has the details.");
+                        return;
                     }
+                    panel.onNotice(" ");
+                    AssistantSession now = current();
+                    explain(de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.chips(state),
+                            Questions.whatNext(now == null
+                                    ? de.fizkarlsruhe.ise.ontoboard.assistant.tasks
+                                            .TaskLibrary.shipped() : now.prompts()));
                 }, () -> panel.onNotice("Another ontology is shown now: What next? asks about"
                         + " it when you choose it again.")));
     }
@@ -758,8 +764,23 @@ public class AssistantView extends AbstractOWLViewComponent {
         withState(NextStepTiming.<de.fizkarlsruhe.ise.ontoboard.menu.ProjectState>onlyFor(
                 () -> getOWLModelManager().getActiveOntology(),
                 getOWLModelManager().getActiveOntology(),
-                state -> nextStep.show(state == null ? null
-                        : de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.offered(state.next()))));
+                state -> nextStep.show(state != null
+                        ? de.fizkarlsruhe.ise.ontoboard.menu.WhatNext.offered(state.next())
+                        : notWorkedOut())));
+    }
+
+    /**
+     * The column's step when the state could not be worked out for a saved ontology (1.160.0,
+     * M20): why, and no button; none for an ontology with no file, which has no state.
+     */
+    private de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep notWorkedOut() {
+        String why = states.failure();
+        if (why == null || fileOf(getOWLModelManager().getActiveOntology()) == null) {
+            return null;
+        }
+        return de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep.offered("unread",
+                "What next? could not be worked out", why + ". It is worked out again after"
+                        + " the next change; Protégé's log has the details.", null, null);
     }
 
     /**

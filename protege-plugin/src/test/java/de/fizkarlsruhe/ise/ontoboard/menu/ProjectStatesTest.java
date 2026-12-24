@@ -196,6 +196,47 @@ class ProjectStatesTest {
                 "MiniPizza has classes with no definition");
     }
 
+    /** A project at the end of the guide's path: every step of it done. */
+    private static Guide.Facts finished() {
+        Guide.Facts facts = new Guide.Facts();
+        facts.inProject = true;
+        facts.hasRequirements = true;
+        facts.patterns = 1;
+        facts.importModules = 2;
+        facts.ownClasses = 10;
+        facts.ownTests = 3;
+        facts.releases = 2;
+        facts.gitRepository = true;
+        return facts;
+    }
+
+    /**
+     * A git that does not answer is not "nothing waits" (1.160.0, M25): what could not be read
+     * is said, in the step and in the chip; a diff git did not answer is said too.
+     */
+    @Test
+    void aGitFailureIsNotNothingWaits() throws Exception {
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        ProjectState.Builder state = ProjectState.builder(finished());
+        ProjectStates.sinceTheNewestRelease(state, root, edit,
+                new Git(128, "fatal: unsafe repository"));
+        List<String> unread = new ArrayList<String>();
+        List<String> changed = ProjectStates.unreleased(root, edit, "v1.0.0", null,
+                new Git(128, "fatal: bad revision 'v1.0.0'"), unread);
+        ProjectState made = state.make();
+        ProjectState.Step step = made.next();
+        String chip = WhatNext.describe(made, step);
+
+        assertAll(
+                () -> assertEquals(ProjectState.Kind.NONE, step.getKind()),
+                () -> assertTrue(step.getWords().contains("could not read"), step.getWords()),
+                () -> assertTrue(step.getWords().contains("git"), step.getWords()),
+                () -> assertTrue(chip.contains("could not read"), chip),
+                () -> assertTrue(changed.isEmpty(), "no claim on a guess"),
+                () -> assertTrue(unread.toString().contains("bad revision"), "said: " + unread));
+    }
+
     /** Nothing that reads the ontology is left to the event thread's next edit to break. */
     @Test
     void anUnreadableOntologyIsTheGuidesFactsAlone() {

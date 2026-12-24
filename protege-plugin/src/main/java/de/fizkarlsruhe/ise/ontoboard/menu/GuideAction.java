@@ -448,7 +448,8 @@ public class GuideAction extends ProtegeOWLAction {
 
     private File projectRoot() {
         File edit = editFile();
-        if (edit == null || !Guide.factsOf(edit, null).inProject) {
+        // 1.160.0, M17/M32: the name alone, on the event thread - factsOf runs git.
+        if (edit == null || !Guide.inProject(edit)) {
             javax.swing.JOptionPane.showMessageDialog(dialog, "Set up a project first - step 1 - "
                     + "so there is somewhere to keep this.", "No project yet",
                     javax.swing.JOptionPane.INFORMATION_MESSAGE);

@@ -83,17 +83,7 @@ public final class ProjectStates {
         File root = in.editFile == null || !facts.inProject ? null
                 : ReleaseAction.projectRootOf(in.editFile);
         if (root != null && facts.releases > 0) {
-            try {
-                List<ReleaseHistory.Entry> releases = ReleaseHistory.releasesOf(root,
-                        Release.ontologyIdFrom(in.editFile), in.git);
-                if (!releases.isEmpty()) {
-                    ReleaseHistory.Entry newest = releases.get(0);
-                    state.unreleased(unreleased(root, in.editFile, newest.tag(), newest.folder(),
-                            in.git));
-                }
-            } catch (RuntimeException unreadable) {
-                // No claim: the step is never "release" on a guess.
-            }
+            sinceTheNewestRelease(state, root, in.editFile, in.git);
         }
         if (root != null && in.ontology != null) {
             List<String> notAnswered = new ArrayList<String>();
@@ -102,7 +92,8 @@ public final class ProjectStates {
                 questions(root, in.ontology, notAnswered, noTest);
                 state.failing(notAnswered).withoutTest(noTest);
             } catch (RuntimeException editedMeanwhile) {
-                // Asked again after the next edit.
+                // Asked again after the next edit; said meanwhile (1.160.0, M25).
+                state.unread("the competency questions' tests (" + why(editedMeanwhile) + ")");
             }
         }
         if (in.ontology != null) {
@@ -112,10 +103,46 @@ public final class ProjectStates {
                 in.definitions.read(in.ontology, labels, iris);
                 state.withoutDefinition(labels, iris);
             } catch (RuntimeException editedMeanwhile) {
-                // Read again after the next edit.
+                // Read again after the next edit; said meanwhile (1.160.0, M25).
+                state.unread("the terms' definitions (" + why(editedMeanwhile) + ")");
             }
         }
         return state.make();
+    }
+
+    /**
+     * The files changed since the newest release, into {@code state}; what git did not answer, or
+     * what could not be read, said there instead (1.160.0, M25) - never "release" on a guess, and
+     * never "nothing waits" over a git that did not answer.
+     */
+    static void sinceTheNewestRelease(ProjectState.Builder state, File root, File editFile,
+            ProcessRunner.Runner git) {
+        try {
+            ReleaseHistory.Listing listing = ReleaseHistory.listing(root,
+                    Release.ontologyIdFrom(editFile), git);
+            if (listing.isGitUnanswered()) {
+                state.unread("the releases kept as git tags (git did not answer"
+                        + (listing.gitSaid().isEmpty() ? "" : ": " + listing.gitSaid().get(0))
+                        + ")");
+            }
+            List<ReleaseHistory.Entry> releases = listing.releases();
+            if (!releases.isEmpty()) {
+                ReleaseHistory.Entry newest = releases.get(0);
+                List<String> unread = new ArrayList<String>();
+                state.unreleased(unreleased(root, editFile, newest.tag(), newest.folder(), git,
+                        unread));
+                for (String what : unread) {
+                    state.unread(what);
+                }
+            }
+        } catch (RuntimeException unreadable) {
+            state.unread("the comparison with the newest release (" + why(unreadable) + ")");
+        }
+    }
+
+    private static String why(Throwable failed) {
+        return failed.getMessage() == null ? failed.getClass().getSimpleName()
+                : failed.getMessage();
     }
 
     /**
@@ -125,12 +152,24 @@ public final class ProjectStates {
      */
     static List<String> unreleased(File root, File editFile, String tag, File folder,
             ProcessRunner.Runner git) {
+        return unreleased(root, editFile, tag, folder, git, new ArrayList<String>());
+    }
+
+    /**
+     * The same, what git did not answer added to {@code unread} (1.160.0, M25): empty is then no
+     * claim that nothing changed.
+     */
+    static List<String> unreleased(File root, File editFile, String tag, File folder,
+            ProcessRunner.Runner git, List<String> unread) {
         String ontologyFolder = relative(root, editFile.getParentFile());
         if (tag != null && ontologyFolder != null) {
             try {
                 ProcessRunner.Outcome said = git.run(root, Arrays.asList("git", "diff",
                         "--name-only", tag, "--", ontologyFolder), 1, null);
                 if (!said.isSuccess()) {
+                    unread.add("the files changed since " + tag + " (git diff did not answer"
+                            + (said.getOutput().isEmpty() ? "" : ": "
+                                    + said.getOutput().get(0).trim()) + ")");
                     return Collections.emptyList();
                 }
                 List<String> files = new ArrayList<String>();
@@ -141,6 +180,8 @@ public final class ProjectStates {
                 }
                 return files;
             } catch (IOException cannotRun) {
+                unread.add("the files changed since " + tag + " (git could not be run: "
+                        + why(cannotRun) + ")");
                 return Collections.emptyList();
             }
         }

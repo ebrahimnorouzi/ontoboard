@@ -82,6 +82,11 @@ public final class WhatNext {
                 .append('\n');
         out.append("- Files changed since the newest release: ")
                 .append(listed(state.getUnreleased())).append('\n');
+        if (!state.getUnread().isEmpty()) {
+            // 1.160.0, M25: a "none" above may only mean it could not be read.
+            out.append("- OntoBoard could not read: ").append(String.join("; ",
+                    state.getUnread())).append(". What depends on it above is not known.\n");
+        }
         return out.toString().trim();
     }
 

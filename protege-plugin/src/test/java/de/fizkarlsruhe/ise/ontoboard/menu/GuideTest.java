@@ -58,6 +58,29 @@ class GuideTest {
     }
 
     /**
+     * 1.160.0, M17/M32: "Say what it is for" asked whether the file is in a project through
+     * factsOf, which lists the releases with git, on the event thread. inProject reads the name
+     * alone - it takes no runner, so it starts nothing - and agrees with factsOf.
+     */
+    @Test
+    void inProjectAsksNoGit(@TempDir File temp) throws Exception {
+        File[] edits = {new File(temp, "a/src/ontology/pizza-edit.owl"),
+            new File(temp, "b/src/ontology/pizza-edit.obo"),
+            new File(temp, "c/pizza.owl"),
+            new File(temp, "d/ontology/pizza-edit.ttl"),
+            new File(temp, "e/src/ontology/pizza.owl")};
+        for (File edit : edits) {
+            edit.getParentFile().mkdirs();
+            Files.write(edit.toPath(), "x".getBytes(StandardCharsets.UTF_8));
+            assertEquals(Guide.factsOf(edit, null).inProject, Guide.inProject(edit),
+                    edit.getPath());
+        }
+        assertTrue(Guide.inProject(edits[0]), "an edit file in src/ontology");
+        assertFalse(Guide.inProject(edits[2]), "a plain file");
+        assertFalse(Guide.inProject(null), "no file");
+    }
+
+    /**
      * Ruling 17: a project that edits in OBO - as 15 of ODK's 79 samples do - is a project to
      * the guide as well: its first step is done.
      */

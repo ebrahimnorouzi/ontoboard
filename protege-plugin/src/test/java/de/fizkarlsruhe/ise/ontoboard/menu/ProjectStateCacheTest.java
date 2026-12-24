@@ -189,4 +189,37 @@ class ProjectStateCacheTest {
         assertEquals(1, told.size(), "the old asker is told");
         assertEquals(2, queued.size(), "the new key waits for its own run");
     }
+
+    /**
+     * A source that fails - an Error as well as an exception - still answers its askers, with no
+     * state, says why, and frees its key, so the next ask is worked out again (1.160.0, M20).
+     * Before, an Error held the key for good, and What next? said "Working out what comes
+     * next..." for ever.
+     */
+    @Test
+    void aSourceThatFailsStillAnswersItsAskers() {
+        ProjectStateCache cache = new ProjectStateCache(Runnable::run, Runnable::run);
+        List<String> told = new ArrayList<String>();
+        Object key = Arrays.asList("a", 1L);
+
+        cache.get(key, () -> {
+            throw new NoClassDefFoundError("org/example/Gone");
+        }, state -> told.add("error: " + state));
+        String afterTheError = cache.failure();
+        cache.get(key, () -> {
+            throw new IllegalStateException("edited meanwhile");
+        }, state -> told.add("exception: " + state));
+        String afterTheException = cache.failure();
+        cache.get(key, ProjectStateCacheTest::state,
+                state -> told.add(state == null ? "none" : "a state"));
+
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(Arrays.asList("error: null", "exception: null", "a state"),
+                        told),
+                () -> assertTrue(String.valueOf(afterTheError).contains("org/example/Gone"),
+                        "why: " + afterTheError),
+                () -> assertTrue(String.valueOf(afterTheException).contains("edited meanwhile"),
+                        "why: " + afterTheException),
+                () -> assertEquals(null, cache.failure(), "a state worked out clears it"));
+    }
 }

@@ -25,11 +25,16 @@ import javax.swing.SwingUtilities;
  */
 public final class ProjectStateCache {
 
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger(ProjectStateCache.class);
+
     private final Executor worker;
     private final Executor eventThread;
     private Object keptFor;
     private ProjectState kept;
     private Object latest;
+    /** Why the last state could not be worked out; null once one was (1.160.0, M20). */
+    private String failure;
     private final Map<Object, List<Consumer<ProjectState>>> waiting =
             new HashMap<Object, List<Consumer<ProjectState>>>();
 
@@ -53,7 +58,9 @@ public final class ProjectStateCache {
 
     /**
      * Hands {@code then} the state for {@code key}: at once when it was worked out for this key,
-     * else once {@code source} has worked it out on the worker. A source that fails hands nothing.
+     * else once {@code source} has worked it out on the worker. A source that fails - an Error
+     * too - hands null, says why in {@link #failure()}, and frees the key, so the next ask works
+     * it out again (1.160.0, M20: an Error had held the key for good).
      */
     public void get(final Object key, final Supplier<ProjectState> source,
             Consumer<ProjectState> then) {
@@ -71,29 +78,52 @@ public final class ProjectStateCache {
         askers.add(then);
         waiting.put(key, askers);
         worker.execute(() -> {
-            ProjectState worked;
+            ProjectState worked = null;
+            String why = null;
             try {
                 worked = source.get();
-            } catch (RuntimeException failed) {
-                worked = null;
+            } catch (Throwable failed) {
+                why = failed.getMessage() == null ? failed.getClass().getSimpleName()
+                        : failed.getClass().getSimpleName() + ": " + failed.getMessage();
+                LOGGER.warn("The project's state could not be worked out", failed);
             }
             final ProjectState result = worked;
-            eventThread.execute(() -> {
-                List<Consumer<ProjectState>> told = waiting.remove(key);
-                if (result == null) {
-                    return;
-                }
-                if (key.equals(latest)) {
-                    kept = result;
-                    keptFor = key;
-                }
-                if (told != null) {
-                    for (Consumer<ProjectState> asker : told) {
-                        asker.accept(result);
-                    }
-                }
-            });
+            final String failed = result == null && why == null ? "no state came back" : why;
+            eventThread.execute(() -> hand(key, result, failed));
         });
+    }
+
+    /** On the event thread: the key freed, the state kept if it is the latest, every asker told. */
+    private void hand(Object key, ProjectState result, String why) {
+        List<Consumer<ProjectState>> told = waiting.remove(key);
+        failure = result == null ? why : null;
+        if (result != null && key.equals(latest)) {
+            kept = result;
+            keptFor = key;
+        }
+        if (told == null) {
+            return;
+        }
+        RuntimeException first = null;
+        for (Consumer<ProjectState> asker : told) {
+            try {
+                asker.accept(result);
+            } catch (RuntimeException askerFailed) {
+                // One asker's trouble never leaves the others waiting; it is thrown after.
+                first = first == null ? askerFailed : first;
+            }
+        }
+        if (first != null) {
+            throw first;
+        }
+    }
+
+    /**
+     * Why the last state could not be worked out, in a line the column can show; null when the
+     * last one was (1.160.0, M20).
+     */
+    public String failure() {
+        return failure;
     }
 
     /** The last state kept, whatever it was worked out for; null before the first. */

@@ -319,6 +319,18 @@ public final class Guide {
         boolean gitRepository;
     }
 
+    /**
+     * Whether {@code editFile} is a project's edit file, from its name and folder alone - no git,
+     * nothing read - so it can be asked on the event thread (1.160.0, M17/M32). In every format
+     * ODK writes an edit file in (ruling 17): OBO, Turtle and OFN as OWL.
+     */
+    public static boolean inProject(File editFile) {
+        File ontologyDirectory = editFile == null ? null : editFile.getParentFile();
+        return editFile != null && de.fizkarlsruhe.ise.ontoboard.odk.OdkProjectLoader
+                .isEditFileName(editFile.getName()) && ontologyDirectory != null
+                && "ontology".equals(ontologyDirectory.getName());
+    }
+
     /** The facts about the project {@code editFile} belongs to, and {@code ontology}. */
     public static Facts factsOf(File editFile, OWLOntology ontology) {
         Facts facts = new Facts();
@@ -338,10 +350,7 @@ public final class Guide {
         }
         File ontologyDirectory = editFile.getParentFile();
         File root = ReleaseAction.projectRootOf(editFile);
-        // In every format ODK writes an edit file in (ruling 17): OBO, Turtle and OFN as OWL.
-        facts.inProject = de.fizkarlsruhe.ise.ontoboard.odk.OdkProjectLoader.isEditFileName(
-                editFile.getName()) && ontologyDirectory != null
-                && "ontology".equals(ontologyDirectory.getName());
+        facts.inProject = inProject(editFile);
         facts.olderLayout = facts.inProject
                 && de.fizkarlsruhe.ise.ontoboard.odk.OdkMigration.isOntoBoards1x(root);
         // Written, not merely present: the guide's own button writes the template, and ticking

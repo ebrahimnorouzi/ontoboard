@@ -211,6 +211,31 @@ public final class SparqlQuery {
      * asking several queries of one ontology makes the dataset once.
      */
     public static Answer runOn(java.util.function.Supplier<Dataset> data, String sparql) {
+        return runOn(data, sparql, 0L);
+    }
+
+    /** A query stopped at its time limit (1.160.0, M20). */
+    public static final class TookTooLong extends RobotException {
+        private static final long serialVersionUID = 1L;
+
+        public TookTooLong(long limitMillis, Throwable cause) {
+            super("It took longer than " + seconds(limitMillis) + ", so it was stopped.", cause);
+        }
+    }
+
+    /** "20 s", or "0.2 s" under a second. */
+    static String seconds(long millis) {
+        return (millis % 1000L == 0L ? Long.toString(millis / 1000L)
+                : String.valueOf(millis / 1000.0)) + " s";
+    }
+
+    /**
+     * The same, stopped once it has run {@code limitMillis} - none for 0 (1.160.0, M20): a
+     * project test that cannot finish never holds What next?. Stopped, it throws
+     * {@link TookTooLong}.
+     */
+    public static Answer runOn(java.util.function.Supplier<Dataset> data, String sparql,
+            long limitMillis) {
         if (sparql == null || sparql.trim().isEmpty()) {
             throw new RobotException("There is no query to run.");
         }
@@ -226,6 +251,9 @@ public final class SparqlQuery {
 
         Dataset dataset = data.get();
         QueryExecution execution = QueryExecutionFactory.create(query, dataset);
+        if (limitMillis > 0L) {
+            execution.setTimeout(limitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
         try {
             if (query.isAskType()) {
                 // ASK has no columns. Rendering it as one row of one column keeps every caller -
@@ -257,6 +285,8 @@ public final class SparqlQuery {
             return new Answer(columns, rows);
         } catch (RobotException alreadyExplained) {
             throw alreadyExplained;
+        } catch (org.apache.jena.query.QueryCancelledException stopped) {
+            throw new TookTooLong(limitMillis, stopped);
         } catch (RuntimeException cannotRun) {
             throw new RobotException("The query could not be run: " + describe(cannotRun),
                     cannotRun);
