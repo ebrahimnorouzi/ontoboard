@@ -298,4 +298,56 @@ class ProjectStatesTest {
         assertTrue(state.withoutDefinitionLabels().isEmpty());
         assertEquals("project", state.next().getId());
     }
+
+    /** A doubled space and a placeholder: findings the check marks with or without an ontology. */
+    private static final String MENU = "ID\tLabel\tComment\nID\tLABEL\tA rdfs:comment\n"
+            + "ex:a\tAnchovy  pizza\tSalty.\nex:b\tBianca\tTODO\n";
+
+    /**
+     * 1.160.0, F3 (Claude in a probe): asked What next? before the Sheets tab had been shown, the
+     * chip said "The open sheets' findings: none" while the sheets had 180, and Claude said to
+     * release. With no editor, the findings are read from the sheet files, as the editor counts.
+     */
+    @Test
+    void sheetFindingsAreReadFromTheFilesWhenNoEditorHasThem() throws IOException {
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        File sheets = write("src/templates/menu.tsv", MENU).getParentFile();
+        OWLOntology pizza = MiniPizza.load();
+        ProjectStates.Inputs inputs = new ProjectStates.Inputs(edit, pizza);
+        inputs.git = new Git(0);
+        inputs.sheetFolder = sheets;
+
+        ProjectState state = ProjectStates.of(inputs);
+        int editors = de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook.open(sheets)
+                .against(pizza, "the open ontology").audit("menu").size();
+        String chip = WhatNext.describe(state, state.next());
+
+        assertAll(
+                () -> assertTrue(editors > 0, "the sheet has findings"),
+                () -> assertEquals(Collections.singletonMap("menu", editors),
+                        state.getSheetFindings()),
+                () -> assertTrue(chip.contains("- The sheets' findings: menu " + editors), chip));
+    }
+
+    /**
+     * A sheet folder that cannot be read is said, never counted as no findings (1.160.0, F3 with
+     * M25's rule): the chip's "none" would otherwise be a claim.
+     */
+    @Test
+    void anUnreadableSheetFolderIsSaidNotCountedAsNone() throws IOException {
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        File sheets = write("src/templates/menu.tsv", MENU).getParentFile();
+        ProjectStates.Inputs inputs = new ProjectStates.Inputs(edit, MiniPizza.load());
+        inputs.git = new Git(0);
+        inputs.sheetFolder = sheets;
+        inputs.sheetReader = (folder, ontology) -> {
+            throw new java.util.ConcurrentModificationException("edited meanwhile");
+        };
+
+        ProjectState state = ProjectStates.of(inputs);
+
+        assertTrue(state.getSheetFindings().isEmpty());
+        assertTrue(state.getUnread().toString().contains("the sheets' findings (edited meanwhile)"),
+                "unread: " + state.getUnread());
+    }
 }

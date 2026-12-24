@@ -858,10 +858,16 @@ public class AssistantView extends AbstractOWLViewComponent {
                 AssistantSessions.sheetsOf(getOWLEditorKit());
         if (sheets != null) {
             in.sheetFindings = sheets.findingsBySheet();
+        } else {
+            // 1.160.0, F3: until the Sheets tab is shown no editor holds the sheets; their
+            // findings are read from the files, off this thread, and the files key the state.
+            in.sheetFolder = de.fizkarlsruhe.ise.ontoboard.sheet.SheetFolderFindings.folderOf(
+                    editFile);
         }
         Object key = de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.keyOf(editFile,
                 ontologyChanges, in.importsNotMade, in.sheetFindings, timeOf(in.lastBuild),
-                timeOf(in.lastRelease));
+                timeOf(in.lastRelease),
+                de.fizkarlsruhe.ise.ontoboard.menu.ProjectStateCache.filesKeyOf(in.sheetFolder));
         states.get(key, () -> de.fizkarlsruhe.ise.ontoboard.menu.ProjectStates.of(in), then);
     }
 

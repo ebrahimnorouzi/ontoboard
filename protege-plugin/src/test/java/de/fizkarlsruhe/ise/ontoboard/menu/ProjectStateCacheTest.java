@@ -114,6 +114,29 @@ class ProjectStateCacheTest {
     }
 
     /**
+     * 1.160.0, F3: with no Sheets editor, the findings are read from the sheet files, so a sheet
+     * written outside the editor - added, or rewritten later - changes what keys the state.
+     */
+    @Test
+    void aChangedSheetFileChangesTheKey() throws IOException {
+        File templates = new File(root, "src/templates");
+        templates.mkdirs();
+        File menu = new File(templates, "menu.tsv");
+        Files.write(menu.toPath(), "ID\tLabel\nID\tLABEL\n".getBytes("UTF-8"));
+
+        Object before = ProjectStateCache.filesKeyOf(templates);
+        assertTrue(menu.setLastModified(menu.lastModified() + 5000L));
+        Object rewritten = ProjectStateCache.filesKeyOf(templates);
+        Files.write(new File(templates, "extras.tsv").toPath(), "ID\n".getBytes("UTF-8"));
+        Object added = ProjectStateCache.filesKeyOf(templates);
+
+        assertTrue(!before.equals(rewritten), "a sheet rewritten");
+        assertTrue(!rewritten.equals(added), "a sheet added");
+        assertEquals(added, ProjectStateCache.filesKeyOf(templates), "nothing more changed");
+        assertEquals(ProjectStateCache.filesKeyOf(null), ProjectStateCache.filesKeyOf(null));
+    }
+
+    /**
      * 1.160.0, M21: the questions' key is what the tests read - the ontology, its changes, the
      * tests, the requirements, the import modules - and not the edit file's time, so a save
      * without edits keeps it.

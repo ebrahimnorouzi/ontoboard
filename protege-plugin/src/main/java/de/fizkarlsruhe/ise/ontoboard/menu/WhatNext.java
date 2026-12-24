@@ -97,7 +97,8 @@ public final class WhatNext {
         }
         out.append("- Terms chosen to reuse whose import was not made: ")
                 .append(listed(state.getImportsNotMade())).append('\n');
-        out.append("- The open sheets' findings: ").append(findings(state.getSheetFindings()))
+        // 1.160.0, F3: the open editor's, or read from the sheet files before the tab is shown.
+        out.append("- The sheets' findings: ").append(findings(state.getSheetFindings()))
                 .append('\n');
         out.append("- Files changed since the newest release: ")
                 .append(listed(state.getUnreleased())).append('\n');

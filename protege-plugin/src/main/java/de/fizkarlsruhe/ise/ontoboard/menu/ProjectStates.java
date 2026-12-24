@@ -6,6 +6,7 @@ import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
 import de.fizkarlsruhe.ise.ontoboard.odk.Release;
 import de.fizkarlsruhe.ise.ontoboard.odk.ReleaseHistory;
 import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
+import de.fizkarlsruhe.ise.ontoboard.sheet.SheetFolderFindings;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -44,6 +45,11 @@ public final class ProjectStates {
         void read(OWLOntology ontology, List<String> labels, List<String> iris);
     }
 
+    /** Reads a sheet folder's findings against the ontology (1.160.0, F3); replaced in tests. */
+    public interface SheetReader {
+        SheetFolderFindings read(File folder, OWLOntology ontology);
+    }
+
     /** What a state is worked out from. */
     public static final class Inputs {
         final File editFile;
@@ -54,6 +60,12 @@ public final class ProjectStates {
         public ProjectState.LastRun lastRelease;
         public List<String> importsNotMade = Collections.emptyList();
         public Map<String, Integer> sheetFindings = Collections.emptyMap();
+        /**
+         * The sheet folder whose findings are read from its files, when no Sheets editor holds
+         * them (1.160.0, F3); null reads none, and {@link #sheetFindings} stands.
+         */
+        public File sheetFolder;
+        public SheetReader sheetReader = SheetFolderFindings::read;
         public Definitions definitions = ProjectStates::withoutDefinition;
         /** How each test is asked: Jena with What next?'s limit, or a stand-in (1.160.0, M21). */
         public ProjectQuestions.QueryRunner runner = ProjectQuestions.JENA;
@@ -117,6 +129,9 @@ public final class ProjectStates {
         ProjectState.Builder state = ProjectState.builder(facts).start(in.start)
                 .lastBuild(in.lastBuild).lastRelease(in.lastRelease)
                 .importsNotMade(in.importsNotMade).sheetFindings(in.sheetFindings);
+        if (in.sheetFolder != null) {
+            sheetsFromFiles(state, in);
+        }
         File root = in.editFile == null || !facts.inProject ? null
                 : ReleaseAction.projectRootOf(in.editFile);
         if (root != null && facts.releases > 0) {
@@ -152,6 +167,22 @@ public final class ProjectStates {
             }
         }
         return state.make();
+    }
+
+    /**
+     * The sheets' findings read from their files, into {@code state} (1.160.0, F3); a folder or a
+     * sheet that could not be read said there instead (M25's rule), never counted as none.
+     */
+    static void sheetsFromFiles(ProjectState.Builder state, Inputs in) {
+        try {
+            SheetFolderFindings read = in.sheetReader.read(in.sheetFolder, in.ontology);
+            state.sheetFindings(read.getBySheet());
+            for (String file : read.getUnreadable()) {
+                state.unread("the sheet " + file);
+            }
+        } catch (RuntimeException editedMeanwhile) {
+            state.unread("the sheets' findings (" + why(editedMeanwhile) + ")");
+        }
     }
 
     /**

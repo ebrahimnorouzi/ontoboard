@@ -4,6 +4,7 @@ import de.fizkarlsruhe.ise.ontoboard.git.GitRepo;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -212,6 +213,17 @@ public final class ProjectStateCache {
             }
         }
         return Arrays.asList(count, newest);
+    }
+
+    /**
+     * A folder and its files as a key, for a caller whose state reads them (1.160.0, F3: the
+     * sheet files What next? reads when no editor holds the sheets); the same for no folder.
+     */
+    public static Object filesKeyOf(File folder) {
+        if (folder == null) {
+            return Collections.emptyList();
+        }
+        return Arrays.asList(folder.getAbsolutePath(), filesIn(folder));
     }
 
     /**
