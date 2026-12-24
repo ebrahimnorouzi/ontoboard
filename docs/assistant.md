@@ -77,9 +77,23 @@ OntoBoard takes the first of:
    default;
 2. **the connection's environment variable**, `GEMINI_API_KEY` for example; Settings says when
    one is used;
-3. **a remembered key**, if you tick **Remember the key on this computer**: stored **as plain
-   text** in Java's preferences, where anything running as you can read it. Unticking the box
-   erases it.
+3. **a remembered key**, if you tick **Remember the key on this computer**: kept in your
+   operating system's own store for your account. Unticking the box erases it.
+
+On Windows a remembered key is protected by Windows' data protection (DPAPI): the protected copy
+is kept in Protégé's preferences, and only your Windows account can turn it back into the key. On
+macOS it is kept in your login keychain, and on Linux in your keyring, through the Secret Service
+(`secret-tool`). That keeps it from other accounts on the computer and from copies of the disk or
+of Protégé's preferences; a program running as you can still ask the store for it. Where no
+store works - Linux without `secret-tool`, for example - the key is stored **as plain text** in
+Protégé's preferences, where anything running as you can read it, and Settings says so beside
+the box, with the reason.
+
+A key that an OntoBoard before 1.160.0 remembered moves to the store when Protégé starts: it is
+read back from the store and compared before the plain copy is erased, and a store that gives
+back anything else leaves it where it was, and Settings says why. Reading the store takes a few
+seconds after Protégé starts; the assistant's column takes the key when it arrives. An older
+OntoBoard opened afterwards finds no key there and asks for it again.
 
 A key goes only to the host it was given for. It never appears in "What is sent", a saved
 conversation or a log, and nothing OntoBoard writes into your project holds one: before a
