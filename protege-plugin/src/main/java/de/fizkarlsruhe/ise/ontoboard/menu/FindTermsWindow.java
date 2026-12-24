@@ -164,6 +164,13 @@ final class FindTermsWindow {
             // Wide enough to tell purl.obolibrary.org/obo/IAO_... from .../BFO_... (1.157.0).
             table.getColumnModel().getColumn(2).setPreferredWidth(230);
             table.getColumnModel().getColumn(3).setPreferredWidth(330);
+            // M10 (1.160.0): kept wide enough for the labels and identifiers shown.
+            table.addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override
+                public void componentResized(java.awt.event.ComponentEvent event) {
+                    fitColumns(table);
+                }
+            });
             tree.setRootVisible(false);
             tree.setShowsRootHandles(true);
             tree.addTreeWillExpandListener(new TreeWillExpandListener() {
@@ -922,6 +929,39 @@ final class FindTermsWindow {
         return at < 0 ? inOrder.get(0) : inOrder.get(at);
     }
 
+    /**
+     * M10 (1.160.0): the Label column, 220 of the table's 780 preferred pixels, cut BFO 2020's
+     * long property labels - "has proper continuant part ..." for both "... at all times" and
+     * "... at some time", two rows that then read alike - while Term kept 230 for an identifier.
+     * Each of the two is kept as wide as its widest cell shown, the label up to half the table and
+     * the identifier up to a quarter; the definition, cut with dots, takes the rest.
+     */
+    static void fitColumns(JTable table) {
+        java.awt.Container port = table.getParent();
+        int room = port instanceof javax.swing.JViewport ? port.getWidth() : table.getWidth();
+        if (room <= 0) {
+            return;
+        }
+        keepWide(table, 1, 220, room / 2);
+        keepWide(table, 2, 230, room / 4);
+    }
+
+    /** {@code column} at least as wide as its widest cell, up to {@code most}. */
+    private static void keepWide(JTable table, int column, int preferred, int most) {
+        int widest = 0;
+        for (int row = 0; row < table.getRowCount(); row++) {
+            widest = Math.max(widest, table.prepareRenderer(table.getCellRenderer(row, column),
+                    row, column).getPreferredSize().width);
+        }
+        // A cell is its column less the column margin: as wide as the column, a label was cut.
+        int least = Math.max(15, Math.min(widest + table.getColumnModel().getColumnMargin(),
+                most));
+        javax.swing.table.TableColumn shown = table.getColumnModel().getColumn(column);
+        shown.setMinWidth(15);
+        shown.setPreferredWidth(Math.max(preferred, least));
+        shown.setMinWidth(least);
+    }
+
     /** The selected tab's terms for what is typed, and every tab's count. */
     private void refilter() {
         if (index == null || !showing) {
@@ -932,6 +972,7 @@ final class FindTermsWindow {
         Tab tab = selected();
         TermSearch.Found found = index.search(query, tab.termKind, SHOWN, obsolete.isSelected());
         tab.model.show(found.terms());
+        fitColumns(tab.table);
         for (int i = 0; i < inOrder.size(); i++) {
             Tab each = inOrder.get(i);
             tabs.setTitleAt(i, each.name + " (" + (searching ? grouped(found.count(each.termKind))

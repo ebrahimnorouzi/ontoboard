@@ -234,6 +234,42 @@ class WheelGestureTest {
         }
     }
 
+    /**
+     * M28 (1.160.0): on Windows and Linux a mouse whose wheel scrolls smoothly reads as a touch
+     * surface under Auto, and moves the board instead of zooming. The first touch burst says once,
+     * on the board's status line, where to choose Mouse; on a Mac, where a trackpad is the common
+     * device, and once a device is chosen, nothing is said.
+     */
+    @Test
+    void theFirstTouchBurstOnWindowsHintsOnce() {
+        List<String> windows = hintsHeard(false, WheelGesture.Device.AUTO);
+        List<String> mac = hintsHeard(true, WheelGesture.Device.AUTO);
+        List<String> chosen = hintsHeard(false, WheelGesture.Device.TRACKPAD);
+
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals(1, windows.size(), "one hint for two bursts: " + windows),
+                () -> assertTrue(!windows.isEmpty() && windows.get(0).contains("Board settings")
+                        && windows.get(0).contains("Mouse"), "naming where: " + windows),
+                () -> assertEquals("[]", mac.toString(), "none on a Mac"),
+                () -> assertEquals("[]", chosen.toString(), "none once a device is chosen"));
+    }
+
+    /** Two bursts of a touchpad's small steps, 1.5 s apart, then a wheel's notch: what is said. */
+    private static List<String> hintsHeard(boolean mac, WheelGesture.Device device) {
+        List<String> hints = new ArrayList<String>();
+        MouseWheelListener listener = WheelGesture.listener(new WheelGesture(mac), () -> device,
+                (factor, at) -> { }, (dx, dy) -> { }, hints::add);
+        long[] when = {1000, 1016, 1032, 2500, 2516, 4000};
+        int[] rotation = {0, 0, 1, 0, 0, -1};
+        double[] precise = {0.3, 0.4, 0.5, -0.3, -0.2, -1.0};
+        for (int i = 0; i < when.length; i++) {
+            listener.mouseWheelMoved(new MouseWheelEvent(new JPanel(), MouseEvent.MOUSE_WHEEL,
+                    when[i], 0, 40, 30, 40, 30, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3,
+                    rotation[i], precise[i]));
+        }
+        return hints;
+    }
+
     /** The board's listener: a trackpad's small step moves the board, and the event is spent. */
     @Test
     void theListenerMovesTheBoardForATrackpadsStep() {

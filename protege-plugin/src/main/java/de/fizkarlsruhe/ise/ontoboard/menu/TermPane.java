@@ -37,7 +37,7 @@ import org.semanticweb.owlapi.model.parameters.Imports;
  * defines it. Its uses are counted whole and the first twenty listed - ChEBI lite's top classes are
  * used in tens of thousands of axioms, and rendering them all would hold the window.
  */
-final class TermPane extends JPanel {
+final class TermPane extends JPanel implements javax.swing.Scrollable {
 
     private static final long serialVersionUID = 1L;
 
@@ -210,6 +210,57 @@ final class TermPane extends JPanel {
         text.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 6, 4, 6));
         add(text, BorderLayout.CENTER);
         show(null);
+    }
+
+    /**
+     * As tall as its text wrapped at the width it is given (M11, 1.160.0): measured without a
+     * width, an HTML pane is as wide as its longest line, and BFO's definition of function made
+     * this one 1,849 px wide in a view of 965.
+     */
+    @Override
+    public java.awt.Dimension getPreferredSize() {
+        int width = getWidth();
+        if (width <= 0 || isPreferredSizeSet()) {
+            return super.getPreferredSize();
+        }
+        java.awt.Insets insets = getInsets();
+        // A text pane measures its lines at its own size; it gets its own back once measured.
+        java.awt.Dimension was = text.getSize();
+        text.setSize(Math.max(1, width - insets.left - insets.right), Short.MAX_VALUE);
+        int height = text.getPreferredSize().height;
+        text.setSize(was);
+        return new java.awt.Dimension(width, height + insets.top + insets.bottom);
+    }
+
+    @Override
+    public java.awt.Dimension getPreferredScrollableViewportSize() {
+        return getPreferredSize();
+    }
+
+    @Override
+    public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation,
+            int direction) {
+        return text.getScrollableUnitIncrement(visible, orientation, direction);
+    }
+
+    @Override
+    public int getScrollableBlockIncrement(java.awt.Rectangle visible, int orientation,
+            int direction) {
+        return orientation == javax.swing.SwingConstants.VERTICAL ? visible.height
+                : visible.width;
+    }
+
+    /** Its lines wrap at the view's width: the pane never scrolls sideways. */
+    @Override
+    public boolean getScrollableTracksViewportWidth() {
+        return true;
+    }
+
+    /** As tall as the view when its text is shorter, so the view shows no other colour. */
+    @Override
+    public boolean getScrollableTracksViewportHeight() {
+        return getParent() instanceof javax.swing.JViewport
+                && getParent().getHeight() > getPreferredSize().height;
     }
 
     /** Shows one term, or the hint of what the pane is for when {@code content} is null. */

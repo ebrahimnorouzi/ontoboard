@@ -3194,8 +3194,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private void installWheelZoom() {
         graphComponent.setWheelScrollingEnabled(false);
+        // M28 (1.160.0): the first scroll Auto reads as a touchpad on Windows or Linux says so.
         graphComponent.addMouseWheelListener(WheelGesture.listener(WheelGesture.forThisComputer(),
-                SchemaCanvasView::pointingDevice, this::zoomBy, this::moveBoardBy));
+                SchemaCanvasView::pointingDevice, this::zoomBy, this::moveBoardBy,
+                this::setStatus));
     }
 
     /** Zooms by {@code factor} about the pointer: a wheel's notch, a pinch's or a scroll's share. */
