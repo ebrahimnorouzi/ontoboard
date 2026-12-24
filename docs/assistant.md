@@ -166,8 +166,12 @@ spreadsheet.
 
 It also checks each accepted change against the ontology open now and its imports. A change is
 still in effect while every axiom it added is there and none it removed is, whatever annotations
-they carry now; otherwise it was undone or changed since. The copy's `in effect now` column says
-yes or no for each accepted row. Protégé does not tell OntoBoard what **Edit > Undo** took back,
+they carry now; otherwise it was undone or changed since. A test is checked by its file: in effect
+while the project's `src/sparql` holds it, and removed since once it does not. A sheet change is
+checked in the saved sheet, in the folder the Sheets tab opens: a cell while it holds what the card
+wrote, at the row the card named, and a new row while a row of the sheet holds its cells. Changes
+not yet saved in the Sheets tab are not seen. A test or sheet change whose file is not found is
+said as not checked. The copy's `in effect now` column says yes or no for each accepted row. Protégé does not tell OntoBoard what **Edit > Undo** took back,
 so this is the ontology's answer when the tab opens; **Refresh** asks again.
 
 ## Asking
@@ -386,7 +390,8 @@ takes back, and the sheets are checked again. Nothing is written to the file unt
 answer's sheet cards as one change, and its bar says that the Sheets tab's Undo takes them back,
 not *Edit → Undo*. In an answer that also changes the ontology, each sheet card is accepted on its
 own card. The decisions' table records a sheet card as *Change a sheet*: where, what was there and
-what is there now.
+what is there now. A new row is named by its label, as in `the new row "hawaii" of pizzas`; only a
+row with no label cell is "a new row of" its sheet.
 
 ## What next?
 
