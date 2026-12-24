@@ -191,6 +191,21 @@ public final class SparqlQuery {
         return runOn(() -> datasetOf(ontology, withImports), sparql);
     }
 
+    /** SERVICE as a keyword, never a name: a part of a query asked of another endpoint. */
+    private static final java.util.regex.Pattern SERVICE = java.util.regex.Pattern.compile(
+            "(?i)(?<![\\w:?$])SERVICE\\s+(SILENT\\s+)?[<?$\\w]");
+
+    /**
+     * Whether {@code query} asks another endpoint (1.160.0, M29): a SERVICE anywhere in it, in a
+     * sub-query or a FILTER EXISTS too. Read from Jena's own writing of the parsed query, its
+     * strings set aside, so a comment or a literal that says SERVICE is no SERVICE.
+     */
+    public static boolean asksAnotherEndpoint(Query query) {
+        String written = query.serialize()
+                .replaceAll("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'", "\"\"");
+        return SERVICE.matcher(written).find();
+    }
+
     /**
      * The same, asked of a dataset made only once the query is read (E1, 1.159.0): a caller
      * asking several queries of one ontology makes the dataset once.

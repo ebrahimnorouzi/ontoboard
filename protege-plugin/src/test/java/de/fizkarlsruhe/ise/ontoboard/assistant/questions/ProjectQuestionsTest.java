@@ -134,6 +134,39 @@ class ProjectQuestionsTest {
                         "the term named: " + calzone.getMissing()));
     }
 
+    /**
+     * A full IRI that is no term of the ontology's own kind - here the ontology's IRI, used as a
+     * value - is not a missing term: the test is asked (1.160.0, M24). A term in the ontology's
+     * namespace that is gone still is ({@link #aGoneClassIsNeverAnswered}).
+     */
+    @Test
+    void anIriOutsideTheOntologysNamespacesIsNotAMissingTerm() throws IOException {
+        write("src/sparql/defined_here.rq", "# Every term is defined in this ontology\n"
+                + "SELECT ?term WHERE { ?term <http://www.w3.org/2000/01/rdf-schema#isDefinedBy>"
+                + " ?where . FILTER (?where != <http://example.org/mini-pizza>) }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question.State state = stateOf(all, "Every term is defined in this ontology");
+        assertTrue(state == Question.State.ANSWERED || state == Question.State.NOT_ANSWERED,
+                "asked, not missing a term: " + state + " " + all);
+    }
+
+    /**
+     * A test written by hand that asks another endpoint is not run (1.160.0, M29): a project
+     * test asks the ontology. 127.0.0.1:9 would refuse at once, so no network is reached either.
+     */
+    @Test
+    void aTestWithServiceIsNotRun() throws IOException {
+        write("src/sparql/remote.rq", "# Nothing is asked elsewhere\n"
+                + "SELECT ?term WHERE { SERVICE <http://127.0.0.1:9/sparql> { ?term a ?kind } }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question remote = find(all, "Nothing is asked elsewhere");
+        assertAll(
+                () -> assertEquals(Question.State.CANNOT_RUN, remote == null ? null
+                        : remote.getState(), String.valueOf(all)),
+                () -> assertTrue(remote != null && String.valueOf(remote.getWhy())
+                        .contains("remote endpoint"), "why: " + remote));
+    }
+
     /** The guide's starter test and the label check are not questions. */
     @Test
     void theStarterTestIsNoQuestion() throws IOException {

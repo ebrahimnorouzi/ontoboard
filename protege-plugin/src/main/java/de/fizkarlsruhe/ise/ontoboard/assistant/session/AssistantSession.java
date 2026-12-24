@@ -94,6 +94,12 @@ public final class AssistantSession {
     /** Writes a test card's file (1.159.0, C4); null where no project can be written. */
     private TestWriter testWriter;
 
+    /**
+     * The test cards whose file was there at Accept, with the same test (1.160.0, M30): their
+     * Undo leaves the file, which the card did not write.
+     */
+    private final Set<Integer> testsThereBefore = new HashSet<Integer>();
+
     public void setTestWriter(TestWriter testWriter) {
         this.testWriter = testWriter;
     }
@@ -362,6 +368,13 @@ public final class AssistantSession {
                     + " it from src/sparql yourself if it should go.");
             return false;
         }
+        if (there != null && testsThereBefore.remove(now.getId())) {
+            // Not the card's to remove (1.160.0, M30): the same test was there before Accept.
+            update(turn, now.withStatus(Proposal.Status.OFFERED));
+            notice(path + " was there before the card, with the same test, so it is left as it"
+                    + " is.");
+            return false;
+        }
         if (there != null) {
             try {
                 testWriter.remove(path);
@@ -403,6 +416,11 @@ public final class AssistantSession {
         } catch (java.io.IOException cannotWrite) {
             notice("The test could not be written: " + cannotWrite.getMessage());
             return;
+        }
+        if (there != null) {
+            testsThereBefore.add(ready.getId());
+        } else {
+            testsThereBefore.remove(ready.getId());
         }
         update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
         notice(written.getMessage().trim());

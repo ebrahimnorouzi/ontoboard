@@ -322,4 +322,33 @@ class SparqlQueryTest {
         assertEquals(Arrays.asList("https://example.org/egg#breakfast"), column(answer, "x"));
         assertEquals(2, egg.getAxiomCount(), "the ontology itself is as it was");
     }
+
+    private static boolean elsewhere(String sparql) {
+        return SparqlQuery.asksAnotherEndpoint(org.apache.jena.query.QueryFactory.create(sparql));
+    }
+
+    /**
+     * SERVICE is found wherever a query asks it - in a sub-query, in FILTER EXISTS, SILENT or by
+     * a variable - and only there: a comment, a literal or a variable named so is none (1.160.0,
+     * M29).
+     */
+    @Test
+    void anotherEndpointIsFoundWhereverItIsAsked() {
+        String endpoint = "<http://127.0.0.1:9/sparql>";
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { SERVICE " + endpoint
+                        + " { ?t a ?k } }"), "plain"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { { SELECT ?t WHERE { SERVICE SILENT "
+                        + endpoint + " { ?t a ?k } } } }"), "in a sub-query, SILENT"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { ?t a ?k FILTER EXISTS { service "
+                        + endpoint + " { ?t ?p ?o } } }"), "in FILTER EXISTS, lower case"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { BIND(" + endpoint + " AS ?e)"
+                        + " SERVICE ?e { ?t a ?k } }"), "by a variable"),
+                () -> assertFalse(elsewhere("# SERVICE " + endpoint + "\nSELECT ?t WHERE"
+                        + " { ?t a ?k }"), "a comment"),
+                () -> assertFalse(elsewhere("SELECT ?t WHERE { ?t <http://x/note>"
+                        + " \"SERVICE <http://x/y> asked\" }"), "a literal"),
+                () -> assertFalse(elsewhere("SELECT ?SERVICE WHERE { ?SERVICE a ?k }"),
+                        "a variable named so"));
+    }
 }

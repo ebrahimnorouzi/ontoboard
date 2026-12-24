@@ -291,10 +291,34 @@ public final class ProjectQuestions {
     private static Question asked(String id, String words, String path, String sparql,
             OWLOntology ontology, Supplier<Dataset> data) {
         QuestionTests.Template template = QuestionTests.templateOf(sparql);
+        org.apache.jena.query.Query parsed = null;
+        try {
+            parsed = org.apache.jena.query.QueryFactory.create(sparql);
+        } catch (RuntimeException cannotParse) {
+            // Said below, where it is run.
+        }
+        if (parsed != null && SparqlQuery.asksAnotherEndpoint(parsed)) {
+            // 1.160.0, M29: never run - it would reach out to the address it names.
+            return new Question(id, words, path, template, Question.State.CANNOT_RUN, null, 0,
+                    null, "It asks a remote endpoint (SERVICE); a project test asks the"
+                            + " ontology, so OntoBoard does not run it.");
+        }
         List<String> missing = new ArrayList<String>();
+        Set<String> namespaces = null;
+        Set<String> names = null;
         for (IRI term : termsIn(sparql)) {
             if (!ontology.containsEntityInSignature(term, Imports.INCLUDED)) {
-                missing.add(term.getShortForm().isEmpty() ? term.toString() : term.getShortForm());
+                if (namespaces == null) {
+                    namespaces = namespacesOf(ontology);
+                    names = ontologyIrisOf(ontology);
+                }
+                // 1.160.0, M24: only a term of the ontology's own kind can be missing; the
+                // ontology's IRI, or any other resource, used as a value is none.
+                if (namespaces.contains(namespaceOf(term.toString()))
+                        && !names.contains(term.toString())) {
+                    missing.add(term.getShortForm().isEmpty() ? term.toString()
+                            : term.getShortForm());
+                }
             }
         }
         if (!missing.isEmpty()) {
@@ -327,6 +351,43 @@ public final class ProjectQuestions {
             return new Question(id, words, path, template, Question.State.CANNOT_RUN, null, 0,
                     null, why);
         }
+    }
+
+    /**
+     * The namespaces of the ontology's terms, its imports' included (1.160.0, M24): where a term
+     * a test names, and the ontology lacks, is a missing one.
+     */
+    static Set<String> namespacesOf(OWLOntology ontology) {
+        Set<String> namespaces = new java.util.HashSet<String>();
+        for (OWLEntity entity : ontology.getSignature(Imports.INCLUDED)) {
+            if (!entity.isBuiltIn()) {
+                namespaces.add(namespaceOf(entity.getIRI().toString()));
+            }
+        }
+        return namespaces;
+    }
+
+    /** The IRIs and version IRIs of the ontology and its imports: names, never terms (M24). */
+    static Set<String> ontologyIrisOf(OWLOntology ontology) {
+        Set<String> iris = new java.util.HashSet<String>();
+        for (OWLOntology one : ontology.getImportsClosure()) {
+            if (one.getOntologyID().getOntologyIRI().isPresent()) {
+                iris.add(one.getOntologyID().getOntologyIRI().get().toString());
+            }
+            if (one.getOntologyID().getVersionIRI().isPresent()) {
+                iris.add(one.getOntologyID().getVersionIRI().get().toString());
+            }
+        }
+        return iris;
+    }
+
+    /** An IRI up to its last '#' or '/', or its last ':' where it has neither. */
+    static String namespaceOf(String iri) {
+        int end = Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/'));
+        if (end < 0) {
+            end = iri.lastIndexOf(':');
+        }
+        return end < 0 ? iri : iri.substring(0, end + 1);
     }
 
     /**

@@ -90,9 +90,15 @@ public final class ProjectState {
         private final String action;
         private final String actionLabel;
         private final String term;
+        private final String question;
 
         Step(Kind kind, String id, String title, String words, String action, String actionLabel,
                 String term) {
+            this(kind, id, title, words, action, actionLabel, term, null);
+        }
+
+        Step(Kind kind, String id, String title, String words, String action, String actionLabel,
+                String term, String question) {
             this.kind = kind;
             this.id = id;
             this.title = title;
@@ -100,6 +106,7 @@ public final class ProjectState {
             this.action = action;
             this.actionLabel = actionLabel;
             this.term = term;
+            this.question = question;
         }
 
         public Kind getKind() {
@@ -122,7 +129,8 @@ public final class ProjectState {
 
         /**
          * What the button runs, as a guide step names it - an action's class name, or the
-         * guide's own "requirements", "board" or "tests" - or {@link #SELECT} and a term's IRI;
+         * guide's own "requirements", "board" or "tests" - or {@link #SELECT} and a term's IRI,
+         * or {@link #TEST} and a question's words;
          * null when there is nothing to run.
          */
         public String getAction() {
@@ -138,6 +146,14 @@ public final class ProjectState {
             return term;
         }
 
+        /**
+         * The competency question a step without a test is about first, in its words (1.160.0,
+         * M18); else null.
+         */
+        public String getQuestion() {
+            return question;
+        }
+
         @Override
         public String toString() {
             return title + ": " + words + (action == null ? "" : " [" + actionLabel + "]");
@@ -146,6 +162,12 @@ public final class ProjectState {
 
     /** An action that selects a term in Protégé: this, then the term's IRI. */
     public static final String SELECT = "select ";
+
+    /**
+     * An action that opens Write a test from a question... on a competency question: this, then
+     * its words (1.160.0, M18). The guide's own "tests" opens it on no question.
+     */
+    public static final String TEST = "tests ";
 
     private static final String MENU = "de.fizkarlsruhe.ise.ontoboard.menu.";
     /** How many of a list a step names before "and N more". */
@@ -340,7 +362,8 @@ public final class ProjectState {
                             + " no test yet: " + quoted(withoutTest) + ". Write a test from a"
                             + " question... turns one into a test, its terms picked by their"
                             + " labels.",
-                    MENU + "QuestionTestAction", "Write a test from a question...", null);
+                    TEST + withoutTest.get(0), "Write a test from a question...", null,
+                    withoutTest.get(0));
         }
         if (!withoutDefinitionLabels.isEmpty()) {
             boolean one = withoutDefinitionLabels.size() == 1;

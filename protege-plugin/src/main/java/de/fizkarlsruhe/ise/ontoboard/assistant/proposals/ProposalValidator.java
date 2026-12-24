@@ -476,6 +476,11 @@ public final class ProposalValidator {
                 return proposal.invalid("A test is a SELECT query whose every row breaks the"
                         + " rule, and Build asks it so; this one is not a SELECT.");
             }
+            if (de.fizkarlsruhe.ise.ontoboard.robot.SparqlQuery.asksAnotherEndpoint(query)) {
+                // 1.160.0, M29: Build would reach out to whatever address the model wrote.
+                return proposal.invalid("Its SPARQL asks a remote endpoint (SERVICE); a project"
+                        + " test asks the ontology, so it cannot hold one.");
+            }
             return proposal.withTest(file, "# " + question + "\n" + sparql + "\n");
         }
         QuestionTests.Template template = templateNamed(test.getTemplateText());

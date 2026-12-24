@@ -452,6 +452,17 @@ class ProposalValidatorTest {
     }
 
     /**
+     * A test card whose query asks another endpoint is refused (1.160.0, M29): a project test
+     * asks the ontology, and Build would reach out to the address the model wrote.
+     */
+    @Test
+    void aTestCardWithServiceIsRefused() {
+        invalid(validate("action: add-test\nquestion: Nothing is a city\n"
+                + "sparql: SELECT ?term WHERE { SERVICE <http://127.0.0.1:9/sparql>"
+                + " { ?term a <" + MiniPizza.iri("City") + "> } }"), "remote endpoint");
+    }
+
+    /**
      * A test card's terms are of the kind its template asks (1.159.0, C4): a property named as
      * the class would write a test that nothing can break, and it would pass for ever.
      */

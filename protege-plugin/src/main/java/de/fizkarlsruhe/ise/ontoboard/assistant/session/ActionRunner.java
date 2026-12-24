@@ -8,7 +8,8 @@ public interface ActionRunner {
 
     /**
      * Runs one step's action: a menu item's class name, one of the guide's own ("requirements",
-     * "board", "tests"), or "select " and a term's IRI.
+     * "board", "tests"), "select " and a term's IRI, or "tests " and a competency question's
+     * words (1.160.0, M18).
      *
      * @return null when it ran; otherwise why not, in words a person can act on
      */

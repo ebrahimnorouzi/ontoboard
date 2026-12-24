@@ -1388,6 +1388,30 @@ class AssistantSessionProposalsTest {
     }
 
     /**
+     * A file that was there before Accept, with the same test, is not the card's to remove: its
+     * Undo leaves it and says so (1.160.0, M30).
+     */
+    @Test
+    void undoLeavesATestFileThatWasThereBefore() {
+        writesTests();
+        Proposal card = answerWith(block(TEST_CARD));
+        session.accept(card);
+        String text = files.get(TEST_FILE);
+        session.undoTest(card);
+        files.put(TEST_FILE, text);
+        session.accept(card);
+        boolean removed = session.undoTest(card);
+        String said = heard.notices.isEmpty() ? "" : heard.notices.get(heard.notices.size() - 1);
+        Proposal now = heard.changed.isEmpty() ? null : heard.changed.get(heard.changed.size() - 1);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertFalse(removed, "not removed"),
+                () -> assertEquals(text, files.get(TEST_FILE), "it is left as it was"),
+                () -> assertTrue(said.contains("there before"), "and said: " + said),
+                () -> assertEquals(Proposal.Status.OFFERED, now == null ? null : now.getStatus(),
+                        "the card is offered again"));
+    }
+
+    /**
      * Accept all applies the ontology's changes as one, and leaves the test card to be accepted
      * on its own: a file is not undone with Edit > Undo.
      */
