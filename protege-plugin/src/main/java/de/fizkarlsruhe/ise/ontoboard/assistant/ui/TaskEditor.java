@@ -198,6 +198,8 @@ public final class TaskEditor extends JPanel {
 
     private void lines() {
         warn();
+        // M35 (1.160.0): Reset waits for an edited prompt; it was enabled on OntoBoard's own.
+        reset.setEnabled(library.get().isEdited(shown));
         where.setText(whereKept.get() + (library.get().isEdited(shown)
                 ? " This prompt is edited: Reset brings OntoBoard's own back."
                 : " This is OntoBoard's own prompt."));
@@ -206,6 +208,9 @@ public final class TaskEditor extends JPanel {
     private void warn() {
         List<String> said = TaskPrompts.check(shown, text.getText());
         warnings.setText(said.isEmpty() ? " " : String.join(" ", said));
+        // M35 (1.160.0): Save and Discard wait for typed text; they were always enabled.
+        save.setEnabled(typed());
+        discard.setEnabled(typed());
     }
 
     /** The task's placeholders, each with what it stands for, and how a choice is written. */

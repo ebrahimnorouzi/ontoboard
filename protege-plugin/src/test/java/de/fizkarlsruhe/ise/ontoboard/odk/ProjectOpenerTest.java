@@ -126,13 +126,56 @@ class ProjectOpenerTest {
     @Test
     void anOpenedProjectWithReadableNamesIsToldHowItsTermsAreNamed(@TempDir File folder) {
         File edit = new File(folder, "eggboil-edit.owl");
-        String readable = ProjectOpener.opened("Eggs", edit, true);
-        String numbered = ProjectOpener.opened("Eggs", edit, false);
+        String readable = ProjectOpener.opened("Eggs", edit, true, true);
+        String numbered = ProjectOpener.opened("Eggs", edit, false, true);
 
         assertTrue(readable.startsWith("Opened Eggs"), readable);
         assertFalse(readable.contains("numbered"), readable);
         assertTrue(readable.contains("named from what you type"), readable);
         assertTrue(numbered.contains("is numbered from your ID range"), numbered);
+    }
+
+    /**
+     * M13 (1.160.0): a block declined, or no placeholder claimed, and the project was still said
+     * to number its new terms "from your ID range" - there was none. It says there is none yet.
+     */
+    @Test
+    void openedWithoutARangePromisesNone(@TempDir File folder) {
+        File edit = new File(folder, "eggboil-edit.owl");
+        String without = ProjectOpener.opened("Eggs", edit, false, false);
+        String with = ProjectOpener.opened("Eggs", edit, false, true);
+
+        assertFalse(without.contains("your ID range"), without);
+        assertTrue(without.contains("none in this project is yours yet"), without);
+        assertTrue(with.contains("is numbered from your ID range"), with);
+    }
+
+    /**
+     * What is said once the project is open follows its ranges as the questions before left
+     * them: a block declined, a placeholder not claimed, the author's own range - and a project
+     * without a ranges file, whose new terms are named from what is typed.
+     */
+    @Test
+    void whatIsSaidOnceOpenFollowsTheRangesAsLeft(@TempDir File root) throws Exception {
+        File authors = authorsProject(new File(root, "authors"));
+        assertNull(ProjectOpener.offerBeforeOpening(authors, "Ada Lovelace", question -> false));
+        File seeded = seededProject(new File(root, "seeded"));
+        assertNull(ProjectOpener.claimBeforeOpening(seeded, "Ada Lovelace", choices -> null));
+        File bare = new File(root, "bare");
+        assertTrue(bare.mkdirs());
+
+        String declined = ProjectOpener.openedFor("Eggs", authors, "Ada Lovelace");
+        String author = ProjectOpener.openedFor("Eggs", authors, "FirstEditor");
+        String unclaimed = ProjectOpener.openedFor("Eggs", seeded, "Ada Lovelace");
+        String named = ProjectOpener.openedFor("Eggs", ontologyFile(bare, "eggboil-edit.owl"),
+                "Ada Lovelace");
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(declined.contains("none in this project is yours yet"),
+                        declined),
+                () -> assertTrue(author.contains("is numbered from your ID range"), author),
+                () -> assertTrue(unclaimed.contains("none in this project is yours yet"),
+                        unclaimed),
+                () -> assertTrue(named.contains("is named from what you type"), named));
     }
 
     /** Once a range names somebody, the project allocates as it does: nothing is asked. */

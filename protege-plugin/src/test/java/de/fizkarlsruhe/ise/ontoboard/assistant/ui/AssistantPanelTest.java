@@ -1732,6 +1732,57 @@ class AssistantPanelTest {
         }
     }
 
+    /**
+     * M33 (1.160.0): in the column beside the Sheets tab's editor, 269 px wide, the Context row's
+     * controls - Add selected, the name box, More and Remove all, with their label - wrapped to
+     * three lines. They fit two, each inside the row, and the label is still shown.
+     */
+    @Test
+    void contextRowFitsTwoLinesAt269px() throws Exception {
+        String lines = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                panel.onContextChanged(chips(2));
+                sized(frame, 269);
+                settled(frame);
+                ChipsPanel chips = find(panel, ChipsPanel.class);
+                Container controls = (Container) ((java.awt.BorderLayout) chips.getLayout())
+                        .getLayoutComponent(java.awt.BorderLayout.SOUTH);
+                // A line starts below the last one's lowest control: FlowLayout centres each
+                // control in its line, so a label starts lower than the button beside it.
+                int rows = 0;
+                int lineBottom = Integer.MIN_VALUE;
+                StringBuilder outside = new StringBuilder();
+                StringBuilder where = new StringBuilder();
+                for (Component control : controls.getComponents()) {
+                    if (control.getY() >= lineBottom) {
+                        rows++;
+                        lineBottom = control.getY() + control.getHeight();
+                    } else {
+                        lineBottom = Math.max(lineBottom, control.getY() + control.getHeight());
+                    }
+                    where.append(' ').append(control.getClass().getSimpleName())
+                            .append(control.getBounds());
+                    if (control.getX() + control.getWidth() > controls.getWidth()
+                            || control.getY() + control.getHeight() > controls.getHeight()) {
+                        outside.append(' ').append(control.getClass().getSimpleName());
+                    }
+                }
+                int labels = labelsShowing(chips, "Context:");
+                return rows + " lines, outside:" + outside + "; " + labels + " label; in "
+                        + controls.getSize() + ":" + where;
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        assertTrue(lines.startsWith("1 lines, outside:; 1 label;")
+                || lines.startsWith("2 lines, outside:; 1 label;"), lines);
+    }
+
     @Test
     void theSelectionChipHasNoRemoveButton() throws Exception {
         int removable = onEdt(() -> {
@@ -1791,6 +1842,24 @@ class AssistantPanelTest {
         assertTrue(shown.contains("Add cheese topping, and ask again"), shown);
         assertTrue(shown.contains("not in this ontology: calzone"), shown);
         assertTrue(shown.contains("ambiguous: place"), shown);
+    }
+
+    /**
+     * How many labels under {@code container} read {@code text}, visible and laid out with a
+     * width: the test's frame is never shown, so none is "showing".
+     */
+    private static int labelsShowing(Container container, String text) {
+        int count = 0;
+        for (Component child : container.getComponents()) {
+            if (child instanceof JLabel && text.equals(((JLabel) child).getText())
+                    && child.isVisible() && child.getWidth() > 0) {
+                count++;
+            }
+            if (child instanceof Container) {
+                count += labelsShowing((Container) child, text);
+            }
+        }
+        return count;
     }
 
     private static String allText(Container container) {

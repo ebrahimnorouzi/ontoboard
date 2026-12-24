@@ -220,8 +220,9 @@ public final class ProjectOpener {
             // it - and Active ontology was the tab in front after opening.
             ProjectWizard.showTheBoard(parent);
             JOptionPane.showMessageDialog(parent,
-                    ProjectWizard.wrapped(opened(project.getTitle(), project.getEditFile(),
-                            TermMinter.readableNamespaceOf(project.getEditFile()) != null)),
+                    ProjectWizard.wrapped(openedFor(project.getTitle(), project.getEditFile(),
+                            de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator.editorName(
+                                    project.getEditFile()))),
                     "Project opened", JOptionPane.INFORMATION_MESSAGE);
         } catch (Exception couldNotLoad) {
             JOptionPane.showMessageDialog(parent,
@@ -243,16 +244,34 @@ public final class ProjectOpener {
     }
 
     /**
+     * What is said once the project is open, read from its files as the questions before it left
+     * them (M13, 1.160.0): a block declined, or no placeholder claimed, leaves no range of this
+     * editor's; a project without a usable ranges file names its new terms from what is typed.
+     */
+    static String openedFor(String title, java.io.File editFile, String editor) {
+        TermMinter minter = TermMinter.forOntologyFile(editFile, editor);
+        IdRanges ranges = minter.getRanges();
+        return opened(title, editFile, !minter.isNumeric(),
+                ranges != null && editor != null && ranges.rangeFor(editor) != null);
+    }
+
+    /**
      * What the person reads once the project is open: in a project that chose readable names,
      * that a class made on the board is named from what is typed, not numbered (seen in the hand
-     * check of 1.155.0).
+     * check of 1.155.0); in a numbered one without a range of theirs - a block declined, no
+     * placeholder claimed - that there is none yet: it said "numbered from your ID range" of a
+     * range nobody had given them (M13, 1.160.0).
      */
-    static String opened(String title, java.io.File editFile, boolean readable) {
+    static String opened(String title, java.io.File editFile, boolean readable,
+            boolean hasRange) {
         return "Opened " + title + "\n\n" + editFile.getAbsolutePath()
                 + "\n\nTo add a class of your own, right-click its superclass on the "
                 + "board and choose New subclass..., or double-click empty board: it "
                 + (readable ? "is named from what you type, as this project chose."
-                        : "is numbered from your ID range.");
+                        : hasRange ? "is numbered from your ID range."
+                        : "is numbered from an ID range of your own, and none in this project"
+                                + " is yours yet: the first class you make shows you how to"
+                                + " take one.");
     }
 
     /** What the person reads when the project is open in this window already. */

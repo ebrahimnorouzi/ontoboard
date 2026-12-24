@@ -168,6 +168,9 @@ public class ProjectScriptsAction extends OntoBoardAction {
         opened.setContentPane(window.content());
         opened.setSize(openingSize());
         opened.setLocationRelativeTo(getOWLWorkspace());
+        // M34 (1.160.0): as tall as the usable screen and centred on the workspace, its bottom
+        // - Close with it - ran under the taskbar.
+        Windows.keepInside(opened, getOWLWorkspace());
         dialog = opened;
         openFor = ontologyDirectory;
         opened.setVisible(true);

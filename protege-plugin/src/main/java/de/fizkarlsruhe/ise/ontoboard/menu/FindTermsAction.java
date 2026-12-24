@@ -205,6 +205,9 @@ public class FindTermsAction extends ProtegeOWLAction {
         dialog.setContentPane(window.content());
         dialog.setSize(openingSize());
         dialog.setLocationRelativeTo(getOWLWorkspace());
+        // M34 (1.160.0): as tall as the usable screen and centred on the workspace, its bottom
+        // - Close with it - ran under the taskbar.
+        Windows.keepInside(dialog, getOWLWorkspace());
         dialog.setVisible(true);
         whereField.requestFocusInWindow();
         if (startWith != null && !startWith.trim().isEmpty()) {
