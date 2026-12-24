@@ -1590,17 +1590,23 @@ public class ImportTermsAction extends OntoBoardAction {
             anyDeclared |= each.declared;
             editFile = each.editFile;
         }
-        boolean listChanged = editFile != null && !annotationsToKeep.isEmpty()
-                && keptInTheGroupList(editFile, said);
+        Kept kept = editFile != null && !annotationsToKeep.isEmpty()
+                ? keptInTheGroupList(editFile, said) : null;
+        boolean listChanged = kept != null;
         ConfigSync.Done synced = anyDeclared || listChanged
                 ? bringInLine(ontology, editFile, said) : null;
+        boolean makefileInLine = synced != null && synced.inLine();
+        if (listChanged) {
+            // After the update: what it says depends on whether the Makefile follows (S7).
+            said.note(keptNote(kept.added, kept.configuration, makefileInLine));
+        }
         // Protege read the edit file again, if the files were brought in line: an import wired up
         // by hand after that goes into the ontology as it has it now.
-        OWLOntology now = synced != null && synced.inLine()
-                ? getOWLModelManager().getActiveOntology() : ontology;
+        OWLOntology now = makefileInLine ? getOWLModelManager().getActiveOntology() : ontology;
         for (Pending each : finishing) {
             moduleName = each.moduleName;
-            finishOdkImport(each, each.declared ? ontology : now, each.declared ? synced : null);
+            finishOdkImport(each, each.declared ? ontology : now, each.declared ? synced : null,
+                    refreshMayRun(each.declared, listChanged, makefileInLine));
         }
         if (listChanged) {
             sayTwoDefinitions(editFile, said);
@@ -1608,17 +1614,65 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /**
-     * Adds {@link #annotationsToKeep} to the group's {@code annotation_properties}, where ODK
-     * reads the list for every import it builds by its pattern rule (H3, N10).
+     * Whether ODK's refresh of an import may run now (S7, 1.160.0): it builds by the Makefile,
+     * so the Makefile has to know what it builds by. An import declared just now waits for a
+     * Makefile in line, and when the group's list changed - an annotation kept for every
+     * import - so does every import, the one declared before as well: refreshed first, it was
+     * built by the old Makefile. An import declared before, with the list as it was, finds its
+     * Makefile as it was.
      *
-     * @return whether the configuration changed
+     * @param makefileInLine whether ODK's update brought the project's files in line just now
      */
-    private boolean keptInTheGroupList(File editFile, OperationResult.Builder result) {
+    static boolean refreshMayRun(boolean declared, boolean listChanged, boolean makefileInLine) {
+        return !(declared || listChanged) || makefileInLine;
+    }
+
+    /**
+     * What is said of the annotations kept for every import (S7, 1.160.0): written once the
+     * files were brought in line, or could not be. It said "from their next refresh" before the
+     * update ran, while an import's refresh could still run with the old Makefile.
+     *
+     * @param added         what the group's list gained
+     * @param configuration the name of the project's configuration file
+     */
+    static String keptNote(List<String> added, String configuration, boolean makefileInLine) {
+        String kept = "Kept for every import: " + String.join(", ", added) + " - added to "
+                + configuration + "'s import_group.annotation_properties, the one list ODK "
+                + "keeps annotations by for all imports.";
+        if (makefileInLine) {
+            return kept + " The other imports keep them from their next refresh "
+                    + "(OntoBoard > Reuse > Refresh imports...).";
+        }
+        return kept + " ODK's Makefile does not have them yet, so no import was refreshed with "
+                + "them now: once the project's files are in line (OntoBoard > Project > Update "
+                + "project files...), each import keeps them from its next refresh "
+                + "(OntoBoard > Reuse > Refresh imports...).";
+    }
+
+    /** What the group's list gained, and the configuration file it is in. */
+    private static final class Kept {
+        private final List<String> added;
+        private final String configuration;
+
+        Kept(List<String> added, String configuration) {
+            this.added = added;
+            this.configuration = configuration;
+        }
+    }
+
+    /**
+     * Adds {@link #annotationsToKeep} to the group's {@code annotation_properties}, where ODK
+     * reads the list for every import it builds by its pattern rule (H3, N10). What is said of
+     * it waits for the update ({@link #keptNote}).
+     *
+     * @return what the list gained; null when the configuration did not change
+     */
+    private Kept keptInTheGroupList(File editFile, OperationResult.Builder result) {
         File yaml = OdkBuildSettings.yamlIn(editFile.getAbsoluteFile().getParentFile());
         if (yaml == null) {
             result.warn("The annotations to keep were not written: the project's configuration "
                     + "could not be found beside " + editFile.getName() + ".");
-            return false;
+            return null;
         }
         try {
             String before = new String(java.nio.file.Files.readAllBytes(yaml.toPath()),
@@ -1626,22 +1680,18 @@ public class ImportTermsAction extends OntoBoardAction {
             String after = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.withKept(before,
                     annotationsToKeep);
             if (after.equals(before)) {
-                return false;
+                return null;
             }
             List<String> added = new ArrayList<String>(
                     de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(after));
             added.removeAll(de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(before));
             OdkBuildSettings.writeIfUnchanged(yaml, before, after);
             result.wrote(yaml);
-            result.note("Kept for every import: " + String.join(", ", added) + " - added to "
-                    + yaml.getName() + "'s import_group.annotation_properties, the one list ODK "
-                    + "keeps annotations by for all imports. The other imports keep them from "
-                    + "their next refresh (OntoBoard > Reuse > Refresh imports...).");
-            return true;
+            return new Kept(added, yaml.getName());
         } catch (IOException | RuntimeException unwritten) {
             result.warn("The annotations to keep were not written to " + yaml.getName() + ": "
                     + unwritten.getMessage());
-            return false;
+            return null;
         }
     }
 
@@ -1685,10 +1735,13 @@ public class ImportTermsAction extends OntoBoardAction {
     /**
      * One import's end, after the files were brought in line or could not be.
      *
-     * @param synced what bringing the files in line did, when this import's product was declared
-     *               just now; null otherwise
+     * @param synced     what bringing the files in line did, when this import's product was
+     *                   declared just now; null otherwise
+     * @param mayRefresh whether ODK's refresh of it may run now ({@link #refreshMayRun}); held
+     *                   back, the module stays OntoBoard's extraction, and that is said
      */
-    private void finishOdkImport(Pending one, OWLOntology ontology, ConfigSync.Done synced) {
+    private void finishOdkImport(Pending one, OWLOntology ontology, ConfigSync.Done synced,
+            boolean mayRefresh) {
         OperationResult.Builder result = one.result;
         // The IRI the import is under: the module's own, or the one the edit file imports its
         // file by already (Phase 7, nfdicore).
@@ -1708,7 +1761,7 @@ public class ImportTermsAction extends OntoBoardAction {
         java.util.List<IRI> found = new ArrayList<IRI>(one.requestedTerms);
         found.removeAll(one.extracted.getMissing());
         int built = builtByOdk(result, one.editFile, one.moduleName, found, one.target,
-                synced == null || synced.inLine());
+                mayRefresh);
         int axioms = built < 0 ? one.extracted.getAxiomCount() : built;
         result.note("Imported as " + importedAs);
         result.summary(moduleSummary(axioms,
@@ -1739,7 +1792,8 @@ public class ImportTermsAction extends OntoBoardAction {
         String instead = " The module is OntoBoard's own extraction of the terms for now; "
                 + "OntoBoard > Reuse > Refresh imports... has ODK build it.";
         if (!inLine) {
-            // Said with what was said of the files: ODK's Makefile does not know the import.
+            // Said with what was said of the files: ODK's Makefile does not know the import, or
+            // not yet the list it keeps annotations by (S7).
             result.note("The module is OntoBoard's own extraction of the terms for now; once "
                     + "the project's files are in line, "
                     + "OntoBoard > Reuse > Refresh imports... has ODK build it.");
