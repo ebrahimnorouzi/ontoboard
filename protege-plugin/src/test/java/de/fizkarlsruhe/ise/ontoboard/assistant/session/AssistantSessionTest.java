@@ -332,6 +332,31 @@ class AssistantSessionTest {
         assertFalse(heard.needs.get(1).isFound());
     }
 
+    /**
+     * 1.160.0, F4 (M19): What next? now asks the model to name a test's missing terms in a need
+     * block. Claude's answer at 12:25:45 as the person saw it, with the block the prompt now asks
+     * for: the block is offered on a What next? answer as on any other, beside its run card.
+     */
+    @Test
+    void aWhatNextAnswersNeedBlockIsOffered() {
+        client.answers("The project has changed since the last answer: a new competency"
+                + " question, \"Which pizzas cost less than 10 euros?\", has no test yet, so the"
+                + " next step is to **turn it into a test**. Until it has one, Build cannot check"
+                + " whether the ontology can answer it. **Write a test from a question...** lets"
+                + " you pick its terms by their labels.\n\nNone of the test templates fits a price"
+                + " comparison exactly, so this one will likely need a SPARQL query. The price"
+                + " property is not in what I can see, so I won't guess its name.\n\n"
+                + "```ontoboard-proposal\naction: run\nstep: no-test\nreason: \"Which pizzas cost"
+                + " less than 10 euros?\" has no test, so Build cannot tell whether the ontology"
+                + " answers it.\n```\n\n```ontoboard-need\nhas price\n```\n");
+
+        session.send(Questions.whatNext(
+                de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped()));
+
+        assertEquals(1, heard.needs == null ? 0 : heard.needs.size(), "needs: " + heard.needs);
+        assertEquals("has price", heard.needs.get(0).getName());
+    }
+
     @Test
     void addAndAskAgainResendsWithTheTerms() {
         client.deltas = Arrays.asList("```ontoboard-need\ncheese topping\n```");
