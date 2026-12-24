@@ -178,7 +178,7 @@ The project is the nearest folder above the file, at most four levels up, that h
 
 *Run* runs the selected script with arguments - in the container first, then a native ODK environment, then this machine, with a build's mount, working directory and heap settings. The interpreter comes from the `#!` line or the extension; a script with neither is listed, with *Run* off. The exact command, the route and any warning, such as Windows line endings, are shown, and nothing starts until you agree. Arguments are split as a shell splits words (`"my file.owl"` is one) but not handed to a shell (the native-ODK route quotes each one), so a semicolon reaches the script as that character. The output streams into the window, which keeps its last 4,000 lines; the status shows the time while the script runs, then its exit code, and *Stop* kills it. Afterwards Protégé reads again what it has open of the files the script wrote, as after a build. *Run* is off while the script is being edited: it runs the file as it is saved.
 
-**Stop** kills a running script, build or git command, a build's container included; an in-process ROBOT operation cannot be interrupted. A script gets 15 minutes, a build 45.
+**Stop** kills a running script, build or git command, a build's container included. In an in-process operation such as *Explain*, *Transform* or *Explain this edge*, it interrupts the reasoning; a ROBOT step that does not reason cannot be interrupted, and finishes in the background without its result being applied. A script gets 15 minutes, a build 45.
 
 ---
 

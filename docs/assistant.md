@@ -188,7 +188,9 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   when none is chosen) and explains the inconsistency, or the unsatisfiable class you pick. On an
   unsatisfiable class, **Why is this unsatisfiable?** does the same at once. The assistant names
   the axiom most likely wrong and offers the repair as a card. Once the logic changes, the reasoner
-  is asked again before the problem goes with another question.
+  is asked again before the problem goes with another question. While the reasoner runs, the
+  status line says so, and **Stop** beside it ends the reasoning itself; after 3 minutes it ends
+  by itself, and the column says it did not finish.
 - **When the assistant needs more**, it says so instead of guessing, and OntoBoard offers
   **Add … and ask again** with the terms it found by exact name.
 - **Ask the assistant** is beside *Save report...* on every result that did not finish or finished
