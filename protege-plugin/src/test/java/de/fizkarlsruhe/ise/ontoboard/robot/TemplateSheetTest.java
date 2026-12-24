@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.time.Duration;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.nio.charset.Charset;
@@ -16,6 +19,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -985,28 +990,69 @@ class TemplateSheetTest {
                 "the empty part named the row without a label: " + people.getProblems());
     }
 
-    /** A file beside the sheets that is not a template is set aside after one try. */
+    /**
+     * A file beside the sheets that is not a template is set aside after one try.
+     *
+     * <p>Counted, not timed (1.160.0, T1): the export goes in through a list that records which
+     * of its rows were read. One try reads the header and the template row and nothing else, so
+     * what is read is the same for 20 data rows and for 2,000.
+     */
     @Test
     void aFileThatIsNotATemplateIsSetAsideAtOnce() {
         anOntologyOfPortalsPeopleAndOrganisations();
-        Map<String, List<List<String>>> folder = new LinkedHashMap<String, List<List<String>>>();
-        List<List<String>> export = new ArrayList<List<String>>();
-        export.add(Arrays.asList("date", "value"));
-        export.add(Arrays.asList("2026-01-01", "not a template string"));
-        for (int i = 0; i < 2000; i++) {
-            export.add(Arrays.asList("2026-01-02", String.valueOf(i)));
+
+        RowsRead few = exportRead(20);
+        RowsRead many = exportRead(2000);
+
+        assertEquals(new TreeSet<Integer>(Arrays.asList(0, 1)), many.indices,
+                "one try, not one per row");
+        assertEquals(few.reads, many.reads, "what is read does not grow with the rows");
+    }
+
+    /** Names a folder of organisations.tsv and an export with this many data rows. */
+    private RowsRead exportRead(int dataRows) {
+        List<List<String>> rows = new ArrayList<List<String>>();
+        rows.add(Arrays.asList("date", "value"));
+        rows.add(Arrays.asList("2026-01-01", "not a template string"));
+        for (int i = 0; i < dataRows; i++) {
+            rows.add(Arrays.asList("2026-01-02", String.valueOf(i)));
         }
+        RowsRead export = new RowsRead(rows);
+        Map<String, List<List<String>>> folder = new LinkedHashMap<String, List<List<String>>>();
         folder.put("export.csv", export);
         folder.put("organisations.tsv", organisations());
 
-        long started = System.nanoTime();
-        TemplateSheet.Names names = TemplateSheet.namesOf(folder, context, prefixes);
-        long millis = (System.nanoTime() - started) / 1000000;
+        TemplateSheet.Names names = assertTimeoutPreemptively(Duration.ofSeconds(30),
+                () -> TemplateSheet.namesOf(folder, context, prefixes),
+                "naming the folder hung");
 
         assertEquals(Arrays.asList("organisations.tsv"), names.getSheets());
         assertTrue(names.getUnavailable().get(0).startsWith("export.csv: none of its rows"),
                 names.getUnavailable().toString());
-        assertTrue(millis < 5000, "one try, not one per row: " + millis + " ms");
+        return export;
+    }
+
+    /** A sheet's rows that record which of them were read, and how many reads there were. */
+    private static final class RowsRead extends AbstractList<List<String>> {
+        private final List<List<String>> rows;
+        final Set<Integer> indices = new TreeSet<Integer>();
+        int reads;
+
+        RowsRead(List<List<String>> rows) {
+            this.rows = rows;
+        }
+
+        @Override
+        public List<String> get(int index) {
+            indices.add(index);
+            reads++;
+            return rows.get(index);
+        }
+
+        @Override
+        public int size() {
+            return rows.size();
+        }
     }
 
     /**

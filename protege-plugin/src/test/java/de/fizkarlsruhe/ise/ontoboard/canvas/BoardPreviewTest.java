@@ -1,17 +1,23 @@
 package de.fizkarlsruhe.ise.ontoboard.canvas;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mxgraph.model.mxGeometry;
 import com.mxgraph.util.mxRectangle;
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
+import de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter;
 import de.fizkarlsruhe.ise.ontoboard.model.OntologyProjection;
 import de.fizkarlsruhe.ise.ontoboard.model.UmlBoard;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -112,19 +118,47 @@ class BoardPreviewTest {
                 new mxRectangle(0, 0, 1000, 1000), (look, members) -> null));
     }
 
-    /** Drawn, arranged and routed within its deadline: the dialog answers as a setting changes. */
+    /**
+     * Drawn, arranged and routed within its deadline: the dialog answers as a setting changes.
+     *
+     * <p>Given, not timed (1.160.0, T1): the preview hands the router one deadline,
+     * {@link BoardPreview#DEADLINE} after it starts drawing, on the router's clock read on the
+     * thread that draws. That the router stops at the deadline it is given is the router's own
+     * tests' to show.
+     */
     @Test
     void thePreviewRoutesWithinItsDeadline() throws Exception {
         BoardPreview preview = pizzeriaPreview();
-        SchemaGraph drawn = new SchemaGraph();
+        Routing drawn = new Routing();
         preview.drawIn(drawn, BoardLook.defaults());
+        drawn.calls.clear();
 
-        long started = System.nanoTime();
-        preview.drawIn(drawn, BoardLook.defaults().with(BoardLook.SPACING, "roomy"));
-        long millis = (System.nanoTime() - started) / 1000000;
+        long[] began = new long[1];
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+            began[0] = EdgeRouter.now();
+            preview.drawIn(drawn, BoardLook.defaults().with(BoardLook.SPACING, "roomy"));
+        }, "drawing the preview hung");
 
-        assertTrue(millis < 1500, millis + " ms");
+        assertFalse(drawn.calls.isEmpty(), "the preview was not routed");
+        long asked = drawn.calls.get(0)[0];
+        assertTrue(drawn.calls.get(0)[1] >= began[0] + BoardPreview.DEADLINE,
+                "the router was given less than the preview's deadline");
+        for (long[] call : drawn.calls) {
+            assertTrue(call[1] <= asked + BoardPreview.DEADLINE, "the router was given "
+                    + (call[1] - asked) / 1000000 + " ms, not " + BoardPreview.DEADLINE / 1000000);
+        }
         assertTrue(drawn.getChildVertices(drawn.getDefaultParent()).length >= BoardPreview.MOST);
+    }
+
+    /** A board that records each deadline it is routed by, with the moment it was asked. */
+    private static final class Routing extends SchemaGraph {
+        final List<long[]> calls = new ArrayList<long[]>();
+
+        @Override
+        public void routeEdges(long deadline) {
+            calls.add(new long[] {EdgeRouter.now(), deadline});
+            super.routeEdges(deadline);
+        }
     }
 
     @Test

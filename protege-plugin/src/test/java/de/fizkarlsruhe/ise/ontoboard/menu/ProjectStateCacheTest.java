@@ -2,19 +2,21 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
@@ -185,37 +187,45 @@ class ProjectStateCacheTest {
         assertTrue(!before.equals(after), "the worktree's index");
     }
 
-    /** The event thread asks and goes on; the answer comes back on it. */
+    /**
+     * The event thread asks and goes on; the answer comes back on it. By construction, not by the
+     * clock (1.160.0, T1): the source is held until the test lets it go, so a get that waits for
+     * it cannot come back first - it hangs, and the guard says so after 30 s - and no answer can
+     * come, and nothing be kept, before then.
+     */
     @Test
     void aSlowSourceKeepsTheEventThreadFree() throws Exception {
         ProjectStateCache cache = ProjectStateCache.offTheEventThread();
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch answered = new CountDownLatch(1);
-        AtomicLong took = new AtomicLong(-1);
         AtomicReference<Boolean> onEventThread = new AtomicReference<Boolean>();
         AtomicReference<ProjectState> told = new AtomicReference<ProjectState>();
         Supplier<ProjectState> slow = () -> {
             try {
-                release.await(3, TimeUnit.SECONDS);
+                release.await();
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             }
             return state();
         };
 
-        SwingUtilities.invokeAndWait(() -> {
-            long started = System.nanoTime();
-            cache.get("key", slow, now -> {
-                onEventThread.set(SwingUtilities.isEventDispatchThread());
-                told.set(now);
-                answered.countDown();
-            });
-            took.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-        });
-        release.countDown();
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(30),
+                    () -> SwingUtilities.invokeAndWait(() -> cache.get("key", slow, now -> {
+                        onEventThread.set(SwingUtilities.isEventDispatchThread());
+                        told.set(now);
+                        answered.countDown();
+                    })), "the event thread waited for the source");
 
-        assertTrue(answered.await(10, TimeUnit.SECONDS), "the answer came");
-        assertTrue(took.get() < 1000, "the event thread waited " + took.get() + " ms");
+            assertEquals(1, answered.getCount(), "answered before the source was let go");
+            assertNull(cache.last(), "a state kept before the source was let go");
+        } finally {
+            // Let go whatever happened, so a get that waits frees the event thread for the
+            // tests after this one.
+            release.countDown();
+        }
+
+        assertTrue(answered.await(30, TimeUnit.SECONDS), "the answer came");
         assertNotNull(told.get());
         assertEquals(Boolean.TRUE, onEventThread.get());
     }
