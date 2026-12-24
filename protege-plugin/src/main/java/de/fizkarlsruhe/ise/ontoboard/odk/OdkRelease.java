@@ -779,6 +779,36 @@ public final class OdkRelease {
         }
     }
 
+    /**
+     * Why a release cannot begin while the mark beside the edit file waits (1.160.0, S4); null
+     * when there is no mark. A mark whose release runs in this Protégé is that release's own.
+     */
+    static String unsettled(File mark) {
+        if (!mark.isFile()) {
+            return null;
+        }
+        if (ReleaseSnapshot.isRunning(mark)) {
+            return "A release of this project is running in this Protégé: let it finish, or stop "
+                    + "it, before releasing again.";
+        }
+        ReleaseSnapshot.Mark read;
+        try {
+            read = ReleaseSnapshot.Mark.read(mark);
+        } catch (IOException unreadable) {
+            return "A release of this project began and did not finish, and its mark beside the "
+                    + "edit file cannot be read (" + unreadable.getMessage() + "). Open the "
+                    + "project again and answer its question before releasing. Nothing was "
+                    + "built, copied, committed or tagged.";
+        }
+        if (read == null) {
+            return null;
+        }
+        return "Release " + read.version() + ", begun on " + read.began() + ", did not finish, "
+                + "and its question is not answered yet: open the project again and answer it "
+                + "(Put them back, or Keep them as they are) before releasing again. Nothing was "
+                + "built, copied, committed or tagged.";
+    }
+
     private static Outcome run(Request request, Odk odk, ProcessRunner.Runner git, Asks asks,
             Verdicts verdicts, File[] mark) {
         // What is saved in the project from now on is said before the commit (1.155.0, I3).
@@ -799,6 +829,13 @@ public final class OdkRelease {
         String released = ReleaseRun.whyNotThisVersion(facts.root(), version, tags);
         if (released != null) {
             return log.failed(released);
+        }
+        // S4 (1.160.0): an unfinished release's mark is never written over. Its question, asked
+        // when the project opens, is the one way back to the files as they were before that run,
+        // and a new release's mark took its place.
+        String unsettled = unsettled(ReleaseSnapshot.markBeside(request.editFile));
+        if (unsettled != null) {
+            return log.failed(unsettled);
         }
 
         // D1 (1.155.0): what the reasoner the person chose says, before anything is built. The

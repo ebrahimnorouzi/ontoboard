@@ -9,16 +9,12 @@ import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.protege.editor.owl.OWLEditorKit;
@@ -51,10 +47,6 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
 
     /** How many files the question names before it counts the rest. */
     static final int NAMED = 8;
-
-    /** When the release began, as the question says it: "2 December at 14:05". */
-    private static final DateTimeFormatter WHEN = DateTimeFormatter
-            .ofPattern("d MMMM 'at' HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
 
     /** What the person may answer. */
     public enum Answer {
@@ -213,8 +205,7 @@ public final class UnfinishedReleaseNotice implements OWLModelManagerListener {
                     + "not finish, and its mark beside the edit file cannot be read ("
                     + unreadable.getMessage() + ").", git);
         }
-        String began = "A release of " + mark.version() + " began on "
-                + WHEN.format(Instant.ofEpochMilli(mark.started()))
+        String began = "A release of " + mark.version() + " began on " + mark.began()
                 + " and did not finish: Protégé was closed during it.";
         File root;
         ReleaseSnapshot copy;

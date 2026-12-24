@@ -376,6 +376,11 @@ public final class ReleaseSnapshot {
 
     /** What a release's mark says: its version, when it began, its copy, and the edit file. */
     public static final class Mark {
+        /** When a release began, as {@link #began} says it. */
+        private static final java.time.format.DateTimeFormatter WHEN =
+                java.time.format.DateTimeFormatter.ofPattern("d MMMM 'at' HH:mm",
+                        java.util.Locale.ENGLISH).withZone(ZoneId.systemDefault());
+
         /** What the mark says of itself, to whoever opens it. */
         private static final String ABOUT = "OntoBoard: a release of this project began and "
                 + "has not finished. The release takes this file away when it ends; if Protégé "
@@ -502,6 +507,14 @@ public final class ReleaseSnapshot {
         /** When the release began, as the system's clock counts. */
         public long started() {
             return started;
+        }
+
+        /**
+         * When the release began, as OntoBoard says it - "2 December at 14:05" - in the question
+         * a later start asks, and in a release's refusal while the mark waits (1.160.0, S4).
+         */
+        public String began() {
+            return WHEN.format(Instant.ofEpochMilli(started));
         }
 
         /** Where the release kept its copy of what it may rewrite. */

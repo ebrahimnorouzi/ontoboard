@@ -566,6 +566,44 @@ class OdkReleaseTest {
         assertEquals(Collections.<List<String>>emptyList(), gitRan);
     }
 
+    /**
+     * 1.157.0's minor (S4 of 1.160.0): a second release wrote over an unfinished release's mark,
+     * so the first one's copy was never offered again, and a stop of the second would put back
+     * the first run's files. A mark no release here runs refuses the release before anything
+     * runs, and its words say how to settle it.
+     */
+    @Test
+    void aReleaseDoesNotWriteOverAnUnfinishedReleasesMark() throws IOException {
+        File mark = ReleaseSnapshot.markBeside(edit);
+        ReleaseSnapshot.Mark.write(mark, "1.0.0", 1766300000000L, new File(root, "gone-copy"),
+                edit);
+        byte[] before = Files.readAllBytes(mark.toPath());
+
+        OdkRelease.Outcome outcome = release("1.0.1");
+
+        assertFalse(outcome.isOk());
+        assertTrue(outcome.getFailure().contains("1.0.0")
+                && outcome.getFailure().contains("Put them back"), outcome.getFailure());
+        assertArrayEquals(before, Files.readAllBytes(mark.toPath()), "the mark is as it was");
+        assertEquals(Collections.<List<String>>emptyList(), odkRan, "nothing ran");
+    }
+
+    /**
+     * Keep takes the mark away, as {@code UnfinishedReleaseNotice.answer} does with
+     * {@code ReleaseSnapshot.unmark} (its test {@code keepThemTakesTheMarkAway}): the next runs.
+     */
+    @Test
+    void aReleaseAfterKeepGoesOn() throws IOException {
+        File mark = ReleaseSnapshot.markBeside(edit);
+        ReleaseSnapshot.Mark.write(mark, "1.0.0", 1766300000000L, new File(root, "gone-copy"),
+                edit);
+        ReleaseSnapshot.unmark(mark);
+
+        OdkRelease.Outcome outcome = release("1.0.1");
+
+        assertTrue(outcome.isOk(), outcome.getFailure());
+    }
+
     @Test
     void aBuildThatFailsStopsThereWithItsTranscript() {
         buildFails = true;
