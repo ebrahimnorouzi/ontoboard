@@ -165,7 +165,8 @@ terms and rules off and on.
   as it comes, **Mouse**, where the wheel always zooms, or **Trackpad or Magic Mouse**, where two
   fingers always move the board. The choice is yours alone, kept in your Protégé preferences. A
   mouse whose wheel scrolls smoothly can read as a trackpad under **Auto** and move the board
-  instead of zooming: choose **Mouse** for it.
+  instead of zooming: choose **Mouse** for it. On Windows and Linux the first scroll **Auto** reads
+  as a trackpad says so on the board's status line, once.
 - **Relate two terms**: *Choose target*, and the property of *Create relation*, open a chooser. Type
   to search the label, the identifier or the IRI; each term says where it comes from, and the tree
   beside the list shows it under its parents. Nothing is chosen for you: *OK* asks until you
