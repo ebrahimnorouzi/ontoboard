@@ -9,7 +9,9 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleStore;
 import de.fizkarlsruhe.ise.ontoboard.collab.CollabSettingsStoreAccess;
+import de.fizkarlsruhe.ise.ontoboard.tools.FakeVault;
 import de.fizkarlsruhe.ise.ontoboard.tools.PreferenceStorage;
+import de.fizkarlsruhe.ise.ontoboard.tools.QueuedBackground;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -123,9 +125,9 @@ class AssistantPreferencesTest {
 
     @Test
     void withoutAStoreTheKeyIsPlainTextWhereTheTokenIs() {
-        assertEquals(CollabSettingsStoreAccess.tokenStorageDescription(),
-                PreferenceStorage.where());
         assertEquals("plain text in " + PreferenceStorage.where(), store.keyStorageDescription());
+        assertEquals(store.keyStorageDescription(),
+                CollabSettingsStoreAccess.tokenStorageDescription(preferences));
     }
 
     // The operating system's store (K1, 1.160.0), with a stand-in store and the background work

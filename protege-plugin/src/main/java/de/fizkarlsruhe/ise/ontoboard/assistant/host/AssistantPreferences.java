@@ -4,20 +4,15 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connections;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleStore;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SettingsStore;
-import de.fizkarlsruhe.ise.ontoboard.tools.BlobStore;
 import de.fizkarlsruhe.ise.ontoboard.tools.KeyVault;
-import de.fizkarlsruhe.ise.ontoboard.tools.KeyVaults;
 import de.fizkarlsruhe.ise.ontoboard.tools.PreferenceStorage;
-import de.fizkarlsruhe.ise.ontoboard.tools.SecretProcess;
+import de.fizkarlsruhe.ise.ontoboard.tools.RememberedKeys;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executor;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import org.protege.editor.core.prefs.Preferences;
 import org.protege.editor.core.prefs.PreferencesManager;
 
@@ -59,6 +54,35 @@ public final class AssistantPreferences implements SettingsStore {
     /** {@code java.util.prefs.Preferences.MAX_KEY_LENGTH}. */
     static final int MAX_KEY = 80;
 
+    /** Where a connection's key lives: every part under the connection's own name. */
+    static final RememberedKeys.Names NAMES = new RememberedKeys.Names() {
+        @Override
+        public String flag(String name) {
+            return key(REMEMBER, name);
+        }
+
+        @Override
+        public String plain(String name) {
+            return key(KEY, name);
+        }
+
+        @Override
+        public String marker(String name) {
+            return key(KEY_IN, name);
+        }
+
+        /** The whole name, the same in every store. */
+        @Override
+        public String account(String name) {
+            return key(KEY_PROTECTED, name);
+        }
+
+        @Override
+        public String what() {
+            return "key";
+        }
+    };
+
     /** The keys of every column and dialog in this Protégé, read from the store once. */
     private static RememberedKeys shared;
 
@@ -67,12 +91,12 @@ public final class AssistantPreferences implements SettingsStore {
 
     /** Without the operating system's store: a remembered key is plain text, as in 1.159.0. */
     public AssistantPreferences(Preferences preferences) {
-        this(preferences, new RememberedKeys(preferences, null, Runnable::run));
+        this(preferences, new RememberedKeys(preferences, NAMES, null, Runnable::run));
     }
 
     /** With a store, whose programs run on {@code background}; a null store is none. */
     public AssistantPreferences(Preferences preferences, KeyVault vault, Executor background) {
-        this(preferences, new RememberedKeys(preferences, vault, background));
+        this(preferences, new RememberedKeys(preferences, NAMES, vault, background));
     }
 
     private AssistantPreferences(Preferences preferences, RememberedKeys keys) {
@@ -91,48 +115,11 @@ public final class AssistantPreferences implements SettingsStore {
         return new AssistantPreferences(preferences, sharedKeys(preferences));
     }
 
-    private static synchronized RememberedKeys sharedKeys(final Preferences preferences) {
+    private static synchronized RememberedKeys sharedKeys(Preferences preferences) {
         if (shared == null) {
-            // Outside Protégé - a test - these are this account's real preferences: nothing is
-            // moved out of them there.
-            KeyVault vault = insideProtege()
-                    ? KeyVaults.forThisSystem(SecretProcess.SYSTEM, new BlobStore() {
-                        @Override
-                        public String get(String name) {
-                            return preferences.getString(name, "");
-                        }
-
-                        @Override
-                        public void put(String name, String blob) {
-                            preferences.putString(name, blob);
-                        }
-
-                        @Override
-                        public void remove(String name) {
-                            preferences.putString(name, "");
-                        }
-                    })
-                    : null;
-            // One thread, in order, gone when idle: a store's programs never run on the event
-            // thread, and never two at once.
-            ThreadPoolExecutor background = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
-                    new LinkedBlockingQueue<Runnable>(), work -> {
-                        Thread thread = new Thread(work, "ontoboard-remembered-keys");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
-            shared = new RememberedKeys(preferences, vault, background);
+            shared = RememberedKeys.inProtege(preferences, NAMES);
         }
         return shared;
-    }
-
-    /** Whether this runs in Protégé's OSGi framework, as {@code RobotMemory} asks. */
-    private static boolean insideProtege() {
-        try {
-            return org.osgi.framework.FrameworkUtil.getBundle(AssistantPreferences.class) != null;
-        } catch (RuntimeException | LinkageError notInOsgi) {
-            return false;
-        }
     }
 
     @Override

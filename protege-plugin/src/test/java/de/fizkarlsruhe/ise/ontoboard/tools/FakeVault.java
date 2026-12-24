@@ -1,6 +1,5 @@
-package de.fizkarlsruhe.ise.ontoboard.assistant.host;
+package de.fizkarlsruhe.ise.ontoboard.tools;
 
-import de.fizkarlsruhe.ise.ontoboard.tools.KeyVault;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;

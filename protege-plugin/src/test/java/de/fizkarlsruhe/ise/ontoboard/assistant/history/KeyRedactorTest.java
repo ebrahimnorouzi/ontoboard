@@ -854,11 +854,11 @@ class KeyRedactorTest {
                         Connection.of("Claude", ConnectionKind.ANTHROPIC)));
         preferences.putBoolean("assistant.rememberKey.Claude", true);
         preferences.putBoolean("assistant.keyIn.Claude", true);
-        de.fizkarlsruhe.ise.ontoboard.assistant.host.FakeVault vault =
-                new de.fizkarlsruhe.ise.ontoboard.assistant.host.FakeVault();
+        de.fizkarlsruhe.ise.ontoboard.tools.FakeVault vault =
+                new de.fizkarlsruhe.ise.ontoboard.tools.FakeVault();
         vault.kept.put("assistant.keyProtected.Claude", key);
-        de.fizkarlsruhe.ise.ontoboard.assistant.host.QueuedBackground background =
-                new de.fizkarlsruhe.ise.ontoboard.assistant.host.QueuedBackground();
+        de.fizkarlsruhe.ise.ontoboard.tools.QueuedBackground background =
+                new de.fizkarlsruhe.ise.ontoboard.tools.QueuedBackground();
         de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences store =
                 new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences(
                         preferences, vault, background);

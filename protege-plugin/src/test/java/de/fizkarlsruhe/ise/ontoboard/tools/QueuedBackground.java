@@ -1,4 +1,4 @@
-package de.fizkarlsruhe.ise.ontoboard.assistant.host;
+package de.fizkarlsruhe.ise.ontoboard.tools;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

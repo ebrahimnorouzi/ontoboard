@@ -86,6 +86,15 @@ public class OntoBoardStartup extends OWLEditorKitHook {
                     neverLetThisStopProtege);
         }
 
+        // A collaboration token kept in the operating system's store is read in the background
+        // now, so that the dialog finds it when it opens (1.160.0, K1). Nothing waits for it.
+        try {
+            de.fizkarlsruhe.ise.ontoboard.collab.CollabSettingsStore.readRememberedToken();
+        } catch (Throwable neverLetThisStopProtege) {
+            LOGGER.error("OntoBoard: a remembered collaboration token is not read",
+                    neverLetThisStopProtege);
+        }
+
         // Only when asked. The self-test runs six ROBOT operations, which takes a second or two and
         // starts a reasoner - not something to do to somebody who just wanted to open an ontology.
         // tools/smoke.ps1 -SelfTest sets this, which is what turns "a maintainer can run the
