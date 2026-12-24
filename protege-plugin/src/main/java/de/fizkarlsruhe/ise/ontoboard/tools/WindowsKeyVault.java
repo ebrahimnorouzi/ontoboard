@@ -13,11 +13,16 @@ import java.util.regex.Pattern;
  * (DPAPI), through PowerShell 5.1, which comes with Windows 10 and 11 and needs no
  * administrator. The protected copy is kept in Protégé's preferences ({@link BlobStore}).
  *
- * <p>The script reaches PowerShell on its standard input, with the secret in it as base64:
- * PowerShell reads that input in the console's code page, and a quote, a backtick or one of
- * PowerShell's curly quotes in a key would end a string literal early. A script is one line,
- * because {@code -Command -} runs its input line by line; a line it cannot finish is dropped with
- * exit 0 and nothing written, so an empty answer is a failure too.
+ * <p>PowerShell is given one of two fixed scripts on its command line, and what the script works
+ * on - the secret, or its protected copy - as one line on its standard input. A secret is never in
+ * a script's text: Windows PowerShell 5.1 writes the text of a script that holds one of its
+ * "suspicious" words ({@code FromBase64String} is one) to its Operational event log by itself,
+ * with no policy set, where anyone signed in to the computer can read it, and an organisation's
+ * Script Block Logging writes every script. Nor is a secret ever given to a cmdlet, because Module
+ * Logging writes what each cmdlet is given: .NET puts it into a {@code SecureString} a character
+ * at a time. The secret goes as base64, because PowerShell reads its input in the console's code
+ * page. A script has no double quote, which Windows' rules for a command line would take. A script
+ * that cannot finish says so on its error stream; an empty answer is a failure too.
  */
 final class WindowsKeyVault implements KeyVault {
 
@@ -26,6 +31,19 @@ final class WindowsKeyVault implements KeyVault {
 
     /** What {@code ConvertFrom-SecureString} writes: the protected bytes in hex. */
     private static final Pattern BLOB = Pattern.compile("[0-9a-fA-F]+");
+
+    /** Reads the secret, UTF-8 in base64, from its input; writes the protected copy, in hex. */
+    private static final String PROTECT = script("$k=[Text.Encoding]::UTF8.GetString("
+            + "[Convert]::FromBase64String([Console]::In.ReadLine())); $s=New-Object"
+            + " Security.SecureString; foreach ($c in $k.ToCharArray()) { $s.AppendChar($c) };"
+            + " [Console]::Out.Write((ConvertFrom-SecureString -SecureString $s))");
+
+    /** Reads the protected copy from its input; writes the secret, UTF-8 in base64. */
+    private static final String UNPROTECT = script("$s=ConvertTo-SecureString -String"
+            + " ([Console]::In.ReadLine()); $p=(New-Object"
+            + " System.Management.Automation.PSCredential('ontoboard',$s))"
+            + ".GetNetworkCredential().Password; [Console]::Out.Write([Convert]::"
+            + "ToBase64String([Text.Encoding]::UTF8.GetBytes($p)))");
 
     private final SecretProcess process;
     private final BlobStore blobs;
@@ -54,14 +72,11 @@ final class WindowsKeyVault implements KeyVault {
     @Override
     public void put(String account, String secret) throws IOException {
         KeyVaults.requireSecret(secret);
-        String encoded = KeyVaults.base64(secret);
-        SecretProcess.Result result = KeyVaults.run(this, process, command(), script(
-                "$k=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded
-                + "')); $b=ConvertFrom-SecureString -SecureString (ConvertTo-SecureString"
-                + " -String $k -AsPlainText -Force); [Console]::Out.Write($b)"));
+        SecretProcess.Result result = KeyVaults.run(this, process, command(PROTECT),
+                line(KeyVaults.base64(secret)));
         String blob = KeyVaults.text(result.stdout()).trim();
         if (result.exit() != 0 || !BLOB.matcher(blob).matches()) {
-            throw KeyVaults.failed(this, command(), result, secret);
+            throw KeyVaults.failed(this, command(PROTECT), result, secret);
         }
         if (blob.length() > MAX_BLOB) {
             throw new IOException(KeyVaults.capitalised(where()) + ": the protected copy takes "
@@ -82,14 +97,11 @@ final class WindowsKeyVault implements KeyVault {
             throw new IOException(KeyVaults.capitalised(where()) + " cannot read " + account
                     + ": it is not a protected copy Windows made.");
         }
-        SecretProcess.Result result = KeyVaults.run(this, process, command(), script(
-                "$s=ConvertTo-SecureString -String '" + blob + "'; $p=(New-Object"
-                + " System.Management.Automation.PSCredential('ontoboard',$s))"
-                + ".GetNetworkCredential().Password; [Console]::Out.Write([Convert]::"
-                + "ToBase64String([Text.Encoding]::UTF8.GetBytes($p)))"));
+        SecretProcess.Result result = KeyVaults.run(this, process, command(UNPROTECT),
+                line(blob));
         String encoded = KeyVaults.text(result.stdout()).trim();
         if (result.exit() != 0 || encoded.isEmpty()) {
-            throw KeyVaults.failed(this, command(), result);
+            throw KeyVaults.failed(this, command(UNPROTECT), result);
         }
         return KeyVaults.fromBase64(this, encoded);
     }
@@ -99,15 +111,19 @@ final class WindowsKeyVault implements KeyVault {
         blobs.remove(account);
     }
 
-    private List<String> command() {
+    private List<String> command(String script) {
         return Arrays.asList(powerShell.getPath(), "-NoProfile", "-NonInteractive", "-Command",
-                "-");
+                script);
     }
 
     /** One line that stops at the first error and says it, without the script. */
-    private static byte[] script(String body) {
-        return ("$ErrorActionPreference='Stop'; try { " + body + "; exit 0 } catch {"
-                + " [Console]::Error.Write($_.Exception.Message); exit 3 }\n")
-                .getBytes(StandardCharsets.US_ASCII);
+    private static String script(String body) {
+        return "$ErrorActionPreference='Stop'; try { " + body + "; exit 0 } catch {"
+                + " [Console]::Error.Write($_.Exception.Message); exit 3 }";
+    }
+
+    /** What a script reads with {@code ReadLine}: one line, in ASCII. */
+    private static byte[] line(String text) {
+        return (text + "\n").getBytes(StandardCharsets.US_ASCII);
     }
 }

@@ -76,6 +76,32 @@ class KeyVaultsTest {
     }
 
     @Test
+    void noScriptPowerShellIsGivenHoldsAKey() throws IOException {
+        // Windows PowerShell 5.1 writes the text of a script that holds one of its "suspicious"
+        // words (FromBase64String is one) to its Operational event log by itself, with no policy
+        // set, where anyone signed in to the computer can read it; module logging, which many
+        // organisations turn on, writes what each cmdlet is given. So a key reaches PowerShell as
+        // data on its input, never in a script's text, and never as a cmdlet's plain text.
+        Stores stores = new Stores();
+        KeyVault vault = KeyVaults.forSystem("Windows 11", stores, new Blobs());
+        for (int i = 0; i < AWKWARD.size(); i++) {
+            vault.put("assistant.keyProtected.My connection " + i, AWKWARD.get(i));
+            assertEquals(AWKWARD.get(i), vault.get("assistant.keyProtected.My connection " + i));
+        }
+        assertEquals(2 * AWKWARD.size(), stores.scripts.size(), "PowerShell ran " + stores.scripts);
+        for (String script : stores.scripts) {
+            for (String key : AWKWARD) {
+                assertFalse(script.contains(key), "a key in a script: " + script);
+                assertFalse(script.contains(base64(key)), "a key's base64 in a script: " + script);
+            }
+            assertFalse(script.contains("-AsPlainText"),
+                    "a key given to a cmdlet as plain text: " + script);
+        }
+        assertEquals(2, new java.util.HashSet<String>(stores.scripts).size(),
+                "the scripts change with what they are given: " + stores.scripts);
+    }
+
+    @Test
     void aStoreThatDoesNotAnswerTimesOut() throws IOException {
         for (String system : SYSTEMS) {
             Stores stores = new Stores();
@@ -265,17 +291,22 @@ class KeyVaultsTest {
 
     /**
      * The three stores as their programs behave, as far as the vaults use them: PowerShell runs a
-     * one-line script read from its input in the console's code page; {@code security -i} reads
-     * commands split at spaces, and prints a secret of other than printable ASCII in hex;
-     * {@code secret-tool} reads the secret from its input and prints it as it is.
+     * one-line script, read from its input ({@code -Command -}) or given on its command line, where
+     * Windows' rules for a command line take a double quote; it reads its input in the console's
+     * code page; {@code security -i} reads commands split at spaces, and prints a secret of other
+     * than printable ASCII in hex; {@code secret-tool} reads the secret from its input and prints
+     * it as it is.
      */
     private static final class Stores implements SecretProcess {
         private static final Pattern PROTECT =
                 Pattern.compile("FromBase64String\\('([A-Za-z0-9+/=]*)'\\)");
         private static final Pattern UNPROTECT =
                 Pattern.compile("ConvertTo-SecureString -String '([0-9a-f]+)';");
+        private static final String READ_LINE = "[Console]::In.ReadLine()";
 
         final List<List<String>> commands = new ArrayList<List<String>>();
+        /** Every script PowerShell was given, as its event log could keep it. */
+        final List<String> scripts = new ArrayList<String>();
         final List<Long> timeouts = new ArrayList<Long>();
         final Map<String, String> keychain = new HashMap<String, String>();
         final Map<String, byte[]> keyring = new HashMap<String, byte[]>();
@@ -307,8 +338,9 @@ class KeyVaultsTest {
         }
 
         private Result powerShell(List<String> command, byte[] stdin) {
-            if (!command.subList(1, command.size()).equals(
-                    Arrays.asList("-NoProfile", "-NonInteractive", "-Command", "-"))) {
+            List<String> options = command.subList(1, command.size());
+            List<String> start = Arrays.asList("-NoProfile", "-NonInteractive", "-Command");
+            if (options.size() != 4 || !options.subList(0, 3).equals(start)) {
                 return said(1, "not the way the vault starts PowerShell: " + command);
             }
             for (byte b : stdin) {
@@ -316,19 +348,45 @@ class KeyVaultsTest {
                     return said(1, "PowerShell reads its input in the console's code page");
                 }
             }
-            String script = new String(stdin, StandardCharsets.US_ASCII);
-            if (script.indexOf('\n') != script.length() - 1) {
-                return said(1, "-Command - runs its input line by line: one line, ended");
+            String input = new String(stdin, StandardCharsets.US_ASCII);
+            if (input.indexOf('\n') != input.length() - 1) {
+                return said(1, "one line, ended: -Command - runs its input line by line, and"
+                        + " ReadLine reads one");
             }
-            Matcher protect = PROTECT.matcher(script);
-            if (protect.find() && script.contains("ConvertFrom-SecureString")) {
-                byte[] key = Base64.getDecoder().decode(protect.group(1));
-                return answered(utf8(hex(scrambled(key))));
+            String script = options.get(3);
+            String line = input.substring(0, input.length() - 1);
+            if (script.equals("-")) {
+                script = line;
+                line = null;
+            } else if (script.indexOf('"') >= 0 || script.indexOf('\n') >= 0) {
+                return said(1, "Windows' rules for a command line take a double quote, and a"
+                        + " script given there is one line: " + script);
             }
-            Matcher unprotect = UNPROTECT.matcher(script);
-            if (unprotect.find() && script.contains("GetNetworkCredential().Password")) {
-                byte[] key = scrambled(unhex(unprotect.group(1)));
-                return answered(utf8(Base64.getEncoder().encodeToString(key)));
+            scripts.add(script);
+            boolean reads = line != null && script.contains(READ_LINE);
+            if (script.contains("ConvertFrom-SecureString")) {
+                Matcher protect = PROTECT.matcher(script);
+                if (reads && script.contains("FromBase64String(" + READ_LINE + ")")) {
+                    return answered(utf8(hex(scrambled(Base64.getDecoder().decode(line)))));
+                }
+                if (protect.find()) {
+                    byte[] key = Base64.getDecoder().decode(protect.group(1));
+                    return answered(utf8(hex(scrambled(key))));
+                }
+            }
+            if (script.contains("GetNetworkCredential().Password")) {
+                Matcher unprotect = UNPROTECT.matcher(script);
+                String blob = null;
+                if (reads && script.contains("ConvertTo-SecureString -String (" + READ_LINE + ")")
+                        && line.matches("[0-9a-f]+")) {
+                    blob = line;
+                } else if (unprotect.find()) {
+                    blob = unprotect.group(1);
+                }
+                if (blob != null) {
+                    byte[] key = scrambled(unhex(blob));
+                    return answered(utf8(Base64.getEncoder().encodeToString(key)));
+                }
             }
             return said(1, "not a script this stand-in knows: " + script);
         }
