@@ -1845,6 +1845,109 @@ class AssistantPanelTest {
     }
 
     /**
+     * Task 44 (1.160.0): the needs bar's words wrap at the column's width. On one line its button
+     * ran past the edge of a narrow column - seen in Protege on pizza's sheet, six terms in a
+     * column 277 wide - so the person could not read all the terms the click adds and sends.
+     */
+    @Test
+    void aNeedsBarsWordsWrapAtTheColumnsWidth() throws Exception {
+        OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+        for (int i = 1; i <= 6; i++) {
+            pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLDeclarationAxiom(
+                    factory.getOWLClass(MiniPizza.iri("Needed" + i))));
+            pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                    factory.getRDFSLabel(), MiniPizza.iri("Needed" + i),
+                    factory.getOWLLiteral("a needed term with a long name " + i)));
+        }
+        NameResolver resolver = new NameResolver(pizza);
+        List<NameResolver.Resolution> needs = new ArrayList<NameResolver.Resolution>();
+        for (int i = 1; i <= 6; i++) {
+            needs.add(resolver.resolve("a needed term with a long name " + i));
+            needs.add(resolver.resolve("a missing term with a long name " + i));
+        }
+
+        String cut = onEdt(() -> {
+            NeedsBar bar = new NeedsBar(found -> { });
+            bar.setNeeds(needs);
+            JLabel next = new JLabel("Context:");
+            javax.swing.JPanel column = new javax.swing.JPanel(new StackLayout(2));
+            column.add(bar);
+            column.add(next);
+            column.setSize(277, 2000);
+            laidOut(column);
+            StringBuilder out = new StringBuilder();
+            for (javax.swing.JComponent part : wordsIn(bar)) {
+                java.awt.Rectangle at = SwingUtilities.convertRectangle(part.getParent(),
+                        part.getBounds(), column);
+                java.awt.Insets insets = part.getInsets();
+                java.awt.FontMetrics metrics = part.getFontMetrics(part.getFont());
+                int room = Math.max(1, at.width - insets.left - insets.right);
+                // At least this many lines, whatever the wrapping: fewer cannot hold the words.
+                int lines = (int) Math.ceil(0.95 * metrics.stringWidth(plain(text(part))) / room);
+                if (at.x + at.width > column.getWidth()) {
+                    out.append("past the edge: ");
+                } else if (at.height - insets.top - insets.bottom
+                        < lines * (metrics.getHeight() - 1)) {
+                    out.append("too short for its words: ");
+                } else if (at.y + at.height > bar.getY() + bar.getHeight()) {
+                    out.append("below the bar: ");
+                } else {
+                    continue;
+                }
+                out.append(at).append(" preferred ").append(part.getPreferredSize())
+                        .append(" lines ").append(lines).append(" of ")
+                        .append(metrics.getHeight()).append(": ")
+                        .append(plain(text(part))).append('\n');
+            }
+            if (next.getY() < bar.getY() + bar.getHeight()) {
+                out.append("the next part over the bar\n");
+            }
+            return out.toString();
+        });
+
+        assertEquals("", cut, "every word of the bar in the column");
+    }
+
+    /**
+     * Task 44 (1.160.0): the needs bar's lines start at its left edge, under its button. The
+     * button's row was centred and the lines were not, so the box put the lines' left edge near
+     * the bar's middle.
+     */
+    @Test
+    void aNeedsBarsLinesStartAtItsLeftEdge() throws Exception {
+        OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), MiniPizza.iri("Country"),
+                factory.getOWLLiteral("place")));
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), MiniPizza.iri("City"), factory.getOWLLiteral("place")));
+        NameResolver resolver = new NameResolver(pizza);
+        List<NameResolver.Resolution> needs = Arrays.asList(resolver.resolve("cheese topping"),
+                resolver.resolve("calzone"), resolver.resolve("place"));
+
+        String elsewhere = onEdt(() -> {
+            NeedsBar bar = new NeedsBar(found -> { });
+            bar.setNeeds(needs);
+            javax.swing.JPanel column = new javax.swing.JPanel(new StackLayout(2));
+            column.add(bar);
+            column.setSize(277, 2000);
+            laidOut(column);
+            int left = bar.getX() + bar.getInsets().left;
+            StringBuilder out = new StringBuilder();
+            for (javax.swing.JComponent part : wordsIn(bar)) {
+                int x = SwingUtilities.convertPoint(part.getParent(), part.getLocation(), column).x;
+                if (x != left) {
+                    out.append("at ").append(x).append(", not ").append(left).append(": ")
+                            .append(plain(text(part))).append('\n');
+                }
+            }
+            return out.toString();
+        });
+
+        assertEquals("", elsewhere, "every line at the bar's left edge");
+    }
+
+    /**
      * How many labels under {@code container} read {@code text}, visible and laid out with a
      * width: the test's frame is never shown, so none is "showing".
      */
@@ -1860,6 +1963,41 @@ class AssistantPanelTest {
             }
         }
         return count;
+    }
+
+    /** Lays out a container that is never shown, and everything in it. */
+    private static void laidOut(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                laidOut((Container) child);
+            }
+        }
+    }
+
+    /** The labels and buttons under {@code container}. */
+    private static List<javax.swing.JComponent> wordsIn(Container container) {
+        List<javax.swing.JComponent> out = new ArrayList<javax.swing.JComponent>();
+        for (Component child : container.getComponents()) {
+            if (child instanceof JLabel || child instanceof AbstractButton) {
+                out.add((javax.swing.JComponent) child);
+            }
+            if (child instanceof Container) {
+                out.addAll(wordsIn((Container) child));
+            }
+        }
+        return out;
+    }
+
+    private static String text(javax.swing.JComponent part) {
+        return part instanceof JLabel ? ((JLabel) part).getText()
+                : ((AbstractButton) part).getText();
+    }
+
+    /** The words of a label's text, without HTML's tags and escapes. */
+    private static String plain(String text) {
+        return text.replaceAll("<[^>]*>", "").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&amp;", "&");
     }
 
     private static String allText(Container container) {
