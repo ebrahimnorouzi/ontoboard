@@ -74,6 +74,9 @@ public class OntoBoardStartup extends OWLEditorKitHook {
                 // What is saved, for a release kept behind to name before it commits (1.155.0).
                 unwatch.add(SavesRecorded.watch(
                         (org.protege.editor.owl.OWLEditorKit) getEditorKit()));
+                // What was added since the last save, for a failed build to name first (1.160.0).
+                unwatch.add(AddedSinceSave.watch(
+                        (org.protege.editor.owl.OWLEditorKit) getEditorKit()));
                 // A release Protégé was closed during is said when its project opens (1.157.0).
                 unwatch.add(de.fizkarlsruhe.ise.ontoboard.menu.UnfinishedReleaseNotice.watch(
                         (org.protege.editor.owl.OWLEditorKit) getEditorKit()));
