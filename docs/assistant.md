@@ -302,7 +302,9 @@ a chip: each question answered, not answered yet (with what breaks it), with no 
 test that names a term the ontology does not have, which passes without answering anything, or
 with a test that cannot be asked. A missing term is one in the namespace of the ontology's terms;
 the ontology's own IRI, or any other resource a test names as a value, is not. A test that asks
-another endpoint (`SERVICE`) is never run: a project test asks the ontology. The
+another endpoint (`SERVICE`) is never run: a project test asks the ontology. Each test is given
+30 seconds here; one that takes longer is stopped and cannot be asked (*Build* asks it with no
+limit). The
 states are OntoBoard's; the assistant is told not to decide them again, and says which questions
 cannot be answered yet and why.
 
@@ -401,7 +403,11 @@ state** chip. OntoBoard decides the step, not the model, in this order:
 6. **Import the terms you chose**: a term a reuse card proposed, whose import was not made;
 7. **Clean the sheets**: findings in the project's sheets;
 8. **Release the changes**: files changed since the newest release;
-9. otherwise, **Nothing waits**.
+9. otherwise, **Nothing waits** - or, when something could not be read (a git that did not
+   answer, say), **Nothing waits that OntoBoard could read**, which names it.
+
+If the state cannot be worked out at all, the column says so and why, and What next? can be asked
+again after the next change.
 
 The assistant says the step in its own words and offers its button as a **step card**. **Accept**
 runs the step as its button does: *Build...*, *Release...*, *Write a test from a question...* and
