@@ -168,6 +168,29 @@ class SheetEditorAskTest {
     }
 
     /**
+     * 1.160.0, F5: rows like a row are asked with the sheet's labels beside the row, so that the
+     * model can propose no row the sheet has already.
+     */
+    @Test
+    void fillSendsTheRowsAndTheLabels() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the editor needs a display");
+        Asked asked = new Asked();
+        final SheetEditorView view = opened(asked, true);
+
+        onTheEventThread(() -> {
+            item(menuAt(view, 3), ASK_ROWS).doClick();
+            return null;
+        });
+
+        List<ContextItem> chips = asked.chips.get(0);
+        assertEquals(2, chips.size(), "the row and the labels: " + chips);
+        assertEquals("Rows of pizzas", chips.get(0).getTitle());
+        assertEquals("Labels in pizzas", chips.get(1).getTitle());
+        assertTrue(chips.get(1).getText().contains("margherita")
+                && chips.get(1).getText().contains("odder pizza"), chips.get(1).getText());
+    }
+
+    /**
      * S7 (1.159.0, C5): a finding OntoBoard cannot fix itself is asked for a fix, right after it is
      * asked about - its row a chip, asked with the clean prompt. One OntoBoard fixes offers its own
      * change instead.
@@ -220,6 +243,45 @@ class SheetEditorAskTest {
             assertNull(onTheEventThread(() -> button(view, ASK)),
                     "told " + told + ": no Ask in the fixes bar");
         }
+    }
+
+    /** An assistant with no model set up: the question waits in its box, and it says so. */
+    static final class NoModel implements ResultDialog.Asking {
+        final List<String> questions = Collections.synchronizedList(new ArrayList<String>());
+
+        @Override
+        public void ask(List<ContextItem> with, String question) {
+            questions.add(question);
+        }
+
+        @Override
+        public void ask(List<ContextItem> with, String question,
+                java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked>
+                        heard) {
+            ask(with, question);
+            heard.accept(de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_NO_MODEL);
+        }
+    }
+
+    /**
+     * A question that waits in the assistant's box is not called asked (1.160.0, M26): with no
+     * model set up the Sheets tab said "Asked the assistant about 2 rows of pizzas: the answer
+     * comes in its column", and no answer came.
+     */
+    @Test
+    void aQuestionThatWaitsIsNotCalledAsked() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the editor needs a display");
+        NoModel asking = new NoModel();
+        final SheetEditorView view = opened(asking, true);
+
+        String said = onTheEventThread(() -> {
+            button(view, ASK).doClick();
+            return view.statusText();
+        });
+
+        assertEquals(1, asking.questions.size(), "asked once");
+        assertFalse(said.contains("Asked"), said);
+        assertTrue(said.contains("waits") && said.contains("no model"), said);
     }
 
     /** The editor, built as Protégé builds it, on two sheets: rows 4 and 5 of pizzas marked. */

@@ -36,7 +36,68 @@ public final class SheetRowsChip {
     /** Room kept for the line that says what was left out. */
     private static final int NOTE = 80;
 
+    /**
+     * The most the columns' lines take (1.160.0, M23): beyond it only the headings of the rest are
+     * named, so the rows asked about always have room. Forty long template strings took it all,
+     * and the row was sent as "...".
+     */
+    static final int COLUMNS = CAP / 2;
+
+    /**
+     * The most the labels' chip holds (1.160.0, F5): about 500 tokens - every label of a sheet the
+     * size of the pizza menu, and the first few hundred of one of MatWerk's.
+     */
+    public static final int LABELS = 2000;
+
     private SheetRowsChip() {
+    }
+
+    /**
+     * "Labels in a sheet" (1.160.0, F5): the labels the sheet's rows have, in order, for a Fill
+     * ask, so that no row is proposed under a label the sheet has already - Claude, shown one row,
+     * proposed one that row 5 was. Only the label columns are read, as many labels as fit in
+     * {@link #LABELS}, and how many more there are is said; keys are taken out.
+     */
+    public static ContextItem labels(SheetEditing sheets, String sheet, Collection<String> keys) {
+        return ContextItem.result("Labels in " + sheet, labelsText(sheets, sheet, keys));
+    }
+
+    static String labelsText(SheetEditing sheets, String sheet, Collection<String> keys) {
+        String name = oneLine(sheet);
+        List<TemplateColumns.Column> columns = TemplateColumns.of(sheets.headings(sheet),
+                sheets.row(sheet, 2)).labelColumns();
+        if (columns.isEmpty()) {
+            return "Sheet \"" + name + "\" has no label column.\n";
+        }
+        StringBuilder text = new StringBuilder("The labels the rows of sheet \"" + name
+                + "\" have already, in order: propose no row under one of them.\n");
+        int start = text.length();
+        int left = 0;
+        for (int row = 3; ; row++) {
+            List<String> cells = sheets.row(sheet, row);
+            if (cells.isEmpty()) {
+                break;
+            }
+            for (TemplateColumns.Column column : columns) {
+                int at = column.getNumber() - 1;
+                String label = at < cells.size() ? oneLine(cells.get(at)) : "";
+                if (label.isEmpty()) {
+                    continue;
+                }
+                String piece = (text.length() == start ? "" : "; ")
+                        + cut(redacted(label, keys), CELL);
+                if (left == 0 && text.length() + piece.length() + NOTE <= LABELS) {
+                    text.append(piece);
+                } else {
+                    left++;
+                }
+            }
+        }
+        if (text.length() == start && left == 0) {
+            return "Sheet \"" + name + "\" has no labels yet.\n";
+        }
+        text.append(left == 0 ? "." : "; and " + count(left, "more label") + ", not sent.");
+        return text.append('\n').toString();
     }
 
     /**
@@ -88,8 +149,24 @@ public final class SheetRowsChip {
                 + "cell. Never write an identifier: OntoBoard gives an added row its own. A cell "
                 + "that names a term uses a name the sheets or the ontology have.\n");
         text.append("Columns, each with its template string and what it means:\n");
-        for (TemplateColumns.Column column : columns.getColumns()) {
-            text.append("- ").append(cut(redacted(described(column), keys), CELL)).append('\n');
+        int columnsEnd = text.length() + COLUMNS;
+        List<TemplateColumns.Column> all = columns.getColumns();
+        int listed = 0;
+        for (; listed < all.size(); listed++) {
+            String line = "- " + cut(redacted(described(all.get(listed)), keys), CELL) + "\n";
+            if (text.length() + line.length() > columnsEnd) {
+                break;
+            }
+            text.append(line);
+        }
+        if (listed < all.size()) {
+            List<String> rest = new ArrayList<String>();
+            for (TemplateColumns.Column column : all.subList(listed, all.size())) {
+                rest.add(oneLine(column.getHeading()));
+            }
+            text.append(cut(redacted("and " + count(rest.size(), "more column") + ", their "
+                    + "template strings not sent: " + String.join(", ", rest) + ".", keys),
+                    2 * CELL)).append('\n');
         }
         if (rows == null || rows.isEmpty()) {
             text.append("No rows are selected.\n");

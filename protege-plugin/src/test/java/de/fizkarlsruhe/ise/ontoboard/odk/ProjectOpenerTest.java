@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 
@@ -55,6 +56,106 @@ class ProjectOpenerTest {
         assertTrue(said.contains(edit.getAbsolutePath()), said);
         assertTrue(said.contains("Nothing was read again"), said);
         assertTrue(said.contains("File > Reload"), said);
+    }
+
+    // ---------- a second copy of a project open in this window (L2, 1.160.0) ----------
+
+    /** A copy of a project's edit file in another folder: the same ontology, the same IRI. */
+    private static File copyIn(File folder, File editFile) throws Exception {
+        assertTrue(folder.mkdirs());
+        File copy = new File(folder, editFile.getName());
+        Files.copy(editFile.toPath(), copy.toPath());
+        return copy;
+    }
+
+    private static File folder(File root, String name) {
+        File folder = new File(root, name);
+        assertTrue(folder.mkdirs());
+        return folder;
+    }
+
+    @Test
+    void heldElsewhereNamesTheOtherCopy(@TempDir File root) throws Exception {
+        File a = ontologyFile(folder(root, "a"), "proj-edit.owl");
+        File b = copyIn(new File(root, "b"), a);
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        manager.loadOntologyFromOntologyDocument(a);
+
+        String held = ProjectOpener.heldElsewhere(manager, b);
+
+        assertEquals(a.getCanonicalPath(), new File(held).getCanonicalPath());
+    }
+
+    @Test
+    void heldElsewhereIsNullForAnotherIri(@TempDir File root) throws Exception {
+        File a = ontologyFile(folder(root, "a"), "proj-edit.owl");
+        File other = ontologyFile(folder(root, "b"), "other-edit.owl");
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        manager.loadOntologyFromOntologyDocument(a);
+
+        assertNull(ProjectOpener.heldElsewhere(manager, other));
+    }
+
+    @Test
+    void heldElsewhereIsNullWhenTheHolderIsThisFile(@TempDir File folder) throws Exception {
+        File a = ontologyFile(folder, "proj-edit.owl");
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        manager.loadOntologyFromOntologyDocument(a);
+
+        assertNull(ProjectOpener.heldElsewhere(manager, a));
+        assertNull(ProjectOpener.heldElsewhere(manager,
+                new File(new File(folder, "."), "proj-edit.owl")),
+                "the same file, spelt otherwise");
+    }
+
+    /** The ontology opened from a URL, as the hand check's knowledge graph was: no file. */
+    @Test
+    void heldElsewhereSaysSoWhenTheHolderIsNoFile(@TempDir File folder) throws Exception {
+        File b = ontologyFile(folder, "proj-edit.owl");
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        manager.createOntology(IRI.create("https://example.org/proj-edit.owl"));
+
+        assertEquals(ProjectOpener.NOT_A_FILE, ProjectOpener.heldElsewhere(manager, b));
+        assertEquals("a source that is not a file", ProjectOpener.NOT_A_FILE);
+    }
+
+    /** A file whose IRI cannot be read is left to Protégé's own load, which says why. */
+    @Test
+    void heldElsewhereIsNullWhenTheFileCannotBeRead(@TempDir File folder) throws Exception {
+        File a = ontologyFile(folder(folder, "a"), "proj-edit.owl");
+        File broken = new File(folder(folder, "b"), "proj-edit.owl");
+        Files.write(broken.toPath(), "Ontology(<https://example.org/proj-edit.owl>\n"
+                .getBytes(StandardCharsets.UTF_8));
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        manager.loadOntologyFromOntologyDocument(a);
+
+        assertNull(ProjectOpener.heldElsewhere(manager, broken));
+    }
+
+    /**
+     * L2 (1.160.0): with a project open, a second copy of it in another folder opened as the
+     * project - its scripts listed - while the window went on showing the first (the Linux hand
+     * check of 1.157.0). Asked as {@code open} asks, the copy is refused before anything is read
+     * into the window, in the "Not opened" words.
+     */
+    @Test
+    void aSecondCopyIsRefusedBeforeLoading(@TempDir File root) throws Exception {
+        File a = ontologyFile(folder(root, "a"), "proj-edit.owl");
+        File b = copyIn(new File(root, "b"), a);
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLOntology open = manager.loadOntologyFromOntologyDocument(a);
+
+        assertNull(ProjectOpener.openFrom(manager, b), "not open from the copy's own file");
+        String held = ProjectOpener.heldElsewhere(manager, b);
+        String said = ProjectOpener.notOpened(held, b);
+
+        assertTrue(said.startsWith("Not opened"), said);
+        assertTrue(said.contains(held), said);
+        assertTrue(said.contains(b.getAbsolutePath()), said);
+        assertTrue(said.contains("Nothing was read from"), said);
+        assertEquals(java.util.Collections.singleton(open), manager.getOntologies(),
+                "nothing more was read into the window");
+        assertSame(open, ProjectOpener.openFrom(manager, a), "the first still from its file");
     }
 
     // ---------- a project whose ID ranges name nobody (1.155.0) ----------
@@ -126,13 +227,56 @@ class ProjectOpenerTest {
     @Test
     void anOpenedProjectWithReadableNamesIsToldHowItsTermsAreNamed(@TempDir File folder) {
         File edit = new File(folder, "eggboil-edit.owl");
-        String readable = ProjectOpener.opened("Eggs", edit, true);
-        String numbered = ProjectOpener.opened("Eggs", edit, false);
+        String readable = ProjectOpener.opened("Eggs", edit, true, true);
+        String numbered = ProjectOpener.opened("Eggs", edit, false, true);
 
         assertTrue(readable.startsWith("Opened Eggs"), readable);
         assertFalse(readable.contains("numbered"), readable);
         assertTrue(readable.contains("named from what you type"), readable);
         assertTrue(numbered.contains("is numbered from your ID range"), numbered);
+    }
+
+    /**
+     * M13 (1.160.0): a block declined, or no placeholder claimed, and the project was still said
+     * to number its new terms "from your ID range" - there was none. It says there is none yet.
+     */
+    @Test
+    void openedWithoutARangePromisesNone(@TempDir File folder) {
+        File edit = new File(folder, "eggboil-edit.owl");
+        String without = ProjectOpener.opened("Eggs", edit, false, false);
+        String with = ProjectOpener.opened("Eggs", edit, false, true);
+
+        assertFalse(without.contains("your ID range"), without);
+        assertTrue(without.contains("none in this project is yours yet"), without);
+        assertTrue(with.contains("is numbered from your ID range"), with);
+    }
+
+    /**
+     * What is said once the project is open follows its ranges as the questions before left
+     * them: a block declined, a placeholder not claimed, the author's own range - and a project
+     * without a ranges file, whose new terms are named from what is typed.
+     */
+    @Test
+    void whatIsSaidOnceOpenFollowsTheRangesAsLeft(@TempDir File root) throws Exception {
+        File authors = authorsProject(new File(root, "authors"));
+        assertNull(ProjectOpener.offerBeforeOpening(authors, "Ada Lovelace", question -> false));
+        File seeded = seededProject(new File(root, "seeded"));
+        assertNull(ProjectOpener.claimBeforeOpening(seeded, "Ada Lovelace", choices -> null));
+        File bare = new File(root, "bare");
+        assertTrue(bare.mkdirs());
+
+        String declined = ProjectOpener.openedFor("Eggs", authors, "Ada Lovelace");
+        String author = ProjectOpener.openedFor("Eggs", authors, "FirstEditor");
+        String unclaimed = ProjectOpener.openedFor("Eggs", seeded, "Ada Lovelace");
+        String named = ProjectOpener.openedFor("Eggs", ontologyFile(bare, "eggboil-edit.owl"),
+                "Ada Lovelace");
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(declined.contains("none in this project is yours yet"),
+                        declined),
+                () -> assertTrue(author.contains("is numbered from your ID range"), author),
+                () -> assertTrue(unclaimed.contains("none in this project is yours yet"),
+                        unclaimed),
+                () -> assertTrue(named.contains("is named from what you type"), named));
     }
 
     /** Once a range names somebody, the project allocates as it does: nothing is asked. */

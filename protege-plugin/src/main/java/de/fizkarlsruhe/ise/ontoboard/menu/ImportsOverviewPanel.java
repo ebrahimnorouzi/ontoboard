@@ -43,7 +43,9 @@ final class ImportsOverviewPanel extends JPanel {
             return false;
         }
     };
-    private final JTable terms = new JTable(termsModel);
+    // Fills its pane while its columns fit, and scrolls sideways once a module's IRIs do not
+    // (M11, 1.160.0): four equal columns cut all 135 IRIs of the pizza project's largest import.
+    private final JTable terms = TableFit.scrollingWhenWide(termsModel);
     private final JLabel termsHeading = new JLabel("Choose an import to list its terms.");
 
     /**
@@ -101,11 +103,10 @@ final class ImportsOverviewPanel extends JPanel {
         table.setRowHeight(22);
         // Ten columns: each as wide as its heading and a value, the rest reached by scrolling
         // sideways - squeezed into the window, every heading was cut to "Brough..." and "Worde...".
+        // Since 1.160.0 (M11) each grows to its widest cell: the sources' addresses and "Shared
+        // with" were cut at these widths, and the table scrolls sideways anyway.
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        int[] widths = {120, 110, 70, 110, 70, 150, 140, 220, 220, 260};
-        for (int column = 0; column < widths.length; column++) {
-            table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
-        }
+        table.setDefaultRenderer(Object.class, new TableFit.WholeInItsTooltip());
         // A module not built has no axioms to count: said, and sorted before every count.
         table.setDefaultRenderer(Integer.class, new DefaultTableCellRenderer() {
             private static final long serialVersionUID = 1L;
@@ -117,6 +118,7 @@ final class ImportsOverviewPanel extends JPanel {
                         : String.valueOf(value));
             }
         });
+        TableFit.toContent(table, new int[] {120, 110, 70, 110, 70, 150, 140, 220, 220, 260});
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && table.getSelectedRow() >= 0) {
                 String name = String.valueOf(table.getModel().getValueAt(
@@ -137,6 +139,7 @@ final class ImportsOverviewPanel extends JPanel {
         top.add(underTheTable, BorderLayout.SOUTH);
 
         terms.setRowHeight(22);
+        TableFit.toContent(terms, null);
         JPanel bottom = new JPanel(new BorderLayout(0, 4));
         termsHeading.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 2));
         bottom.add(termsHeading, BorderLayout.NORTH);
@@ -184,6 +187,7 @@ final class ImportsOverviewPanel extends JPanel {
                     termsModel.addRow(new Object[] {term.label(), term.iri(), term.how(),
                         term.alsoIn()});
                 }
+                TableFit.toContent(terms, null);
                 termsHeading.setText("<html><b>" + name.replace("<", "&lt;") + "</b>: "
                         + de.fizkarlsruhe.ise.ontoboard.Counted.of(row.terms().size(), "term",
                                 "terms") + " - " + row.method() + "</html>");

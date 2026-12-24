@@ -81,4 +81,31 @@ class QuestionTestActionTest {
                         : chips.get(0).getText()),
                 () -> assertFalse(!passing.isEmpty(), "a pass offers nothing to ask"));
     }
+
+    /**
+     * Opened for a competency question (1.160.0, M18: What next's step card), the question box
+     * keeps the question's words while the rule and its terms are picked, so the test is saved
+     * under that question; opened from the menu, the box follows the rule as before.
+     */
+    @Test
+    void openedForAQuestionKeepsItsWords() throws Exception {
+        String italy = "Which cities are in Italy?";
+        String[] seen = new String[4];
+        SwingUtilities.invokeAndWait(() -> {
+            QuestionTestAction.Form asked = QuestionTestAction.Form.of(pizza, italy);
+            seen[0] = asked.question.getText();
+            asked.cls.setSelectedIndex(asked.cls.getItemCount() - 1);
+            asked.template.setSelectedIndex(1);
+            seen[1] = asked.question.getText();
+            QuestionTestAction.Form plain = QuestionTestAction.Form.of(pizza, null);
+            seen[2] = plain.question.getText();
+            plain.cls.setSelectedIndex(plain.cls.getItemCount() - 1);
+            seen[3] = plain.question.getText();
+        });
+        assertAll(
+                () -> assertEquals(italy, seen[0], "the question's words"),
+                () -> assertEquals(italy, seen[1], "kept while the rule is picked"),
+                () -> assertFalse(seen[2].equals(seen[3]),
+                        "from the menu the box follows the rule: " + seen[2]));
+    }
 }

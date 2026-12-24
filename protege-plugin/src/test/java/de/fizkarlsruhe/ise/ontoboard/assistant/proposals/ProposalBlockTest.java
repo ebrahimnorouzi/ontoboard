@@ -177,6 +177,35 @@ class ProposalBlockTest {
                 () -> assertEquals("Written by hand.", sparql.getReason()));
     }
 
+    /**
+     * 1.160.0, Phase 2's end (F7): Claude names a template's terms by the template's own words,
+     * and the two-class templates say "&lt;second class&gt;". Its "second class: menu price" was
+     * read as a second line of the property, and the card "could not be applied": "has
+     * price\nsecond class: menu price" is not in this ontology. Claude's card, word for word
+     * (2026-12-21, 15:56), then the other spellings of the key.
+     */
+    @Test
+    void aSecondClassIsReadByTheTemplatesOwnWords() {
+        Proposal card = ProposalBlock.parse("```ontoboard-proposal\naction: add-test\n"
+                + "question: Every kind of pizza has a menu price\n"
+                + "template: Every kind of <class> has some <property> that is a <second class>\n"
+                + "class: pizza\nproperty: has price\nsecond class: menu price\n"
+                + "reason: \"Which pizzas cost less than 10 euros?\" can only be answered if pizzas"
+                + " have a menu price; this checks that first.\n```\n").get(0);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("pizza", card.getTest().getClassName()),
+                () -> assertEquals("has price", card.getPropertyText()),
+                () -> assertEquals("menu price", card.getTest().getSecond()));
+        for (String key : new String[] {"Second class", "second_class", "second-class",
+            "second"}) {
+            Proposal spelt = ProposalBlock.parse("```ontoboard-proposal\naction: add-test\n"
+                    + "question: Nothing is both a pizza and a topping\n"
+                    + "template: Nothing is both a <class> and a <second class>\n"
+                    + "class: pizza\n" + key + ": topping\n```\n").get(0);
+            assertEquals("topping", spelt.getTest().getSecond(), key);
+        }
+    }
+
     /** C3 (1.159.0): a reuse card's term and method, which are keys in a reuse block only. */
     @Test
     void aReuseBlockIsRead() {
@@ -224,5 +253,22 @@ class ProposalBlockTest {
         assertEquals("Toppings", cell.getHeading());
         assertEquals("", cell.getWas());
         assertEquals("tomato", read.get(1).getValue());
+    }
+
+    /**
+     * A heading may hold a colon (1.160.0, M22): "cell rdfs:label: hawaii" was read as the heading
+     * "rdfs" holding "label: hawaii", and the sheet had no column headed rdfs. A heading ends at
+     * the first colon followed by a space; at the first colon where there is none.
+     */
+    @Test
+    void aCellHeadingMayHoldAColon() {
+        List<Proposal> read = ProposalBlock.parse("```ontoboard-proposal\naction: add-row\n"
+                + "sheet: pizzas\ncell rdfs:label: hawaii\ncell Label: a: b\n"
+                + "cell Kind:ex:Pizza\nreason: On the menu.\n```\n");
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("rdfs:label", "hawaii");
+        cells.put("Label", "a: b");
+        cells.put("Kind", "ex:Pizza");
+        assertEquals(cells, read.get(0).getSheetChange().getCells());
     }
 }

@@ -2,6 +2,7 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.questions;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.MiniPizza;
@@ -132,6 +133,137 @@ class ProjectQuestionsTest {
                 () -> assertEquals(Question.State.TERMS_MISSING, calzone.getState()),
                 () -> assertTrue(calzone.getMissing().toString().contains("Calzone"),
                         "the term named: " + calzone.getMissing()));
+    }
+
+    /**
+     * A full IRI that is no term of the ontology's own kind - here the ontology's IRI, used as a
+     * value - is not a missing term: the test is asked (1.160.0, M24). A term in the ontology's
+     * namespace that is gone still is ({@link #aGoneClassIsNeverAnswered}).
+     */
+    @Test
+    void anIriOutsideTheOntologysNamespacesIsNotAMissingTerm() throws IOException {
+        write("src/sparql/defined_here.rq", "# Every term is defined in this ontology\n"
+                + "SELECT ?term WHERE { ?term <http://www.w3.org/2000/01/rdf-schema#isDefinedBy>"
+                + " ?where . FILTER (?where != <http://example.org/mini-pizza>) }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question.State state = stateOf(all, "Every term is defined in this ontology");
+        assertTrue(state == Question.State.ANSWERED || state == Question.State.NOT_ANSWERED,
+                "asked, not missing a term: " + state + " " + all);
+    }
+
+    /**
+     * A test written by hand that asks another endpoint is not run (1.160.0, M29): a project
+     * test asks the ontology. 127.0.0.1:9 would refuse at once, so no network is reached either.
+     */
+    @Test
+    void aTestWithServiceIsNotRun() throws IOException {
+        write("src/sparql/remote.rq", "# Nothing is asked elsewhere\n"
+                + "SELECT ?term WHERE { SERVICE <http://127.0.0.1:9/sparql> { ?term a ?kind } }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question remote = find(all, "Nothing is asked elsewhere");
+        assertAll(
+                () -> assertEquals(Question.State.CANNOT_RUN, remote == null ? null
+                        : remote.getState(), String.valueOf(all)),
+                () -> assertTrue(remote != null && String.valueOf(remote.getWhy())
+                        .contains("remote endpoint"), "why: " + remote));
+    }
+
+    /**
+     * The same when the endpoint is named under a prefix (the final review's finding 9): Jena
+     * writes it back as a prefixed name, which a reading of the text did not see.
+     */
+    @Test
+    void aTestWithServiceUnderAPrefixIsNotRun() throws IOException {
+        write("src/sparql/remote.rq", "# Nothing is asked elsewhere\n"
+                + "PREFIX : <http://127.0.0.1:9/>\n"
+                + "SELECT ?term WHERE { SERVICE :sparql { ?term a ?kind } }\n");
+        List<Question> all = ProjectQuestions.of(root, pizza);
+        Question remote = find(all, "Nothing is asked elsewhere");
+        assertAll(
+                () -> assertEquals(Question.State.CANNOT_RUN, remote == null ? null
+                        : remote.getState(), String.valueOf(all)),
+                () -> assertTrue(remote != null && String.valueOf(remote.getWhy())
+                        .contains("remote endpoint"), "why: " + remote));
+    }
+
+    /**
+     * Whatever the check before it misses, the runner a project test is asked with sends nothing
+     * to another endpoint (the final review's finding 9): Jena is told SERVICE is not allowed,
+     * and refuses it before any HTTP code runs. The endpoint is a socket listening on this
+     * computer, so a request would be seen, not only an error. (Here, as in the plugin's jar,
+     * Jena's HTTP code cannot run anyway: httpclient 4.3.6 lacks a method Jena 3.17 calls.)
+     */
+    @Test
+    void theRunnerSendsNothingToAnotherEndpoint() throws Exception {
+        try (java.net.ServerSocket endpoint = new java.net.ServerSocket(0, 1,
+                java.net.InetAddress.getByName("127.0.0.1"))) {
+            String sparql = "SELECT ?t WHERE { SERVICE <http://127.0.0.1:"
+                    + endpoint.getLocalPort() + "/sparql> { ?t ?p ?o } }";
+            java.util.concurrent.atomic.AtomicReference<Throwable> said =
+                    new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Thread asking = new Thread(() -> {
+                try {
+                    ProjectQuestions.JENA.run(
+                            () -> org.apache.jena.query.DatasetFactory.create(), sparql, 5000L);
+                } catch (Throwable stopped) {
+                    said.set(stopped);
+                }
+            }, "asks-a-test");
+            asking.setDaemon(true);
+            asking.start();
+            endpoint.setSoTimeout(200);
+            boolean reached = false;
+            // Watched while the runner runs, and once more after it has finished.
+            for (int look = 0; look < 50 && !reached; look++) {
+                boolean finished = !asking.isAlive();
+                try (java.net.Socket request = endpoint.accept()) {
+                    reached = true;
+                } catch (java.net.SocketTimeoutException nothing) {
+                    if (finished) {
+                        break;
+                    }
+                }
+            }
+            asking.join(10000L);
+            assertFalse(reached, "a request reached the endpoint the test names");
+            assertTrue(said.get() != null && String.valueOf(said.get().getMessage())
+                    .contains("SERVICE not allowed"), "the runner refused it itself: " + said.get());
+        }
+    }
+
+    /**
+     * A test that cannot finish does not hold What next?: it is stopped at its limit and is one
+     * that cannot be asked, saying it took too long (1.160.0, M20). The stand-in runner blocks
+     * until it is cancelled - no real slow query, no small limit given to a real one.
+     */
+    @Test
+    void aTestThatCannotFinishIsCannotRun() throws Exception {
+        test(MARGHERITA, "Margherita");
+        java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch cancelled =
+                new java.util.concurrent.CountDownLatch(1);
+        ProjectQuestions.QueryRunner blocks = (data, sparql, limit) -> {
+            try {
+                never.await();
+            } catch (InterruptedException stopped) {
+                cancelled.countDown();
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("stopped");
+        };
+        long start = System.nanoTime();
+        List<Question> all = ProjectQuestions.of(root, pizza,
+                de.fizkarlsruhe.ise.ontoboard.robot.OntologyDataset::modelOf, blocks, 200L);
+        long took = (System.nanoTime() - start) / 1000000L;
+        Question margherita = find(all, MARGHERITA);
+        boolean stopped = cancelled.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertAll(
+                () -> assertEquals(Question.State.CANNOT_RUN, margherita == null ? null
+                        : margherita.getState(), String.valueOf(all)),
+                () -> assertTrue(margherita != null && String.valueOf(margherita.getWhy())
+                        .contains("took longer than"), "why: " + margherita),
+                () -> assertTrue(took < 10000L, "not held: " + took + " ms"),
+                () -> assertTrue(stopped, "the run is cancelled, not left running"));
     }
 
     /** The guide's starter test and the label check are not questions. */

@@ -44,6 +44,21 @@ public final class TaskUses {
         }
     }
 
+    /**
+     * A task's question placed in the box and edited there before Send (1.160.0, M31): what is
+     * sent is the task's still, as edited before sending. Nothing when {@code sent} is the
+     * question itself or a task's own, or {@code placed} is no task's.
+     */
+    public static void carry(String placed, String sent) {
+        if (placed == null || sent == null || sent.equals(placed) || of(sent) != null) {
+            return;
+        }
+        TaskUse use = of(placed);
+        if (use != null) {
+            remember(sent, use.editedBeforeSending());
+        }
+    }
+
     /** {@code described} - what is sent - under a line naming the task's prompt, if a task's. */
     public static String headed(String request, String described) {
         TaskUse use = of(request);

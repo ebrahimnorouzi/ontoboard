@@ -124,6 +124,87 @@ public final class ImportModules {
     }
 
     /**
+     * The imports folder of an edit file (1.160.0, F2): {@code imports} beside it, where Import
+     * terms writes the module - in ODK's layout {@code src/ontology/imports}, ODK's own.
+     *
+     * <p>Outside an ODK project the module went beside the edit file and its term list under the
+     * project root's {@code src/ontology/imports}, a folder a plain file does not have; every
+     * reader looked in the second, so Imported terms... listed one import twice.
+     */
+    public static File importsDirectoryFor(File editFile) {
+        return new File(editFile.getAbsoluteFile().getParentFile(), "imports");
+    }
+
+    /**
+     * Every folder the imports of an edit file in {@code ontologyDirectory} can be in, first the
+     * one that wins (1.160.0, F2): {@code imports} beside the edit file; then, for a plain file,
+     * the project root's {@code src/ontology/imports}, where 1.159.0 and earlier wrote its term
+     * lists, when that folder is there. In ODK's layout both are one folder.
+     *
+     * @param ontologyDirectory the edit file's folder, or null for only the project root's
+     * @param projectRoot the project around it, or null
+     */
+    public static List<File> importsDirectoriesFor(File ontologyDirectory, File projectRoot) {
+        List<File> folders = new ArrayList<File>();
+        if (ontologyDirectory != null) {
+            folders.add(new File(ontologyDirectory.getAbsoluteFile(), "imports"));
+        }
+        if (projectRoot != null) {
+            File odk = importsDirectoryIn(projectRoot).getAbsoluteFile();
+            if (folders.isEmpty() || !sameFile(odk, folders.get(0)) && odk.isDirectory()) {
+                folders.add(odk);
+            }
+        }
+        return Collections.unmodifiableList(folders);
+    }
+
+    /** Compared as canonical paths: one side may be in its short (8.3) form on Windows. */
+    private static boolean sameFile(File a, File b) {
+        try {
+            return a.getCanonicalFile().equals(b.getCanonicalFile());
+        } catch (IOException unresolvable) {
+            return a.getAbsoluteFile().equals(b.getAbsoluteFile());
+        }
+    }
+
+    /** The project root's imports directory as a list of one, or none without a project. */
+    private static List<File> foldersOf(File projectRoot) {
+        return projectRoot == null ? Collections.<File>emptyList()
+                : Collections.singletonList(importsDirectoryIn(projectRoot));
+    }
+
+    /** The first file called {@code name + suffix} in the folders, or null. */
+    private static File firstIn(List<File> folders, String name, String suffix) {
+        for (File folder : folders) {
+            File file = new File(folder, name + suffix);
+            if (file.isFile()) {
+                return file;
+            }
+        }
+        return null;
+    }
+
+    /** Every term list in the folders, sorted in each, a name in an earlier folder winning. */
+    private static List<File> listsIn(List<File> folders) {
+        List<File> lists = new ArrayList<File>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (File folder : folders) {
+            File[] found = folder.listFiles();
+            if (found == null) {
+                continue;
+            }
+            java.util.Arrays.sort(found);
+            for (File list : found) {
+                if (list.isFile() && list.getName().endsWith(TERMS_SUFFIX)
+                        && seen.add(list.getName())) {
+                    lists.add(list);
+                }
+            }
+        }
+        return lists;
+    }
+
+    /**
      * What the module of a source is called in this project (1.135.2): what the project already
      * calls it, or {@code recognisable} for a source new to it.
      *
@@ -174,9 +255,21 @@ public final class ImportModules {
     public static String nameFor(File projectRoot, String before, String recognisable,
             java.util.Collection<String> sources, java.util.function.Predicate<IRI> fromSource,
             java.util.function.Predicate<IRI> ownTerm) {
+        return nameFor(foldersOf(projectRoot), before, recognisable, sources, fromSource,
+                ownTerm);
+    }
+
+    /**
+     * The same, looking in every folder the imports may be in (1.160.0, F2): see
+     * {@link #importsDirectoriesFor}. No folder means no project: {@code recognisable}.
+     */
+    public static String nameFor(List<File> importsDirectories, String before,
+            String recognisable, java.util.Collection<String> sources,
+            java.util.function.Predicate<IRI> fromSource,
+            java.util.function.Predicate<IRI> ownTerm) {
         java.util.function.Predicate<IRI> byTerms = ownTerm != null ? ownTerm : fromSource;
         String fresh = recognisable == null || recognisable.isEmpty() ? before : recognisable;
-        if (projectRoot == null) {
+        if (importsDirectories.isEmpty()) {
             return fresh;
         }
         java.util.Set<String> known = new java.util.HashSet<String>();
@@ -185,16 +278,7 @@ public final class ImportModules {
                 known.add(withoutDelimiter(source.trim()));
             }
         }
-        File[] found = importsDirectoryIn(projectRoot).listFiles();
-        List<File> lists = new ArrayList<File>();
-        if (found != null) {
-            java.util.Arrays.sort(found);
-            for (File list : found) {
-                if (list.isFile() && list.getName().endsWith(TERMS_SUFFIX)) {
-                    lists.add(list);
-                }
-            }
-        }
+        List<File> lists = listsIn(importsDirectories);
         for (File list : lists) {
             try {
                 String source = sourceIn(list);
@@ -231,18 +315,18 @@ public final class ImportModules {
                 // Nor does it hold anything.
             }
         }
-        File old = termsFileFor(projectRoot, before);
+        File old = firstIn(importsDirectories, before, TERMS_SUFFIX);
         try {
-            if (old.isFile() ? sourceIn(old) == null && patternIn(old) == null
+            if (old != null ? sourceIn(old) == null && patternIn(old) == null
                     && !Boolean.FALSE.equals(holdsTermsOf(old, fromSource))
-                    : moduleFileFor(projectRoot, before).isFile()) {
+                    : firstIn(importsDirectories, before, MODULE_SUFFIX) != null) {
                 return before;
             }
         } catch (IOException unreadable) {
             return before;
         }
-        return takenByAnother(projectRoot, fresh, fromSource) ? freeName(projectRoot, fresh)
-                : fresh;
+        return takenByAnother(importsDirectories, fresh, fromSource)
+                ? freeName(importsDirectories, fresh) : fresh;
     }
 
     private static String nameOfList(File list) {
@@ -389,15 +473,19 @@ public final class ImportModules {
      */
     public static String nameForPattern(File projectRoot, String named, String patternId,
             String copiedFrom) {
-        if (projectRoot == null) {
+        return nameForPattern(foldersOf(projectRoot), named, patternId, copiedFrom);
+    }
+
+    /** The same, looking in every folder the imports may be in (1.160.0, F2). */
+    public static String nameForPattern(List<File> importsDirectories, String named,
+            String patternId, String copiedFrom) {
+        if (importsDirectories.isEmpty()) {
             return named;
         }
         String copy = copiedFrom == null || copiedFrom.trim().isEmpty() ? null
                 : fromMirror(copiedFrom);
-        File[] lists = importsDirectoryIn(projectRoot).listFiles();
-        if (lists != null && patternId != null) {
-            java.util.Arrays.sort(lists);
-            for (File list : lists) {
+        if (patternId != null) {
+            for (File list : listsIn(importsDirectories)) {
                 String name = list.getName();
                 try {
                     if (!list.isFile() || !name.endsWith(TERMS_SUFFIX)) {
@@ -416,9 +504,9 @@ public final class ImportModules {
         }
         // Any list or module under that name is another import's: this pattern's would have been
         // found, and a module with no list cannot say whose it is (1.135.2 review).
-        return termsFileFor(projectRoot, named).isFile()
-                || moduleFileFor(projectRoot, named).isFile() ? freeName(projectRoot, named)
-                : named;
+        return firstIn(importsDirectories, named, TERMS_SUFFIX) != null
+                || firstIn(importsDirectories, named, MODULE_SUFFIX) != null
+                ? freeName(importsDirectories, named) : named;
     }
 
     /**
@@ -426,11 +514,11 @@ public final class ImportModules {
      * looked through: its list is a pattern's, names a source, or holds another source's terms;
      * or a module has the name and no list says whose it is (1.135.2 review).
      */
-    private static boolean takenByAnother(File projectRoot, String name,
+    private static boolean takenByAnother(List<File> folders, String name,
             java.util.function.Predicate<IRI> fromSource) {
-        File list = termsFileFor(projectRoot, name);
-        if (!list.isFile()) {
-            return moduleFileFor(projectRoot, name).isFile();
+        File list = firstIn(folders, name, TERMS_SUFFIX);
+        if (list == null) {
+            return firstIn(folders, name, MODULE_SUFFIX) != null;
         }
         try {
             return patternIn(list) != null || sourceIn(list) != null
@@ -441,11 +529,11 @@ public final class ImportModules {
     }
 
     /** {@code name-2}, {@code name-3}... the first that has neither a term list nor a module. */
-    private static String freeName(File projectRoot, String name) {
+    private static String freeName(List<File> folders, String name) {
         for (int number = 2;; number++) {
             String candidate = name + "-" + number;
-            if (!termsFileFor(projectRoot, candidate).exists()
-                    && !moduleFileFor(projectRoot, candidate).exists()) {
+            if (firstIn(folders, candidate, TERMS_SUFFIX) == null
+                    && firstIn(folders, candidate, MODULE_SUFFIX) == null) {
                 return candidate;
             }
         }
@@ -465,6 +553,25 @@ public final class ImportModules {
     /** Where the module for {@code name} belongs. */
     public static File moduleFileFor(File projectRoot, String name) {
         return new File(importsDirectoryIn(projectRoot), name + MODULE_SUFFIX);
+    }
+
+    /** The term list for {@code name} in an imports folder (1.160.0, F2). */
+    public static File termsFileIn(File importsDirectory, String name) {
+        return new File(importsDirectory, name + TERMS_SUFFIX);
+    }
+
+    /** The module for {@code name} in an imports folder (1.160.0, F2). */
+    public static File moduleFileIn(File importsDirectory, String name) {
+        return new File(importsDirectory, name + MODULE_SUFFIX);
+    }
+
+    /**
+     * The term list for {@code name} where it is: the first of the folders that holds one, or
+     * else where it belongs, in the first (1.160.0, F2).
+     */
+    public static File termsFileIn(List<File> importsDirectories, String name) {
+        File there = firstIn(importsDirectories, name, TERMS_SUFFIX);
+        return there != null ? there : termsFileIn(importsDirectories.get(0), name);
     }
 
     /**
@@ -509,6 +616,49 @@ public final class ImportModules {
         for (String name : names) {
             modules.add(new Module(name, moduleFileFor(projectRoot, name),
                     termsFileFor(projectRoot, name)));
+        }
+        return Collections.unmodifiableList(modules);
+    }
+
+    /**
+     * Every import in the folders, by name, sorted (1.160.0, F2): each one's module from the
+     * first folder that holds it, its list likewise, so a module beside a plain edit file and the
+     * list 1.159.0 wrote under {@code src/ontology/imports} are one import, not two.
+     */
+    public static List<Module> modulesAcross(List<File> importsDirectories) {
+        java.util.TreeMap<String, File[]> found = new java.util.TreeMap<String, File[]>();
+        for (File folder : importsDirectories) {
+            File[] children = folder.listFiles();
+            if (children == null) {
+                continue;
+            }
+            for (File child : children) {
+                String file = child.getName();
+                boolean module = file.endsWith(MODULE_SUFFIX);
+                boolean list = file.endsWith(TERMS_SUFFIX);
+                if (!module && !list) {
+                    continue;
+                }
+                String name = file.substring(0, file.length()
+                        - (module ? MODULE_SUFFIX : TERMS_SUFFIX).length());
+                File[] pair = found.get(name);
+                if (pair == null) {
+                    pair = new File[2];
+                    found.put(name, pair);
+                }
+                int at = module ? 0 : 1;
+                if (pair[at] == null) {
+                    pair[at] = child;
+                }
+            }
+        }
+        List<Module> modules = new ArrayList<Module>();
+        for (java.util.Map.Entry<String, File[]> each : found.entrySet()) {
+            File first = importsDirectories.get(0);
+            File[] pair = each.getValue();
+            modules.add(new Module(each.getKey(),
+                    pair[0] != null ? pair[0] : moduleFileIn(first, each.getKey()),
+                    pair[1] != null ? pair[1] : termsFileIn(first, each.getKey())));
         }
         return Collections.unmodifiableList(modules);
     }
@@ -568,7 +718,18 @@ public final class ImportModules {
     public static File writeTerms(File projectRoot, String name, List<IRI> terms, String source,
             String pattern, java.util.Map<IRI, String> labels, String repository)
             throws IOException {
-        File file = termsFileFor(projectRoot, name);
+        return writeTermsIn(importsDirectoryIn(projectRoot), name, terms, source, pattern, labels,
+                repository);
+    }
+
+    /**
+     * The same, into an imports folder (1.160.0, F2): for a plain edit file, the one beside it,
+     * where its module is.
+     */
+    public static File writeTermsIn(File importsDirectory, String name, List<IRI> terms,
+            String source, String pattern, java.util.Map<IRI, String> labels, String repository)
+            throws IOException {
+        File file = termsFileIn(importsDirectory, name);
         String kept = repository != null && !repository.trim().isEmpty() ? repository.trim()
                 : file.isFile() ? repositoryIn(file) : null;
         File directory = file.getParentFile();

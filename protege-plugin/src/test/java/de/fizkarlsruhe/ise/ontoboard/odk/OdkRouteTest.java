@@ -230,4 +230,24 @@ class OdkRouteTest {
         assertNull(OdkRoute.whyNoContainer(OdkRoute.Use.AUTOMATIC, null, NO_PLACES,
                 answering("docker")), "one answers: there is nothing to explain");
     }
+
+    /**
+     * S2 (1.160.0): the program a release's mark names is asked about its container only when
+     * OntoBoard runs containers with it itself - the mark is a file in the project.
+     */
+    @Test
+    void onlyAProgramOntoBoardRunsContainersWithIsAskedAboutOne() {
+        List<String> places = Arrays.asList("C:\\Program Files\\Docker\\Docker\\resources\\bin"
+                + "\\docker.exe");
+
+        assertTrue(OdkRoute.mayRunContainersWith("docker", null, NO_PLACES));
+        assertTrue(OdkRoute.mayRunContainersWith("podman", null, NO_PLACES));
+        assertTrue(OdkRoute.mayRunContainersWith("C:/tools/podman.exe", "C:/tools/podman.exe",
+                NO_PLACES), "the one chosen in the settings");
+        assertTrue(OdkRoute.mayRunContainersWith(places.get(0), null, places), "a usual place");
+        assertFalse(OdkRoute.mayRunContainersWith("C:/project/docker.exe", null, places));
+        assertFalse(OdkRoute.mayRunContainersWith("sh", null, NO_PLACES));
+        assertFalse(OdkRoute.mayRunContainersWith("", null, NO_PLACES));
+        assertFalse(OdkRoute.mayRunContainersWith(null, null, NO_PLACES));
+    }
 }

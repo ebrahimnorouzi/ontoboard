@@ -359,6 +359,25 @@ public final class OdkRelease {
         default String describe() {
             return "ODK";
         }
+
+        /**
+         * The program that runs ODK's container - docker, podman, or the path to one - or null
+         * where no container runs (1.160.0, S2): the release names its container, and its mark
+         * says the name and this program.
+         */
+        default String runtime() {
+            return null;
+        }
+
+        /**
+         * As {@link #run(List, boolean)}, with the container given that name: a stop, a quit,
+         * the release's mark and the next open's question know it by the name. Where no
+         * container runs, the name is not used.
+         */
+        default ProcessRunner.Outcome run(List<String> inContainer, boolean passThroughRunSh,
+                String container) throws IOException {
+            return run(inContainer, passThroughRunSh);
+        }
     }
 
     /** The person, asked before git records anything. */
@@ -456,6 +475,22 @@ public final class OdkRelease {
             @Override
             public String describe() {
                 return "ODK's container, " + image + " (" + runtime + ")";
+            }
+
+            @Override
+            public String runtime() {
+                return runtime.trim();
+            }
+
+            @Override
+            public ProcessRunner.Outcome run(List<String> inContainer, boolean passThroughRunSh,
+                    String container) throws IOException {
+                List<String> named = new ArrayList<String>(command(inContainer,
+                        passThroughRunSh));
+                // After "run": the name is the runtime's, before the image and its command.
+                named.add(2, "--name");
+                named.add(3, container);
+                return runner.run(ontologyDirectory, named, MakeRun.TIMEOUT_MINUTES, sink);
             }
 
             private List<String> command(List<String> inContainer, boolean passThroughRunSh) {
@@ -770,13 +805,49 @@ public final class OdkRelease {
         // taken away however it ends. Only Protégé closing during the release leaves it, for the
         // next start to ask about.
         File[] mark = new File[1];
+        Outcome outcome = null;
         try {
-            return run(request, odk, git, asks, verdicts, mark);
+            outcome = run(request, odk, git, asks, verdicts, mark);
+            return outcome;
         } finally {
-            if (mark[0] != null) {
+            // S2 (1.160.0): a release that did not finish while Protégé quits keeps its mark, as
+            // one Protégé's closing cut off always did: its quit took the container away, and the
+            // release, woken by that, ended here before Protégé did.
+            boolean cutOff = ReleaseContainers.quitting() && (outcome == null || !outcome.isOk());
+            if (mark[0] != null && !cutOff) {
                 ReleaseSnapshot.unmark(mark[0]);
             }
         }
+    }
+
+    /**
+     * Why a release cannot begin while the mark beside the edit file waits (1.160.0, S4); null
+     * when there is no mark. A mark whose release runs in this Protégé is that release's own.
+     */
+    static String unsettled(File mark) {
+        if (!mark.isFile()) {
+            return null;
+        }
+        if (ReleaseSnapshot.isRunning(mark)) {
+            return "A release of this project is running in this Protégé: let it finish, or stop "
+                    + "it, before releasing again.";
+        }
+        ReleaseSnapshot.Mark read;
+        try {
+            read = ReleaseSnapshot.Mark.read(mark);
+        } catch (IOException unreadable) {
+            return "A release of this project began and did not finish, and its mark beside the "
+                    + "edit file cannot be read (" + unreadable.getMessage() + "). Open the "
+                    + "project again and answer its question before releasing. Nothing was "
+                    + "built, copied, committed or tagged.";
+        }
+        if (read == null) {
+            return null;
+        }
+        return "Release " + read.version() + ", begun on " + read.began() + ", did not finish, "
+                + "and its question is not answered yet: open the project again and answer it "
+                + "(Put them back, or Keep them as they are) before releasing again. Nothing was "
+                + "built, copied, committed or tagged.";
     }
 
     private static Outcome run(Request request, Odk odk, ProcessRunner.Runner git, Asks asks,
@@ -799,6 +870,13 @@ public final class OdkRelease {
         String released = ReleaseRun.whyNotThisVersion(facts.root(), version, tags);
         if (released != null) {
             return log.failed(released);
+        }
+        // S4 (1.160.0): an unfinished release's mark is never written over. Its question, asked
+        // when the project opens, is the one way back to the files as they were before that run,
+        // and a new release's mark took its place.
+        String unsettled = unsettled(ReleaseSnapshot.markBeside(request.editFile));
+        if (unsettled != null) {
+            return log.failed(unsettled);
         }
 
         // D1 (1.155.0): what the reasoner the person chose says, before anything is built. The
@@ -886,11 +964,17 @@ public final class OdkRelease {
             log.warn("No copy of the files the release may rewrite could be kept ("
                     + cannotKeep.getMessage() + "), so if it stops they cannot be put back.");
         }
+        // S2 (1.160.0): the release's container, by a name of its own, the same for each of its
+        // runs - one ends, and is removed, before the next starts. The mark says it: the next
+        // open asks whether it still runs before it offers the files back, and a quit takes it
+        // away.
+        String runtime = odk.runtime();
+        String container = runtime == null ? null : ReleaseContainers.newName();
         // N58 (1.157.0): with its copy, the release's mark - for a start after Protégé was closed
         // during it to say so, and offer the files back.
         if (snapshot != null) {
             try {
-                mark[0] = snapshot.mark(version, started);
+                mark[0] = snapshot.mark(version, started, runtime, container);
             } catch (IOException | RuntimeException cannotMark) {
                 log.warn("The release could not leave its mark beside the edit file ("
                         + cannotMark.getMessage() + "): if Protégé is closed during it, the next "
@@ -903,7 +987,7 @@ public final class OdkRelease {
             if (script == null) {
                 // What a test left behind is not taken for the release's own.
                 ProcessRunner.Outcome cleaned = ran(ReleaseRun.cleanArguments(), false, odk,
-                        log);
+                        container, log);
                 if (!cleaned.isSuccess()) {
                     return stopped(log, snapshot, asks, facts.root(),
                             MakeRun.explain("clean", cleaned)
@@ -912,7 +996,7 @@ public final class OdkRelease {
             }
             for (List<String> run : runs) {
                 command = run;
-                built = ran(run, passThrough, odk, log);
+                built = ran(run, passThrough, odk, container, log);
                 if (!built.isSuccess()) {
                     break;
                 }
@@ -936,7 +1020,7 @@ public final class OdkRelease {
         String why;
         try {
             ProcessRunner.Outcome listed = ran(Arrays.asList("make", "-s",
-                    "show_release_assets"), false, odk, log);
+                    "show_release_assets"), false, odk, container, log);
             if (listed.isSuccess()) {
                 assets = assetsIn(listed.getOutput(), facts, log);
             }
@@ -1117,7 +1201,9 @@ public final class OdkRelease {
      */
     private static Outcome stopped(Log log, ReleaseSnapshot snapshot, Asks asks, File root,
             String why) {
-        if (snapshot == null) {
+        // S2 (1.160.0): Protégé quits, and its quit took the release's container away. Nobody is
+        // asked, nothing is put back, and the copy stays with the mark: the next open asks.
+        if (snapshot == null || ReleaseContainers.quitting()) {
             return log.failed(why);
         }
         StringBuilder said = new StringBuilder(why);
@@ -1192,14 +1278,20 @@ public final class OdkRelease {
     /**
      * Runs one command through ODK, into the transcript.
      *
+     * @param container the release's container, which a quit takes away while it runs; null
+     *                  where no container runs
      * @throws IOException when it could not be started, saying which command and why
      */
     private static ProcessRunner.Outcome ran(List<String> command, boolean passThrough, Odk odk,
-            Log log) throws IOException {
+            String container, Log log) throws IOException {
         String shown = odk.shown(command, passThrough);
         log.note("$ " + shown);
+        if (container != null) {
+            ReleaseContainers.started(odk.runtime(), container);
+        }
         try {
-            ProcessRunner.Outcome outcome = odk.run(command, passThrough);
+            ProcessRunner.Outcome outcome = container == null ? odk.run(command, passThrough)
+                    : odk.run(command, passThrough, container);
             log.ran(shown, outcome);
             return outcome;
         } catch (IOException cannotStart) {
@@ -1208,6 +1300,10 @@ public final class OdkRelease {
         } catch (RuntimeException cannotStart) {
             throw new IOException("Could not start '" + shown + "': "
                     + cannotStart.getMessage() + ".", cannotStart);
+        } finally {
+            if (container != null) {
+                ReleaseContainers.finished(container);
+            }
         }
     }
 

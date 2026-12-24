@@ -208,6 +208,9 @@ public final class StartPanel extends JPanel {
      */
     private static JTextArea words(String text, float size, int indent) {
         JTextArea words = new JTextArea(text);
+        // Never scrolls the card (Task 44, 1.160.0): the last sentence's caret scrolled a
+        // card taller than the board to its end.
+        words.setCaret(new StillCaret());
         words.setEditable(false);
         words.setFocusable(false);
         words.setLineWrap(true);

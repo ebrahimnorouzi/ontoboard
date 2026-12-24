@@ -3194,8 +3194,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
      */
     private void installWheelZoom() {
         graphComponent.setWheelScrollingEnabled(false);
+        // M28 (1.160.0): the first scroll Auto reads as a touchpad on Windows or Linux says so.
         graphComponent.addMouseWheelListener(WheelGesture.listener(WheelGesture.forThisComputer(),
-                SchemaCanvasView::pointingDevice, this::zoomBy, this::moveBoardBy));
+                SchemaCanvasView::pointingDevice, this::zoomBy, this::moveBoardBy,
+                this::setStatus));
     }
 
     /** Zooms by {@code factor} about the pointer: a wheel's notch, a pinch's or a scroll's share. */
@@ -5842,14 +5844,19 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                     // is where they hand one to the assistant (1.136.0). It joins the context
                     // chips in this window's assistant column; nothing is sent until they ask.
                     JMenuItem toAssistant = new JMenuItem("Add to assistant context");
+                    // To the column in the board's own tab, where it has one (1.160.0, M5).
+                    final java.awt.Container boardsTab = (java.awt.Container) javax.swing
+                            .SwingUtilities.getAncestorOfClass(org.protege.editor.core.ui.workspace
+                                    .WorkspaceTab.class, SchemaCanvasView.this);
                     boolean canAdd = de.fizkarlsruhe.ise.ontoboard.assistant.host
-                            .AssistantSessions.canAdd(getOWLEditorKit());
+                            .AssistantSessions.canAdd(getOWLEditorKit(), boardsTab);
                     toAssistant.setEnabled(canAdd);
                     toAssistant.setToolTipText(canAdd
                             ? "Send this term with the next questions to the assistant."
                             : "Open the Assistant column first.");
                     toAssistant.addActionListener(a -> de.fizkarlsruhe.ise.ontoboard.assistant
-                            .host.AssistantSessions.addTerm(getOWLEditorKit(), IRI.create(iri)));
+                            .host.AssistantSessions.addTerm(getOWLEditorKit(), boardsTab,
+                                    IRI.create(iri)));
                     menu.add(toAssistant);
                 }
 
@@ -7674,16 +7681,14 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
                 // A 1.135.0 board's pattern frames: titled with the pattern's name, without the
                 // pattern field. That pattern's again, so an empty one goes at the next drawing as
                 // an empty pattern frame does, rather than pushing the outline (1.135.2).
-                // Modules go beside the edit file, term lists to the project's imports directory:
-                // the same folder only when the edit file is in src/ontology (1.135.2 review).
+                // Modules and, since 1.160.0 (F2), term lists go beside the edit file; lists of
+                // a plain file written before then are under the root's src/ontology/imports.
                 java.io.File root =
                         de.fizkarlsruhe.ise.ontoboard.menu.ReleaseAction.projectRootOf(
                                 currentOntologyFile);
-                final java.util.List<java.io.File> imports = java.util.Arrays.asList(
-                        new java.io.File(currentOntologyFile.getParentFile(), "imports"),
-                        root == null ? null
-                                : de.fizkarlsruhe.ise.ontoboard.odk.ImportModules
-                                        .importsDirectoryIn(root));
+                final java.util.List<java.io.File> imports =
+                        de.fizkarlsruhe.ise.ontoboard.odk.ImportModules.importsDirectoriesFor(
+                                currentOntologyFile.getAbsoluteFile().getParentFile(), root);
                 int adopted = layout.adoptPatternFramesSavedBy1350(SchemaCanvasView::patternIdNamed,
                         id -> de.fizkarlsruhe.ise.ontoboard.odk.ImportModules
                                 .patternImportedOnceIn(imports, id));
@@ -8596,7 +8601,10 @@ public class SchemaCanvasView extends AbstractOWLViewComponent {
         final OWLOntology ontology = getOWLModelManager().getActiveOntology();
         final String reasonerName = reasonerName();
         de.fizkarlsruhe.ise.ontoboard.menu.BackgroundRun.execute(this, EXPLAIN_EDGE,
-                () -> explanationOf(ontology, factory, edgeId, reasonerName),
+                // The reasoners it makes are stopped with the run's Stop (1.160.0, M2).
+                () -> explanationOf(ontology,
+                        de.fizkarlsruhe.ise.ontoboard.menu.BackgroundRun.reasoned(factory), edgeId,
+                        reasonerName),
                 result -> de.fizkarlsruhe.ise.ontoboard.menu.ResultDialog.show(this, result));
     }
 

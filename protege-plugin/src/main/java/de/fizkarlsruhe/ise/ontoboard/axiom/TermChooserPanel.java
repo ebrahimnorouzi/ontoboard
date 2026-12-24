@@ -159,7 +159,8 @@ public final class TermChooserPanel extends JPanel {
         listScroll.setPreferredSize(new Dimension(330, 220));
         treeScroll.setPreferredSize(new Dimension(230, 220));
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, listScroll, treeScroll);
-        split.setResizeWeight(0.55);
+        // The list takes most of what the window gains: the tree shows labels alone (M10).
+        split.setResizeWeight(0.7);
         split.setBorder(BorderFactory.createEmptyBorder());
         add(split, BorderLayout.CENTER);
         if (this.tick != null) {
@@ -474,7 +475,10 @@ public final class TermChooserPanel extends JPanel {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    /** A row: "label - identifier · source", a property's scope in grey under it; a heading. */
+    /**
+     * A row: "label - identifier · source"; for a property "label - identifier", with its source
+     * and scope in grey under it; a heading.
+     */
     private static final class RowRenderer extends DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
 
@@ -493,13 +497,13 @@ public final class TermChooserPanel extends JPanel {
                 return super.getListCellRendererComponent(list, value, index, selected, focused);
             }
             TermChoices.Entry entry = (TermChoices.Entry) value;
-            String line = entry.label() + " - " + entry.identifier() + " · "
-                    + entry.source();
             // Each line on one line: wrapped at a narrow list, the first pushed the scope out
-            // of a cell two lines high (Task 25's probe).
-            String text = entry.scope().isEmpty() ? line : "<html><nobr>" + escape(line)
-                    + "</nobr><br><nobr><font color='#6b7280'>" + escape(entry.scope())
-                    + "</font></nobr></html>";
+            // of a cell two lines high (Task 25's probe). The source goes with the scope: on the
+            // first line it was what a long label cut, mid-word (M10, 1.160.0).
+            String text = entry.scope().isEmpty() ? entry.toString()
+                    : "<html><nobr>" + escape(entry.label() + " - " + entry.identifier())
+                    + "</nobr><br><nobr><font color='#6b7280'>" + escape(entry.source() + " · "
+                    + entry.scope()) + "</font></nobr></html>";
             JLabel row = (JLabel) super.getListCellRendererComponent(list, text, index, selected,
                     focused);
             row.setToolTipText(entry.iri().toString());

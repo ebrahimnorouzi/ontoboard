@@ -106,10 +106,28 @@ class ProjectStateTest {
                 + " Italy?", "Which pizzas are vegetarian?")).make().next();
 
         assertEquals(ProjectState.Kind.NO_TEST, step.getKind());
-        assertEquals(MENU + "QuestionTestAction", step.getAction());
+        assertEquals(ProjectState.TEST + "Which cities are in Italy?", step.getAction());
         assertEquals("Write a test from a question...", step.getActionLabel());
         assertTrue(step.getWords().startsWith("2 competency questions have no test yet:"),
                 step.getWords());
+    }
+
+    /**
+     * The step names its first question (1.160.0, M18), and its button opens Write a test from a
+     * question... on it, not on the first rule's words.
+     */
+    @Test
+    void theNoTestStepNamesItsQuestion() {
+        ProjectState.Step step = atTheEnd().withoutTest(Arrays.asList("Which cities are in"
+                + " Italy?", "Which pizzas are vegetarian?")).make().next();
+
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertEquals("Which cities are in Italy?", step.getQuestion()),
+                () -> assertEquals("Which cities are in Italy?",
+                        GuideAction.questionOf(step.getAction())),
+                () -> assertNull(GuideAction.questionOf("tests"), "the guide's own step: none"),
+                () -> assertNull(atTheEnd().failing(Arrays.asList("Which pizzas are spicy?"))
+                        .make().next().getQuestion(), "another step names none"));
     }
 
     @Test

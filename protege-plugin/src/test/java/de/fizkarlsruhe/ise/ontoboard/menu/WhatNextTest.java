@@ -69,6 +69,25 @@ class WhatNextTest {
         assertTrue(text.contains("src/ontology/pizza-edit.owl"), text);
     }
 
+    /**
+     * 1.160.0, M37: a test a card of this conversation wrote that is not there now is named, as
+     * moved or removed outside the assistant, and the chip says its facts are read now.
+     */
+    @Test
+    void aCardsTestFileGoneIsSaid() {
+        ProjectState state = atTheEnd().lastBuild(passed()).make();
+
+        String text = WhatNext.chip(state, Arrays.asList(
+                "src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq")).getText();
+
+        assertTrue(text.contains("src/sparql/every_kind_of_vegetarian_pizza_has_some_topping.rq"),
+                text);
+        assertTrue(text.contains("moved or removed"), text);
+        assertTrue(text.contains("read from the project's files now"), text);
+        assertTrue(!WhatNext.chip(state).getText().contains("moved or removed"),
+                "none gone, none said");
+    }
+
     @Test
     void aTermToDefineIsSentWithItsOwnChip() {
         ProjectState state = atTheEnd().lastBuild(passed()).withoutDefinition(

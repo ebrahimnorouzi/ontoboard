@@ -4,12 +4,15 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connections;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleStore;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SettingsStore;
+import de.fizkarlsruhe.ise.ontoboard.tools.KeyVault;
 import de.fizkarlsruhe.ise.ontoboard.tools.PreferenceStorage;
+import de.fizkarlsruhe.ise.ontoboard.tools.RememberedKeys;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import org.protege.editor.core.prefs.Preferences;
 import org.protege.editor.core.prefs.PreferencesManager;
 
@@ -18,9 +21,10 @@ import org.protege.editor.core.prefs.PreferencesManager;
  * settings in the same set ({@code de.fizkarlsruhe.ise.ontoboard}).
  *
  * <p><b>A key is stored only when the person ticks "Remember the key on this computer"</b>, as
- * {@code CollabSettingsStore} does for the collaboration token, because these preferences are
- * plain text on disk ({@link PreferenceStorage#where}). Forgetting overwrites the value rather
- * than leaving it.
+ * {@code CollabSettingsStore} does for the collaboration token. Since 1.160.0 (K1) it goes to the
+ * operating system's own store ({@link RememberedKeys}); only where there is none is it plain
+ * text in these preferences ({@link PreferenceStorage#where}), as before. Forgetting overwrites
+ * the value rather than leaving it.
  *
  * <p>Two limits of the store shape the keys: Protégé's {@code Preferences} has no remove and no
  * way to list keys, so custom role ids are kept in one comma-separated value and a removed role
@@ -34,6 +38,10 @@ public final class AssistantPreferences implements SettingsStore {
     static final String ACTIVE = "assistant.active";
     static final String KEY = "assistant.key.";
     static final String REMEMBER = "assistant.rememberKey.";
+    /** Marks a key that is in the operating system's store (K1, 1.160.0). */
+    static final String KEY_IN = "assistant.keyIn.";
+    /** The store's account for a connection's key; on Windows, the protected copy's name. */
+    static final String KEY_PROTECTED = "assistant.keyProtected.";
     static final String ROLE = "assistant.role";
     static final String FIELD = "assistant.field";
     static final String PROVENANCE = "assistant.provenance";
@@ -46,15 +54,72 @@ public final class AssistantPreferences implements SettingsStore {
     /** {@code java.util.prefs.Preferences.MAX_KEY_LENGTH}. */
     static final int MAX_KEY = 80;
 
-    private final Preferences preferences;
+    /** Where a connection's key lives: every part under the connection's own name. */
+    static final RememberedKeys.Names NAMES = new RememberedKeys.Names() {
+        @Override
+        public String flag(String name) {
+            return key(REMEMBER, name);
+        }
 
+        @Override
+        public String plain(String name) {
+            return key(KEY, name);
+        }
+
+        @Override
+        public String marker(String name) {
+            return key(KEY_IN, name);
+        }
+
+        /** The whole name, the same in every store. */
+        @Override
+        public String account(String name) {
+            return key(KEY_PROTECTED, name);
+        }
+
+        @Override
+        public String what() {
+            return "key";
+        }
+    };
+
+    /** The keys of every column and dialog in this Protégé, read from the store once. */
+    private static RememberedKeys shared;
+
+    private final Preferences preferences;
+    private final RememberedKeys keys;
+
+    /** Without the operating system's store: a remembered key is plain text, as in 1.159.0. */
     public AssistantPreferences(Preferences preferences) {
+        this(preferences, new RememberedKeys(preferences, NAMES, null, Runnable::run));
+    }
+
+    /** With a store, whose programs run on {@code background}; a null store is none. */
+    public AssistantPreferences(Preferences preferences, KeyVault vault, Executor background) {
+        this(preferences, new RememberedKeys(preferences, NAMES, vault, background));
+    }
+
+    private AssistantPreferences(Preferences preferences, RememberedKeys keys) {
         this.preferences = preferences;
+        this.keys = keys;
+        List<String> names = new ArrayList<String>();
+        for (Connection connection : connections()) {
+            names.add(connection.getName());
+        }
+        keys.preload(names);
     }
 
     public static AssistantPreferences load() {
-        return new AssistantPreferences(
-                PreferencesManager.getInstance().getApplicationPreferences(PREFERENCE_SET));
+        Preferences preferences =
+                PreferencesManager.getInstance().getApplicationPreferences(PREFERENCE_SET);
+        return new AssistantPreferences(preferences, sharedKeys(preferences));
+    }
+
+    private static synchronized RememberedKeys sharedKeys(Preferences preferences) {
+        if (shared == null) {
+            shared = RememberedKeys.inProtege(preferences, NAMES);
+        }
+        return shared;
     }
 
     @Override
@@ -82,34 +147,64 @@ public final class AssistantPreferences implements SettingsStore {
         preferences.putString(ACTIVE, name == null ? "" : name);
     }
 
+    /** Never starts a program: a key in the store is the one read in the background. */
     @Override
     public String rememberedKey(String connectionName) {
-        if (!preferences.getBoolean(key(REMEMBER, connectionName), false)) {
-            return "";
-        }
-        return preferences.getString(key(KEY, connectionName), "").trim();
+        return keys.get(connectionName);
     }
 
     @Override
     public void rememberKey(String connectionName, String apiKey) {
-        preferences.putBoolean(key(REMEMBER, connectionName), true);
-        preferences.putString(key(KEY, connectionName), apiKey == null ? "" : apiKey.trim());
+        keys.remember(connectionName, apiKey);
     }
 
     @Override
     public void forgetKey(String connectionName) {
-        preferences.putString(key(KEY, connectionName), "");
-        preferences.putBoolean(key(REMEMBER, connectionName), false);
+        keys.forget(connectionName);
     }
 
     @Override
     public boolean isKeyRemembered(String connectionName) {
-        return !rememberedKey(connectionName).isEmpty();
+        return keys.isRemembered(connectionName);
     }
 
     @Override
     public String keyStorageDescription() {
-        return PreferenceStorage.where();
+        return keys.description();
+    }
+
+    @Override
+    public String keyStorageProblem() {
+        return keys.problem();
+    }
+
+    @Override
+    public String keyStorageDescription(String connectionName) {
+        return keys.description(connectionName);
+    }
+
+    @Override
+    public String keyStorageProblem(String connectionName) {
+        return keys.problem(connectionName);
+    }
+
+    /**
+     * Runs once the keys kept in the operating system's store have been read, on the thread that
+     * read them; never when they were read before it was asked.
+     */
+    public void whenKeysRead(Runnable listener) {
+        keys.whenRead(listener);
+    }
+
+    /** Told after each answer of the store, on the thread that got it (Settings' words). */
+    @Override
+    public void watchKeys(Runnable watcher) {
+        keys.watch(watcher);
+    }
+
+    @Override
+    public void unwatchKeys(Runnable watcher) {
+        keys.unwatch(watcher);
     }
 
     @Override

@@ -73,12 +73,22 @@ public final class SheetBook {
          */
         private long readAt;
 
+        /**
+         * The SHA-256 of the file as last read or written by us (1.160.0, F3), or null.
+         *
+         * <p>A draft kept outside the project says, when it is offered back, whether the file
+         * changed since: a time alone cannot, because a checkout or a copy sets a new time on
+         * the same bytes.
+         */
+        private String baseHash;
+
         Sheet(String name, File file, List<List<String>> rows, char delimiter) {
             this.name = name;
             this.file = file;
             this.rows = rows;
             this.delimiter = delimiter;
             this.readAt = file == null ? 0L : file.lastModified();
+            this.baseHash = hashOf(file);
         }
 
         /** The file's name without its extension, which is what references and findings use. */
@@ -543,6 +553,35 @@ public final class SheetBook {
         return at + 1;
     }
 
+    /**
+     * Puts every row of a sheet back as a draft kept them (1.160.0, F3): one change, which one
+     * Undo takes back, and the sheet unsaved until somebody saves it.
+     */
+    public void restore(String sheetName, List<List<String>> rows, String what) {
+        final Sheet sheet = sheets.get(sheetName);
+        if (sheet == null || rows == null) {
+            return;
+        }
+        final List<List<String>> before = copyOf(sheet.rows);
+        sheet.rows.clear();
+        sheet.rows.addAll(copyOf(rows));
+        touched(sheet, what, new Runnable() {
+            @Override
+            public void run() {
+                sheet.rows.clear();
+                sheet.rows.addAll(before);
+            }
+        });
+    }
+
+    private static List<List<String>> copyOf(List<List<String>> rows) {
+        List<List<String>> copy = new ArrayList<List<String>>(rows.size());
+        for (List<String> row : rows) {
+            copy.add(new ArrayList<String>(row));
+        }
+        return copy;
+    }
+
     /** Removes a data row. The header rows cannot be removed this way. */
     public boolean deleteRow(String sheetName, int row) {
         final Sheet sheet = sheets.get(sheetName);
@@ -722,6 +761,15 @@ public final class SheetBook {
 
     public boolean canUndo() {
         return !history.isEmpty();
+    }
+
+    /**
+     * What undoing would reverse, as an object that is that change and no other, or null when
+     * there is nothing (1.160.0, M36): who made a change can know it again when it is undone,
+     * whatever its name says.
+     */
+    public Object nextUndoToken() {
+        return history.isEmpty() ? null : history.get(history.size() - 1);
     }
 
     /** Reverses the last change. Returns the sheet it was in, or empty. */
@@ -1062,7 +1110,8 @@ public final class SheetBook {
         if (sheet == null) {
             throw new IOException("No sheet called " + sheetName);
         }
-        Files.write(file.toPath(), render(sheet).getBytes(Charset.forName("UTF-8")));
+        byte[] bytes = render(sheet).getBytes(Charset.forName("UTF-8"));
+        Files.write(file.toPath(), bytes);
         // A release kept behind names what was saved while it ran (1.155.0).
         de.fizkarlsruhe.ise.ontoboard.odk.SavedMeanwhile.saved(file);
         sheet.unsaved = false;
@@ -1070,6 +1119,42 @@ public final class SheetBook {
             // Our own write is not somebody else's change. Without this the second save of a
             // session refuses, having found a modification time it set itself.
             sheet.readAt = file.lastModified();
+            sheet.baseHash = hashOf(bytes);
+        }
+    }
+
+    /**
+     * The SHA-256 of a sheet's file as this book last read or wrote it (1.160.0, F3), in hex;
+     * null for a sheet that was never on disk or a file that could not be read.
+     */
+    public String baseHashOf(String sheetName) {
+        Sheet sheet = sheets.get(sheetName);
+        return sheet == null ? null : sheet.baseHash;
+    }
+
+    /** The SHA-256 of a file's bytes in hex, or null for no file or one that cannot be read. */
+    static String hashOf(File file) {
+        if (file == null || !file.isFile()) {
+            return null;
+        }
+        try {
+            return hashOf(Files.readAllBytes(file.toPath()));
+        } catch (IOException cannotRead) {
+            return null;
+        }
+    }
+
+    /** The SHA-256 of some bytes in hex. */
+    static String hashOf(byte[] bytes) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte each : digest) {
+                hex.append(String.format("%02x", each & 0xff));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException everyJavaHasIt) {
+            throw new IllegalStateException(everyJavaHasIt);
         }
     }
 

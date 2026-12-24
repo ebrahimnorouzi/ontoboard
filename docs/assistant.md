@@ -77,9 +77,23 @@ OntoBoard takes the first of:
    default;
 2. **the connection's environment variable**, `GEMINI_API_KEY` for example; Settings says when
    one is used;
-3. **a remembered key**, if you tick **Remember the key on this computer**: stored **as plain
-   text** in Java's preferences, where anything running as you can read it. Unticking the box
-   erases it.
+3. **a remembered key**, if you tick **Remember the key on this computer**: kept in your
+   operating system's own store for your account. Unticking the box erases it.
+
+On Windows a remembered key is protected by Windows' data protection (DPAPI): the protected copy
+is kept in Protégé's preferences, and only your Windows account can turn it back into the key. On
+macOS it is kept in your login keychain, and on Linux in your keyring, through the Secret Service
+(`secret-tool`). That keeps it from other accounts on the computer and from copies of the disk or
+of Protégé's preferences; a program running as you can still ask the store for it. Where no
+store works - Linux without `secret-tool`, for example - the key is stored **as plain text** in
+Protégé's preferences, where anything running as you can read it, and Settings says so beside
+the box, with the reason.
+
+A key that an OntoBoard before 1.160.0 remembered moves to the store when Protégé starts: it is
+read back from the store and compared before the plain copy is erased, and a store that gives
+back anything else leaves it where it was, and Settings says why. Reading the store takes a few
+seconds after Protégé starts; the assistant's column takes the key when it arrives. An older
+OntoBoard opened afterwards finds no key there and asks for it again.
 
 A key goes only to the host it was given for. It never appears in "What is sent", a saved
 conversation or a log, and nothing OntoBoard writes into your project holds one: before a
@@ -97,7 +111,8 @@ and title. The whole ontology is never sent unless you choose to send it.
 The **context chips** above the input show what goes with your next question. The first follows
 your selection. **Add selected** keeps a term; typing a name adds one; **More ▾** adds the class
 hierarchy or the whole ontology, showing its size first; on the board, right-click a term and
-choose **Add to assistant context**. Each chip shows its size in tokens; × removes it.
+choose **Add to assistant context**: it goes to the column in the board's tab, or to the window's
+column where that tab has none. Each chip shows its size in tokens; × removes it.
 
 **What is sent**, beside **Send**, shows the exact request before it goes: the destination and
 model, the role's instructions and OntoBoard's fixed rules, the context, the conversation so far
@@ -117,9 +132,11 @@ Your messages are on the right, the assistant's on the left; each answer names t
 and the tokens. The line above the input says what is happening ("Waiting for qwen2.5:7b…",
 "Checking 1 proposal with HermiT…"), and **Stop** ends an answer, keeping what arrived. An answer
 cut at the model's length limit says so, with the limit and where to raise it, and a model that
-declines to answer is said too. The conversation is kept per ontology until **Clear** or until
-Protégé closes. The OntoBoard tab's column and the Sheets tab's show the same conversation: a
-question, a card or a chip added in one is in the other, and so are Settings changed in either.
+declines to answer is said too. Claude thinks before it answers and gets room for that beyond the
+connection's **Max answer length**, so its thinking does not shorten the answer. The conversation
+is kept per ontology until **Clear** or until Protégé closes. The OntoBoard tab's column and the
+Sheets tab's show the same conversation: a question, a card or a chip added in one is in the
+other, and so are Settings changed in either.
 
 ### Saving conversations in the project
 
@@ -166,8 +183,12 @@ spreadsheet.
 
 It also checks each accepted change against the ontology open now and its imports. A change is
 still in effect while every axiom it added is there and none it removed is, whatever annotations
-they carry now; otherwise it was undone or changed since. The copy's `in effect now` column says
-yes or no for each accepted row. Protégé does not tell OntoBoard what **Edit > Undo** took back,
+they carry now; otherwise it was undone or changed since. A test is checked by its file: in effect
+while the project's `src/sparql` holds it, and removed since once it does not. A sheet change is
+checked in the saved sheet, in the folder the Sheets tab opens: a cell while it holds what the card
+wrote, at the row the card named, and a new row while a row of the sheet holds its cells. Changes
+not yet saved in the Sheets tab are not seen. A test or sheet change whose file is not found is
+said as not checked. The copy's `in effect now` column says yes or no for each accepted row. Protégé does not tell OntoBoard what **Edit > Undo** took back,
 so this is the ontology's answer when the tab opens; **Refresh** asks again.
 
 ## Asking
@@ -184,7 +205,9 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   when none is chosen) and explains the inconsistency, or the unsatisfiable class you pick. On an
   unsatisfiable class, **Why is this unsatisfiable?** does the same at once. The assistant names
   the axiom most likely wrong and offers the repair as a card. Once the logic changes, the reasoner
-  is asked again before the problem goes with another question.
+  is asked again before the problem goes with another question. While the reasoner runs, the
+  status line says so, and **Stop** beside it ends the reasoning itself; after 3 minutes it ends
+  by itself, and the column says it did not finish.
 - **When the assistant needs more**, it says so instead of guessing, and OntoBoard offers
   **Add … and ask again** with the terms it found by exact name.
 - **Ask the assistant** is beside *Save report...* on every result that did not finish or finished
@@ -202,7 +225,8 @@ so this is the ontology's answer when the tab opens; **Refresh** asks again.
   before any of them - on the offer to download DOSDP-Tools, and in *Project scripts* after a
   script fails, with its command and the last lines of its output. Asked about, *Cannot build with
   those boxes* does not bring Build's form back in front of the answer. With no model set up, or
-  while an answer is still coming, the question waits in the box.
+  while an answer is still coming, the question waits in the box. The Sheets tab says which: it
+  says *Asked the assistant* only once the question is sent.
 
 A plain question works too; any change the model writes comes as a card.
 
@@ -210,8 +234,10 @@ A plain question works too; any change the model writes comes as a card.
 
 A card shows what would change (the old value struck through, the new one under it), why, and for
 logic what the reasoner says about a copy with the change: "HermiT, on a copy with this change:
-Margherita, cheese topping become unsatisfiable." An `only` with no `some` for the same property
-gets a note that `only` alone does not say there is a value.
+Margherita, cheese topping become unsatisfiable." On an ontology that is inconsistent, and stays
+so with the change, the check says that it cannot show what the change does to the classes; that
+shows once the ontology is consistent. An `only` with no `some` for the same property gets a note
+that `only` alone does not say there is a value.
 
 - **Accept** applies it as one change, checked once more against the ontology as it is now.
 - **Reject** leaves the ontology as it is.
@@ -298,20 +324,27 @@ A project's competency questions are kept in two places: its tests, `src/sparql/
 line is the question, and the requirements table the guide writes (`| CQ | Question | Story | Test
 |`). **More ▾ → Competency questions** asks every question's test of the ontology first - the
 asserted axioms with the imports, as Build asks them - and then gives the assistant the result as
-a chip: each question answered, not answered yet (with what breaks it), with no test yet, or with a
-test that names a term the ontology does not have, which passes without answering anything. The
+a chip: each question answered, not answered yet (with what breaks it), with no test yet, with a
+test that names a term the ontology does not have, which passes without answering anything, or
+with a test that cannot be asked. A missing term is one in the namespace of the ontology's terms;
+the ontology's own IRI, or any other resource a test names as a value, is not. A test that asks
+another endpoint (`SERVICE`) is never run: a project test asks the ontology. Each test is given
+30 seconds here; one that takes longer is stopped and cannot be asked (*Build* asks it with no
+limit). The
 states are OntoBoard's; the assistant is told not to decide them again, and says which questions
 cannot be answered yet and why.
 
 For a question not answered yet it proposes the axioms that would answer it. For a question with no
 test it proposes a **test card**: the question, and one of the six rules of *Write a test from a
 question...* with its terms, or a SPARQL SELECT. The card names the file it writes and shows the
-query. Its terms must be in the ontology and of the kind the rule asks; SPARQL must be a SELECT.
+query. Its terms must be in the ontology and of the kind the rule asks; SPARQL must be a SELECT
+that asks no other endpoint.
 
 **Accept** writes `src/sparql/<name>.rq`, as *Write a test from a question...* does, and in an ODK
 project adds the rule that asks the project's questions to its own makefile. It never writes over
 another test of the same name. A test is a file, not a change to the ontology, so *Edit → Undo*
 does not take it back: the card's own **Undo** removes the file, if it is as the card wrote it.
+A file that was there before **Accept**, with the same test, is left as it is.
 **Accept all** applies the ontology's changes and leaves a test card to be accepted on its own.
 
 *Write a test from a question...* asks its test without holding Protégé, and a test that does not
@@ -333,7 +366,10 @@ where it was found, and the ontology's class hierarchy, so that the assistant ca
 would sit. A term the project imports already comes first, and is offered to be used as it is.
 
 The answer comes as **reuse cards**. Each names a term, with its IRI and where it was found, and
-how to bring it in: BOT by default, or TOP, STAR, MIREOT or SUBSET. A term that was not among
+how to bring it in: BOT by default, or TOP, STAR, MIREOT or SUBSET. The card says in words what
+the method brings - for BOT, the term with everything it says about its ancestors, up to the root,
+from a large ontology often hundreds of axioms: how many is known only once *Import terms* has
+extracted them, and the assistant is asked not to guess. A term that was not among
 those found is not offered. A reuse card imports nothing itself. **Accept** opens *Import terms*
 with the term, its source and the method filled in. In an ODK project the form opens at the
 nearest ODK kind; a MIREOT card opens at *custom*, cut by MIREOT, since ODK has no MIREOT kind.
@@ -357,29 +393,35 @@ good; the OntoBoard tab keeps its column.
   findings of the rows you chose, or of every row with one. *Check sheets...* offers it on its
   result too.
 - **For new rows:** a data row's right-click has **Ask the assistant for rows like this**. The row,
-  or the rows chosen with it, go with the question, and the assistant proposes at most five rows.
+  or the rows chosen with it, go with the question, with the labels the sheet's rows have already
+  (up to 2,000 characters of them), and the assistant proposes at most five rows.
 - **For a fix:** a marked cell whose finding OntoBoard cannot fix itself, such as a wording, a near
   duplicate or a name two terms share, has **Ask the assistant for a fix**.
 
 The question carries a **Rows of ⟨sheet⟩** chip: what each column means, read from its template,
 then the rows asked about with the check's findings in them. It holds at most 6,000 characters and
-says what it left out ("and 1374 more rows, not sent."). Only those rows are read, and keys are
+says what it left out ("and 1374 more rows, not sent."). The columns take at most half of it: a
+sheet with many long template strings has the rest of its columns named in one line, their
+template strings not sent, so the rows still fit. Only those rows are read, and keys are
 taken out of the cells.
 
 The answer comes as **sheet cards**: *set a cell* (the sheet, the row, the column, what the cell
 held and what it should hold) or *add a row*. A card is checked as the editor checks a fix: the
 sheet and the column must be there, the cell must still hold what the assistant read, and every
-name it writes must name one thing the sheets or the ontology have. A card changes data rows only,
-never the headings or the template, and never writes an identifier: **Accept** gives an added row
-its identifier as *Generate IRIs...* would.
+name it writes must name one thing the sheets or the ontology have. A card that would give a row a
+label another row has already, or another term of the open ontology, is refused, and says where
+that label is. A card changes data rows only, never the headings or the template, and never
+writes an identifier: **Accept** gives an added row its identifier as *Generate IRIs...* would.
 
 **Accept** makes the change in the sheet editor as one change, which the Sheets tab's **Undo**
-takes back, and the sheets are checked again. Nothing is written to the file until you press
+takes back - the column then says *Taken back in the Sheets tab*, and the card stays accepted -
+and the sheets are checked again. Nothing is written to the file until you press
 **Save**. With no sheet editor open, Accept offers to open the Sheets tab. **Accept all** makes an
 answer's sheet cards as one change, and its bar says that the Sheets tab's Undo takes them back,
 not *Edit → Undo*. In an answer that also changes the ontology, each sheet card is accepted on its
 own card. The decisions' table records a sheet card as *Change a sheet*: where, what was there and
-what is there now.
+what is there now. A new row is named by its label, as in `the new row "hawaii" of pizzas`; only a
+row with no label cell is "a new row of" its sheet.
 
 ## What next?
 
@@ -394,22 +436,34 @@ state** chip. OntoBoard decides the step, not the model, in this order:
 4. **Turn your questions into tests**: a question with no test;
 5. **Define your terms**: the ontology's own terms that have no definition;
 6. **Import the terms you chose**: a term a reuse card proposed, whose import was not made;
-7. **Clean the sheets**: findings in the project's sheets;
+7. **Clean the sheets**: findings in the project's sheets, read from their files where the
+   Sheets tab has not been shown yet;
 8. **Release the changes**: files changed since the newest release;
-9. otherwise, **Nothing waits**.
+9. otherwise, **Nothing waits** - or, when something could not be read (a git that did not
+   answer, say), **Nothing waits that OntoBoard could read**, which names it.
+
+If the state cannot be worked out at all, the column says so and why, and What next? can be asked
+again after the next change.
 
 The assistant says the step in its own words and offers its button as a **step card**. **Accept**
 runs the step as its button does: *Build...*, *Release...*, *Write a test from a question...* and
-the rest. A step card runs only the step OntoBoard offered with that question; any other is
+the rest; the card then reads *Ran*, as OntoBoard cannot tell whether a form the button opened
+was cancelled. For **Turn your questions into tests**, *Write a test from a question...* opens on the
+first question without a test: its words stay in the question box while you pick the rule and its
+terms, so the test is saved under that question. A step card runs only the step OntoBoard offered with that question; any other is
 refused. The assistant may add cards for the step, such as a definition, one term at a time, or a
 test for a question that has none. Asked again after the project changed, it says what the state
-is now.
+is now. The chip says its facts are read from the project's files at that moment, and names a test
+a card of this conversation wrote that is not there any more, as moved or removed outside the
+assistant.
 
 With no model set up, the column shows the step and its button above **Set up a model...**, so
 What next? works without a model too. The guide's button and a step card run a step the same way.
 
 The state is worked out again when the ontology, the edit file, git's index or HEAD, the tests,
-the requirements or the import modules change. The last *Build* and *Release* are those run on
+the requirements or the import modules change. The competency questions' tests are asked again
+only when the ontology, the tests, the requirements or the import modules change: a save without
+edits reads git and the files again, but asks no test. The last *Build* and *Release* are those run on
 this computer: OntoBoard keeps each one's result in your own Protégé preferences.
 
 ## Taking a change back
@@ -418,9 +472,9 @@ this computer: OntoBoard keeps each one's result in your own Protégé preferenc
 |---|---|---|
 | A label, definition, comment, synonym or example; an axiom; a new class or relation | changes the ontology | *Edit → Undo* |
 | **Accept all** over changes to the ontology | changes the ontology, as one change | one *Edit → Undo* |
-| A test card | writes `src/sparql/<name>.rq` | the card's own **Undo**, which removes the file if it is as the card wrote it |
+| A test card | writes `src/sparql/<name>.rq` | the card's own **Undo**, which removes the file if the card wrote it and it is as the card wrote it |
 | A reuse card | opens *Import terms*, filled in, where you press **Import** | not *Edit → Undo*: the files *Import terms* wrote stay in the project, as after any import |
-| A sheet card, or **Accept all** over sheet cards | changes the sheet in the editor, unsaved: **Save** in the Sheets tab keeps it, and Protégé's *Exit* does not ask | the Sheets tab's **Undo** |
+| A sheet card, or **Accept all** over sheet cards | changes the sheet in the editor, unsaved: **Save** in the Sheets tab keeps it; Protégé's *Exit* does not ask, but the change is kept aside and offered back the next time the sheets open | the Sheets tab's **Undo** |
 | A step card | runs the step | nothing: a run is not undone, and its row in the decisions' table says *ran* |
 
 ## Roles
@@ -449,8 +503,9 @@ choosing terms to reuse among those OntoBoard found; proposing rows for a sheet,
 findings; and saying what comes next in the project. A question you type has none: your words are
 the prompt.
 
-Settings → **Tasks** shows each task's prompt, and you can change it. **Save** keeps it,
-**Discard** drops what you typed, and **Reset** brings OntoBoard's own prompt back. An edited
+Settings → **Tasks** shows each task's prompt, and you can change it. **Save** keeps what you
+typed and **Discard** drops it - both wait until you type - and **Reset**, on an edited prompt,
+brings OntoBoard's own back. An edited
 prompt is saved in `assistant/tasks/` beside the ontology, so the team shares it, or in your
 Protégé preferences while the ontology has no file; the line under the text says which, and
 whether the prompt is edited.
@@ -465,7 +520,10 @@ OntoBoard's fixed rules go with every request, whatever a prompt says, and canno
 "What is sent" names the task prompt above a question a button asked, with a short hash of the
 prompt's text, and says whether it is edited. A saved conversation records the same with each
 turn, and its decisions' table has them in the `prompt` column (`suggest-definition@a1b2c3d4`),
-so a decision can be traced to the words that asked for it.
+so a decision can be traced to the words that asked for it. A button's question that waited in
+the box and was edited before **Send** is still its task's: the saved conversation and the
+decisions' table say *edited before sending* (`what-next@a1b2c3d4 edited before sending`).
+Emptying the box makes what you type next your own question.
 
 ## Comparing models
 

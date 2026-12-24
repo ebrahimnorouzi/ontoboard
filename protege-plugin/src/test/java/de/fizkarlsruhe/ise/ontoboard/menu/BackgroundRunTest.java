@@ -256,6 +256,49 @@ class BackgroundRunTest {
         }
     }
 
+    /**
+     * M2 (1.160.0): Stop on Explain, Transform or Explain this edge dropped the wait, and the
+     * reasoning went on in the background for as long as it took - ROBOT's operations have no
+     * cancel of their own. The reasoners the work makes through its run are interrupted, and the
+     * work ends at once.
+     */
+    @Test
+    void stopInterruptsReasonersTheWorkStarted() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Swing needs a display");
+        final de.fizkarlsruhe.ise.ontoboard.reason.BlockingReasoners blocking =
+                new de.fizkarlsruhe.ise.ontoboard.reason.BlockingReasoners();
+        final CountDownLatch workEnded = new CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicReference<Throwable> thrown =
+                new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        final org.semanticweb.owlapi.model.OWLOntology ontology =
+                org.semanticweb.owlapi.apibinding.OWLManager.createOWLOntologyManager()
+                        .createOntology();
+        final Callable<OperationResult> work = () -> {
+            try {
+                BackgroundRun.reasoning().wrap(blocking.factory()).createReasoner(ontology)
+                        .isConsistent();
+                return OperationResult.of("Explain").summary("Explained.").build();
+            } catch (RuntimeException ended) {
+                thrown.set(ended);
+                throw ended;
+            } finally {
+                workEnded.countDown();
+            }
+        };
+        SwingUtilities.invokeAndWait(() -> BackgroundRun.execute(null, "Explain", work,
+                result -> { }));
+        assertTrue(blocking.entered.await(10, TimeUnit.SECONDS), "the reasoning never began");
+        javax.swing.JButton stop = waitForTheWindow();
+
+        SwingUtilities.invokeAndWait(stop::doClick);
+
+        assertTrue(blocking.interrupted.await(2, TimeUnit.SECONDS),
+                "the reasoner was not interrupted");
+        assertTrue(workEnded.await(2, TimeUnit.SECONDS), "the work went on after Stop");
+        assertTrue(thrown.get() instanceof org.semanticweb.owlapi.reasoner
+                .ReasonerInterruptedException, String.valueOf(thrown.get()));
+    }
+
     /** Only a run that may go on behind offers it; the others keep their window. */
     @Test
     void aRunThatCannotGoBehindOffersNoWayToKeepWorking() throws Exception {

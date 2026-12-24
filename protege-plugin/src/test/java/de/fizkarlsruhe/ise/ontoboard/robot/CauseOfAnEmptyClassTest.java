@@ -276,6 +276,82 @@ public class CauseOfAnEmptyClassTest {
                 + " only the last change.", whyReasoningFails());
     }
 
+    // ---------- what was added since the last save (1.160.0, M3) ----------
+
+    private static final String TAKE_OUT_ONE = ". Take out the one that is wrong: right-click it on"
+            + " the board and choose Delete axiom from ontology…; Edit > Undo takes back only the"
+            + " last change.";
+
+    /**
+     * The axiom added since the last save is named first, and as that (1.160.0, M3). Every own
+     * axiom of the reason was named together in the order of its words, so the change made a
+     * moment before was one line of several, wherever its words put it.
+     */
+    @Test
+    void theAxiomAddedSinceTheSaveIsNamedFirst() {
+        OWLClass chili = named(own, PIZZA + "chili", "chili pepper topping");
+        OWLClass vegetable = named(own, PIZZA + "vegetable", "vegetable topping");
+        OWLClass meat = named(own, PIZZA + "meat", "meat topping");
+        manager.addAxiom(own, df.getOWLSubClassOfAxiom(chili, meat));
+        manager.addAxiom(own, df.getOWLDisjointClassesAxiom(meat, vegetable));
+        OWLAxiom added = df.getOWLSubClassOfAxiom(chili, vegetable);
+        manager.addAxiom(own, added);
+        Map<String, OWLClass> empty = new TreeMap<String, OWLClass>(String.CASE_INSENSITIVE_ORDER);
+        empty.put("chili pepper topping", chili);
+
+        assertEquals(" What makes it so, together: chili pepper topping is a kind of meat topping;"
+                + " chili pepper topping is a kind of vegetable topping; meat topping and vegetable"
+                + " topping are disjoint" + TAKE_OUT_ONE, RobotTransform.causeOf(own, own, empty,
+                        Reasoners.Choice.ELK.newFactory()), "nothing recorded: as before");
+        assertEquals(" What makes it so: chili pepper topping is a kind of vegetable topping, added"
+                + " since your last save, together with chili pepper topping is a kind of meat"
+                + " topping; meat topping and vegetable topping are disjoint" + TAKE_OUT_ONE,
+                RobotTransform.causeOf(own, own, empty, Reasoners.Choice.ELK.newFactory(),
+                        Collections.singleton(added)));
+        assertEquals(" What makes it so: chili pepper topping is a kind of vegetable topping; meat"
+                + " topping and vegetable topping are disjoint, both added since your last save,"
+                + " together with chili pepper topping is a kind of meat topping" + TAKE_OUT_ONE,
+                RobotTransform.causeOf(own, own, empty, Reasoners.Choice.ELK.newFactory(),
+                        new HashSet<OWLAxiom>(java.util.Arrays.asList(added,
+                                df.getOWLDisjointClassesAxiom(meat, vegetable)))));
+        assertEquals(" What makes it so, together: chili pepper topping is a kind of meat topping;"
+                + " chili pepper topping is a kind of vegetable topping; meat topping and vegetable"
+                + " topping are disjoint" + TAKE_OUT_ONE, RobotTransform.causeOf(own, own, empty,
+                        Reasoners.Choice.ELK.newFactory(), own.getLogicalAxioms()),
+                "all of it new: nothing to tell apart");
+    }
+
+    /**
+     * The build hears what was added since the save from the ontology's own changes (M3): the
+     * change accepted a moment before, a note on it, is named first.
+     */
+    @Test
+    void theBuildNamesWhatWasAddedSinceTheSaveFirst() {
+        OWLClass chili = named(own, PIZZA + "chili", "chili pepper topping");
+        OWLClass vegetable = named(own, PIZZA + "vegetable", "vegetable topping");
+        OWLClass spicy = named(own, PIZZA + "spicy", "spicy topping");
+        OWLClass meat = named(own, PIZZA + "meat", "meat topping");
+        manager.addAxiom(own, df.getOWLSubClassOfAxiom(chili, vegetable));
+        manager.addAxiom(own, df.getOWLSubClassOfAxiom(chili, spicy));
+        manager.addAxiom(own, df.getOWLDisjointClassesAxiom(meat, vegetable));
+        de.fizkarlsruhe.ise.ontoboard.AddedSinceSave recorder =
+                new de.fizkarlsruhe.ise.ontoboard.AddedSinceSave(manager);
+        manager.addOntologyChangeListener(recorder);
+        try {
+            manager.addAxiom(own, df.getOWLSubClassOfAxiom(spicy, meat, Collections.singleton(
+                    df.getOWLAnnotation(df.getRDFSComment(),
+                            df.getOWLLiteral("accepted from the assistant")))));
+
+            assertEquals("chili pepper topping can have no members. What makes it so: spicy"
+                    + " topping is a kind of meat topping, added since your last save, together"
+                    + " with chili pepper topping is a kind of spicy topping; chili pepper topping"
+                    + " is a kind of vegetable topping; meat topping and vegetable topping are"
+                    + " disjoint" + TAKE_OUT_ONE, whyReasoningFails());
+        } finally {
+            manager.removeOntologyChangeListener(recorder);
+        }
+    }
+
     /** A disjointness is said as the board draws it, between two classes or more (N4). */
     @Test
     void aDisjointnessIsSaidInBoardWords() {

@@ -64,7 +64,7 @@ class: pizza
 property: hasTopping
 reason: CQ2 asks this, and no test asks it yet.
 ```
-- When "Terms to reuse" lists terms OntoBoard found - in the project's imports, the sources loaded in Find terms or the pattern library - and one means what the ontology needs, propose reusing it rather than adding a term of the same meaning: a `reuse` block with the term's IRI, exactly as listed, as `term`, and the `method` Import terms brings it with (BOT, TOP, STAR, MIREOT or SUBSET; BOT when none is given). Choose only among the listed terms, and never name another. A term the project imports already is used as it is. Accepting the card opens Import terms, filled in:
+- When "Terms to reuse" lists terms OntoBoard found - in the project's imports, the sources loaded in Find terms or the pattern library - and one means what the ontology needs, propose reusing it rather than adding a term of the same meaning: a `reuse` block with the term's IRI, exactly as listed, as `term`, and the `method` Import terms brings it with (BOT, TOP, STAR, MIREOT or SUBSET; BOT when none is given). The card says what the method brings; never guess how many axioms it brings, which only Import terms knows once it has extracted them. Choose only among the listed terms, and never name another. A term the project imports already is used as it is. Accepting the card opens Import terms, filled in:
 
 ```ontoboard-proposal
 action: reuse

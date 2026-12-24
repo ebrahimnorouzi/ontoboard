@@ -271,6 +271,12 @@ class SheetSuggestionsTest {
         }
     }
 
+    /**
+     * 50,000 classes: built within a budget, and asked with one look at each class's names. The
+     * ask is counted, not timed (1.160.0, T1: it was under 100 ms). The build is still timed,
+     * because no count tells a linear build from a slow machine: the fastest of three under 2 s,
+     * twice the one run under 1 s it was (536 to 752 ms here in nine builds, 2026-12-22).
+     */
     @Test
     void fiftyThousandTermsWithinABudget() throws Exception {
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
@@ -289,16 +295,25 @@ class SheetSuggestionsTest {
         // timed as the editor meets it: on an ontology that has been read before.
         SheetSuggestions.of(large, sheets, prefixes);
 
-        long started = System.nanoTime();
-        SheetSuggestions suggestions = SheetSuggestions.of(large, sheets, prefixes);
-        long built = (System.nanoTime() - started) / 1000000;
-        started = System.nanoTime();
+        SheetSuggestions suggestions = null;
+        List<Long> builds = new ArrayList<Long>();
+        for (int run = 0; run < 3; run++) {
+            long started = System.nanoTime();
+            suggestions = SheetSuggestions.of(large, sheets, prefixes);
+            builds.add((System.nanoTime() - started) / 1000000);
+        }
+        long built = Collections.min(builds);
+        long before = FoldedName.rankedOnThisThread();
         List<SheetSuggestions.Suggestion> found = suggestions.forColumn(column("pizzas", 3),
                 "made class 4999", 20);
-        long asked = (System.nanoTime() - started) / 1000000;
+        long looked = FoldedName.rankedOnThisThread() - before;
+        System.out.println("SheetSuggestions, 50,000 classes: built in " + builds
+                + " ms; asked, " + looked + " names looked at");
 
         assertEquals("made class 4999", found.get(0).label());
-        assertTrue(built < 1000, "built in " + built + " ms");
-        assertTrue(asked < 100, "asked in " + asked + " ms");
+        assertTrue(looked > 0, "an ask ranks each term by its FoldedName, which counts it");
+        assertTrue(looked <= 50000, "one ask looked " + looked
+                + " times at the names of 50,000 classes");
+        assertTrue(built < 2000, "built in " + builds + " ms: the fastest over the limit");
     }
 }

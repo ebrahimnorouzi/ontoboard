@@ -29,6 +29,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedTerms;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.FixedRules;
 import de.fizkarlsruhe.ise.ontoboard.assistant.roles.RoleLibrary;
+import de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -79,6 +80,9 @@ public final class AssistantSession {
     private final Executor background;
     private final Executor ui;
     private final List<SessionListener> listeners = new CopyOnWriteArrayList<SessionListener>();
+
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger(AssistantSession.class);
     private final List<ContextItem> added = new ArrayList<ContextItem>();
     /** The chips the last sentence sent with "Write as OWL…" added; the next one replaces them. */
     private final List<ContextItem> sentenceChips = new ArrayList<ContextItem>();
@@ -93,6 +97,12 @@ public final class AssistantSession {
 
     /** Writes a test card's file (1.159.0, C4); null where no project can be written. */
     private TestWriter testWriter;
+
+    /**
+     * The test cards whose file was there at Accept, with the same test (1.160.0, M30): their
+     * Undo leaves the file, which the card did not write.
+     */
+    private final Set<Integer> testsThereBefore = new HashSet<Integer>();
 
     public void setTestWriter(TestWriter testWriter) {
         this.testWriter = testWriter;
@@ -205,6 +215,16 @@ public final class AssistantSession {
     }
 
     /** What a sheet card's Accept says: what it did, how to take it back, and who saves. */
+    /**
+     * A card's sheet change was taken back by the Sheets tab's Undo (1.160.0, M36): said in place
+     * of the notice that said it was made. The card stays as it is.
+     */
+    public void takenBackInTheSheets(String what) {
+        if (what != null && !what.trim().isEmpty()) {
+            notice("Taken back in the Sheets tab: " + what.trim() + ".");
+        }
+    }
+
     private static String madeInTheSheets(SheetEditing editor) {
         return (editor.lastChange() + " " + editor.undoHint()).trim() + " Edit > Undo does not"
                 + " reach it, and saving is yours: Save in the Sheets tab writes the sheet.";
@@ -344,6 +364,29 @@ public final class AssistantSession {
     }
 
     /**
+     * The test files this conversation's accepted cards wrote that are not there now (1.160.0,
+     * M37): moved or removed since, outside the assistant, as What next? says. Empty with no
+     * place to write tests.
+     */
+    public List<String> testsGone() {
+        List<String> gone = new ArrayList<String>();
+        if (testWriter == null) {
+            return gone;
+        }
+        for (Turn turn : turns()) {
+            for (Proposal card : turn.getProposals()) {
+                String path = card.getTest().getFile();
+                if (card.getAction() == Proposal.Action.ADD_TEST
+                        && card.getStatus() == Proposal.Status.ACCEPTED && path != null
+                        && !gone.contains(path) && testWriter.textAt(path) == null) {
+                    gone.add(path);
+                }
+            }
+        }
+        return gone;
+    }
+
+    /**
      * A test card's Undo (1.159.0, C4): its file removed, if it is as the card wrote it.
      *
      * @return whether the file was removed
@@ -360,6 +403,13 @@ public final class AssistantSession {
         if (there != null && !there.equals(now.getTest().getText())) {
             notice(path + " has changed since the card wrote it, so it is left as it is. Remove"
                     + " it from src/sparql yourself if it should go.");
+            return false;
+        }
+        if (there != null && testsThereBefore.remove(now.getId())) {
+            // Not the card's to remove (1.160.0, M30): the same test was there before Accept.
+            update(turn, now.withStatus(Proposal.Status.OFFERED));
+            notice(path + " was there before the card, with the same test, so it is left as it"
+                    + " is.");
             return false;
         }
         if (there != null) {
@@ -403,6 +453,11 @@ public final class AssistantSession {
         } catch (java.io.IOException cannotWrite) {
             notice("The test could not be written: " + cannotWrite.getMessage());
             return;
+        }
+        if (there != null) {
+            testsThereBefore.add(ready.getId());
+        } else {
+            testsThereBefore.remove(ready.getId());
         }
         update(turn, ready.withStatus(Proposal.Status.ACCEPTED));
         notice(written.getMessage().trim());
@@ -459,6 +514,13 @@ public final class AssistantSession {
     private Executor checkExecutor;
     /** Checks under way, by answer; {@link #stop()} cancels them. Touched on the UI executor. */
     private final List<ProposalCheck.Run> runs = new ArrayList<ProposalCheck.Run>();
+    /**
+     * The column's own reasoning under way - the asking again, Explain the reasoner problem, Why
+     * is this unsatisfiable? - which {@link #stop()} ends too (1.160.0, M1): Stop dropped the wait
+     * and the reasoning went on. Ended by any thread.
+     */
+    private final Set<BoundedReasoning> reasonings = java.util.Collections.newSetFromMap(
+            new java.util.concurrent.ConcurrentHashMap<BoundedReasoning, Boolean>());
     /**
      * How many times the logic of the ontology has changed, and the count at which each problem
      * chip was explained. A chip is what the reasoner found then: every later question told the
@@ -635,6 +697,27 @@ public final class AssistantSession {
         fireContextChanged();
     }
 
+    /**
+     * Adds chips handed over together, for one question (1.160.0, Phase 2's end), in their order:
+     * each as {@link #addContext} adds it, except that the results among them replace only the
+     * result chips there before, never one another. Fill hands over a sheet's rows and its labels
+     * together, and the labels replaced the rows.
+     */
+    public void addTogether(List<ContextItem> items) {
+        boolean resultSeen = false;
+        for (ContextItem item : items) {
+            if (item != null && item.getKind() == ContextItem.Kind.RESULT && resultSeen) {
+                added.remove(item);
+                added.add(item);
+                sentenceChips.remove(item);
+                continue;
+            }
+            resultSeen |= item != null && item.getKind() == ContextItem.Kind.RESULT;
+            addContext(item);
+        }
+        fireContextChanged();
+    }
+
     /** The ontology changed: every chip is rendered again the next time it is needed. */
     public void ontologyChanged() {
         ontologyChanged(true);
@@ -759,17 +842,20 @@ public final class AssistantSession {
         }
         status("The ontology changed since the problem was explained: " + name + " checks it"
                 + " again…", true);
+        final BoundedReasoning bound = startReasoning(null);
         Runnable work = () -> {
             List<ContextItem> found = new ArrayList<ContextItem>();
             String failure = null;
             try {
                 OWLOntology copy = copyOf(id, snapshot);
                 for (ContextItem problem : stale) {
-                    found.add(Problems.now(copy, factory, problem.getSubject(), name));
+                    found.add(Problems.now(copy, factory, problem.getSubject(), name, bound));
                 }
             } catch (Throwable failed) {
                 failure = failed.getMessage() == null ? failed.getClass().getSimpleName()
                         : failed.getMessage();
+            } finally {
+                reasoned(bound, null);
             }
             final List<ContextItem> now = found;
             final String why = failure;
@@ -778,8 +864,34 @@ public final class AssistantSession {
         try {
             (checkExecutor != null ? checkExecutor : background).execute(work);
         } catch (RuntimeException refused) {
+            reasoned(bound, null);
             askedAgain(token, stale, new ArrayList<ContextItem>(), "it could not start: "
                     + refused, at, name);
+        }
+    }
+
+    /**
+     * A reasoning of the column's own, bounded by {@link Problems#LIMIT_MILLIS}, that Stop ends
+     * (1.160.0, M1); with {@code status}, the column says it is working - and offers Stop - until
+     * {@link #reasoned}.
+     */
+    public BoundedReasoning startReasoning(String status) {
+        BoundedReasoning bound = new BoundedReasoning(Problems.LIMIT_MILLIS);
+        reasonings.add(bound);
+        if (status != null) {
+            status(status, true);
+        }
+        return bound;
+    }
+
+    /**
+     * That reasoning is over: its watchdog ended and forgotten; with {@code status}, the column
+     * says it - " " for nothing - unless Stop has ended the reasoning and said so already.
+     */
+    public void reasoned(BoundedReasoning bound, String status) {
+        bound.close();
+        if (reasonings.remove(bound) && status != null && !bound.isCancelled()) {
+            status(status, false);
         }
     }
 
@@ -976,9 +1088,7 @@ public final class AssistantSession {
         busy = true;
         final ModelClient client = clientFactory.create(connection, apiKey);
         current = client;
-        for (SessionListener listener : listeners) {
-            listener.onTurnStarted(turn);
-        }
+        tell(listener -> listener.onTurnStarted(turn));
         final ChatRequest request = assembled.getRequest();
         words = 0;
         inWord = false;
@@ -992,9 +1102,7 @@ public final class AssistantSession {
                 final Reply reply = client.chat(request, delta -> ui.execute(() -> {
                     turn.append(delta);
                     countWords(delta);
-                    for (SessionListener listener : listeners) {
-                        listener.onText(turn, delta);
-                    }
+                    tell(listener -> listener.onText(turn, delta));
                     status("Writing… " + words + (words == 1 ? " word" : " words"), true);
                 }));
                 ui.execute(() -> finish(turn, reply));
@@ -1827,17 +1935,7 @@ public final class AssistantSession {
         if (turn != null) {
             turn.replaceProposal(next);
         }
-        RuntimeException first = null;
-        for (SessionListener listener : listeners) {
-            try {
-                listener.onProposalChanged(next);
-            } catch (RuntimeException failed) {
-                if (first == null) {
-                    first = failed;
-                }
-            }
-        }
-        return first;
+        return tell(listener -> listener.onProposalChanged(next));
     }
 
     /**
@@ -1994,9 +2092,7 @@ public final class AssistantSession {
         togetherHeard.put(turn, check);
         ProposalCheck.Check shown = check.named(namesNow(turn));
         turn.setTogetherCheck(shown, changes);
-        for (SessionListener listener : listeners) {
-            listener.onTogetherChecked(turn, shown);
-        }
+        tell(listener -> listener.onTogetherChecked(turn, shown));
         pendingChecks--;
         if (pendingChecks == 0 && !busy) {
             status(done(turn), false);
@@ -2008,9 +2104,7 @@ public final class AssistantSession {
         ProposalCheck.Check shown = check.named(namesNow(turn));
         checks.put(proposal.getId(), shown);
         Proposal now = current(proposal);
-        for (SessionListener listener : listeners) {
-            listener.onProposalChecked(now == null ? proposal : now, shown);
-        }
+        tell(listener -> listener.onProposalChecked(now == null ? proposal : now, shown));
         pendingChecks--;
         if (pendingChecks == 0 && !busy) {
             status(done(turn), false);
@@ -2057,18 +2151,14 @@ public final class AssistantSession {
                 continue;
             }
             checks.put(card.getId(), shown);
-            for (SessionListener listener : listeners) {
-                listener.onProposalChecked(card, shown);
-            }
+            tell(listener -> listener.onProposalChecked(card, shown));
         }
         ProposalCheck.Check together = togetherHeard.get(turn);
         if (together != null) {
             ProposalCheck.Check shown = together.named(names);
             if (!sameNames(turn.getTogetherCheck(), shown)) {
                 turn.setTogetherCheck(shown, turn.getTogetherChanges());
-                for (SessionListener listener : listeners) {
-                    listener.onTogetherChecked(turn, shown);
-                }
+                tell(listener -> listener.onTogetherChecked(turn, shown));
             }
         }
     }
@@ -2096,9 +2186,7 @@ public final class AssistantSession {
     }
 
     private void status(String text, boolean working) {
-        for (SessionListener listener : listeners) {
-            listener.onStatus(text, working);
-        }
+        tell(listener -> listener.onStatus(text, working));
     }
 
     /** The terms the model asked for, added as chips; then the same question again. */
@@ -2126,6 +2214,14 @@ public final class AssistantSession {
         for (ProposalCheck.Run run : new ArrayList<ProposalCheck.Run>(runs)) {
             run.cancel();
         }
+        boolean reasoning = false;
+        for (BoundedReasoning bound : new ArrayList<BoundedReasoning>(reasonings)) {
+            bound.cancel();
+            reasoning = true;
+        }
+        if (reasoning && asking == null) {
+            status("Stopped.", false);
+        }
         ModelClient client = current;
         if (client != null) {
             client.stop();
@@ -2150,9 +2246,7 @@ public final class AssistantSession {
             heardChecks.clear();
             togetherHeard.clear();
             lastMessage = null;
-            for (SessionListener listener : listeners) {
-                listener.onCleared();
-            }
+            tell(listener -> listener.onCleared());
         }
     }
 
@@ -2182,6 +2276,26 @@ public final class AssistantSession {
                 : ContextBuilder.titleOf(access.ontology(), ContextItem.term(selected, true));
     }
 
+    /**
+     * What a cut answer's notice says: the limit it reached and how to give it more. For a kind
+     * given room to think beyond the answer (1.160.0, F1), what was sent and how it was split, so
+     * the person's own number is not taken for the limit reached.
+     */
+    private String cutNotice() {
+        int answer = connection == null ? Connection.DEFAULT_MAX_OUTPUT_TOKENS
+                : connection.getMaxOutputTokens();
+        int room = connection == null ? 0 : connection.getKind().thinkingRoom();
+        if (room == 0) {
+            return "The answer was cut at its length limit, " + answer + " tokens. In Settings,"
+                    + " the connection's Max answer length gives it more; a model that thinks"
+                    + " first, as Claude Opus does, spends part of it thinking.";
+        }
+        int sent = connection.getKind().tokensSent(answer);
+        return String.format(Locale.ROOT, "The answer was cut at its length limit: %,d tokens,"
+                + " %,d for the answer and %,d for thinking. In Settings, the connection's Max"
+                + " answer length gives the answer more.", sent, answer, sent - answer);
+    }
+
     private void finish(Turn turn, Reply reply) {
         turn.finish(reply);
         busy = false;
@@ -2199,25 +2313,17 @@ public final class AssistantSession {
         for (Proposal proposal : proposals) {
             proposalTurns.put(proposal.getId(), turn);
         }
-        for (SessionListener listener : listeners) {
-            listener.onTurnFinished(turn);
-        }
+        tell(listener -> listener.onTurnFinished(turn));
         // Said, not left to a sentence that stops mid-way (1.159.0, C4's probe: Claude Opus
         // thinks first, and its thinking counts toward the limit).
         if ("max_tokens".equals(stop) || "length".equals(stop)) {
-            notice("The answer was cut at its length limit, " + (connection == null
-                    ? Connection.DEFAULT_MAX_OUTPUT_TOKENS : connection.getMaxOutputTokens())
-                    + " tokens. In Settings, the connection's Max answer length gives it more; a"
-                    + " model that thinks first, as Claude Opus does, spends part of it"
-                    + " thinking.");
+            notice(cutNotice());
         } else if (declined) {
             notice("The model declined to answer this request: it stopped with a refusal."
                     + " Nothing it wrote is offered as a change.");
         }
         if (!proposals.isEmpty()) {
-            for (SessionListener listener : listeners) {
-                listener.onProposals(turn, proposals);
-            }
+            tell(listener -> listener.onProposals(turn, proposals));
         }
         if (check(proposals, turn) == 0) {
             status(done(turn), false);
@@ -2229,9 +2335,7 @@ public final class AssistantSession {
             for (String name : names) {
                 resolutions.add(resolver.resolve(name));
             }
-            for (SessionListener listener : listeners) {
-                listener.onNeeds(resolutions);
-            }
+            tell(listener -> listener.onNeeds(resolutions));
         }
     }
 
@@ -2240,25 +2344,42 @@ public final class AssistantSession {
         turn.fail(stopped ? "Stopped." : failure.getMessage());
         busy = false;
         current = null;
-        for (SessionListener listener : listeners) {
-            listener.onTurnFinished(turn);
-        }
+        tell(listener -> listener.onTurnFinished(turn));
         status(stopped ? "Stopped." : "Failed: " + failure.getMessage(), false);
         if (!stopped) {
             notice(failure.getMessage());
         }
     }
 
-    private void notice(String message) {
+    /**
+     * Tells every listener (1.160.0, M6): one that throws is logged and the rest are told all
+     * the same, and the session goes on. Only the cards' listeners were caught: a throw from
+     * onTurnFinished skipped the proposals and the last status, and one from onContextChanged
+     * reached whoever had changed the context.
+     *
+     * @return the first failure, or null
+     */
+    private RuntimeException tell(java.util.function.Consumer<SessionListener> what) {
+        RuntimeException first = null;
         for (SessionListener listener : listeners) {
-            listener.onNotice(message);
+            try {
+                what.accept(listener);
+            } catch (RuntimeException failed) {
+                LOGGER.warn("An assistant listener failed; the others were told", failed);
+                if (first == null) {
+                    first = failed;
+                }
+            }
         }
+        return first;
+    }
+
+    private void notice(String message) {
+        tell(listener -> listener.onNotice(message));
     }
 
     private void fireContextChanged() {
         List<ContextItem> items = context();
-        for (SessionListener listener : listeners) {
-            listener.onContextChanged(items);
-        }
+        tell(listener -> listener.onContextChanged(items));
     }
 }

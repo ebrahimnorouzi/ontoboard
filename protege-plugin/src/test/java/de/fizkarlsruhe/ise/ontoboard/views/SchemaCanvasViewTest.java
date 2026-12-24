@@ -688,6 +688,35 @@ class SchemaCanvasViewTest {
     }
 
     /**
+     * B1 (1.160.0, a check): on Linux, with Protégé 1,024 px wide, the board's line showed 246 px
+     * of a 923 px status after Arrange (the hand check of 1.157.0, before StatusLine). Read whole
+     * in a bar 1,024 px wide, and in one that leaves the board's line those 246 px: 494, less the
+     * border's 12, the session's 220 and two gaps of 8.
+     */
+    @Test
+    void aLongStatusIsReadWholeAtTheNarrowWidth() throws Exception {
+        String said = de.fizkarlsruhe.ise.ontoboard.canvas.CanvasZoom.arranged(false, 0.5,
+                de.fizkarlsruhe.ise.ontoboard.canvas.CanvasLayouts.Algorithm.HIERARCHICAL)
+                + SchemaCanvasView.inFramesSentence(61);
+        for (int width : new int[] {1024, 494}) {
+            javax.swing.JComponent line = SchemaCanvasView.boardLine();
+            SchemaCanvasView.say(line, said, said);
+            javax.swing.JPanel bar = SchemaCanvasView.statusBar(
+                    new javax.swing.JLabel("Working through git"), line,
+                    new javax.swing.JLabel(""));
+            for (int pass = 0; pass < 3; pass++) {
+                bar.setSize(width, bar.getPreferredSize().height);
+                bar.doLayout();
+            }
+            if (width == 494) {
+                assertEquals(246, line.getWidth(), "the board's line in the narrow bar");
+            }
+            assertEquals(said, shownOn(line), "in a bar " + width + " px wide, the board's line "
+                    + line.getWidth() + " x " + line.getHeight() + " px");
+        }
+    }
+
+    /**
      * What a person reads on the board's line: a label's text as Swing cuts it to fit, or a text
      * area's text when its last character lies inside its height.
      */

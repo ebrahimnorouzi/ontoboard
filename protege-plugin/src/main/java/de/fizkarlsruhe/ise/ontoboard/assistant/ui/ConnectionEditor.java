@@ -65,15 +65,20 @@ public final class ConnectionEditor extends JPanel {
     private final JSpinner maxOutput = new JSpinner(
             new SpinnerNumberModel(Connection.DEFAULT_MAX_OUTPUT_TOKENS, 64, 200_000, 256));
     private final JCheckBox plainHttp = new JCheckBox();
+    /** The colour of a line that warns: an unencrypted server, a key left as plain text. */
+    private static final Color WARNING = new Color(0x9a, 0x4f, 0x00);
+
     private final Note plainHttpWarning = new Note(
-            "Requests to this server, and its answers, are not encrypted.",
-            new Color(0x9a, 0x4f, 0x00));
+            "Requests to this server, and its answers, are not encrypted.", WARNING);
     private final Note result = new Note(" ", Color.BLACK);
     private final List<JLabel> rowLabels = new ArrayList<JLabel>();
     /** The widest row label, shared by the rows' layouts so the fields line up (1.144.0). */
     private final int[] labelWidth = {0};
     private String originalName;
     private ConnectionKind shownKind = ConnectionKind.OLLAMA;
+    /** The store answers in the background: the words beside the box follow (K1, 1.160.0). */
+    private final Runnable storeAnswered = () -> javax.swing.SwingUtilities.invokeLater(
+            this::showStorage);
 
     public ConnectionEditor(SettingsStore store, Map<String, String> environment,
             Runnable onSaved) {
@@ -94,8 +99,7 @@ public final class ConnectionEditor extends JPanel {
                 putClientProperty("html.disable", Boolean.TRUE);
             }
         });
-        storage.setText("Stored as plain text in " + store.keyStorageDescription()
-                + ". Untick to erase it.");
+        showStorage();
         plainHttpWarning.setVisible(false);
         plainHttp.setToolTipText("Requests to this server, and its answers, are not encrypted:"
                 + " only for a server on this computer or your own network.");
@@ -133,8 +137,14 @@ public final class ConnectionEditor extends JPanel {
                 de.fizkarlsruhe.ise.ontoboard.assistant.history.KeyRedactor.noteKnownKeys(
                         store.connections(), environment, store::rememberedKey);
                 store.forgetKey(originalName);
+                // Forgotten, the connection's own failure goes: said at once (Task 44,
+                // 1.160.0).
+                showStorage();
             }
         });
+        // The words under the box follow it however it changes: the person's click, a
+        // preset, a connection loaded (Task 44, 1.160.0).
+        remember.addItemListener(event -> showStorage());
         plainHttp.addActionListener(event -> plainHttpWarning.setVisible(plainHttp.isSelected()));
         JButton fetch = new JButton("Fetch the list");
         fetch.setToolTipText("Ask the server which models it has. Nothing else is sent.");
@@ -287,6 +297,7 @@ public final class ConnectionEditor extends JPanel {
         model.setSelectedItem(connection.getModel());
         key.setText("");
         remember.setSelected(store.isKeyRemembered(connection.getName()));
+        showStorage();
         contextLength.setValue(connection.getContextLength());
         maxOutput.setValue(connection.getMaxOutputTokens());
         plainHttp.setSelected(connection.isPlainHttpOnNetwork());
@@ -314,6 +325,7 @@ public final class ConnectionEditor extends JPanel {
         model.setSelectedItem("");
         key.setText("");
         remember.setSelected(false);
+        showStorage();
         contextLength.setValue(fresh.getContextLength());
         maxOutput.setValue(fresh.getMaxOutputTokens());
         plainHttp.setSelected(false);
@@ -480,8 +492,46 @@ public final class ConnectionEditor extends JPanel {
         }
         originalName = connection.getName();
         key.setText("");
+        showStorage();
         result.setText("Saved. " + connection.getName() + " is the active connection.");
         onSaved.run();
+    }
+
+    /**
+     * Where a remembered key is kept - the operating system's store, or plain text and where -
+     * and, in the warning colour, why it is not where it should be (K1, 1.160.0). Unticked,
+     * nothing is kept: the words say what a tick does. They said "Stored as plain text" and
+     * "Untick to erase it" all the same (Task 44, 1.160.0).
+     */
+    private void showStorage() {
+        // A new connection has no key yet: the store's general words. Each saved one its own,
+        // since one key the store did not take says nothing of another (probe, Task 36).
+        String where = originalName == null ? store.keyStorageDescription()
+                : store.keyStorageDescription(originalName);
+        String problem = (originalName == null ? store.keyStorageProblem()
+                : store.keyStorageProblem(originalName)).trim();
+        String placed = (where.startsWith("plain text") ? "as " : "in ") + where + "."
+                + (problem.isEmpty() ? "" : " " + sentence(problem));
+        storage.setText(remember.isSelected() ? "Stored " + placed + " Untick to erase it."
+                : "Ticked, the key is stored " + placed);
+        storage.setForeground(problem.isEmpty() ? Color.GRAY : WARNING);
+    }
+
+    private static String sentence(String words) {
+        return words.endsWith(".") || words.endsWith("?") || words.endsWith("!") ? words
+                : words + ".";
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        store.watchKeys(storeAnswered);
+    }
+
+    @Override
+    public void removeNotify() {
+        store.unwatchKeys(storeAnswered);
+        super.removeNotify();
     }
 
     private void fetchModels() {
@@ -557,6 +607,10 @@ public final class ConnectionEditor extends JPanel {
 
     String storageText() {
         return storage.getText();
+    }
+
+    Color storageColour() {
+        return storage.getForeground();
     }
 
     String environmentText() {

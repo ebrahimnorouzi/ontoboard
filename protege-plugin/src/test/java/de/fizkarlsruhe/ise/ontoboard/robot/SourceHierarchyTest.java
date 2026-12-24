@@ -8,6 +8,7 @@ import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -177,7 +178,12 @@ class SourceHierarchyTest {
 
     /**
      * ChEBI lite's shape, made up: 240,000 classes under three roots, one node with 8,797 children.
-     * Built with its roots well within the 2 s the window has after the parse (N6).
+     * N6 gives the window 2 s after the parse for the build with its roots; it took 0.73 to 1.92 s
+     * here in twelve builds (2026-12-22). So the fastest of three is held to 4 s, twice N6's: a
+     * slow runner passes, a build that grows faster than its terms does not. What is asked is
+     * counted, not timed (1.160.0, T1; the children were under 200 ms): the names a sort reads,
+     * which a children lookup costs. The build reads the roots' names alone, the wide node's
+     * children are each named once, and a second look reads none.
      */
     @Test
     void twoHundredFortyThousandClassesWithinABudget() {
@@ -201,21 +207,42 @@ class SourceHierarchyTest {
             parents.put(term, Arrays.asList(i % 2 == 0 ? level.get(i % level.size())
                     : roots[1 + (i / 2) % 2]));
         }
-        SourceHierarchy.fromParents(terms, parents, SourceHierarchyTest::nameOf).roots();
+        long[] named = new long[1];
+        Function<IRI, String> counted = iri -> {
+            named[0]++;
+            return nameOf(iri);
+        };
 
-        long started = System.nanoTime();
-        SourceHierarchy made = SourceHierarchy.fromParents(terms, parents,
-                SourceHierarchyTest::nameOf);
-        List<IRI> found = made.roots();
-        long builtMillis = (System.nanoTime() - started) / 1_000_000;
-        started = System.nanoTime();
+        SourceHierarchy made = null;
+        List<IRI> found = null;
+        List<Long> builds = new ArrayList<Long>();
+        for (int run = 0; run < 3; run++) {
+            named[0] = 0;
+            long started = System.nanoTime();
+            made = SourceHierarchy.fromParents(terms, parents, counted);
+            found = made.roots();
+            builds.add((System.nanoTime() - started) / 1_000_000);
+        }
+        long namedToBuild = named[0];
+        named[0] = 0;
         List<IRI> children = made.childrenOf(wide);
-        long childrenMillis = (System.nanoTime() - started) / 1_000_000;
+        long namedForChildren = named[0];
+        named[0] = 0;
+        made.childrenOf(wide);
+        long namedAgain = named[0];
+        System.out.println("SourceHierarchy, 240,000 classes: built with its roots in " + builds
+                + " ms; names read: " + namedToBuild + " to build, " + namedForChildren
+                + " for 8,797 children, " + namedAgain + " for them again");
 
         assertEquals(Arrays.asList(roots), found);
         assertEquals(8_797, children.size());
-        assertTrue(builtMillis < 2_000, "built with its roots in " + builtMillis + " ms");
-        assertTrue(childrenMillis < 200, "8,797 children in " + childrenMillis + " ms");
+        assertTrue(namedForChildren <= 8_797, "8,797 children sorted by reading "
+                + namedForChildren + " names: each is read once, not once a comparison");
+        assertEquals(0, namedAgain, "the same children asked for again are not sorted again");
+        assertTrue(namedToBuild <= roots.length, "built with its roots by reading " + namedToBuild
+                + " names: a node's children are sorted when they are first asked for");
+        assertTrue(Collections.min(builds) < 4_000, "built with its roots in " + builds
+                + " ms: the fastest over the limit");
     }
 
     // ------------------------------------------------------------------------------------- helpers

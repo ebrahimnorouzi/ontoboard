@@ -7,6 +7,7 @@ import de.fizkarlsruhe.ise.ontoboard.odk.ScriptArguments;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptRun;
 import de.fizkarlsruhe.ise.ontoboard.odk.ScriptText;
 import de.fizkarlsruhe.ise.ontoboard.proc.ProcessRunner;
+import de.fizkarlsruhe.ise.ontoboard.proc.ProcessTree;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -260,7 +261,12 @@ final class ProjectScriptsWindow {
         newScript.setToolTipText("A new script, from a template with the header that says what "
                 + "it is for");
         whyButton.setToolTipText("What scripts are for, and where else a step can go");
-        stop.setToolTipText("Kill the script that runs. It may have changed the project by then.");
+        // S3 (1.160.0): what Stop ends, as this Java can tell it.
+        stop.setToolTipText(ProcessTree.system().seesChildren()
+                ? "Kill the script that runs, and the programs it started. It may have changed "
+                        + "the project by then."
+                : "Kill the script that runs. Programs it started may go on: Java 8 on Windows "
+                        + "cannot tell which they are. It may have changed the project by then.");
 
         edit.addActionListener(event -> startEditing());
         save.addActionListener(event -> saveIt());
@@ -777,13 +783,18 @@ final class ProjectScriptsWindow {
             return;
         }
         ProcessRunner.Outcome outcome = ran.outcome();
+        // S3 (1.160.0): a stop and a time that ran out end the script with what it started -
+        // and where this run's stop could not tell all of that, it says so in the outcome:
+        // Java 8 on Windows, and a shell whose own list of its programs could not be read.
+        String left = outcome.whatAStopLeft();
         String said;
         if (outcome.wasCancelled()) {
-            said = "Stopped " + name + " " + took + ". It may have changed the project before "
-                    + "it was killed.";
+            said = "Stopped " + name + " " + took
+                    + (left.isEmpty() ? ", with the programs it started" : "")
+                    + ". It may have changed the project before it was killed." + left;
         } else if (outcome.timedOut()) {
             said = name + " did not finish within " + ScriptRun.TIMEOUT_MINUTES + " minutes and "
-                    + "was stopped.";
+                    + "was stopped." + left;
         } else if (outcome.isSuccess()) {
             said = name + " finished with exit code 0 " + took + ".";
         } else {
@@ -1056,20 +1067,48 @@ final class ProjectScriptsWindow {
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, sides, below) {
             private static final long serialVersionUID = 1L;
-            private boolean placed;
+            /** The height the divider was last placed for: 0 before it has one. */
+            private int placedFor;
+            private boolean placing;
+            /** Drawn, or its divider moved by a drag or by code: it is placed no more. */
+            private boolean settled;
+
+            {
+                addPropertyChangeListener(DIVIDER_LOCATION_PROPERTY, event -> {
+                    if (!placing) {
+                        settled = true;
+                    }
+                });
+            }
 
             /**
-             * The first time it has a size, the script's side gets about two thirds and the
-             * output the rest. From the parts' own sizes the output came out taller than the
-             * script's text; resizing then shares by the weight below.
+             * Until it is drawn, the script's side gets about two thirds of each height it is
+             * laid out at, and the output the rest. From the parts' own sizes the output came
+             * out taller than the script's text. A window system may make the window smaller
+             * after its first layout and before it is drawn, as macOS's did, and a divider set
+             * before the split pane is drawn stays where it is: placed for the first height
+             * alone, it left the output 69 px of 640 (S9, 1.160.0). Once drawn, or moved,
+             * resizing shares by the weight below.
              */
             @Override
             public void doLayout() {
-                if (!placed && getHeight() > 0) {
-                    placed = true;
-                    setDividerLocation((int) Math.round(getHeight() * 0.62));
+                int height = getHeight();
+                if (!settled && height > 0 && height != placedFor) {
+                    placedFor = height;
+                    placing = true;
+                    try {
+                        setDividerLocation((int) Math.round(height * 0.62));
+                    } finally {
+                        placing = false;
+                    }
                 }
                 super.doLayout();
+            }
+
+            @Override
+            public void paint(java.awt.Graphics g) {
+                settled = true;
+                super.paint(g);
             }
         };
         split.setBorder(BorderFactory.createEmptyBorder());

@@ -118,6 +118,45 @@ class TaskEditorTest {
                         "the shipped prompt shown"));
     }
 
+    /**
+     * M35 (1.160.0): Save, Discard and Reset were enabled whatever there was to keep or undo.
+     * Save and Discard wait for typed text, Reset for an edited prompt.
+     */
+    @Test
+    void discardAndResetWaitForSomethingToUndo() {
+        TaskEditor editor = editor();
+        editor.choose("explain-row");
+        String shipped = enabled(editor);
+        editor.text().setText("One line: why.");
+        String typed = enabled(editor);
+        editor.save().doClick();
+        String saved = enabled(editor);
+        editor.text().setText("Another line.");
+        editor.discard().doClick();
+        String discarded = enabled(editor);
+        yes = true;
+        editor.reset().doClick();
+        String reset = enabled(editor);
+        assertAll(
+                () -> assertEquals("", shipped, "OntoBoard's own prompt, nothing typed"),
+                () -> assertEquals("Save Discard", typed, "typed on OntoBoard's own"),
+                () -> assertEquals("Reset", saved, "saved: an edited prompt"),
+                () -> assertEquals("Reset", discarded, "discarded: still the edited prompt"),
+                () -> assertEquals("", reset, "reset: OntoBoard's own again"));
+    }
+
+    /** The page's buttons that are enabled, by name. */
+    private static String enabled(TaskEditor editor) {
+        StringBuilder names = new StringBuilder();
+        for (javax.swing.JButton button : new javax.swing.JButton[] {editor.save(),
+                editor.discard(), editor.reset()}) {
+            if (button.isEnabled()) {
+                names.append(names.length() == 0 ? "" : " ").append(button.getText());
+            }
+        }
+        return names.toString();
+    }
+
     /** E1 (I3): what was typed and not saved stays when the prompts are read again. */
     @Test
     void typedTextStaysWhenThePromptsAreReadAgain() {

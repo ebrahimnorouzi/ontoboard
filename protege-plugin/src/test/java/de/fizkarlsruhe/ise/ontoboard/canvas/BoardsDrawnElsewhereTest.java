@@ -30,8 +30,9 @@ import org.junit.jupiter.api.Test;
  * change that would have cured basicplan sent two arrows side by side for 67px on.
  *
  * <p>Their lines only: JGraphX places the labels in the fonts of the system that draws them. A
- * board the router had no time to spare for there is left out - notepattern, which the clock stops
- * somewhere different each time.
+ * board the router had no time to spare for there is left out - notepattern, which until 1.160.0
+ * the clock stopped somewhere different each time. Each is routed here with all the time it needs,
+ * and held to the router's steps as PatternBoardsTest holds its own (1.160.0, T1).
  *
  * <p>{@code -Dontoboard.replayDir} reads other folders of such files, separated by {@code ;} -
  * another system's, as a CI job's {@code surefire-reports/board-replay/}, or this one's in another
@@ -67,6 +68,13 @@ class BoardsDrawnElsewhereTest {
             BoardMeasures measured = board.routedHere();
             for (String line : board.unrouted) {
                 wrong.add(board.board + ": not routed: " + line);
+            }
+            // Held to the steps PatternBoardsTest holds its boards to (1.160.0, T1): what these
+            // fonts make of a board is what another system's routing of it costs.
+            System.out.println(file.getName() + ": " + board.steps + " search steps");
+            if (board.steps > PatternBoardsTest.BOARD_STEPS) {
+                wrong.add(board.board + " (" + board.system + "): " + board.steps
+                        + " search steps, more than " + PatternBoardsTest.BOARD_STEPS);
             }
             List<String> broken = new ArrayList<String>(measured.through);
             if (board.board.contains(" + ") || board.board.startsWith("made up")) {

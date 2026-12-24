@@ -8,6 +8,7 @@ import com.mxgraph.view.mxCellState;
 import de.fizkarlsruhe.ise.ontoboard.layout.CanvasLayout;
 import de.fizkarlsruhe.ise.ontoboard.layout.EdgeRouter;
 import de.fizkarlsruhe.ise.ontoboard.layout.FramedGroup;
+import de.fizkarlsruhe.ise.ontoboard.layout.RouterAccess;
 import de.fizkarlsruhe.ise.ontoboard.layout.RouterReplay;
 import de.fizkarlsruhe.ise.ontoboard.model.CanvasNode;
 import de.fizkarlsruhe.ise.ontoboard.model.Curies;
@@ -20,6 +21,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -39,10 +41,13 @@ import org.semanticweb.owlapi.model.OWLOntology;
  * test of the geometry on made-up boxes says the method works; this says it works on what people
  * actually import, all of it, not only the patterns somebody happened to look at.
  *
- * <p>Each board is routed in full within the router's two seconds, counted in its own processor
- * time (1.135.2). On the wall clock a busy machine left boards "148 of 150 routed" and this failed
- * under a full suite though the boards were no harder; a router grown slower still runs out of the
- * two seconds and fails it.
+ * <p>Each board is routed with all the time it needs on both clocks, and held to the router's steps
+ * instead (1.160.0, T1): {@link #BOARD_STEPS} at most, the same on every machine and under any
+ * load. Held to the router's two seconds of processor time, notepattern took 1.7 to 2 of them on
+ * a quiet machine, and this failed on battery, and in a Linux run beside a Maven run on Windows; a
+ * router grown slower is a router that searches more, and fails the steps. Every import a pattern
+ * declares is sent nowhere, as the plugin sends it: what is in the file is what is drawn, nothing
+ * here waits for a website, and no board changes when one does not answer.
  */
 class PatternBoardsTest {
 
@@ -80,12 +85,21 @@ class PatternBoardsTest {
         /** The same, on the router's own clock - see {@link EdgeRouter#now()} - in nanoseconds. */
         long routerTime;
 
-        /** Routes the board as drawn, then takes stock of its boxes and of the lines to be seen. */
+        /** The steps the router's searches took: see {@link EdgeRouter#searchedOnThisThread()}. */
+        long steps;
+
+        /**
+         * Routes the board as drawn, with all the time it needs on both clocks, then takes stock of
+         * its boxes and of the lines to be seen.
+         */
         Drawn routed(Projection projection, CanvasLayout layout) {
             graph.render(projection, layout);
             long started = System.nanoTime();
             long clock = EdgeRouter.now();
-            graph.routeEdges();
+            long searched = EdgeRouter.searchedOnThisThread();
+            graph.routeEdges(clock + RouterAccess.ALL_THE_TIME,
+                    started + RouterAccess.ALL_THE_TIME);
+            steps = EdgeRouter.searchedOnThisThread() - searched;
             routerTime = EdgeRouter.now() - clock;
             millis = (System.nanoTime() - started) / 1_000_000;
             graph.getView().validate();
@@ -124,7 +138,11 @@ class PatternBoardsTest {
             org.semanticweb.owlapi.model.OWLOntologyManager manager =
                     OWLManager.createOWLOntologyManager();
             // Some of the ODP portal's files import what is nowhere to be had; what is in the file
-            // is what is drawn.
+            // is what is drawn. SILENT alone still asks the web for every import and only keeps a
+            // failure quiet, so each is sent to a file that is not there, as the plugin sends it
+            // (1.160.0, T1).
+            final IRI nowhere = IRI.create(new File(folder, ".no-such-import"));
+            manager.getIRIMappers().add(iri -> nowhere);
             OWLOntology ontology = manager.loadOntologyFromOntologyDocument(
                     new org.semanticweb.owlapi.io.FileDocumentSource(copy),
                     new org.semanticweb.owlapi.model.OWLOntologyLoaderConfiguration()
@@ -320,11 +338,33 @@ class PatternBoardsTest {
     }
 
     /**
-     * More lines than lanes: {@code notepattern} has 140 lines, 35 of them from one class's
+     * More lines than lanes: {@code notepattern} has 134 lines, 35 of them from one class's
      * subclasses to five classes, and {@code chessgame} 17 lines at one class in a column of others
-     * 20px apart. Every line is routed on both, and some run together.
+     * 20px apart. Every line is routed on both, and some run together. notepattern had 140 while
+     * the imports its file declares were fetched from the web and drawn with it (until 1.160.0).
      */
     static final List<String> FULL = Arrays.asList("notepattern", "chessgame");
+
+    /**
+     * How much of their line the lines of the other patterns run together for, all told, at most,
+     * and the lines of the two with more lines than lanes, {@link #FULL}, of theirs (1.160.0, T1).
+     * Measured in seven fonts' sizes - Segoe UI, Arial and Liberation Sans (which has Arial's),
+     * DejaVu Sans, Verdana, Tahoma and Calibri: the others from 0.07% to 0.09% of their line, the
+     * two from 9.15% in Segoe UI to 12.45% in Calibri, notepattern alone 9.8% to 13.3% of its own.
+     */
+    static final double RUN_TOGETHER = 0.005;
+    static final double FULL_RUN_TOGETHER = 0.15;
+
+    /**
+     * The most search steps routing one board may take (1.160.0, T1): about one and a half times
+     * the most any board took when this was measured, so that a router searching twice as much
+     * fails: notepattern, from 860,991 to 971,675 in seven fonts' sizes (890,621 in Segoe UI),
+     * where eep came next with at most 222,720. A board's steps depend on its boxes' and labels'
+     * sizes, which are what the system's fonts make of the names: basicplan took 3,303 in Segoe UI
+     * and 119,416 as the macOS job drew it, and the five patterns imported together from 48,724 to
+     * 80,436 in ten fonts. One number for every board, as the two seconds it stands for were.
+     */
+    static final long BOARD_STEPS = 1_500_000;
 
     /**
      * Two lines share a stub of 20px at a box with no point left free, and run closer than 12px for
@@ -341,8 +381,17 @@ class PatternBoardsTest {
      * 4px beside a subclass line for 357px. In 1.135.0, 329px and 96,890px on the patterns alone.
      *
      * <p>Now only at a box with no point left free for one more line: two lines share its last
-     * point's stub, 20px, or arrive at points 10px apart, for up to 60px with the bend - and on the
-     * two patterns with more lines than lanes, for under 3% of all line drawn.
+     * point's stub, 20px, or arrive at points 10px apart, for up to 60px with the bend - for under
+     * {@link #RUN_TOGETHER} of their line on the patterns all told, and on the two patterns with
+     * more lines than lanes for under {@link #FULL_RUN_TOGETHER} of theirs.
+     *
+     * <p>Until 1.160.0 one bound held both, 3% of all line drawn, and notepattern was nearly all of
+     * what it held - on boards drawn with every import a pattern declares fetched from the web, as
+     * the plugin never draws a pattern. Drawn from what is in the file alone, as the plugin draws
+     * it (1.160.0, T1), notepattern runs its lines together for 14,943px of 152,448 in Segoe UI,
+     * all the patterns for 2.48% of all line drawn, and in DejaVu Sans, as Linux draws them, for
+     * 18,457px of 158,848: 3.08%, over that bound. In Segoe UI the one bound also left the other
+     * patterns room for ten times what their lines run together for, unseen.
      */
     @Test
     void linesRunTogetherOnlyWhereABoxHasNoRoomLeft() {
@@ -350,6 +399,8 @@ class PatternBoardsTest {
         double shared = 0;
         double close = 0;
         double length = 0;
+        double fullTogether = 0;
+        double fullLength = 0;
         long millis = 0;
         for (Drawn drawn : BOARDS) {
             millis += drawn.millis;
@@ -360,17 +411,25 @@ class PatternBoardsTest {
             shared += measured.shared;
             close += measured.close;
             length += measured.length;
-            if (!FULL.contains(drawn.pattern) && (measured.longestShared > MOST_SHARED
-                    || measured.longestClose > MOST_CLOSE)) {
+            if (FULL.contains(drawn.pattern)) {
+                fullTogether += measured.shared + measured.close;
+                fullLength += measured.length;
+            } else if (measured.longestShared > MOST_SHARED || measured.longestClose > MOST_CLOSE) {
                 found.add(details(measured));
             }
         }
+        double together = shared + close - fullTogether;
+        double theirs = length - fullLength;
         System.out.println("every pattern alone: " + Math.round(shared) + "px on top of each other, "
                 + Math.round(close) + "px side by side, of " + Math.round(length)
-                + "px of line; routing " + millis + "ms for " + BOARDS.size() + " boards");
+                + "px of line; routing " + millis + "ms for " + BOARDS.size() + " boards; "
+                + FULL + " " + Math.round(fullTogether) + "px of " + Math.round(fullLength));
         assertEquals(new ArrayList<String>(), found);
-        assertTrue(shared + close < length * 0.03, Math.round(shared + close) + "px of "
-                + Math.round(length));
+        assertTrue(together < theirs * RUN_TOGETHER, "the patterns with lanes enough: "
+                + Math.round(together) + "px of " + Math.round(theirs));
+        assertTrue(fullLength > 0, FULL + " routed in full and measured");
+        assertTrue(fullTogether < fullLength * FULL_RUN_TOGETHER, FULL + ": "
+                + Math.round(fullTogether) + "px of " + Math.round(fullLength));
     }
 
     /**
@@ -496,19 +555,16 @@ class PatternBoardsTest {
      *
      * <p>Only if what is written routes as the board did - every line, to the last bend - since the
      * router is the same everywhere and decides nothing by the clock unless it runs out of time.
-     * Compared on every board routed in full with at least half its time to spare: notepattern, 140
-     * lines in 2 to 3.5 seconds of the router's time, is stopped by the clock somewhere different
-     * each time it is routed, and comes out a few bends otherwise.
+     * Compared on every board routed in full: each is routed, here and again, with all the time it
+     * needs on both clocks, so notepattern too routes again as it did (1.160.0, T1). Given the
+     * router's two seconds, its 140 lines were stopped by the clock somewhere different each time,
+     * came out a few bends otherwise, and were left out.
      */
     @Test
     void everyBoardIsWrittenOutAsTheRouterWasGivenItAndRoutesAgainAsItDid() throws Exception {
         File folder = new File("target/surefire-reports/board-replay");
         assertTrue(folder.isDirectory() || folder.mkdirs(), folder.getAbsolutePath());
-        List<Drawn> all = new ArrayList<Drawn>(BOARDS);
-        for (String[] ids : TOGETHER) {
-            all.add(drawnTogether(ids));
-        }
-        all.add(drawnMadeUp(6, 20, 30, 1351L));
+        List<Drawn> all = everyBoard();
         List<String> otherwise = new ArrayList<String>();
         int compared = 0;
         for (int b = 0; b < all.size(); b++) {
@@ -534,20 +590,23 @@ class PatternBoardsTest {
                     + "\t" + System.getProperty("java.version") + "\t" + boxFont.getFamily() + " "
                     + boxFont.getSize() + "\t" + labelFont.getFamily() + " " + labelFont.getSize()
                     + "\nfullyrouted\t" + drawn.graph.isFullyRouted() + "\t"
-                    + drawn.routerTime / 1_000_000 + " ms of the router's time\n"
+                    + drawn.routerTime / 1_000_000 + " ms of the router's time\t" + drawn.steps
+                    + " search steps\n"
                     + RouterReplay.write(boxes, frames, links, bends)
                     + drawn.measured().drawnRecords();
             String name = String.format("%03d-%s", b, drawn.pattern.replaceAll("[^A-Za-z0-9.-]+",
                     "_"));
             Files.write(new File(folder, name.substring(0, Math.min(name.length(), 120)) + ".tsv")
                     .toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (!drawn.graph.isFullyRouted() || drawn.routerTime > EdgeRouter.MOST_TIME / 2) {
+            if (!drawn.graph.isFullyRouted()) {
                 continue;
             }
             compared++;
             RouterReplay replay = RouterReplay.read(Arrays.asList(text.split("\n")));
-            Map<String, EdgeRouter.Route> again = EdgeRouter.route(replay.boxes, replay.frames,
-                    replay.links);
+            Map<String, EdgeRouter.Route> again = EdgeRouter.routeAround(replay.boxes,
+                    replay.frames, replay.links, EdgeRouter.now() + RouterAccess.ALL_THE_TIME,
+                    System.nanoTime() + RouterAccess.ALL_THE_TIME,
+                    Collections.<double[]>emptyList());
             for (EdgeRouter.Link link : replay.links) {
                 String id = RouterReplay.idOf(link);
                 List<double[]> was = replay.routed.get(id);
@@ -582,11 +641,55 @@ class PatternBoardsTest {
             }
         }
         System.out.println(all.size() + " boards written to " + folder.getAbsolutePath() + "; "
-                + compared + " routed in full with time to spare, and routed again from what was "
-                + "written");
+                + compared + " routed in full, and routed again from what was written");
         assertTrue(compared > all.size() / 2, compared + " of " + all.size());
         assertEquals(new ArrayList<String>(), otherwise);
     }
+
+    /**
+     * No board takes more of the router's search than {@link #BOARD_STEPS}, counted in its own
+     * steps (1.160.0, T1): every pattern alone, the patterns imported together, and the made-up
+     * board of 120 boxes. A router that searches more fails this on any machine, as one grown
+     * slower failed the two seconds only on a slow one - and a slow machine failed those with
+     * nothing wrong.
+     */
+    @Test
+    void everyBoardIsRoutedWithinTheRoutersSteps() throws Exception {
+        List<Drawn> all = everyBoard();
+        List<Drawn> heaviest = new ArrayList<Drawn>(all);
+        heaviest.sort((one, other) -> Long.compare(other.steps, one.steps));
+        StringBuilder top = new StringBuilder();
+        for (int i = 0; i < Math.min(5, heaviest.size()); i++) {
+            top.append(i == 0 ? "" : ", ").append(heaviest.get(i).pattern).append(' ')
+                    .append(heaviest.get(i).steps);
+        }
+        System.out.println("the router's steps on " + all.size() + " boards, the most: " + top);
+        List<String> over = new ArrayList<String>();
+        for (Drawn drawn : all) {
+            if (drawn.steps > BOARD_STEPS) {
+                over.add(drawn.pattern + ": " + drawn.steps);
+            }
+        }
+        assertTrue(heaviest.get(0).steps > 0, "the router's searches were counted");
+        assertEquals(new ArrayList<String>(), over,
+                "boards whose routing took more than " + BOARD_STEPS + " search steps");
+    }
+
+    /** Every board here: each pattern alone, the patterns imported together, the made-up board. */
+    private static List<Drawn> everyBoard() throws Exception {
+        synchronized (EVERY) {
+            if (EVERY.isEmpty()) {
+                EVERY.addAll(BOARDS);
+                for (String[] ids : TOGETHER) {
+                    EVERY.add(drawnTogether(ids));
+                }
+                EVERY.add(drawnMadeUp(6, 20, 30, 1351L));
+            }
+            return new ArrayList<Drawn>(EVERY);
+        }
+    }
+
+    private static final List<Drawn> EVERY = new ArrayList<Drawn>();
 
     /** What two measures say of the lines alone, side by side. */
     @SuppressWarnings("unchecked")

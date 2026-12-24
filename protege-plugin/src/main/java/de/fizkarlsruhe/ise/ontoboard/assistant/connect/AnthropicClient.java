@@ -48,7 +48,8 @@ public final class AnthropicClient extends AbstractModelClient {
     public Reply chat(ChatRequest request, StreamListener listener) throws ModelCallException {
         ObjectNode body = JSON.createObjectNode();
         body.put("model", connection.getModel());
-        body.put("max_tokens", request.getMaxOutputTokens());
+        // The answer's length and room to think: Claude's thinking counts here (1.160.0, F1).
+        body.put("max_tokens", ConnectionKind.ANTHROPIC.tokensSent(request.getMaxOutputTokens()));
         if (!request.getSystem().isEmpty()) {
             body.put("system", request.getSystem());
         }

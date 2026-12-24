@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.assistant.context;
 
 import de.fizkarlsruhe.ise.ontoboard.model.DisplayLabels;
+import de.fizkarlsruhe.ise.ontoboard.reason.BoundedReasoning;
 import de.fizkarlsruhe.ise.ontoboard.robot.Explanations;
 import java.util.List;
 import org.semanticweb.owlapi.model.OWLAxiom;
@@ -24,6 +25,12 @@ public final class Problems {
     static final String NO_JUSTIFICATION = "The reasoner found the problem but no justification"
             + " within the limit; this does not mean there is no reason.";
 
+    /**
+     * How long the column's own reasoning may take - Explain the reasoner problem, Why is this
+     * unsatisfiable?, the asking again before a question (1.160.0, M1): it had no limit.
+     */
+    public static final long LIMIT_MILLIS = 180_000L;
+
     private Problems() {
     }
 
@@ -32,6 +39,37 @@ public final class Problems {
             OWLReasonerFactory factory) {
         return Explanations.run(ontology, factory, Explanations.DEFAULT_PER_CLASS,
                 object -> AssistantRendering.render(ontology, object));
+    }
+
+    /**
+     * {@link #diagnose(OWLOntology, OWLReasonerFactory)}, its reasoners stopped with
+     * {@code bound} (1.160.0, M1).
+     *
+     * @throws BoundedReasoning.Ended once {@code bound} was stopped or ran out of time
+     */
+    public static Explanations.Result diagnose(OWLOntology ontology, OWLReasonerFactory factory,
+            BoundedReasoning bound) {
+        try {
+            return diagnose(ontology, bound.wrap(factory));
+        } catch (RuntimeException failed) {
+            throw bound.endedOr(failed);
+        }
+    }
+
+    /**
+     * {@link #now(OWLOntology, OWLReasonerFactory, org.semanticweb.owlapi.model.IRI, String)},
+     * its reasoners stopped with {@code bound} (1.160.0, M1).
+     *
+     * @throws BoundedReasoning.Ended once {@code bound} was stopped or ran out of time
+     */
+    public static ContextItem now(OWLOntology ontology, OWLReasonerFactory factory,
+            org.semanticweb.owlapi.model.IRI subject, String reasonerName,
+            BoundedReasoning bound) {
+        try {
+            return now(ontology, bound.wrap(factory), subject, reasonerName);
+        } catch (RuntimeException failed) {
+            throw bound.endedOr(failed);
+        }
     }
 
     /** The inconsistency chip's title. */

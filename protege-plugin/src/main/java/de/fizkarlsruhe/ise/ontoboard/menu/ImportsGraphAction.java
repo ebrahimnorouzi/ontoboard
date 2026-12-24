@@ -301,6 +301,9 @@ public class ImportsGraphAction extends ProtegeOWLAction {
         dialog.setSize(Math.min(OPENING.width, usable.width),
                 Math.min(OPENING.height, usable.height));
         dialog.setLocationRelativeTo(getOWLWorkspace());
+        // M34 (1.160.0): as tall as the usable screen and centred on the workspace, its bottom
+        // - Close with it - ran under the taskbar.
+        Windows.keepInside(dialog, getOWLWorkspace());
         dialog.setVisible(true);
     }
 

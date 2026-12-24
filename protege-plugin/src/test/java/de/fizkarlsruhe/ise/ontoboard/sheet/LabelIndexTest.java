@@ -357,6 +357,26 @@ class LabelIndexTest {
     }
 
     /**
+     * What else a label names than a row's own thing (1.160.0, F5's sibling): the graph's IRI and
+     * the sheet's CURIE for it are that thing; a second identifier is not.
+     */
+    @Test
+    void namingOtherThanLeavesOutTheThingItself() throws Exception {
+        LabelIndex index = LabelIndex.empty()
+                .plus(aGraphWithKarlsruhe("kg:", KG), "the open ontology")
+                .plus("01_cities.tsv", organisations("kg:PB_0000001", "Karlsruhe",
+                        "kg:PB_0000999", "Karlsruhe"));
+
+        List<LabelIndex.Entry> other = index.namingOtherThan("Karlsruhe",
+                IRI.create("kg:PB_0000001"));
+        assertEquals(1, other.size(), other.toString());
+        assertEquals("01_cities.tsv row 4", other.get(0).where());
+        assertEquals(3, index.namingOtherThan("Karlsruhe", null).size(),
+                "a row with no identifier yet: every thing is another");
+        assertTrue(index.namingOtherThan("Freiburg", null).isEmpty());
+    }
+
+    /**
      * With the prefix undeclared - pizza-bfo's graph spells that address ":" - the two cannot be
      * told to be the same, so the finding stays, and says the one thing that would settle it.
      */

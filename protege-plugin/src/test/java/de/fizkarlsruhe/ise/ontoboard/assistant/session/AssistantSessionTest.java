@@ -332,6 +332,31 @@ class AssistantSessionTest {
         assertFalse(heard.needs.get(1).isFound());
     }
 
+    /**
+     * 1.160.0, F4 (M19): What next? now asks the model to name a test's missing terms in a need
+     * block. Claude's answer at 12:25:45 as the person saw it, with the block the prompt now asks
+     * for: the block is offered on a What next? answer as on any other, beside its run card.
+     */
+    @Test
+    void aWhatNextAnswersNeedBlockIsOffered() {
+        client.answers("The project has changed since the last answer: a new competency"
+                + " question, \"Which pizzas cost less than 10 euros?\", has no test yet, so the"
+                + " next step is to **turn it into a test**. Until it has one, Build cannot check"
+                + " whether the ontology can answer it. **Write a test from a question...** lets"
+                + " you pick its terms by their labels.\n\nNone of the test templates fits a price"
+                + " comparison exactly, so this one will likely need a SPARQL query. The price"
+                + " property is not in what I can see, so I won't guess its name.\n\n"
+                + "```ontoboard-proposal\naction: run\nstep: no-test\nreason: \"Which pizzas cost"
+                + " less than 10 euros?\" has no test, so Build cannot tell whether the ontology"
+                + " answers it.\n```\n\n```ontoboard-need\nhas price\n```\n");
+
+        session.send(Questions.whatNext(
+                de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped()));
+
+        assertEquals(1, heard.needs == null ? 0 : heard.needs.size(), "needs: " + heard.needs);
+        assertEquals("has price", heard.needs.get(0).getName());
+    }
+
     @Test
     void addAndAskAgainResendsWithTheTerms() {
         client.deltas = Arrays.asList("```ontoboard-need\ncheese topping\n```");
@@ -536,6 +561,35 @@ class AssistantSessionTest {
         assertTrue(client.asked.getSystem().contains("clashOld"), client.asked.getSystem());
     }
 
+    /**
+     * M1 (1.160.0): Stop while the reasoner asks again ends the reasoning itself, not only the
+     * wait for it; the reasoning went on in the background for as long as the reasoner took.
+     */
+    @Test
+    void stopWhileTheProblemIsAskedAboutAgainEndsTheReasoning() throws Exception {
+        session.setCheckExecutor(work -> {
+            Thread thread = new Thread(work, "asked again");
+            thread.setDaemon(true);
+            thread.start();
+        });
+        List<org.semanticweb.owlapi.model.OWLAxiom> clash = clash("clashOld");
+        session.addContext(explained());
+        de.fizkarlsruhe.ise.ontoboard.reason.BlockingReasoners blocking =
+                new de.fizkarlsruhe.ise.ontoboard.reason.BlockingReasoners();
+        session.setReasoner(blocking.factory(), "Blocking");
+        pizza.getOWLOntologyManager().removeAxiom(pizza, clash.get(1));
+        session.ontologyChanged();
+
+        session.send("What next?");
+        assertTrue(blocking.entered.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                "the reasoner was not asked again");
+        session.stop();
+
+        assertTrue(blocking.interrupted.await(2, java.util.concurrent.TimeUnit.SECONDS),
+                "the reasoning went on after Stop");
+        assertEquals(0, client.calls, "nothing is sent once stopped");
+    }
+
     /** Stop while the reasoner asks again: nothing is sent, and the session is free again. */
     @Test
     void stopWhileTheProblemIsAskedAboutAgainSendsNothing() {
@@ -678,6 +732,36 @@ class AssistantSessionTest {
         }
         assertEquals(1, results, session.context().toString());
         assertTrue(session.context().contains(term), "a term's chip stays: " + session.context());
+    }
+
+    /**
+     * 1.160.0, Phase 2's end (after F5): chips handed over together for one question are sent
+     * together. Fill hands over a sheet's rows and its labels, both results, and each replaced the
+     * results there before it - so the labels replaced the rows, and Claude, asked for rows like
+     * the rows in "Rows of", was sent none (2026-12-21, 16:00). A result asked about before still
+     * goes (N6).
+     */
+    @Test
+    void resultsHandedOverTogetherAreSentTogether() {
+        session.addContext(ContextItem.result("Result: Build failed", "BUILD LOG"));
+        session.send("Why did the build fail?");
+
+        session.addTogether(java.util.Arrays.asList(
+                ContextItem.result("Rows of pizzas", "ROW 9: Gorgonzola"),
+                ContextItem.result("Labels in pizzas", "LABELS: Aurora, Gorgonzola")));
+        session.send("Propose new rows for this sheet.");
+
+        String system = client.asked.getSystem();
+        assertTrue(system.contains("ROW 9: Gorgonzola") && system.contains("LABELS: Aurora"),
+                system);
+        assertFalse(system.contains("BUILD LOG"), system);
+        List<String> results = new ArrayList<String>();
+        for (ContextItem item : session.context()) {
+            if (item.getKind() == ContextItem.Kind.RESULT) {
+                results.add(item.getTitle());
+            }
+        }
+        assertEquals(java.util.Arrays.asList("Rows of pizzas", "Labels in pizzas"), results);
     }
 
     /** Review #4: consent was given to one host; another host is asked about again. */
@@ -910,6 +994,69 @@ class AssistantSessionTest {
         return ContextItem.term(MiniPizza.iri(name), false);
     }
 
+    /**
+     * A listener that throws does not stop the others, nor the session (1.160.0, M6): only the
+     * cards' listeners were caught, and a throw from onTurnFinished skipped the proposals and the
+     * last status, and reached whoever had changed the context.
+     */
+    @Test
+    void aListenerThatThrowsDoesNotStopTheOthers() {
+        session.removeListener(heard);
+        session.addListener(new SessionListener() {
+            @Override
+            public void onContextChanged(List<ContextItem> items) {
+                throw new IllegalStateException("context");
+            }
+
+            @Override
+            public void onTurnFinished(Turn turn) {
+                throw new IllegalStateException("finished");
+            }
+
+            @Override
+            public void onNotice(String message) {
+                throw new IllegalStateException("notice");
+            }
+        });
+        session.addListener(heard);
+        final List<String> statuses = new ArrayList<String>();
+        session.addListener(new SessionListener() {
+            @Override
+            public void onStatus(String text, boolean working) {
+                statuses.add((working ? "working: " : "") + text);
+            }
+        });
+
+        session.addContext(chip("VegetarianTopping"));
+        assertEquals(session.context(), heard.context);
+        assertTrue(heard.context.contains(chip("VegetarianTopping")), heard.context.toString());
+
+        client.answers("A pizza with no meat.");
+        session.send("What is it?");
+        assertEquals(1, heard.finished.size());
+        assertFalse(session.isBusy());
+        assertFalse(statuses.get(statuses.size() - 1).startsWith("working: "), statuses.toString());
+
+        client.failure = new ModelCallException(ModelCallException.Kind.UNAUTHORIZED,
+                "The key was refused.");
+        session.send("And now?");
+        assertEquals(2, heard.finished.size());
+        assertTrue(heard.notices.contains("The key was refused."), heard.notices.toString());
+        assertFalse(session.isBusy());
+    }
+
+    /**
+     * A card's sheet change taken back by the Sheets tab's Undo is said in the column (1.160.0,
+     * M36): its notice went on saying the change was made.
+     */
+    @Test
+    void aSheetChangeTakenBackIsSaidInTheColumn() {
+        session.takenBackInTheSheets("the assistant's change to row 4 of pizzas");
+
+        assertEquals("Taken back in the Sheets tab: the assistant's change to row 4 of pizzas.",
+                heard.notices.get(heard.notices.size() - 1));
+    }
+
     /** 1.142.0 (review 1.141.0 I1): one sentence's terms at a time, not a growing pile. */
     @Test
     void aSecondSentenceReplacesTheFirstSentencesChips() {
@@ -1108,5 +1255,21 @@ class AssistantSessionTest {
                 () -> assertTrue(cut.contains("cut") && cut.contains("Max answer length"),
                         "the cut said: " + cut),
                 () -> assertTrue(declined.contains("declined"), "the refusal said: " + declined));
+    }
+
+    /**
+     * 1.160.0, F1: Claude is sent the answer's length and room to think. A cut answer says what
+     * was sent and how it was split, so the person's 2,048 is not mistaken for the limit hit.
+     */
+    @Test
+    void aCutClaudeAnswerSaysWhatWasSentAndWhy() {
+        session.setConnection(claude, "sk-x");
+        client.answers("The first half of a long answer");
+        client.stopReason = "max_tokens";
+        session.send("Explain everything.");
+        String cut = heard.notices.isEmpty() ? "" : heard.notices.get(heard.notices.size() - 1);
+
+        assertTrue(cut.contains("8,192") && cut.contains("2,048") && cut.contains("thinking")
+                && cut.contains("Max answer length"), "the cut said: " + cut);
     }
 }

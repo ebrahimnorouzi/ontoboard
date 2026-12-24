@@ -66,8 +66,11 @@ The settings are at **OntoBoard → Share → Collaboration…**. Connect from t
 | Your colour | your cursor and selection colour |
 
 Your name comes from the token. The first person to use a board id creates the board. The token is
-kept in memory unless you tick the box to store it; then it is written to Protégé's preferences
-**as plain text**, in a place the dialog names, and unticking the box erases it.
+kept in memory unless you tick the box to store it; then it is kept as a remembered assistant key
+is, in your operating system's own store for your account (see
+[Where your key is kept](assistant.md#where-your-key-is-kept)). Where no store works it is written
+to Protégé's preferences **as plain text**; the dialog says which, and why. Unticking the box
+erases it. A token that an OntoBoard before 1.160.0 stored moves to the store when Protégé starts.
 
 ### 4. Check it worked
 

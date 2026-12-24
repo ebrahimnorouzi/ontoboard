@@ -172,6 +172,30 @@ public final class OdkRoute {
         return ProcessRunner.isAvailable(runner, program, "info");
     }
 
+    /**
+     * Whether OntoBoard runs containers with this program itself (1.160.0, S2): Docker or Podman
+     * by name, the program chosen in OntoBoard's settings, or one where they are usually
+     * installed. A release's mark is a file in the project, and the program it names is asked
+     * whether the release's container still runs only when it is one of these.
+     */
+    public static boolean mayRunContainersWith(String program) {
+        return mayRunContainersWith(program, containerProgram(), usualPlaces());
+    }
+
+    /**
+     * @param chosen      the program a person named, or null
+     * @param usualPlaces where the programs are usually installed to
+     */
+    static boolean mayRunContainersWith(String program, String chosen,
+            List<String> usualPlaces) {
+        if (program == null || program.trim().isEmpty()) {
+            return false;
+        }
+        String named = program.trim();
+        return named.equals("docker") || named.equals("podman") || named.equals(chosen)
+                || usualPlaces.contains(named);
+    }
+
     /** Whether a program is Podman: by its own name, not by a folder it stands in. */
     public static boolean isPodman(String runtime) {
         if (runtime == null) {

@@ -11,16 +11,20 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * A project script's text (1.157.0, F5): read, saved as it was read, and made new from a template.
  *
  * <p>Saved as it was read, because git shows what a save changed and a script's other bytes are
  * not the edit. The same encoding - UTF-8 when the file is that, else Latin-1, which keeps any
- * byte - and the same line endings, CRLF only when the file used them. Written in place, so the
- * file keeps its executable bit: a new file moved over it would not, and git would show a mode
- * change nobody made. Never over a file that changed on disk since it was read.
+ * byte - and each line's own ending (S5, 1.160.0: one CRLF line made a save all CRLF): a changed
+ * line takes the ending of the line it replaced, a new line the file's most common, LF on a tie.
+ * Written in place, so the file keeps its executable bit: a new file moved over it would not, and
+ * git would show a mode change nobody made. Never over a file that changed on disk since it was
+ * read.
  */
 public final class ScriptText {
 
@@ -37,14 +41,19 @@ public final class ScriptText {
     private final File file;
     private final byte[] read;
     private final String text;
-    private final boolean crlf;
+    /**
+     * What ends each line of the file, "\r\n" or "\n": one for each {@code \n} of
+     * {@link #text}, in order.
+     */
+    private final List<String> endings;
     private final Charset charset;
 
-    private ScriptText(File file, byte[] read, String text, boolean crlf, Charset charset) {
+    private ScriptText(File file, byte[] read, String text, List<String> endings,
+            Charset charset) {
         this.file = file;
         this.read = read;
         this.text = text;
-        this.crlf = crlf;
+        this.endings = endings;
         this.charset = charset;
     }
 
@@ -53,8 +62,11 @@ public final class ScriptText {
         byte[] bytes = Files.readAllBytes(script.toPath());
         Charset charset = isUtf8(bytes) ? StandardCharsets.UTF_8 : StandardCharsets.ISO_8859_1;
         String raw = new String(bytes, charset);
-        return new ScriptText(script, bytes, raw.replace("\r\n", "\n"), raw.contains("\r\n"),
-                charset);
+        List<String> endings = new ArrayList<String>();
+        for (int at = raw.indexOf('\n'); at >= 0; at = raw.indexOf('\n', at + 1)) {
+            endings.add(at > 0 && raw.charAt(at - 1) == '\r' ? "\r\n" : "\n");
+        }
+        return new ScriptText(script, bytes, raw.replace("\r\n", "\n"), endings, charset);
     }
 
     /** Its text, each line ending a plain {@code \n}. */
@@ -62,9 +74,9 @@ public final class ScriptText {
         return text;
     }
 
-    /** Whether the file used CRLF line endings, which a save keeps. */
+    /** Whether a line of the file ends in CRLF; a save keeps each line's own ending. */
     public boolean crlf() {
-        return crlf;
+        return endings.contains("\r\n");
     }
 
     /** UTF-8, or Latin-1 for a file that is not UTF-8. */
@@ -77,9 +89,8 @@ public final class ScriptText {
     }
 
     /**
-     * Writes the edited text in place of the file, as it was read: the same encoding and line
-     * endings. An unchanged text writes nothing, so a script with mixed line endings stays as it
-     * was.
+     * Writes the edited text in place of the file, as it was read: the same encoding, and each
+     * line's ending as {@link #endingsFor} chooses it. An unchanged text writes nothing.
      *
      * @return the script as now saved
      * @throws ChangedOnDisk when the file is not what was read
@@ -96,11 +107,59 @@ public final class ScriptText {
             throw new IOException(file.getName() + " is not UTF-8, and the text has characters "
                     + "it cannot hold. Nothing was written.");
         }
-        byte[] bytes = (crlf ? normal.replace("\n", "\r\n") : normal).getBytes(charset);
+        String[] lines = normal.split("\n", -1);
+        List<String> chosen = endingsFor(text.split("\n", -1), endings, lines);
+        StringBuilder written = new StringBuilder(normal.length() + chosen.size());
+        for (int line = 0; line < lines.length; line++) {
+            written.append(lines[line]);
+            if (line < chosen.size()) {
+                written.append(chosen.get(line));
+            }
+        }
+        byte[] bytes = written.toString().getBytes(charset);
         // In place: the file keeps its executable bit, which a new file moved over it would not.
         Files.write(file.toPath(), bytes, StandardOpenOption.WRITE,
                 StandardOpenOption.TRUNCATE_EXISTING);
-        return new ScriptText(file, bytes, normal, crlf, charset);
+        return new ScriptText(file, bytes, normal, chosen, charset);
+    }
+
+    /**
+     * The ending of each edited line but the last piece (S5, 1.160.0). The lines the edit left at
+     * the head and the tail keep their own; a changed line between takes the ending of the line
+     * it replaced, at the same place; a line more, or one that had none - the file's last, with
+     * no line ending - the file's most common ending, LF on a tie.
+     *
+     * @param before  the text as read, split at each {@code \n}
+     * @param endings what ended each of {@code before}'s lines but the last piece
+     * @param after   the edited text, split the same way
+     */
+    static List<String> endingsFor(String[] before, List<String> endings, String[] after) {
+        int most = Math.min(before.length, after.length);
+        int head = 0;
+        while (head < most && before[head].equals(after[head])) {
+            head++;
+        }
+        int tail = 0;
+        while (tail < most - head
+                && before[before.length - 1 - tail].equals(after[after.length - 1 - tail])) {
+            tail++;
+        }
+        int crlf = java.util.Collections.frequency(endings, "\r\n");
+        String common = crlf > endings.size() - crlf ? "\r\n" : "\n";
+        List<String> chosen = new ArrayList<String>(after.length - 1);
+        for (int line = 0; line < after.length - 1; line++) {
+            int was;
+            if (line < head) {
+                was = line;
+            } else if (line >= after.length - tail) {
+                was = line - after.length + before.length;
+            } else {
+                // Between: the line it replaced, where there was one.
+                was = line < before.length - tail ? line : -1;
+            }
+            chosen.add(was >= 0 && was < endings.size() ? endings.get(was) : common);
+        }
+        return chosen;
     }
 
     /**

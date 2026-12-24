@@ -205,6 +205,9 @@ public class FindTermsAction extends ProtegeOWLAction {
         dialog.setContentPane(window.content());
         dialog.setSize(openingSize());
         dialog.setLocationRelativeTo(getOWLWorkspace());
+        // M34 (1.160.0): as tall as the usable screen and centred on the workspace, its bottom
+        // - Close with it - ran under the taskbar.
+        Windows.keepInside(dialog, getOWLWorkspace());
         dialog.setVisible(true);
         whereField.requestFocusInWindow();
         if (startWith != null && !startWith.trim().isEmpty()) {
@@ -1033,13 +1036,16 @@ public class FindTermsAction extends ProtegeOWLAction {
                     + "the imports. Save it first (File > Save as...), then add the terms.")
                     .toString();
         }
-        java.io.File root = ReleaseAction.projectRootOf(editFile);
         java.io.File imports = new java.io.File(editFile.getParentFile(), "imports");
+        java.util.List<java.io.File> folders = ImportTermsAction.importsFoldersOf(editFile);
         java.util.Set<String> named = new java.util.HashSet<String>();
         text.append("OntoBoard will cut each out of its source, with the terms they need:\n");
         for (ChosenTerms.Source each : sources) {
-            String name = ImportTermsAction.moduleNameFor(root, each.ontology(), each.address());
-            java.io.File list = new java.io.File(imports, name + "_terms.txt");
+            String name = ImportTermsAction.moduleNameFor(folders, each.ontology(),
+                    each.address());
+            // Where the list is, a plain file's from before 1.160.0 included (F2).
+            java.io.File list = de.fizkarlsruhe.ise.ontoboard.odk.ImportModules.termsFileIn(
+                    folders, name);
             text.append("  - ").append(de.fizkarlsruhe.ise.ontoboard.Counted.of(each.count(),
                     "term", "terms")).append(" from ").append(each.address())
                     .append("\n      into imports").append(java.io.File.separator).append(name)
@@ -1076,8 +1082,7 @@ public class FindTermsAction extends ProtegeOWLAction {
         // The name the import will give the module: the project's own for this source, or a
         // recognisable one - "Add 1 term from co" named PMDco by the last part of its IRI.
         String name = ImportTermsAction.moduleNameFor(
-                editFile == null ? null : ReleaseAction.projectRootOf(editFile), loaded,
-                loadedFrom);
+                ImportTermsAction.importsFoldersOf(editFile), loaded, loadedFrom);
         StringBuilder text = new StringBuilder("Add "
                 + de.fizkarlsruhe.ise.ontoboard.Counted.of(from.count(), "term", "terms")
                 + " from " + name + " to your ontology.\n\n");

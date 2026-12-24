@@ -774,6 +774,12 @@ public class HistoryAction extends ProtegeOWLAction {
     private static final String THE_ONE_BEFORE = "the version before";
 
     /**
+     * The working copy's change when no release was read to compare it with (1.160.0, M38): git
+     * refused the tags, or every release found was unreadable. It is no first release.
+     */
+    static final String NOTHING_TO_COMPARE = "Nothing to compare with: no release could be read";
+
+    /**
      * Shows what the selected release recorded of itself (1.155.0): its RELEASE.md, or its
      * tag's message - read off the Swing thread, since a tag's is git's to say.
      */
@@ -1087,7 +1093,12 @@ public class HistoryAction extends ProtegeOWLAction {
                 .append(counts.getObsolete() == 0 ? "" : ", " + counts.getObsolete() + " obsolete")
                 .append("</p>");
         List<String[]> rows = new ArrayList<String[]>();
-        if (before == null || diff == null) {
+        if ((before == null || diff == null) && nothingToCompare(after)) {
+            text.append("<p>").append(NOTHING_TO_COMPARE).append(listed != null
+                    && listed.isGitUnanswered() ? ". Git did not say which tags hold releases,"
+                    : ". None of the releases found could be read,")
+                    .append(" so what the working copy holds is shown, not what changed.</p>");
+        } else if (before == null || diff == null) {
             text.append("<p>The first release: everything in it is new.</p>");
         } else {
             text.append("<p>Since <b>").append(escape(before.getName())).append("</b>: ");
@@ -1126,6 +1137,26 @@ public class HistoryAction extends ProtegeOWLAction {
         details.setText(html(text.toString()));
         details.setCaretPosition(0);
         changes.show(rows);
+    }
+
+    /**
+     * Whether this is the working copy with no release read to compare it with (M38): git did not
+     * answer about the tags, or the releases listed could none of them be read.
+     */
+    private boolean nothingToCompare(ReleaseHistory.Version version) {
+        if (!version.isWorkingCopy() || !version.isReadable()
+                || version.getSincePrevious() != null) {
+            return false;
+        }
+        if (listed != null && listed.isGitUnanswered()) {
+            return true;
+        }
+        for (ReleaseHistory.Version other : versions) {
+            if (other != version && other.isReadable()) {
+                return false;
+            }
+        }
+        return versions.size() > 1;
     }
 
     /**
@@ -1471,7 +1502,8 @@ public class HistoryAction extends ProtegeOWLAction {
                 case 6:
                     return counts.getObsolete();
                 default:
-                    return version.describeChange();
+                    return nothingToCompare(version) ? NOTHING_TO_COMPARE
+                            : version.describeChange();
             }
         }
     }

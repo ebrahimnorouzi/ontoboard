@@ -45,7 +45,14 @@ public final class ChipsPanel extends JPanel {
     private final AssistantPanel.Host host;
     private final Actions actions;
     private final JPanel chips = new ChipRows();
-    private final JTextField name = new JTextField(12);
+    /**
+     * The row's name, at the head of the chips: beside the buttons, with a name box of 12
+     * columns, the controls wrapped to three lines in the 269 px column beside the Sheets tab's
+     * editor (M33, 1.160.0). Now Add selected and the box share one line and More and Remove all
+     * the next, with room for DejaVu Sans, wider than Windows' own font.
+     */
+    private final JLabel heading = new JLabel("Context:");
+    private final JTextField name = new JTextField(9);
     private final JButton removeAll = new JButton("Remove all");
     private int removeButtons;
 
@@ -54,6 +61,7 @@ public final class ChipsPanel extends JPanel {
         this.host = host;
         this.actions = actions;
         chips.setOpaque(false);
+        chips.add(heading);
         // Two rows of chips, then they scroll: each row took its height from the conversation,
         // where answers and proposal cards appear (1.145.0, review 1.144.0).
         JScrollPane rows = new JScrollPane(chips, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
@@ -84,7 +92,6 @@ public final class ChipsPanel extends JPanel {
 
         JPanel controls = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 0));
         controls.setOpaque(false);
-        controls.add(new JLabel("Context:"));
         controls.add(addSelected);
         controls.add(name);
         controls.add(more);
@@ -94,6 +101,7 @@ public final class ChipsPanel extends JPanel {
 
     public void setItems(List<ContextItem> items) {
         chips.removeAll();
+        chips.add(heading);
         removeButtons = 0;
         for (final ContextItem item : items) {
             JPanel chip = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));

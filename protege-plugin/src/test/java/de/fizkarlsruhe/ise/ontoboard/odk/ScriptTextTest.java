@@ -74,6 +74,56 @@ class ScriptTextTest {
         assertArrayEquals(utf8("#!/bin/sh\necho b\n"), Files.readAllBytes(script.toPath()));
     }
 
+    /**
+     * S5 (1.160.0): one CRLF line made every line of a save CRLF, so git showed each line of a
+     * mixed script changed. Each line keeps its own ending; a changed line, the one of the line
+     * it replaced - and a second save goes on from what the first wrote.
+     */
+    @Test
+    void aMixedFileKeepsEachLinesEnding(@TempDir File folder) throws Exception {
+        File script = write(folder, "mixed.sh", utf8("a\r\nb\nc\r\n"));
+
+        ScriptText saved = ScriptText.read(script).save("a\nB\nc\n");
+
+        assertArrayEquals(utf8("a\r\nB\nc\r\n"), Files.readAllBytes(script.toPath()));
+        saved.save("A\nB\nc\n");
+        assertArrayEquals(utf8("A\r\nB\nc\r\n"), Files.readAllBytes(script.toPath()));
+    }
+
+    /** S5: a line added takes the file's most common ending. */
+    @Test
+    void aLineAddedToAMixedFileTakesTheMostCommonEnding(@TempDir File folder) throws Exception {
+        File script = write(folder, "mixed.sh", utf8("a\r\nb\nc\r\n"));
+
+        ScriptText.read(script).save("a\nb\nc\nd\n");
+
+        assertArrayEquals(utf8("a\r\nb\nc\r\nd\r\n"), Files.readAllBytes(script.toPath()));
+    }
+
+    /** S5: as many CRLF lines as LF lines, a line added takes LF - a choice, not a record. */
+    @Test
+    void aTieGivesLf(@TempDir File folder) throws Exception {
+        File script = write(folder, "tied.sh", utf8("a\r\nb\n"));
+
+        ScriptText.read(script).save("a\nb\nc\n");
+
+        assertArrayEquals(utf8("a\r\nb\nc\n"), Files.readAllBytes(script.toPath()));
+    }
+
+    /**
+     * S5: the file's last line had no ending; with a line after it, it takes the most common
+     * one, and the new last line has none, as the edit has it.
+     */
+    @Test
+    void aLastLineWithoutAnEndingTakesTheCommonOneWhenALineFollows(@TempDir File folder)
+            throws Exception {
+        File script = write(folder, "open.sh", utf8("a\r\nb"));
+
+        ScriptText.read(script).save("a\nb\nc");
+
+        assertArrayEquals(utf8("a\r\nb\r\nc"), Files.readAllBytes(script.toPath()));
+    }
+
     /** A script that is not UTF-8 is read and written as Latin-1, its bytes kept. */
     @Test
     void aLatin1ScriptKeepsItsBytes(@TempDir File folder) throws Exception {

@@ -219,7 +219,10 @@ public final class RelationDialog {
         final String targetLabel = DisplayLabels.forEntity(ontology, target);
         TermChooserPanel chooser = new TermChooserPanel(
                 TermChoices.objectProperties(ontology, source, target), "a property");
-        chooser.setPreferredSize(new Dimension(560, 300));
+        // M10 (1.160.0): at 560 the list had 273 px and cut a row as short as "characteristic
+        // of - obo:RO_0000052" before its source. At 760 it has about 460: BFO 2020's longest
+        // label and identifier need 413 in DejaVu Sans, Linux's font.
+        chooser.setPreferredSize(new Dimension(760, 300));
         JButton newProperty = new JButton("New property...");
         newProperty.setToolTipText("Makes a new property, named what the search holds.");
         JComboBox<EdgeAxioms.Candidate> candidateBox =

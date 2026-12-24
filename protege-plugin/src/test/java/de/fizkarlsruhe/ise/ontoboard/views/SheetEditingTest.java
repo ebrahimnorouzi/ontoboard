@@ -38,6 +38,7 @@ class SheetEditingTest {
 
     private SheetBook book;
     private final List<String> told = new ArrayList<String>();
+    private final List<String> takenBack = new ArrayList<String>();
     private SheetEditing editing;
 
     @BeforeEach
@@ -70,6 +71,11 @@ class SheetEditingTest {
             @Override
             public void changed(String sheet) {
                 told.add(sheet);
+            }
+
+            @Override
+            public void takenBack(String what) {
+                takenBack.add(what);
             }
         });
     }
@@ -126,6 +132,51 @@ class SheetEditingTest {
         assertEquals(4, book.get("pizzas").getLastRow(), "one undo takes the whole row back");
     }
 
+    /**
+     * The Sheets tab's Undo of a card's change tells the assistant's column (1.160.0, M36): its
+     * notice still said the change was made, and Undo had taken it back. A person's own change
+     * undone tells it nothing.
+     */
+    @Test
+    void undoOfACardsChangeTellsTheColumn() {
+        assertNull(SheetChange.set("pizzas", 4, "Toppings", "nothing called this", "ex:tomato")
+                .apply(editing));
+        book.setCell("pizzas", 3, 2, "margherita classica");
+
+        assertEquals("pizzas", ((SheetBookEditing) editing).undo());
+        assertTrue(takenBack.isEmpty(), "the person's own change: " + takenBack);
+
+        assertEquals("pizzas", ((SheetBookEditing) editing).undo());
+        assertEquals(Arrays.asList("the assistant's change to row 4 of pizzas"), takenBack);
+        assertEquals("nothing called this", book.cell("pizzas", 4, 4));
+
+        assertEquals("", ((SheetBookEditing) editing).undo(), "nothing left to undo");
+        assertEquals(1, takenBack.size(), takenBack.toString());
+    }
+
+    /**
+     * A heading with a colon, split short by a card written without the space after it (1.160.0,
+     * M22): "cell rdfs:label:hawaii" reads as "rdfs" holding "label:hawaii"; the sheet has a
+     * column headed rdfs:label, so that is the cell meant, and it holds "hawaii".
+     */
+    @Test
+    void aHeadingWithAColonSplitShortIsFound() throws Exception {
+        write("labels.tsv", "ID\trdfs:label\tKind\n"
+                + "ID\tLABEL\tTYPE\n"
+                + "ex:tomato\ttomato\tex:Topping\n");
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("rdfs", "label:hawaii");
+        cells.put("Kind", "ex:Pizza");
+
+        assertNull(SheetChange.addRow("labels", cells).apply(editing));
+
+        assertEquals(4, book.get("labels").getLastRow());
+        assertEquals("hawaii", book.cell("labels", 4, 2));
+        assertEquals("ex:Pizza", book.cell("labels", 4, 3));
+    }
+
     @Test
     void aNewRowWithAColumnTheSheetLacksAddsNothing() {
         Map<String, String> cells = new LinkedHashMap<String, String>();
@@ -134,6 +185,97 @@ class SheetEditingTest {
         refused(SheetChange.addRow("pizzas", cells), "Crust");
         assertEquals(4, book.get("pizzas").getLastRow());
         assertFalse(book.isUnsaved());
+    }
+
+    /**
+     * 1.160.0, F5 (Claude in a probe): asked to fill menu-wide from row 9, Claude proposed
+     * "Capricciosa", which row 5 already is - it was shown row 9 alone, and said so. An added row
+     * is given a new identifier, so a label in use would name two things: refused, naming where.
+     * The card as Claude wrote it, cell for cell.
+     */
+    @Test
+    void aRowWhoseLabelAnotherRowHasIsRefusedNamingThatRow() throws Exception {
+        write("menu-wide.tsv", "ID\tLabel\tKind\tToppings\tBase\tDefinition\tTitle\n"
+                + "ID\tLABEL\tTYPE\tI 'has topping' SPLIT=|\tI 'has base'\tA obo:IAO_0000115"
+                + "\tA dcterms:title\n"
+                + ":Aurora\tAurora\tNamedPizzza\t\t\t\t\n"
+                + ":Boscaiola\tBoscaiola\tNamedPizzza\t\t\t\t\n"
+                + ":Capricciosa\tCapricciosa\tNamedPizzza\t\t\t\t\n");
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+        Map<String, String> card = new LinkedHashMap<String, String>();
+        card.put("Label", "Capricciosa");
+        card.put("Kind", "named pizza");
+        card.put("Toppings", "cheese topping|meat topping|vegetable topping");
+        card.put("Base", "thin and crispy base");
+        card.put("Definition", "A named pizza topped with mozzarella, ham, mushrooms and"
+                + " artichokes.");
+        card.put("Title", "Capricciosa pizza");
+
+        String why = SheetChange.addRow("menu-wide", card).apply(editing);
+
+        assertNotNull(why, "refused");
+        assertTrue(why.contains("Capricciosa") && why.contains("menu-wide row 5"), why);
+        assertEquals(5, book.get("menu-wide").getLastRow(), "no row added");
+        assertFalse(book.isUnsaved());
+    }
+
+    /**
+     * The same where every other cell names something, so that nothing else refuses it: before
+     * F5's fix this row was added, a second "margherita" beside row 3's.
+     */
+    @Test
+    void aLabelInUseIsRefusedWhenEveryOtherCellResolves() {
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("Label", "margherita");
+        cells.put("Kind", "ex:Pizza");
+        cells.put("Toppings", "ex:tomato");
+
+        refused(SheetChange.addRow("pizzas", cells), "pizzas row 3");
+        assertEquals(4, book.get("pizzas").getLastRow());
+    }
+
+    /**
+     * F5's sibling: a label set on a row that has one is checked too. A Fix of a near-duplicate
+     * would set "Capriciosa" to "Capricciosa", which another row is: two things, one name.
+     */
+    @Test
+    void aLabelSetToOneAnotherRowHasIsRefused() {
+        refused(SheetChange.set("pizzas", 4, "Label", "odd pizza", "margherita"), "pizzas row 3");
+        assertEquals("odd pizza", book.cell("pizzas", 4, 2));
+    }
+
+    /** A label the row's own thing has already, here in the ontology, is no second thing. */
+    @Test
+    void aLabelTheRowsOwnThingHasIsNotInUse() throws Exception {
+        write("dishes.tsv", "ID\tLabel\nID\tLABEL\nex:Pizza\tpizza dish\n");
+        book = SheetBook.open(folder).against(SheetGraphPanelTest.pizzeria(),
+                "the open ontology");
+
+        assertNull(SheetChange.set("dishes", 3, "Label", "pizza dish", "pizza").apply(editing));
+        assertEquals("pizza", book.cell("dishes", 3, 2));
+    }
+
+    /** A label the ontology gives is in use too: the new row would be a second "pizza". */
+    @Test
+    void aLabelTheOntologyGivesIsRefusedNamingIt() {
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("Label", "pizza");
+        cells.put("Kind", "ex:Pizza");
+
+        refused(SheetChange.addRow("pizzas", cells), "the open ontology");
+        assertEquals(4, book.get("pizzas").getLastRow());
+    }
+
+    /** A label nothing has yet is the new row's own. */
+    @Test
+    void aNewLabelIsNotRefused() {
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        cells.put("Label", "marinara");
+        cells.put("Kind", "ex:Pizza");
+
+        assertNull(SheetChange.addRow("pizzas", cells).apply(editing));
+        assertEquals(5, book.get("pizzas").getLastRow());
     }
 
     @Test

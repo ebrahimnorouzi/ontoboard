@@ -58,8 +58,25 @@ public class QuestionTestAction extends ProtegeOWLAction {
     public void dispose() {
     }
 
+    /** The competency question the dialog is opened for, or null from the menu (M18). */
+    private String asked;
+
+    /**
+     * Opens the dialog on a competency question (1.160.0, M18: What next's step card): the
+     * question box holds its words while the rule's terms are picked, and the test is saved
+     * under them, so it is that question's test - not one named after the first rule.
+     */
+    public void openFor(String question) {
+        asked = question == null || question.trim().isEmpty() ? null : question.trim();
+        try {
+            actionPerformed(null);
+        } finally {
+            asked = null;
+        }
+    }
+
     /** A term in a list: its label, the IRI behind it, and whether it is a data property. */
-    private static final class Choice implements Comparable<Choice> {
+    static final class Choice implements Comparable<Choice> {
         final IRI iri;
         final String label;
         final boolean data;
@@ -85,58 +102,93 @@ public class QuestionTestAction extends ProtegeOWLAction {
         }
     }
 
+    /**
+     * The dialog's fields, and how the question box follows the rule (1.160.0, M18): built
+     * without a window, so a test can pick a rule and read the box. Opened on a question, the box
+     * keeps that question's words; the person can still change them by hand.
+     */
+    static final class Form {
+        final JComboBox<QuestionTests.Template> template =
+                new JComboBox<QuestionTests.Template>(QuestionTests.Template.values());
+        final JComboBox<Choice> cls;
+        final JComboBox<Choice> second;
+        final JComboBox<Choice> property;
+        final JSpinner most = new JSpinner(new SpinnerNumberModel(1, 0, 1000, 1));
+        final JTextField question = new JTextField(40);
+        /** How many classes the lists offer: with none there is nothing to ask about. */
+        final int classes;
+
+        private Form(List<Choice> classChoices, List<Choice> properties, final String asked) {
+            classes = classChoices.size();
+            cls = new JComboBox<Choice>(classChoices.toArray(new Choice[0]));
+            second = new JComboBox<Choice>(classChoices.toArray(new Choice[0]));
+            property = new JComboBox<Choice>(properties.toArray(new Choice[0]));
+            Runnable fit = () -> {
+                QuestionTests.Template t = (QuestionTests.Template) template.getSelectedItem();
+                property.setEnabled(t.needsProperty());
+                second.setEnabled(t.needsSecondClass());
+                most.setEnabled(t == QuestionTests.Template.NO_MORE_THAN);
+                if (asked == null) {
+                    question.setText(t.getWords()
+                            .replace("<class>", String.valueOf(cls.getSelectedItem()))
+                            .replace("<second class>", String.valueOf(second.getSelectedItem()))
+                            .replace("<property>", String.valueOf(property.getSelectedItem()))
+                            .replace(" N ", " " + most.getValue() + " ") + "?");
+                }
+            };
+            template.addActionListener(e -> fit.run());
+            cls.addActionListener(e -> fit.run());
+            second.addActionListener(e -> fit.run());
+            property.addActionListener(e -> fit.run());
+            most.addChangeListener(e -> fit.run());
+            fit.run();
+            if (asked != null) {
+                question.setText(asked);
+            }
+        }
+
+        /** The form for {@code ontology}'s classes and properties, by their labels. */
+        static Form of(OWLOntology ontology, String asked) {
+            List<Choice> classes = new ArrayList<Choice>();
+            List<Choice> properties = new ArrayList<Choice>();
+            for (OWLEntity entity : ontology.getSignature(Imports.INCLUDED)) {
+                if (entity.isBuiltIn()) {
+                    continue;
+                }
+                String label = DisplayLabels.forEntity(ontology, entity);
+                if (entity.isOWLClass()) {
+                    classes.add(new Choice(entity.getIRI(), label));
+                } else if (entity.isOWLObjectProperty() || entity.isOWLDataProperty()) {
+                    properties.add(new Choice(entity.getIRI(), label,
+                            entity.isOWLDataProperty()));
+                }
+            }
+            Collections.sort(classes);
+            Collections.sort(properties);
+            return new Form(classes, properties, asked);
+        }
+    }
+
     @Override
     public void actionPerformed(ActionEvent event) {
         OWLOntology ontology = getOWLModelManager().getActiveOntology();
         File document = documentOf(ontology);
         File root = projectRoot(document);
         boolean odk = root != null && inAnOdkProject(document);
-        List<Choice> classes = new ArrayList<Choice>();
-        List<Choice> properties = new ArrayList<Choice>();
-        for (OWLEntity entity : ontology.getSignature(Imports.INCLUDED)) {
-            if (entity.isBuiltIn()) {
-                continue;
-            }
-            String label = DisplayLabels.forEntity(ontology, entity);
-            if (entity.isOWLClass()) {
-                classes.add(new Choice(entity.getIRI(), label));
-            } else if (entity.isOWLObjectProperty() || entity.isOWLDataProperty()) {
-                properties.add(new Choice(entity.getIRI(), label, entity.isOWLDataProperty()));
-            }
-        }
-        Collections.sort(classes);
-        Collections.sort(properties);
-        if (classes.isEmpty()) {
+        Form fields = Form.of(ontology, asked);
+        if (fields.classes == 0) {
             JOptionPane.showMessageDialog(getOWLWorkspace(), "The ontology has no classes yet, so "
                     + "there is nothing to ask a question about.", "Write a test",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
 
-        JComboBox<QuestionTests.Template> template =
-                new JComboBox<QuestionTests.Template>(QuestionTests.Template.values());
-        JComboBox<Choice> cls = new JComboBox<Choice>(classes.toArray(new Choice[0]));
-        JComboBox<Choice> second = new JComboBox<Choice>(classes.toArray(new Choice[0]));
-        JComboBox<Choice> property = new JComboBox<Choice>(properties.toArray(new Choice[0]));
-        JSpinner most = new JSpinner(new SpinnerNumberModel(1, 0, 1000, 1));
-        JTextField question = new JTextField(40);
-        Runnable fit = () -> {
-            QuestionTests.Template t = (QuestionTests.Template) template.getSelectedItem();
-            property.setEnabled(t.needsProperty());
-            second.setEnabled(t.needsSecondClass());
-            most.setEnabled(t == QuestionTests.Template.NO_MORE_THAN);
-            question.setText(t.getWords()
-                    .replace("<class>", String.valueOf(cls.getSelectedItem()))
-                    .replace("<second class>", String.valueOf(second.getSelectedItem()))
-                    .replace("<property>", String.valueOf(property.getSelectedItem()))
-                    .replace(" N ", " " + most.getValue() + " ") + "?");
-        };
-        template.addActionListener(e -> fit.run());
-        cls.addActionListener(e -> fit.run());
-        second.addActionListener(e -> fit.run());
-        property.addActionListener(e -> fit.run());
-        most.addChangeListener(e -> fit.run());
-        fit.run();
+        JComboBox<QuestionTests.Template> template = fields.template;
+        JComboBox<Choice> cls = fields.cls;
+        JComboBox<Choice> second = fields.second;
+        JComboBox<Choice> property = fields.property;
+        JSpinner most = fields.most;
+        JTextField question = fields.question;
 
         JPanel form = new JPanel(new GridBagLayout());
         row(form, 0, "The rule", template);

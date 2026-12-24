@@ -5,6 +5,9 @@ import java.io.File;
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
 import org.protege.editor.owl.OWLEditorKit;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
 
 /**
  * Opening an ODK repository somebody already has.
@@ -185,6 +188,16 @@ public final class ProjectOpener {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
+        // L2 (1.160.0): another copy of this project's ontology held here is refused before the
+        // ranges question writes to this copy, and before anything is read into the window.
+        String elsewhere = heldElsewhere(editorKit.getModelManager().getOWLOntologyManager(),
+                project.getEditFile());
+        if (elsewhere != null) {
+            ProjectWizard.showTheBoard(parent);
+            JOptionPane.showMessageDialog(parent, ProjectWizard.wrapped(notOpened(elsewhere,
+                    project.getEditFile())), "Not opened", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         claimARangeFirst(parent, project.getEditFile());
         try {
             // handleLoadFrom, not loadOntologyFromOntologyDocument. The latter loads the
@@ -220,8 +233,9 @@ public final class ProjectOpener {
             // it - and Active ontology was the tab in front after opening.
             ProjectWizard.showTheBoard(parent);
             JOptionPane.showMessageDialog(parent,
-                    ProjectWizard.wrapped(opened(project.getTitle(), project.getEditFile(),
-                            TermMinter.readableNamespaceOf(project.getEditFile()) != null)),
+                    ProjectWizard.wrapped(openedFor(project.getTitle(), project.getEditFile(),
+                            de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator.editorName(
+                                    project.getEditFile()))),
                     "Project opened", JOptionPane.INFORMATION_MESSAGE);
         } catch (Exception couldNotLoad) {
             JOptionPane.showMessageDialog(parent,
@@ -242,17 +256,92 @@ public final class ProjectOpener {
         return ImportLinks.readFrom(manager, editFile);
     }
 
+    /** Where {@link #heldElsewhere} says an ontology is held that was not read from a file. */
+    static final String NOT_A_FILE = "a source that is not a file";
+
+    /**
+     * Where this window holds the ontology a project's edit file holds, when not from that file
+     * (L2, 1.160.0): the other file's path, or {@link #NOT_A_FILE} - opened from a URL, say.
+     * Protégé keeps an ontology it has under the same IRI and opens nothing new, and a second
+     * copy of an open project then opened as the project - its scripts listed - while the
+     * window went on showing the first (the Linux hand check of 1.157.0). Asked before anything
+     * is read into the window; the file's IRI is read from it alone, nothing it imports fetched.
+     *
+     * @return null when the manager holds no ontology with that IRI, or holds it from this file,
+     *     and when the file's IRI cannot be read: Protégé's own load then says why
+     */
+    static String heldElsewhere(OWLOntologyManager manager, File editFile) {
+        String iri;
+        try {
+            iri = ImportGuard.iriOf(editFile);
+        } catch (java.io.IOException cannotTell) {
+            return null;
+        }
+        if (iri == null) {
+            return null;
+        }
+        for (OWLOntology one : manager.getOntologies()) {
+            if (!one.getOntologyID().getOntologyIRI().isPresent()
+                    || !iri.equals(one.getOntologyID().getOntologyIRI().get().toString())) {
+                continue;
+            }
+            IRI document = manager.getOntologyDocumentIRI(one);
+            if (document == null || !"file".equalsIgnoreCase(document.getScheme())) {
+                return NOT_A_FILE;
+            }
+            File from;
+            try {
+                from = new File(java.net.URI.create(document.toString()));
+            } catch (IllegalArgumentException notAFile) {
+                return NOT_A_FILE;
+            }
+            if (!sameFile(from, editFile)) {
+                return from.getAbsolutePath();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * What the person reads when the project's ontology is held in this window from elsewhere
+     * (L2, 1.160.0): where, that nothing was read, and how to work in this copy.
+     */
+    static String notOpened(String where, File editFile) {
+        return "Not opened: an ontology with the same IRI is already open, from\n" + where
+                + "\n\nNothing was read from " + editFile.getName() + ". To work in "
+                + editFile.getAbsolutePath() + ", quit Protege, start it again, and open the"
+                + " project from here.";
+    }
+
+    /**
+     * What is said once the project is open, read from its files as the questions before it left
+     * them (M13, 1.160.0): a block declined, or no placeholder claimed, leaves no range of this
+     * editor's; a project without a usable ranges file names its new terms from what is typed.
+     */
+    static String openedFor(String title, java.io.File editFile, String editor) {
+        TermMinter minter = TermMinter.forOntologyFile(editFile, editor);
+        IdRanges ranges = minter.getRanges();
+        return opened(title, editFile, !minter.isNumeric(),
+                ranges != null && editor != null && ranges.rangeFor(editor) != null);
+    }
+
     /**
      * What the person reads once the project is open: in a project that chose readable names,
      * that a class made on the board is named from what is typed, not numbered (seen in the hand
-     * check of 1.155.0).
+     * check of 1.155.0); in a numbered one without a range of theirs - a block declined, no
+     * placeholder claimed - that there is none yet: it said "numbered from your ID range" of a
+     * range nobody had given them (M13, 1.160.0).
      */
-    static String opened(String title, java.io.File editFile, boolean readable) {
+    static String opened(String title, java.io.File editFile, boolean readable,
+            boolean hasRange) {
         return "Opened " + title + "\n\n" + editFile.getAbsolutePath()
                 + "\n\nTo add a class of your own, right-click its superclass on the "
                 + "board and choose New subclass..., or double-click empty board: it "
                 + (readable ? "is named from what you type, as this project chose."
-                        : "is numbered from your ID range.");
+                        : hasRange ? "is numbered from your ID range."
+                        : "is numbered from an ID range of your own, and none in this project"
+                                + " is yours yet: the first class you make shows you how to"
+                                + " take one.");
     }
 
     /** What the person reads when the project is open in this window already. */

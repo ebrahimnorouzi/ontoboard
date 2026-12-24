@@ -2,10 +2,13 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.Connection;
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -413,23 +416,120 @@ class KeyRedactorTest {
      * Review 1.147.0 keys-06: the sk- and GitLab shapes looked ahead from every prefix to the end
      * of its run, so a long run of prefixes - a crafted paste, a reply stuck in a loop - took
      * seconds to minutes, on every save of a conversation, a role or an export.
+     *
+     * <p>Counted, not timed (1.160.0, T1): see {@link #readInProportion}.
      */
     @Test
     void aLongRunOfKeyPrefixesIsRedactedQuickly() {
-        KeyRedactor.redact("warm up: sk-a-sk-b glrt-c http://h:1@x", Collections.<String>emptyList());
         for (String prefix : new String[] {"sk-", "glrt-", "sk-model-"}) {
             StringBuilder run = new StringBuilder();
             while (run.length() < 100000) {
                 run.append(prefix);
             }
-            String text = run.toString();
+            readInProportion(run.toString(), "a run of " + prefix,
+                    "lower case and hyphens only: no key");
+        }
+    }
 
-            String redacted = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
-                    java.time.Duration.ofSeconds(1),
-                    () -> KeyRedactor.redact(text, Collections.<String>emptyList()),
-                    () -> "a run of " + text.length() + " characters of " + prefix);
+    /**
+     * What each pass may read for each character of a text (1.160.0, T1): about twice what it
+     * reads of the crafted texts here, 2.06 and 21.0 at most, the same on Java 8, 11, 17, 21 and
+     * 25. A pass that tries again from each of 32 scheme starts reads about 33 for each, and one
+     * that looks ahead from every prefix to the end of the run, thousands.
+     */
+    private static final long ADDRESS_READS = 5;
 
-            assertEquals(text, redacted, "lower case and hyphens only: no key");
+    private static final long SHAPE_READS = 42;
+
+    /**
+     * Redacts a text that holds nothing to redact, and checks that each pass read it in
+     * proportion to its length: counted on a text that counts the characters read from it, so
+     * the same however busy the machine is. Counted first, so a pass that reads too much stops
+     * at its bound; then redacted as text is. A hang is stopped at 30 s.
+     */
+    private static void readInProportion(String text, String what, String unchanged) {
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+            CountedText addresses = new CountedText(text, ADDRESS_READS, "the address pass", what);
+            assertTrue(KeyRedactor.addresses(addresses) == addresses, unchanged);
+            CountedText shapes = new CountedText(text, SHAPE_READS, "the shape pass", what);
+            assertTrue(text.equals(KeyRedactor.shapes(shapes)), unchanged);
+            assertEquals(text, KeyRedactor.redact(text, Collections.<String>emptyList()),
+                    unchanged);
+        }, () -> what + ": redacting it hung");
+    }
+
+    /** "a." 32 times and "a://": 33 places the scheme of one "://" can begin. */
+    private static String schemeStarts() {
+        StringBuilder starts = new StringBuilder();
+        for (int i = 0; i < 32; i++) {
+            starts.append("a.");
+        }
+        return starts.append("a://").toString();
+    }
+
+    /**
+     * A text that counts the characters read from it - through charAt, and its subSequences'
+     * charAt and toString - and fails once they are more than so many for each of its own.
+     */
+    private static final class CountedText implements CharSequence {
+        private final String text;
+        private final int from;
+        private final int to;
+        private final long[] reads;
+        private final long perCharacter;
+        private final String pass;
+        private final String what;
+
+        CountedText(String text, long perCharacter, String pass, String what) {
+            this(text, 0, text.length(), new long[1], perCharacter, pass, what);
+        }
+
+        private CountedText(String text, int from, int to, long[] reads, long perCharacter,
+                String pass, String what) {
+            this.text = text;
+            this.from = from;
+            this.to = to;
+            this.reads = reads;
+            this.perCharacter = perCharacter;
+            this.pass = pass;
+            this.what = what;
+        }
+
+        @Override
+        public int length() {
+            return to - from;
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (index < 0 || index >= to - from) {
+                throw new IndexOutOfBoundsException(String.valueOf(index));
+            }
+            read(1);
+            return text.charAt(from + index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            if (start < 0 || end > to - from || start > end) {
+                throw new IndexOutOfBoundsException(start + ", " + end);
+            }
+            return new CountedText(text, from + start, from + end, reads, perCharacter, pass,
+                    what);
+        }
+
+        @Override
+        public String toString() {
+            read(to - from);
+            return text.substring(from, to);
+        }
+
+        private void read(int characters) {
+            reads[0] += characters;
+            if (reads[0] > perCharacter * text.length()) {
+                fail(pass + " read more than " + perCharacter + " characters for each of the "
+                        + text.length() + " of " + what);
+            }
         }
     }
 
@@ -773,32 +873,18 @@ class KeyRedactorTest {
      * whole tail through the wide classes of 1.149.0, so a crafted or looping run of a million
      * characters took about 9 s to redact, on every save of a conversation, against about 1 s in
      * 1.148.0.
+     *
+     * <p>Counted, not timed (1.160.0, T1): see {@link #readInProportion}. Timed, it needed 3 s
+     * for a healthy 1 s, and a busy machine still took it past 1 s in two full runs of 1.151.0.
      */
     @Test
     void aLongRunAfterManySchemeStartsIsRedactedQuickly() {
-        StringBuilder starts = new StringBuilder();
-        for (int i = 0; i < 32; i++) {
-            starts.append("a.");
-        }
-        starts.append("a://");
-        StringBuilder run = new StringBuilder(starts);
+        StringBuilder run = new StringBuilder(schemeStarts());
         for (int i = 0; i < 1000000; i++) {
             run.append('中');
         }
-        String text = run.toString();
-        String shorter = text.substring(0, 50000);
-        for (int i = 0; i < 5; i++) {
-            assertEquals(shorter, KeyRedactor.redact(shorter, Collections.<String>emptyList()));
-        }
-
-        // 3 s, not 1: about 1 s is the healthy time here (1.148.0's), and a busy machine took it
-        // past 1 s in two full runs of 1.151.0; the defect took 7 to 9 s.
-        String redacted = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
-                java.time.Duration.ofSeconds(3),
-                () -> KeyRedactor.redact(text, Collections.<String>emptyList()),
-                () -> "32 scheme starts and a run of " + text.length() + " characters");
-
-        assertEquals(text, redacted, "no address with a name or password");
+        readInProportion(run.toString(), "32 scheme starts and a run of a million characters",
+                "no address with a name or password");
     }
 
     /**
@@ -806,17 +892,14 @@ class KeyRedactorTest {
      * 4,096 characters or fewer each of the 32 scheme starts still scanned its whole chunk
      * several times through the wide classes - seven seconds for a million characters, on every
      * save after an answer.
+     *
+     * <p>Counted, not timed (1.160.0, T1): see {@link #readInProportion}.
      */
     @Test
     void manySchemeStartsRepeatedAreRedactedQuickly() {
-        StringBuilder starts = new StringBuilder();
-        for (int i = 0; i < 32; i++) {
-            starts.append("a.");
-        }
-        starts.append("a://");
         for (String fill : new String[] {"中", "b"}) {
             int length = fill.equals("中") ? 1000 : 4096;
-            StringBuilder chunk = new StringBuilder(starts);
+            StringBuilder chunk = new StringBuilder(schemeStarts());
             for (int i = 0; i < length; i++) {
                 chunk.append(fill);
             }
@@ -824,19 +907,42 @@ class KeyRedactorTest {
             while (run.length() < 1000000) {
                 run.append(chunk);
             }
-            String text = run.toString();
-            String shorter = text.substring(0, 50000);
-            for (int i = 0; i < 5; i++) {
-                assertEquals(shorter, KeyRedactor.redact(shorter, Collections.<String>emptyList()));
-            }
-
-            // 3 s, as above: the defect took seven seconds.
-            String redacted = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
-                    java.time.Duration.ofSeconds(3),
-                    () -> KeyRedactor.redact(text, Collections.<String>emptyList()),
-                    () -> "32 scheme starts every " + length + " characters of " + fill);
-
-            assertEquals(text, redacted, "no address with a name or password");
+            readInProportion(run.toString(),
+                    "32 scheme starts every " + length + " characters of " + fill,
+                    "no address with a name or password");
         }
+    }
+
+    /**
+     * K1 (1.160.0): a remembered key kept in the operating system's store is read once, in the
+     * background; what is written is redacted against it from memory, starting no process.
+     */
+    @Test
+    void aStoredKeyIsRedactedWithoutAProcess() {
+        String key = "Mx7pLq2Rt9Vw4Yz8Ab3Cd6Ef1Gh5Jk0";
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.FakePreferences preferences =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.FakePreferences();
+        new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences(preferences)
+                .saveConnections(Collections.singletonList(
+                        Connection.of("Claude", ConnectionKind.ANTHROPIC)));
+        preferences.putBoolean("assistant.rememberKey.Claude", true);
+        preferences.putBoolean("assistant.keyIn.Claude", true);
+        de.fizkarlsruhe.ise.ontoboard.tools.FakeVault vault =
+                new de.fizkarlsruhe.ise.ontoboard.tools.FakeVault();
+        vault.kept.put("assistant.keyProtected.Claude", key);
+        de.fizkarlsruhe.ise.ontoboard.tools.QueuedBackground background =
+                new de.fizkarlsruhe.ise.ontoboard.tools.QueuedBackground();
+        de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences store =
+                new de.fizkarlsruhe.ise.ontoboard.assistant.host.AssistantPreferences(
+                        preferences, vault, background);
+        background.runAll();
+        int read = vault.calls.get();
+
+        String redacted = KeyRedactor.redact("the key " + key + " in a role",
+                KeyRedactor.everKnown(store.connections(), Collections.<String, String>emptyMap(),
+                        store::rememberedKey));
+
+        assertFalse(redacted.contains(key), redacted);
+        assertEquals(read, vault.calls.get(), "redacting started a process");
     }
 }

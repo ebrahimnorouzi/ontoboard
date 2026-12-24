@@ -119,6 +119,34 @@ class SheetRowsChipTest {
         line(text, "Notes []", "not used");
     }
 
+    /**
+     * Many long columns leave room for the row (1.160.0, M23): every column's line was sent, up to
+     * 500 characters each and nothing capping them all, and the row asked about was cut to "...".
+     */
+    @Test
+    void manyLongColumnsLeaveRoomForTheRow() {
+        List<String> headings = new ArrayList<String>();
+        List<String> specs = new ArrayList<String>();
+        List<String> cells = new ArrayList<String>();
+        StringBuilder long400 = new StringBuilder();
+        while (long400.length() < 400) {
+            long400.append("specimenProperty");
+        }
+        for (int column = 1; column <= 40; column++) {
+            headings.add("Column " + column);
+            specs.add("A ex:" + long400.substring(0, 400) + column);
+            cells.add(column == 1 ? "ex:margherita" : "value " + column);
+        }
+        Folder wide = Folder.of("wide", headings, specs, cells);
+
+        String text = SheetRowsChip.text(wide, "wide", Arrays.asList(3), NO_KEYS);
+
+        assertTrue(text.contains("Row 3:"), text);
+        assertTrue(text.contains("ex:margherita"), text);
+        assertTrue(text.contains("Column 40"), "every column is named: " + text);
+        assertTrue(text.length() <= SheetRowsChip.CAP, text.length() + " characters");
+    }
+
     @Test
     void itIsTheAskedRowsOfOneSheetAndNothingElse() {
         Folder pizzas = Folder.of("pizzas", row("ID", "Label"), row("ID", "LABEL"),
@@ -143,6 +171,51 @@ class SheetRowsChipTest {
                 Arrays.asList(key));
         assertFalse(text.contains(key), text);
         assertTrue(text.contains("the key is"), text);
+    }
+
+    /**
+     * 1.160.0, F5 (Claude in a probe): asked for rows like row 9, Claude was shown row 9 alone,
+     * proposed a pizza row 5 already is, and said it could not check. Fill is given the labels the
+     * sheet's rows have, in order, keys taken out, empty ones skipped.
+     */
+    @Test
+    void theLabelsChipListsTheSheetsLabels() {
+        String key = "my-own-secret-key-1160-abcdef";
+        Folder pizzas = Folder.of("pizzas", row("ID", "Label"), row("ID", "LABEL"),
+                row("ex:a", "margherita"), row("ex:b", "capricciosa " + key), row("ex:c", ""),
+                row("ex:d", "funghi"));
+
+        ContextItem chip = SheetRowsChip.labels(pizzas, "pizzas", Arrays.asList(key));
+        String text = chip.getText();
+
+        assertEquals("Labels in pizzas", chip.getTitle());
+        assertTrue(text.contains("margherita") && text.contains("capricciosa")
+                && text.indexOf("margherita") < text.indexOf("funghi"), text);
+        assertFalse(text.contains(key), text);
+        assertFalse(text.contains("not sent"), text);
+    }
+
+    /** A sheet of MatWerk's size: as many labels as fit, then how many were left out. */
+    @Test
+    void theLabelsChipStopsAtItsCap() {
+        String biggest = SHAPED.sheets().get(0);
+
+        String text = SheetRowsChip.labels(SHAPED, biggest, NO_KEYS).getText();
+
+        assertTrue(text.length() <= SheetRowsChip.LABELS, text.length() + " characters");
+        assertTrue(text.contains("more labels, not sent"),
+                text.substring(Math.max(0, text.length() - 200)));
+    }
+
+    @Test
+    void aSheetWithoutALabelColumnSaysSo() {
+        Folder notes = Folder.of("notes", row("ID", "Comment"), row("ID", "A rdfs:comment"),
+                row("ex:a", "kept"));
+
+        String text = SheetRowsChip.labels(notes, "notes", NO_KEYS).getText();
+
+        assertTrue(text.contains("no label column"), text);
+        assertFalse(text.contains("kept"), text);
     }
 
     private static void line(String text, String start, String... words) {

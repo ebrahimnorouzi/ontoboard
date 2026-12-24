@@ -354,9 +354,13 @@ public final class ImportedTerms {
         if (ontology == null) {
             return modules;
         }
+        // Every folder the edit file's imports can be in (1.160.0, F2): outside an ODK project
+        // the module is beside the edit file and 1.159.0 wrote its list under the root's
+        // src/ontology/imports - one import, listed twice until both were read as one.
         List<ImportModules.Module> onDisk = projectRoot == null
                 ? Collections.<ImportModules.Module>emptyList()
-                : ImportModules.modulesIn(projectRoot);
+                : ImportModules.modulesAcross(ImportModules.importsDirectoriesFor(ontologyDirectory,
+                        projectRoot));
         Map<String, ImportProducts.Row> rows = new HashMap<String, ImportProducts.Row>();
         if (projectRoot != null) {
             List<ImportProducts.Product> declared = ontologyDirectory == null

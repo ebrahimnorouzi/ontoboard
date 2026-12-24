@@ -2,12 +2,19 @@ package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import de.fizkarlsruhe.ise.ontoboard.robot.Explanations;
 import de.fizkarlsruhe.ise.ontoboard.robot.TermSearch;
+import java.awt.GraphicsEnvironment;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import javax.swing.JEditorPane;
+import javax.swing.JFrame;
+import javax.swing.JScrollPane;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -87,5 +94,51 @@ class TermPaneTest {
         assertTrue(content.usedIn() > 0, "its subclasses, at least, use it");
         assertTrue(content.firstUses().size() <= TermPane.FIRST_USES);
         assertEquals(Math.min(uses.size(), TermPane.FIRST_USES), content.firstUses().size());
+    }
+
+    /**
+     * M11 (1.160.0): the pane is as wide as the window gives it, its lines wrapped, not as wide as
+     * its longest line. In DejaVu Sans, Linux's font, spatial region's pane scrolled sideways -
+     * 1,030 px in 956 - and BFO's definition of function, 2,183 px on one line, would on Windows
+     * too. Its end is not cut either: the pane is as tall as its text, wrapped.
+     */
+    @Test
+    void theLinesWrapAtThePanesWidth() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "the pane needs a display");
+        OWLClass function = df.getOWLClass(IRI.create(OBO + "BFO_0000034"));
+        TermPane.Content content = TermPane.contentFor(nfdicore, function,
+                index.termFor(function.getIRI()));
+
+        String wrong = FindTermsWindowTest.onTheEventThread(() -> {
+            TermPane pane = new TermPane();
+            JScrollPane scroll = new JScrollPane(pane);
+            JFrame frame = new JFrame();
+            try {
+                frame.setContentPane(scroll);
+                frame.addNotify();
+                frame.setSize(980, 320);
+                pane.show(content);
+                frame.validate();
+                frame.validate();
+                int room = scroll.getViewport().getExtentSize().width;
+                JEditorPane text = (JEditorPane) pane.getComponent(0);
+                int line = text.getFontMetrics(text.getFont()).stringWidth(content.definition());
+                assertTrue(line > room, "the definition, " + line + " px, needs no wrapping in "
+                        + room);
+                List<String> found = new ArrayList<String>();
+                if (pane.getWidth() > room || scroll.getHorizontalScrollBar().isVisible()) {
+                    found.add("the pane is " + pane.getWidth() + " px in a view of " + room);
+                }
+                if (text.getHeight() < text.getPreferredSize().height) {
+                    found.add("its text is " + text.getHeight() + " px of the "
+                            + text.getPreferredSize().height + " it needs");
+                }
+                return String.join("; ", found);
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        assertEquals("", wrong);
     }
 }

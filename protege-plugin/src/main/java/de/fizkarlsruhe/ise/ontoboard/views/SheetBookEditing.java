@@ -5,6 +5,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SheetEditing;
 import de.fizkarlsruhe.ise.ontoboard.robot.TemplateColumns;
 import de.fizkarlsruhe.ise.ontoboard.sheet.IriGenerator;
+import de.fizkarlsruhe.ise.ontoboard.sheet.LabelIndex;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetAudit;
 import de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.semanticweb.owlapi.model.IRI;
 
 /**
  * The sheet editor's book, as the assistant reads and changes it (C5, 1.159.0).
@@ -50,6 +52,13 @@ final class SheetBookEditing implements SheetEditing {
         default IriGenerator identifiers(String sheet) {
             return null;
         }
+
+        /**
+         * Undo took back one of the assistant's changes, {@code what} as Undo names it (1.160.0,
+         * M36): the column is told.
+         */
+        default void takenBack(String what) {
+        }
     }
 
     private final Editor editor;
@@ -59,6 +68,29 @@ final class SheetBookEditing implements SheetEditing {
 
     SheetBookEditing(Editor editor) {
         this.editor = editor;
+    }
+
+    /**
+     * The changes made here, the assistant's, by the book's undo entry for each, with what Undo
+     * calls them (1.160.0, M36). Held weakly: an entry the book's history let go goes too.
+     */
+    private final Map<Object, String> made = new java.util.WeakHashMap<Object, String>();
+
+    /**
+     * The Sheets tab's Undo: the book's last change taken back, and where it was one of the
+     * assistant's, the editor told (1.160.0, M36) - the column's notice said it was made.
+     *
+     * @return the sheet it was in, or empty when there was nothing to undo
+     */
+    String undo() {
+        SheetBook book = editor.book();
+        Object next = book.nextUndoToken();
+        String where = book.undo();
+        String what = next == null || where.isEmpty() ? null : made.remove(next);
+        if (what != null) {
+            editor.takenBack(what);
+        }
+        return where;
     }
 
     @Override
@@ -176,7 +208,8 @@ final class SheetBookEditing implements SheetEditing {
         }
         final SheetBook book = editor.book();
         final List<String> said = new ArrayList<String>();
-        int made = book.asOneChange(what(changes), () -> {
+        final String named = what(changes);
+        int changed = book.asOneChange(named, () -> {
             int count = 0;
             for (SheetChange change : changes) {
                 String done = make(book, change);
@@ -187,8 +220,12 @@ final class SheetBookEditing implements SheetEditing {
             }
             return count;
         });
-        if (made == 0) {
+        if (changed == 0) {
             return "Nothing could be changed in " + changes.get(0).getSheet() + ".";
+        }
+        Object entry = book.nextUndoToken();
+        if (entry != null) {
+            made.put(entry, named);
         }
         Set<String> touched = new LinkedHashSet<String>();
         for (SheetChange change : changes) {
@@ -245,7 +282,7 @@ final class SheetBookEditing implements SheetEditing {
         if (row == 0) {
             return null;
         }
-        for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+        for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
             book.setCell(sheet, row, columnOf(sheet, cell.getKey()),
                     cell.getValue() == null ? "" : cell.getValue());
         }
@@ -331,7 +368,7 @@ final class SheetBookEditing implements SheetEditing {
             return heading + " in row " + row + " of " + sheet + " already holds \"" + now
                     + "\".";
         }
-        return null;
+        return labelInUse(sheet, column, change.getValue(), row, identifierOf(sheet, row));
     }
 
     /** Why a row cannot be added as the change says, or null. */
@@ -344,7 +381,7 @@ final class SheetBookEditing implements SheetEditing {
             return "A new row needs at least one cell.";
         }
         List<String> unknown = new ArrayList<String>();
-        for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+        for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
             int column = columnOf(sheet, cell.getKey());
             if (column < 1) {
                 unknown.add("\"" + cell.getKey() + "\"");
@@ -358,7 +395,104 @@ final class SheetBookEditing implements SheetEditing {
         if (!unknown.isEmpty()) {
             return sheet + " has no column headed " + String.join(" or ", unknown) + ".";
         }
+        return labelInUse(sheet, change);
+    }
+
+    /**
+     * A label the new row would give that already names something, in a sheet or the ontology
+     * (1.160.0, F5: Claude proposed a pizza row 5 already was). An added row is given a new
+     * identifier, so the label would name two things. Null when every label is the row's own.
+     */
+    private String labelInUse(String sheet, SheetChange change) {
+        for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
+            String refused = labelInUse(sheet, columnOf(sheet, cell.getKey()), cell.getValue(),
+                    0, null);
+            if (refused != null) {
+                return refused;
+            }
+        }
         return null;
+    }
+
+    /**
+     * A label a cell would hold that names something other than its row's own thing, in a sheet
+     * or the ontology (1.160.0, F5, and its sibling: a label set on a row that has one). Null
+     * when the column holds no label, or the label is the row's own.
+     *
+     * @param row the row, or 0 for a new row
+     * @param own the row's identifier; null for a new row, which is given a new one, so that
+     *     every thing the label names is another
+     */
+    private String labelInUse(String sheet, int column, String value, int row, IRI own) {
+        String label = value == null ? "" : value.trim();
+        if (label.isEmpty() || !labelColumn(sheet, column)) {
+            return null;
+        }
+        List<LabelIndex.Entry> named = editor.book().index().namingOtherThan(label, own);
+        if (named.isEmpty()) {
+            return null;
+        }
+        String where = named.get(0).where()
+                + (named.size() > 1 ? " and " + (named.size() - 1) + " more" : "");
+        return row == 0
+                ? "\"" + label + "\" is already a label in " + where + ": a second row with it"
+                        + " would make the name mean two things. Change that row instead, or"
+                        + " give the new row another label."
+                : "\"" + label + "\" is already a label in " + where + ": row " + row + " with"
+                        + " it too would make the name mean two things. If the two are one"
+                        + " thing, merge them in the sheet editor; else give row " + row
+                        + " another label.";
+    }
+
+    /** Whether the column holds a label, as the sheet check reads one. */
+    private boolean labelColumn(String sheet, int column) {
+        for (TemplateColumns.Column each : editor.book().get(sheet).getColumns().labelColumns()) {
+            if (each.getNumber() == column) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The row's identifier, as the label index reads it; null for none. */
+    private IRI identifierOf(String sheet, int row) {
+        int column = identifierColumn(sheet);
+        String identifier = column < 1 ? "" : editor.book().cell(sheet, row, column).trim();
+        if (identifier.isEmpty()) {
+            return null;
+        }
+        try {
+            return IRI.create(identifier);
+        } catch (RuntimeException notAnIri) {
+            return null;
+        }
+    }
+
+    /**
+     * A new row's cells by the sheet's headings (1.160.0, M22): a heading the sheet does not have,
+     * whose value starts with the rest of one it has - "rdfs" holding "label:hawaii", where the
+     * sheet has a column headed rdfs:label - is that one, as a card written without the space
+     * after the heading's colon splits it.
+     */
+    private Map<String, String> cellsOf(String sheet, Map<String, String> cells) {
+        Map<String, String> found = new java.util.LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> cell : cells.entrySet()) {
+            String heading = cell.getKey();
+            String value = cell.getValue();
+            if (columnOf(sheet, heading) < 1 && value != null) {
+                for (int colon = value.indexOf(':'); colon >= 0;
+                        colon = value.indexOf(':', colon + 1)) {
+                    String longer = heading + ":" + value.substring(0, colon);
+                    if (columnOf(sheet, longer) > 0) {
+                        heading = longer;
+                        value = value.substring(colon + 1).trim();
+                        break;
+                    }
+                }
+            }
+            found.put(heading, value);
+        }
+        return found;
     }
 
     /** Whether two or more columns of the sheet have this heading (E1, M6). */
@@ -400,7 +534,7 @@ final class SheetBookEditing implements SheetEditing {
         if (change.addsARow()) {
             copy.add(new ArrayList<String>());
             row = copy.size();
-            for (Map.Entry<String, String> cell : change.getCells().entrySet()) {
+            for (Map.Entry<String, String> cell : cellsOf(sheet, change.getCells()).entrySet()) {
                 int column = columnOf(sheet, cell.getKey());
                 put(copy.get(row - 1), column, cell.getValue());
                 columns.add(column);

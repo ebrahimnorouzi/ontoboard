@@ -399,6 +399,25 @@ public final class ReleaseRun {
      */
     public static List<File> copyToReleases(File projectRoot, String version, List<File> assets)
             throws IOException {
+        return copyToReleases(projectRoot, version, assets, Copier.FILES, Sleeper.REAL);
+    }
+
+    /** A copy of one file; {@code Files.copy} outside the tests. */
+    interface Copier {
+        Copier FILES = (from, to) -> Files.copy(from, to);
+
+        void copy(Path from, Path to) throws IOException;
+    }
+
+    /** A pause between two tries; {@code Thread.sleep} outside the tests. */
+    interface Sleeper {
+        Sleeper REAL = Thread::sleep;
+
+        void sleep(long millis) throws InterruptedException;
+    }
+
+    static List<File> copyToReleases(File projectRoot, String version, List<File> assets,
+            Copier copier, Sleeper sleeper) throws IOException {
         File folder = new File(projectRoot, "releases/" + version);
         String[] kept = folder.list();
         if (kept != null && kept.length > 0) {
@@ -418,7 +437,8 @@ public final class ReleaseRun {
             for (int i = 0; i < assets.size(); i++) {
                 File copy = new File(folder, paths.get(i).replace('/', File.separatorChar));
                 Files.createDirectories(copy.getParentFile().toPath());
-                Files.copy(assets.get(i).toPath(), copy.toPath());
+                copyWhileRefused(paths.get(i), assets.get(i).toPath(), copy.toPath(), copier,
+                        sleeper);
                 copies.add(copy);
             }
         } catch (IOException | RuntimeException failed) {
@@ -426,6 +446,63 @@ public final class ReleaseRun {
             throw failed;
         }
         return copies;
+    }
+
+    /**
+     * The pauses between the tries of a copy the system refused (1.160.0, S1): 50 ms doubling to
+     * a second, seven tries over about 2.5 s in all - counted, so that no test waits on a clock.
+     */
+    static final long[] PAUSES = {50, 100, 200, 400, 800, 1000};
+
+    /**
+     * Copies one file, tried again while the system refuses it for a moment (1.160.0, S1): on
+     * Windows a virus scanner holds a file it has just seen, and the release stopped with words
+     * that named no reason. A refusal is a {@code FileSystemException} other than a file there
+     * already or missing, as {@code DosdpTools.moveIntoPlace} reads one; one that lasts names its
+     * reason, and what to do.
+     *
+     * @param path the file's path from the project's root, for the words
+     */
+    private static void copyWhileRefused(String path, Path from, Path to, Copier copier,
+            Sleeper sleeper) throws IOException {
+        boolean wasThere = Files.exists(to);
+        for (int tries = 1; ; tries++) {
+            java.nio.file.FileSystemException refused;
+            try {
+                copier.copy(from, to);
+                return;
+            } catch (java.nio.file.FileAlreadyExistsException there) {
+                // At the first try, or there before: a file of that name, which is no passing
+                // refusal. After a refused try, what that try left, which the system still holds.
+                if (wasThere || tries == 1) {
+                    throw there;
+                }
+                refused = there;
+            } catch (java.nio.file.NoSuchFileException missing) {
+                throw missing;
+            } catch (java.nio.file.FileSystemException held) {
+                refused = held;
+            }
+            if (tries > PAUSES.length) {
+                throw new IOException("the system refused access to " + path + " " + tries
+                        + " times over about 2.5 seconds (on Windows often while a virus scanner"
+                        + " reads a new file); release again in a moment", refused);
+            }
+            if (!wasThere) {
+                // What a refused try left is this call's: the next try must find nothing there.
+                try {
+                    Files.deleteIfExists(to);
+                } catch (IOException stillHeld) {
+                    // Then the next try is refused too, and counted.
+                }
+            }
+            try {
+                sleeper.sleep(PAUSES[tries - 1]);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw refused;
+            }
+        }
     }
 
     /**

@@ -151,6 +151,42 @@ class ImportAnnotationsTest {
                 + "\"skos:definition\"]\n"), after);
     }
 
+    /**
+     * S6 (1.160.0): a key with nothing after it was refused as "not a list", while keptBy read it
+     * as an empty one. ODK v1.6.1's loader refuses it as well (it wants a list there), so the key
+     * takes a flow list - ODK's defaults first, as for a missing key, so that labels and
+     * definitions are not stripped from every import - and ODK reads the configuration again.
+     */
+    @Test
+    void anEmptyKeyTakesTheItems() throws Exception {
+        String before = read(SEED).replace("import_group:\n",
+                "import_group:\n  annotation_properties:\n");
+
+        String after = ImportAnnotations.withKept(before,
+                Collections.singletonList("skos:definition"));
+
+        List<String> written = Arrays.asList("rdfs:label", "IAO:0000115", "OMO:0002000",
+                "skos:definition");
+        assertEquals(written, ImportAnnotations.keptBy(after));
+        assertEquals(Collections.singletonList("  annotation_properties: [\"rdfs:label\", "
+                + "\"IAO:0000115\", \"OMO:0002000\", \"skos:definition\"]"), added(before, after));
+    }
+
+    /** S6: the key's line keeps a comment written after it. */
+    @Test
+    void anEmptyKeyKeepsItsComment() throws Exception {
+        String before = read(SEED).replace("import_group:\n",
+                "import_group:\n  annotation_properties:  # to fill in\n");
+
+        String after = ImportAnnotations.withKept(before,
+                Collections.singletonList("skos:definition"));
+
+        assertTrue(after.contains("\n  annotation_properties: [\"rdfs:label\", \"IAO:0000115\", "
+                + "\"OMO:0002000\", \"skos:definition\"]  # to fill in\n"), after);
+        assertEquals(Arrays.asList("rdfs:label", "IAO:0000115", "OMO:0002000", "skos:definition"),
+                ImportAnnotations.keptBy(after));
+    }
+
     /** As ROBOT reads them: skos is a prefix it knows; dc elements is not (its dc is dcterms). */
     @Test
     void skosIsACurieAndDcElementsAFullIri() {

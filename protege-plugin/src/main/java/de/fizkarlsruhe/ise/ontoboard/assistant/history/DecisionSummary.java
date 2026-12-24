@@ -2,6 +2,8 @@ package de.fizkarlsruhe.ise.ontoboard.assistant.history;
 
 import de.fizkarlsruhe.ise.ontoboard.assistant.connect.ConnectionKind;
 import de.fizkarlsruhe.ise.ontoboard.assistant.project.ProjectFolder;
+import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange;
+import de.fizkarlsruhe.ise.ontoboard.robot.TemplateSheet;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -17,6 +19,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -59,6 +62,17 @@ public final class DecisionSummary {
     /** An IRI as {@link DecisionTable#render} writes one outside the standard vocabulary. */
     private static final Pattern IRI_IN_RENDERING = Pattern.compile("<([^<>\\s\"]+)>");
 
+    /** A cell as {@link ProposedSheetChange#where} names it: "row 4 of pizzas, Toppings". */
+    private static final Pattern CELL_WHERE = Pattern.compile("^row (\\d{1,9}) of (.+?), (.+)$");
+
+    /** A new row as it names one: "the new row "hawaii" of pizzas"; "a new row of" before 1.160.0. */
+    private static final Pattern ROW_WHERE =
+            Pattern.compile("^(?:a new row|the new row \".*\") of (.+)$");
+
+    /** The kinds of card that change files, not axioms, as {@code Proposal#kind} words them. */
+    private static final String TEST_KIND = "Write a test";
+    private static final String SHEET_KIND = "Change a sheet";
+
     private static final String NOT_RECORDED = "not recorded";
     private static final int WIDEST_NAME = 60;
 
@@ -74,6 +88,9 @@ public final class DecisionSummary {
     private String checkedName;
     private int stillInEffect;
     private int undoneSince;
+    private int testsRemoved;
+    private int sheetsChanged;
+    private int notFound;
     private int nothingToCheck;
 
     private DecisionSummary() {
@@ -168,23 +185,49 @@ public final class DecisionSummary {
         }
     }
 
+    /** {@link #checkedAgainst(OWLOntology, String, File, File)} with no project's files to read. */
+    public DecisionSummary checkedAgainst(OWLOntology ontology, String name) {
+        return checkedAgainst(ontology, name, null, null);
+    }
+
     /**
      * Each accepted change checked against this ontology and its imports (C7, N7): still in effect
      * while every axiom it added is there and none it removed is, annotations aside. Undo is
      * Protégé's, and the assistant is not told what it took back: the ontology at the time of
      * asking says what stayed. A change written again in other words reads as undone.
      *
+     * <p>A test and a sheet change are in files, not axioms (1.160.0, M9, M15): a test is in effect
+     * while its file is in the project's src/sparql, a cell while the saved sheet holds what the
+     * card wrote at the row it named, a new row while a row of the saved sheet holds its cells.
+     *
      * @param name what the summary calls the ontology, as {@link #nameOf} does; null for that
+     * @param projectRoot the project around the ontology, whose src/sparql holds the tests; null
+     *     for none
+     * @param sheetsFolder the folder of the project's sheets, as the Sheets tab finds it; null for
+     *     none
      */
-    public DecisionSummary checkedAgainst(OWLOntology ontology, String name) {
+    public DecisionSummary checkedAgainst(OWLOntology ontology, String name, File projectRoot,
+            File sheetsFolder) {
         checkedName = name == null ? nameOf(ontology) : name;
         stillInEffect = 0;
         undoneSince = 0;
+        testsRemoved = 0;
+        sheetsChanged = 0;
+        notFound = 0;
         nothingToCheck = 0;
         Map<String, Set<String>> around = new HashMap<String, Set<String>>();
+        Map<String, List<List<String>>> sheets = new HashMap<String, List<List<String>>>();
         for (Map<String, String> row : rows) {
             if (!DECISIONS.get(0).equals(decisionOf(row))) {
                 row.put(IN_EFFECT, "");
+                continue;
+            }
+            if (TEST_KIND.equals(row.get("kind"))) {
+                testFile(row, projectRoot);
+                continue;
+            }
+            if (SHEET_KIND.equals(row.get("kind"))) {
+                sheetChange(row, sheetsFolder, sheets);
                 continue;
             }
             List<String> adds = axioms(row.get("adds"));
@@ -210,6 +253,141 @@ public final class DecisionSummary {
             }
         }
         return this;
+    }
+
+    /** An accepted test (M9): in effect while its file is in the project; else removed since. */
+    private void testFile(Map<String, String> row, File projectRoot) {
+        String path = row.get("now") == null ? "" : row.get("now").trim();
+        if (projectRoot == null || !path.startsWith("src/sparql/") || path.contains("..")) {
+            row.put(IN_EFFECT, "");
+            notFound++;
+            return;
+        }
+        boolean there = new File(projectRoot, path).isFile();
+        row.put(IN_EFFECT, there ? "yes" : "no");
+        if (there) {
+            stillInEffect++;
+        } else {
+            testsRemoved++;
+        }
+    }
+
+    /**
+     * An accepted sheet change (M15), read in the saved sheet: a cell at the row the card named,
+     * a new row anywhere among the data rows. Unsaved edits in the Sheets tab are not seen.
+     */
+    private void sheetChange(Map<String, String> row, File folder,
+            Map<String, List<List<String>>> sheets) {
+        String where = row.get("term") == null ? "" : row.get("term").trim();
+        String now = row.get("now") == null ? "" : row.get("now");
+        Matcher cell = CELL_WHERE.matcher(where);
+        Matcher added = ROW_WHERE.matcher(where);
+        boolean isCell = cell.matches();
+        boolean isRow = !isCell && added.matches();
+        String sheet = isCell ? cell.group(2) : isRow ? added.group(1) : null;
+        List<List<String>> read = sheet == null ? null : sheetRows(folder, sheet, sheets);
+        if (read == null || read.isEmpty()) {
+            row.put(IN_EFFECT, "");
+            notFound++;
+            return;
+        }
+        boolean holds = isCell ? cellHolds(read, Integer.parseInt(cell.group(1)), cell.group(3),
+                now) : rowHeld(read, cellsOf(now));
+        row.put(IN_EFFECT, holds ? "yes" : "no");
+        if (holds) {
+            stillInEffect++;
+        } else {
+            sheetsChanged++;
+        }
+    }
+
+    /** The rows of the sheet of this name in the folder, as its file holds them; null for none. */
+    private static List<List<String>> sheetRows(File folder, String sheet,
+            Map<String, List<List<String>>> sheets) {
+        if (sheets.containsKey(sheet)) {
+            return sheets.get(sheet);
+        }
+        List<List<String>> rows = null;
+        File[] files = folder == null ? null : folder.listFiles(File::isFile);
+        for (int i = 0; files != null && i < files.length; i++) {
+            String file = files[i].getName();
+            String lower = file.toLowerCase(Locale.ROOT);
+            if ((lower.endsWith(".tsv") || lower.endsWith(".csv"))
+                    && file.substring(0, file.lastIndexOf('.')).equals(sheet)) {
+                try {
+                    rows = TemplateSheet.read(files[i]);
+                } catch (RuntimeException unreadable) {
+                    rows = null;
+                }
+                break;
+            }
+        }
+        sheets.put(sheet, rows);
+        return rows;
+    }
+
+    /** Whether row {@code number}, as a spreadsheet numbers it, holds {@code now} under heading. */
+    private static boolean cellHolds(List<List<String>> rows, int number, String heading,
+            String now) {
+        int column = columnOf(rows.get(0), heading);
+        if (column < 0 || number < 1 || number > rows.size()) {
+            return false;
+        }
+        List<String> cells = rows.get(number - 1);
+        return column < cells.size() && ProposedSheetChange.oneLine(cells.get(column))
+                .equals(ProposedSheetChange.oneLine(now));
+    }
+
+    /** Whether a data row - from the third, under the two heading rows - holds all these cells. */
+    private static boolean rowHeld(List<List<String>> rows, Map<String, String> cells) {
+        Map<Integer, String> wanted = new LinkedHashMap<Integer, String>();
+        for (Map.Entry<String, String> cell : cells.entrySet()) {
+            int column = columnOf(rows.get(0), cell.getKey());
+            if (column < 0) {
+                return false;
+            }
+            wanted.put(column, cell.getValue());
+        }
+        for (int at = 2; !wanted.isEmpty() && at < rows.size(); at++) {
+            List<String> row = rows.get(at);
+            boolean all = true;
+            for (Map.Entry<Integer, String> cell : wanted.entrySet()) {
+                String held = cell.getKey() < row.size() ? row.get(cell.getKey()) : "";
+                if (!ProposedSheetChange.oneLine(held).equals(cell.getValue())) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The column under this heading, as the Sheets tab matches one; -1 for none. */
+    private static int columnOf(List<String> headings, String heading) {
+        for (int at = 0; at < headings.size(); at++) {
+            if (headings.get(at) != null && headings.get(at).trim().equals(heading.trim())) {
+                return at;
+            }
+        }
+        return -1;
+    }
+
+    /** "Label: hawaii | Kind: ex:Pizza", as {@link ProposedSheetChange#cellsText} wrote it. */
+    private static Map<String, String> cellsOf(String now) {
+        Map<String, String> cells = new LinkedHashMap<String, String>();
+        for (String line : now.split(" \\| ")) {
+            int colon = line.indexOf(": ");
+            String heading = colon >= 0 ? line.substring(0, colon)
+                    : line.trim().endsWith(":") ? line.trim().substring(0, line.trim().length() - 1)
+                    : null;
+            if (heading != null && !heading.trim().isEmpty()) {
+                cells.put(heading.trim(), colon >= 0 ? line.substring(colon + 2).trim() : "");
+            }
+        }
+        return cells;
     }
 
     /**
@@ -446,15 +624,32 @@ public final class DecisionSummary {
      * still in effect, on a line of its own; null when nothing was checked or accepted.
      */
     private String checked() {
-        int accepted = stillInEffect + undoneSince + nothingToCheck;
+        int accepted = stillInEffect + undoneSince + testsRemoved + sheetsChanged + notFound
+                + nothingToCheck;
         if (checkedName == null || accepted == 0) {
             return null;
         }
-        StringBuilder line = new StringBuilder("Checked against the ontology open now (")
-                .append(checkedName).append("):\nof ").append(accepted).append(" accepted, ")
-                .append(stillInEffect).append(" still in effect");
+        List<String> parts = new ArrayList<String>();
+        parts.add(stillInEffect + " still in effect");
         if (undoneSince > 0) {
-            line.append(" and ").append(undoneSince).append(" undone or changed since");
+            parts.add(undoneSince + " undone or changed since");
+        }
+        if (testsRemoved > 0) {
+            parts.add(count(testsRemoved, "test file") + " removed since");
+        }
+        if (sheetsChanged > 0) {
+            parts.add(count(sheetsChanged, "sheet change") + " not in the saved sheet"
+                    + (sheetsChanged == 1 ? "" : "s"));
+        }
+        StringBuilder line = new StringBuilder("Checked against the ontology open now (")
+                .append(checkedName).append("):\nof ").append(accepted).append(" accepted, ");
+        for (int i = 0; i < parts.size(); i++) {
+            line.append(i == 0 ? "" : i == parts.size() - 1 ? " and " : ", ").append(parts.get(i));
+        }
+        if (notFound > 0) {
+            line.append("; ").append(notFound).append(notFound == 1
+                    ? " could not be checked: the file it changed was not found"
+                    : " could not be checked: the files they changed were not found");
         }
         if (nothingToCheck > 0) {
             line.append("; ").append(nothingToCheck)

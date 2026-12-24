@@ -136,6 +136,223 @@ class CancellationTest {
         }
     }
 
+    /** Something that says it has started, then runs long enough to be stopped. */
+    private static List<String> aLongCommandThatSaysSo() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
+                .contains("win")
+                ? Arrays.asList("cmd", "/c", "ping", "-n", "60", "127.0.0.1")
+                : Arrays.asList("sh", "-c", "echo started; sleep 60");
+    }
+
+    /**
+     * A tree that records each process it was asked to end, and ends it as the system's tree
+     * does - with what it started, so that no test leaves a program running.
+     */
+    private static final class Recording extends ProcessTree {
+        private final List<Process> asked =
+                new java.util.concurrent.CopyOnWriteArrayList<Process>();
+        private final CountDownLatch once = new CountDownLatch(1);
+        /** What it says it could not end: nothing, or a test's words. */
+        private final String says;
+
+        Recording() {
+            this("");
+        }
+
+        Recording(String says) {
+            this.says = says;
+        }
+
+        @Override
+        public boolean seesChildren() {
+            return true;
+        }
+
+        @Override
+        public String killAll(Process process) {
+            asked.add(process);
+            ProcessTree.system().killAll(process);
+            once.countDown();
+            return says;
+        }
+    }
+
+    /**
+     * Runs the long command on a thread of its own, through the tree, until it has said that it
+     * started; what it came to, when it ends, in {@code outcome}.
+     */
+    private static Thread runUntilStarted(final Recording tree,
+            final ProcessRunner.Cancellation cancellation,
+            final AtomicReference<ProcessRunner.Outcome> outcome, final CountDownLatch done)
+            throws InterruptedException {
+        final CountDownLatch said = new CountDownLatch(1);
+        Thread worker = new Thread(() -> {
+            ProcessRunner.cancelWith(cancellation);
+            try {
+                outcome.set(ProcessRunner.real(tree).run(null, aLongCommandThatSaysSo(), 5,
+                        line -> said.countDown()));
+            } catch (java.io.IOException notStarted) {
+                said.countDown();
+            } finally {
+                ProcessRunner.stopCancelling();
+                done.countDown();
+            }
+        }, "cancellation-tree-test");
+        worker.setDaemon(true);
+        worker.start();
+        assertTrue(said.await(20, TimeUnit.SECONDS), "the command never said it started");
+        return worker;
+    }
+
+    /**
+     * S3 (1.160.0): a stop, a time that ran out and an interrupt each end the command through its
+     * process tree - what it started first, then the command - and never the command alone, which
+     * left a script's programs running.
+     */
+    @Test
+    void cancelKillsTheChildrenFirst() throws Exception {
+        Recording onCancel = new Recording();
+        ProcessRunner.Cancellation cancellation = new ProcessRunner.Cancellation(onCancel);
+        AtomicReference<ProcessRunner.Outcome> cancelled =
+                new AtomicReference<ProcessRunner.Outcome>();
+        CountDownLatch cancelDone = new CountDownLatch(1);
+        runUntilStarted(onCancel, cancellation, cancelled, cancelDone);
+        cancellation.cancel();
+        assertTrue(cancelDone.await(20, TimeUnit.SECONDS), "a stop ends the run");
+        assertEquals(1, onCancel.asked.size(), "a stop goes through the tree");
+        assertTrue(cancelled.get().wasCancelled(), String.valueOf(cancelled.get()));
+
+        // A limit of no minutes on a command that runs for one: past as soon as it is asked.
+        Recording onTimeout = new Recording();
+        ProcessRunner.Outcome timedOut = ProcessRunner.real(onTimeout).run(null,
+                aLongCommandThatSaysSo(), 0, null);
+        assertTrue(timedOut.timedOut(), timedOut.toString());
+        assertEquals(1, onTimeout.asked.size(), "a time that ran out goes through the tree");
+
+        Recording onInterrupt = new Recording();
+        AtomicReference<ProcessRunner.Outcome> interrupted =
+                new AtomicReference<ProcessRunner.Outcome>();
+        CountDownLatch interruptDone = new CountDownLatch(1);
+        Thread worker = runUntilStarted(onInterrupt, null, interrupted, interruptDone);
+        worker.interrupt();
+        assertTrue(interruptDone.await(20, TimeUnit.SECONDS), "an interrupt ends the run");
+        assertEquals(1, onInterrupt.asked.size(), "an interrupt goes through the tree");
+        assertTrue(interrupted.get().wasCancelled(), String.valueOf(interrupted.get()));
+    }
+
+    /** What a test's tree says it could not end. */
+    private static final String LEFT =
+            " Programs it started may still run: a test's tree could not tell.";
+
+    /**
+     * S3 on Windows (1.160.0): what a stop could not end - the tree's words, where it could not
+     * tell all that the command had started - is in the outcome. Stop's words said "with the
+     * programs it started" whatever the tree had been able to read: seen in Protégé on
+     * 2026-12-22, with a script's sleep still running.
+     */
+    @Test
+    void whatAStopCouldNotEndIsInTheOutcome() throws Exception {
+        Recording tree = new Recording(LEFT);
+        ProcessRunner.Cancellation cancellation = new ProcessRunner.Cancellation(tree);
+        AtomicReference<ProcessRunner.Outcome> cancelled =
+                new AtomicReference<ProcessRunner.Outcome>();
+        CountDownLatch done = new CountDownLatch(1);
+        runUntilStarted(tree, cancellation, cancelled, done);
+
+        cancellation.cancel();
+
+        assertTrue(done.await(20, TimeUnit.SECONDS), "a stop ends the run");
+        assertEquals(LEFT, cancelled.get().whatAStopLeft());
+    }
+
+    /** The same of a time that ran out: it ends the command as a stop does. */
+    @Test
+    void whatATimeThatRanOutCouldNotEndIsInTheOutcome() throws Exception {
+        ProcessRunner.Outcome timedOut = ProcessRunner.real(new Recording(LEFT)).run(null,
+                aLongCommandThatSaysSo(), 0, null);
+
+        assertTrue(timedOut.timedOut(), timedOut.toString());
+        assertEquals(LEFT, timedOut.whatAStopLeft());
+    }
+
+    /** And of an interrupt. */
+    @Test
+    void whatAnInterruptCouldNotEndIsInTheOutcome() throws Exception {
+        Recording tree = new Recording(LEFT);
+        AtomicReference<ProcessRunner.Outcome> interrupted =
+                new AtomicReference<ProcessRunner.Outcome>();
+        CountDownLatch done = new CountDownLatch(1);
+        Thread worker = runUntilStarted(tree, null, interrupted, done);
+
+        worker.interrupt();
+
+        assertTrue(done.await(20, TimeUnit.SECONDS), "an interrupt ends the run");
+        assertEquals(LEFT, interrupted.get().whatAStopLeft());
+    }
+
+    /** And of a stop that came before the command started, and ends it as it starts. */
+    @Test
+    void whatAStopBeforeTheStartCouldNotEndIsInTheOutcome() throws Exception {
+        Recording tree = new Recording(LEFT);
+        ProcessRunner.Cancellation cancellation = new ProcessRunner.Cancellation(tree);
+        cancellation.cancel();
+
+        ProcessRunner.cancelWith(cancellation);
+        try {
+            ProcessRunner.Outcome outcome = ProcessRunner.real(tree).run(null, aLongCommand(),
+                    5, null);
+
+            assertTrue(outcome.wasCancelled(), outcome.toString());
+            assertEquals(LEFT, outcome.whatAStopLeft());
+        } finally {
+            ProcessRunner.stopCancelling();
+        }
+    }
+
+    /** A command that ran to its end was not stopped: nothing is said of what a stop left. */
+    @Test
+    void aCommandThatEndedByItselfLeftNothingToSay() throws Exception {
+        assertEquals("", ProcessRunner.real(new Recording(LEFT)).run(null, echo(), 2, null)
+                .whatAStopLeft());
+        assertEquals("", new ProcessRunner.Outcome(0, Arrays.asList("hello"), false)
+                .whatAStopLeft());
+        assertEquals("", new ProcessRunner.Outcome(-1, Arrays.asList("hello"), false, true)
+                .whatAStopLeft());
+    }
+
+    /** An outcome that is told what its stop left keeps the rest of what it was. */
+    @Test
+    void anOutcomeToldWhatItsStopLeftIsOtherwiseTheSame() {
+        ProcessRunner.Outcome outcome = new ProcessRunner.Outcome(-1, Arrays.asList("one",
+                "two"), false, true).leaving(LEFT);
+
+        assertEquals(LEFT, outcome.whatAStopLeft());
+        assertTrue(outcome.wasCancelled());
+        assertFalse(outcome.timedOut());
+        assertEquals(-1, outcome.getExitCode());
+        assertEquals(Arrays.asList("one", "two"), outcome.getOutput());
+        assertEquals("", outcome.leaving(null).whatAStopLeft(), "nothing said is nothing left");
+    }
+
+    /** A stop after the command ended - twice - kills nothing, and throws nothing. */
+    @Test
+    void stopAfterTheEndKillsNothing() throws Exception {
+        Recording tree = new Recording();
+        ProcessRunner.Cancellation cancellation = new ProcessRunner.Cancellation(tree);
+        ProcessRunner.cancelWith(cancellation);
+        try {
+            assertTrue(ProcessRunner.real(tree).run(null, echo(), 2, null).isSuccess());
+        } finally {
+            ProcessRunner.stopCancelling();
+        }
+
+        cancellation.cancel();
+        cancellation.cancel();
+
+        assertFalse(tree.once.await(500, TimeUnit.MILLISECONDS), "nothing was asked to end");
+        assertTrue(tree.asked.isEmpty());
+    }
+
     /** The default outcome constructor still reports not-cancelled, for every existing caller. */
     @Test
     void theOlderConstructorIsUnchanged() {

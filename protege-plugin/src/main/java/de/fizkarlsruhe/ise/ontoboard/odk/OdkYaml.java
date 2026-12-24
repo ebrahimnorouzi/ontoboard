@@ -12,6 +12,7 @@ import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
+import org.yaml.snakeyaml.nodes.Tag;
 
 /**
  * Reading and editing a project's {@code <id>-odk.yaml} without rewriting it.
@@ -314,10 +315,13 @@ public final class OdkYaml {
 
     /**
      * Adds texts to a list, in the file's own spelling of it (H3, 1.157.0): to a block list each
-     * after the last, at its indentation ({@link #appendTo}); to a flow list by writing it again
-     * in flow form with them at its end; and where the key is not there, the key itself, at the
-     * indentation of the first key of the mapping it goes into, holding {@code absent} and then
-     * them as a flow list. A text the list has already is not added again.
+     * after the last, at its indentation ({@link #appendTo}); to a flow list after its last item,
+     * its lines and comments kept ({@link #flowItemsAdded}, S6 1.160.0); and where the key is
+     * not there, the key itself, at the indentation of the first key of the mapping it goes into,
+     * holding {@code absent} and then them as a flow list. A key that holds nothing takes that
+     * flow list in place of its empty value, its line's comment kept (S6): ODK v1.6.1's loader
+     * refuses such a key ("should be List instead of value None"), so the file is read again by
+     * ODK, as a missing key is. A text the list has already is not added again.
      *
      * <p>{@code absent} is what the list means when the key is missing - ODK's default for it -
      * because writing the key with the new texts alone would drop that default: three
@@ -360,16 +364,16 @@ public final class OdkYaml {
             }
             int start = clamp(text, node.getStartMark().getIndex());
             if (start < text.length() && text.charAt(start) == '[') {
-                int end = clamp(text, node.getEndMark().getIndex());
-                List<String> all = new ArrayList<String>(have);
-                all.addAll(adding);
-                return text.substring(0, start) + scalarFor(flowList(all)) + text.substring(end);
+                return flowItemsAdded(text, (SequenceNode) node, start, adding);
             }
             String result = text;
             for (String item : adding) {
                 result = appendTo(result, path, item);
             }
             return result;
+        }
+        if (node instanceof ScalarNode && Tag.NULL.equals(node.getTag())) {
+            return emptyKeyFilled(text, root, path, node, absent, items);
         }
         if (node != null) {
             throw new UnreadableException("'" + path + "' is not a list.");
@@ -393,6 +397,97 @@ public final class OdkYaml {
         }
         return text.substring(0, lineStart) + indentOfLineAt(text, keyStart) + key + ": "
                 + scalarFor(flowList(all)) + "\n" + text.substring(lineStart);
+    }
+
+    /**
+     * A flow list with texts added after its last item (S6, 1.160.0), so that every line of it,
+     * and a comment on one, stays as it was: on lines of their own at the last item's indent,
+     * each {@code , "text"}, when the closing bracket is on a line after the last item; else on
+     * that item's line, before the bracket. A comma the last item has already - a trailing one -
+     * is kept, and the first new text then needs none. An empty list is written again whole.
+     */
+    private static String flowItemsAdded(String text, SequenceNode list, int start,
+            List<String> adding) {
+        int end = clamp(text, list.getEndMark().getIndex());
+        List<Node> items = list.getValue();
+        if (items.isEmpty()) {
+            return text.substring(0, start) + scalarFor(flowList(adding)) + text.substring(end);
+        }
+        Node last = items.get(items.size() - 1);
+        int lastEnd = clamp(text, last.getEndMark().getIndex());
+        int lineEnd = text.indexOf('\n', lastEnd);
+        if (lineEnd < 0) {
+            lineEnd = text.length();
+        }
+        if (end - 1 < lineEnd) {
+            // The bracket is on the last item's line.
+            StringBuilder same = new StringBuilder();
+            for (String item : adding) {
+                same.append(", ").append(quotedItem(item));
+            }
+            return text.substring(0, lastEnd) + same + text.substring(lastEnd);
+        }
+        String afterLast = text.substring(lastEnd, lineEnd);
+        int comment = afterLast.indexOf('#');
+        boolean trailingComma = (comment < 0 ? afterLast : afterLast.substring(0, comment))
+                .indexOf(',') >= 0;
+        String indent = indentOfLineAt(text, clamp(text, last.getStartMark().getIndex()));
+        StringBuilder lines = new StringBuilder();
+        for (int at = 0; at < adding.size(); at++) {
+            lines.append('\n').append(indent).append(at == 0 && trailingComma ? "" : ", ")
+                    .append(quotedItem(adding.get(at)));
+        }
+        return text.substring(0, lineEnd) + lines + text.substring(lineEnd);
+    }
+
+    /**
+     * A key that holds nothing - or null's own word - given {@code absent} and {@code items} as
+     * a flow list in place of its empty value, on the key's line, a comment after it kept (S6,
+     * 1.160.0). Read again before it is returned: a list it must be.
+     */
+    private static String emptyKeyFilled(String text, MappingNode root, String path, Node empty,
+            List<String> absent, List<String> items) {
+        int dot = path.lastIndexOf('.');
+        Node parent = dot < 0 ? root : resolve(root, path.substring(0, dot));
+        Node key = null;
+        if (parent instanceof MappingNode) {
+            for (NodeTuple tuple : ((MappingNode) parent).getValue()) {
+                if (tuple.getValueNode() == empty) {
+                    key = tuple.getKeyNode();
+                }
+            }
+        }
+        String notAList = "'" + path + "' is not a list.";
+        if (key == null) {
+            throw new UnreadableException(notAList);
+        }
+        int keyEnd = clamp(text, key.getEndMark().getIndex());
+        int lineEnd = text.indexOf('\n', keyEnd);
+        if (lineEnd < 0) {
+            lineEnd = text.length();
+        }
+        int colon = text.indexOf(':', keyEnd);
+        if (colon < 0 || colon >= lineEnd) {
+            throw new UnreadableException(notAList);
+        }
+        java.util.regex.Matcher held = java.util.regex.Pattern.compile(
+                "\\s*?(?:null|Null|NULL|~)?(\\s+#.*|\\s*)").matcher(text.substring(colon + 1,
+                        lineEnd));
+        if (!held.matches()) {
+            throw new UnreadableException(notAList);
+        }
+        List<String> all = new ArrayList<String>(absent);
+        for (String item : items) {
+            if (!all.contains(item)) {
+                all.add(item);
+            }
+        }
+        String filled = text.substring(0, colon + 1) + " " + scalarFor(flowList(all))
+                + held.group(1) + text.substring(lineEnd);
+        if (!(resolve(rootOf(filled), path) instanceof SequenceNode)) {
+            throw new UnreadableException(notAList);
+        }
+        return filled;
     }
 
     /**
@@ -731,11 +826,14 @@ public final class OdkYaml {
     public static String flowList(java.util.List<String> items) {
         StringBuilder list = new StringBuilder("[");
         for (int i = 0; i < items.size(); i++) {
-            list.append(i == 0 ? "" : ", ").append('"')
-                    .append(items.get(i).replace("\\", "\\\\").replace("\"", "\\\""))
-                    .append('"');
+            list.append(i == 0 ? "" : ", ").append(quotedItem(items.get(i)));
         }
         return raw(list.append(']').toString());
+    }
+
+    /** A text as a flow list holds it: double-quoted, as a colon in it would otherwise not do. */
+    private static String quotedItem(String item) {
+        return '"' + item.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
     }
 
     /** A value as a person reads it: without the mark of {@link #raw}. */

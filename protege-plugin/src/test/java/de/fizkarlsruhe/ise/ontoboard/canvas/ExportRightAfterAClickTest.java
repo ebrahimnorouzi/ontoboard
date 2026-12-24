@@ -32,10 +32,11 @@ import org.w3c.dom.NodeList;
  * Here, exported straight after a click on the class most ranges meet: 14 of its 19 lines, and the
  * picture was 76 by 101 px smaller than the board they were drawn on a moment later.
  *
- * <p>On a busy machine as on a quiet one, because the router counts its budgets in its own
- * processor time (1.135.2). On the wall clock, with every core three times over busy, a line the
- * click shows lost its half second to other programs, was given up, and was exported without a
- * route of its own; a router grown slower still runs out of the half second and fails this.
+ * <p>On every machine alike (1.160.0, T1): the router stands in as {@link LineByLineBoard}, one
+ * line a call with all the time it needs, so the click routes one of its lines and leaves the rest
+ * waiting, and an export that did not wait for them would leave them out wherever it ran. With the
+ * real router a fast machine routed all of them within the click, and this found nothing waiting;
+ * a slow or busy one gave a line up and exported it without a route of its own.
  */
 class ExportRightAfterAClickTest {
 
@@ -122,10 +123,7 @@ class ExportRightAfterAClickTest {
     }
 
     private static SchemaGraph routedBoard() {
-        SchemaGraph graph = ClickRoutingTimeTest.board();
-        graph.routeEdges();
-        graph.getView().validate();
-        return graph;
+        return ClickRoutingTimeTest.routedBoard();
     }
 
     /**

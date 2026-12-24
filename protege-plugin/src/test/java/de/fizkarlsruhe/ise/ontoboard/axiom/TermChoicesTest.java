@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.fizkarlsruhe.ise.ontoboard.sheet.FoldedName;
 import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -281,6 +282,10 @@ class TermChoicesTest {
                 "a search still ranks by what is typed");
     }
 
+    /**
+     * A filter over 50,000 entries looks at each entry once. Counted, not timed (1.160.0, T1):
+     * {@link FoldedName#rankedOnThisThread} counts every name ranked; it was under 200 ms.
+     */
     @Test
     void fiftyThousandEntriesFilterWithinABudget() {
         Set<OWLAxiom> axioms = new HashSet<OWLAxiom>();
@@ -292,13 +297,14 @@ class TermChoicesTest {
         }
         manager.addAxioms(ontology, axioms);
         TermChoices choices = allClasses();
-        choices.filter("x12");
 
-        long started = System.nanoTime();
+        long before = FoldedName.rankedOnThisThread();
         List<TermChoices.Entry> found = choices.filter("x123");
-        long millis = (System.nanoTime() - started) / 1_000_000;
+        long looked = FoldedName.rankedOnThisThread() - before;
 
         assertEquals("x123", found.get(0).label());
-        assertTrue(millis < 200, "filtering 50,000 entries took " + millis + " ms");
+        assertTrue(looked > 0, "a filter ranks each entry by its FoldedName, which counts it");
+        assertTrue(looked <= choices.entries().size(), "one filter looked " + looked
+                + " times at the names of " + choices.entries().size() + " entries");
     }
 }

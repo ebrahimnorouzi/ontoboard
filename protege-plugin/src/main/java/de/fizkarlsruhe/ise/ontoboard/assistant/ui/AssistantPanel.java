@@ -8,6 +8,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.AssistantSession;
 import de.fizkarlsruhe.ise.ontoboard.assistant.session.SessionListener;
+import de.fizkarlsruhe.ise.ontoboard.canvas.StillCaret;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -200,6 +201,8 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     private String unsentSentence = "";
     private final JButton whyUnsatisfiable = new JButton("Why is this unsatisfiable?");
     private final LinesPanel lines = new LinesPanel();
+    /** The term whose lines are shown: another term's start at the top (Task 44, 1.160.0). */
+    private IRI linesOf;
     private final List<JButton> sparks = new ArrayList<JButton>();
     private final List<JPopupMenu> menus = new ArrayList<JPopupMenu>();
     private final ConversationPanel conversation;
@@ -210,6 +213,11 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         return chips;
     }
     private final JTextArea input = new JTextArea(3, 20);
+    /**
+     * The question {@link #ask} left waiting in the box (1.160.0, M31): a task's, edited before
+     * Send, is still the task's. Null once sent, or once the box is emptied.
+     */
+    private String placed;
     private final JButton send = new JButton("Send");
     private final JButton stop = new JButton("Stop");
     private final StatusLine status = new StatusLine(stop);
@@ -405,6 +413,28 @@ public final class AssistantPanel extends JPanel implements SessionListener {
 
         input.setLineWrap(true);
         input.setWrapStyleWord(true);
+        // 1.160.0, M31: a box emptied holds no task's question any more. Looked at once the
+        // change is over: setText, and typing over a selection, empty it on the way.
+        input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                if (input.getText().trim().isEmpty()) {
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        if (input.getText().trim().isEmpty()) {
+                            placed = null;
+                        }
+                    });
+                }
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+            }
+        });
         input.setToolTipText("Ask about the selected term or the ontology. Ctrl+Enter sends.");
         input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER,
                 InputEvent.CTRL_DOWN_MASK), "send");
@@ -534,6 +564,9 @@ public final class AssistantPanel extends JPanel implements SessionListener {
     }
 
     private void rebuildLines(List<TermLine> termLines) {
+        IRI term = host.selectedIri();
+        boolean another = !java.util.Objects.equals(term, linesOf);
+        linesOf = term;
         lines.removeAll();
         sparks.clear();
         menus.clear();
@@ -561,6 +594,9 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         lines.add(Box.createVerticalGlue());
         lines.revalidate();
         lines.repaint();
+        if (another && lines.getParent() instanceof javax.swing.JViewport) {
+            ((javax.swing.JViewport) lines.getParent()).setViewPosition(new java.awt.Point(0, 0));
+        }
     }
 
     private JComponent row(final TermLine line) {
@@ -571,6 +607,10 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         key.setVerticalAlignment(JLabel.TOP);
         key.setPreferredSize(new Dimension(86, key.getPreferredSize().height));
         JTextArea text = new JTextArea(line.getText());
+        // Its caret never scrolls the lines (Task 44, 1.160.0): the last line's scrolled
+        // them to itself, and a term opened at its end. Where the lines stand is the
+        // person's, or rebuildLines's for another term.
+        text.setCaret(new StillCaret());
         text.setEditable(false);
         text.setLineWrap(true);
         text.setWrapStyleWord(true);
@@ -635,9 +675,12 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         }
         showNotice(null);
         int before = session.turns().size();
+        // 1.160.0, M31: a task's question edited in the box is the task's still.
+        de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUses.carry(placed, text);
         session.send(text);
         if (session.turns().size() > before) {
             input.setText("");
+            placed = null;
         }
     }
 
@@ -672,10 +715,13 @@ public final class AssistantPanel extends JPanel implements SessionListener {
      * Asks this question as Send asks what is typed (N12, 1.158.0), leaving what is typed in the
      * box as it is. Where it cannot be sent - no model set up, an answer still coming, a cloud
      * host not allowed - it waits in the box after what is there, and the column says why.
+     *
+     * @return what came of it, for the place that asked to say (1.160.0, M26); null when there
+     *     was nothing to ask
      */
-    public void ask(String question) {
+    public de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked ask(String question) {
         if (session == null || question == null || question.trim().isEmpty()) {
-            return;
+            return null;
         }
         boolean wasBusy = session.isBusy();
         int before = session.turns().size();
@@ -685,16 +731,21 @@ public final class AssistantPanel extends JPanel implements SessionListener {
         }
         // Taken: sent, or waiting while the reasoner looks at a problem chip again first.
         if (session.turns().size() > before || !wasBusy && session.isBusy()) {
-            return;
+            return de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.SENT;
         }
         String typed = input.getText().replaceAll("\\s+$", "");
         input.setText(typed.isEmpty() ? question : typed + "\n" + question);
+        placed = question;
         if (wasBusy) {
             showNotice("An answer is still coming: the question waits in the box. Send it when"
                     + " the answer has finished.");
         }
         input.setCaretPosition(input.getDocument().getLength());
         input.requestFocusInWindow();
+        return wasBusy ? de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_ANSWER_COMING
+                : session.getConnection() == null
+                        ? de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_NO_MODEL
+                        : de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked.WAITS_DECLINED;
     }
 
     private void showNotice(String message) {

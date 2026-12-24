@@ -457,6 +457,17 @@ public final class EdgeRouter {
                 System.nanoTime() + wallTimeFor(deadline - now()), kept);
     }
 
+    /**
+     * The same, stopped on the wall clock at {@code wallCap}, a reading of
+     * {@link System#nanoTime()}, and not at {@link #wallTimeFor} the budget: for a test that gives
+     * a whole board all the time it needs on both clocks, so that the router's steps alone decide
+     * what is routed, however slow or busy the machine (1.160.0, T1).
+     */
+    public static Map<String, Route> routeAround(List<Box> boxes, List<Box> frames,
+            List<Link> links, long deadline, long wallCap, List<double[]> kept) {
+        return route(boxes, frames, links, deadline, wallCap, kept);
+    }
+
     private static Map<String, Route> route(List<Box> boxes, List<Box> frames, List<Link> links,
             long deadline, long wallCap, List<double[]> kept) {
         Map<String, Box> byId = new HashMap<String, Box>();

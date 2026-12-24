@@ -557,6 +557,10 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
             com.mxgraph.view.mxCellState state) {
         com.mxgraph.swing.handler.mxCellHandler handler = super.createHandler(state);
         if (handler != null
+                && handler.getClass() == com.mxgraph.swing.handler.mxVertexHandler.class) {
+            return new RoundSelection(this, state);
+        }
+        if (handler != null
                 && handler.getClass() == com.mxgraph.swing.handler.mxElbowEdgeHandler.class) {
             return new com.mxgraph.swing.handler.mxElbowEdgeHandler(this, state) {
                 @Override
@@ -575,6 +579,59 @@ public final class CollaborativeGraphComponent extends mxGraphComponent {
             };
         }
         return handler;
+    }
+
+    /**
+     * A box's handler that outlines it in its own shape (1.160.0, M8): JGraphX's drew the bounding
+     * rectangle, so a rounded box on Cards was selected with square corners. A square box is
+     * outlined as before; the handles are JGraphX's.
+     */
+    private static final class RoundSelection extends com.mxgraph.swing.handler.mxVertexHandler {
+
+        private static final java.awt.Color CLEAR = new java.awt.Color(0, 0, 0, 0);
+
+        /** While JGraphX paints the handles: its rectangle then goes in a clear colour. */
+        private boolean handlesOnly;
+
+        RoundSelection(com.mxgraph.swing.mxGraphComponent board,
+                com.mxgraph.view.mxCellState state) {
+            super(board, state);
+        }
+
+        @Override
+        public java.awt.Color getSelectionColor() {
+            return handlesOnly ? CLEAR : super.getSelectionColor();
+        }
+
+        @Override
+        public void paint(java.awt.Graphics g) {
+            com.mxgraph.view.mxCellState state = getState();
+            java.awt.Shape outline = getGraphComponent().getCanvas() instanceof BoardCanvas
+                    && state != null && state.getStyle() != null
+                    ? ((BoardCanvas) getGraphComponent().getCanvas()).outlineOf(state,
+                            state.getStyle())
+                    : null;
+            if (outline == null || outline instanceof java.awt.geom.Rectangle2D) {
+                super.paint(g);
+                return;
+            }
+            java.awt.Graphics2D line = (java.awt.Graphics2D) g.create();
+            try {
+                line.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                line.setStroke(getSelectionStroke());
+                line.setColor(getSelectionColor());
+                line.draw(outline);
+            } finally {
+                line.dispose();
+            }
+            handlesOnly = true;
+            try {
+                super.paint(g);
+            } finally {
+                handlesOnly = false;
+            }
+        }
     }
 
     /** A label dropped at ({@code x}, {@code y}) on this component, handed on on the board. */

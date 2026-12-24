@@ -823,6 +823,36 @@ class AssistantPanelTest {
         assertEquals(Arrays.asList("two", "the step", "what runs", "its tip"), seen);
     }
 
+    /**
+     * 1.160.0, M27: an accepted step card reads "Ran", as the decisions' table records it - Accept
+     * pressed its button, which cannot tell whether its form was then cancelled.
+     */
+    @Test
+    void aRunCardReadsRan() throws Exception {
+        String reply = "```ontoboard-proposal\naction: run\nstep: failed-build\n"
+                + "reason: The build failed.\n```";
+
+        String badge = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .projectState("The last build failed.", Arrays.asList(
+                            de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep
+                                    .offered("failed-build", "Make the build pass",
+                                            "The last build failed at make test.",
+                                            "de.fizkarlsruhe.ise.ontoboard.menu.BuildAction",
+                                            "Build..."))));
+            panel.showSession(session);
+            session.send("What next?");
+            ProposalCard card = find(panel, ProposalCard.class);
+            card.show(card.getProposal().withStatus(
+                    de.fizkarlsruhe.ise.ontoboard.assistant.proposals.Proposal.Status.ACCEPTED));
+            return card.text().split("\n")[1];
+        });
+
+        assertEquals("Ran", badge);
+    }
+
     /** A host whose window has a board, or not, and that records what is shown on it. */
     private final class BoardHost extends TestHost {
         /** Whether the window has a board: a board opened or closed changes it. */
@@ -1227,6 +1257,73 @@ class AssistantPanelTest {
         assertEquals("Explain this result.", onEdt(input::getText));
         String said = onEdt(area(panel, "notice")::getText);
         assertTrue(said.contains("An answer is still coming"), said);
+    }
+
+    /**
+     * 1.160.0, M31: a task's question that waited in the box and was edited before Send keeps
+     * its task, recorded as edited before sending; it was known by its exact text alone.
+     */
+    @Test
+    void anEditedTaskQuestionKeepsItsTask() throws Exception {
+        AssistantSession session = session(Arrays.asList("Build first."));
+        session.setConnection(null, "");
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+        String asked = de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions.whatNext(
+                de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped());
+
+        onEdt(() -> {
+            panel.ask(asked);
+            session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA).withModel("m"),
+                    "");
+            input.setText(input.getText() + "\nKeep it to one step.");
+            for (AbstractButton button : buttons(panel)) {
+                if ("Send".equals(button.getText())) {
+                    button.doClick();
+                }
+            }
+            return null;
+        });
+
+        assertEquals(1, session.turns().size(), "sent");
+        de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskUse task =
+                session.turns().get(0).getTask();
+        assertTrue(task != null && task.getId().equals("what-next"), String.valueOf(task));
+        assertTrue(task.describe().contains("edited before sending"), task.describe());
+        assertTrue(task.record().contains("edited before sending"), task.record());
+    }
+
+    /**
+     * 1.160.0, M31: a box emptied and typed again is the person's own question, not the task's.
+     */
+    @Test
+    void aQuestionTypedAfterTheBoxWasEmptiedIsNoTasks() throws Exception {
+        AssistantSession session = session(Arrays.asList("Build first."));
+        session.setConnection(null, "");
+        AssistantPanel panel = panelFor(session);
+        javax.swing.JTextArea input = area(panel, "input");
+        String asked = de.fizkarlsruhe.ise.ontoboard.assistant.session.Questions.whatNext(
+                de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped());
+
+        onEdt(() -> {
+            panel.ask(asked);
+            session.setConnection(Connection.of("Ollama", ConnectionKind.OLLAMA).withModel("m"),
+                    "");
+            input.setText("");
+            return null;
+        });
+        onEdt(() -> {
+            input.setText("Which pizzas have no base?");
+            for (AbstractButton button : buttons(panel)) {
+                if ("Send".equals(button.getText())) {
+                    button.doClick();
+                }
+            }
+            return null;
+        });
+
+        assertEquals(1, session.turns().size(), "sent");
+        assertEquals(null, session.turns().get(0).getTask());
     }
 
     /**
@@ -1635,6 +1732,57 @@ class AssistantPanelTest {
         }
     }
 
+    /**
+     * M33 (1.160.0): in the column beside the Sheets tab's editor, 269 px wide, the Context row's
+     * controls - Add selected, the name box, More and Remove all, with their label - wrapped to
+     * three lines. They fit two, each inside the row, and the label is still shown.
+     */
+    @Test
+    void contextRowFitsTwoLinesAt269px() throws Exception {
+        String lines = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            javax.swing.JFrame frame = new javax.swing.JFrame();
+            try {
+                frame.setContentPane(panel);
+                frame.addNotify();
+                panel.onContextChanged(chips(2));
+                sized(frame, 269);
+                settled(frame);
+                ChipsPanel chips = find(panel, ChipsPanel.class);
+                Container controls = (Container) ((java.awt.BorderLayout) chips.getLayout())
+                        .getLayoutComponent(java.awt.BorderLayout.SOUTH);
+                // A line starts below the last one's lowest control: FlowLayout centres each
+                // control in its line, so a label starts lower than the button beside it.
+                int rows = 0;
+                int lineBottom = Integer.MIN_VALUE;
+                StringBuilder outside = new StringBuilder();
+                StringBuilder where = new StringBuilder();
+                for (Component control : controls.getComponents()) {
+                    if (control.getY() >= lineBottom) {
+                        rows++;
+                        lineBottom = control.getY() + control.getHeight();
+                    } else {
+                        lineBottom = Math.max(lineBottom, control.getY() + control.getHeight());
+                    }
+                    where.append(' ').append(control.getClass().getSimpleName())
+                            .append(control.getBounds());
+                    if (control.getX() + control.getWidth() > controls.getWidth()
+                            || control.getY() + control.getHeight() > controls.getHeight()) {
+                        outside.append(' ').append(control.getClass().getSimpleName());
+                    }
+                }
+                int labels = labelsShowing(chips, "Context:");
+                return rows + " lines, outside:" + outside + "; " + labels + " label; in "
+                        + controls.getSize() + ":" + where;
+            } finally {
+                frame.dispose();
+            }
+        });
+
+        assertTrue(lines.startsWith("1 lines, outside:; 1 label;")
+                || lines.startsWith("2 lines, outside:; 1 label;"), lines);
+    }
+
     @Test
     void theSelectionChipHasNoRemoveButton() throws Exception {
         int removable = onEdt(() -> {
@@ -1694,6 +1842,162 @@ class AssistantPanelTest {
         assertTrue(shown.contains("Add cheese topping, and ask again"), shown);
         assertTrue(shown.contains("not in this ontology: calzone"), shown);
         assertTrue(shown.contains("ambiguous: place"), shown);
+    }
+
+    /**
+     * Task 44 (1.160.0): the needs bar's words wrap at the column's width. On one line its button
+     * ran past the edge of a narrow column - seen in Protege on pizza's sheet, six terms in a
+     * column 277 wide - so the person could not read all the terms the click adds and sends.
+     */
+    @Test
+    void aNeedsBarsWordsWrapAtTheColumnsWidth() throws Exception {
+        OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+        for (int i = 1; i <= 6; i++) {
+            pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLDeclarationAxiom(
+                    factory.getOWLClass(MiniPizza.iri("Needed" + i))));
+            pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                    factory.getRDFSLabel(), MiniPizza.iri("Needed" + i),
+                    factory.getOWLLiteral("a needed term with a long name " + i)));
+        }
+        NameResolver resolver = new NameResolver(pizza);
+        List<NameResolver.Resolution> needs = new ArrayList<NameResolver.Resolution>();
+        for (int i = 1; i <= 6; i++) {
+            needs.add(resolver.resolve("a needed term with a long name " + i));
+            needs.add(resolver.resolve("a missing term with a long name " + i));
+        }
+
+        String cut = onEdt(() -> {
+            NeedsBar bar = new NeedsBar(found -> { });
+            bar.setNeeds(needs);
+            JLabel next = new JLabel("Context:");
+            javax.swing.JPanel column = new javax.swing.JPanel(new StackLayout(2));
+            column.add(bar);
+            column.add(next);
+            column.setSize(277, 2000);
+            laidOut(column);
+            StringBuilder out = new StringBuilder();
+            for (javax.swing.JComponent part : wordsIn(bar)) {
+                java.awt.Rectangle at = SwingUtilities.convertRectangle(part.getParent(),
+                        part.getBounds(), column);
+                java.awt.Insets insets = part.getInsets();
+                java.awt.FontMetrics metrics = part.getFontMetrics(part.getFont());
+                int room = Math.max(1, at.width - insets.left - insets.right);
+                // At least this many lines, whatever the wrapping: fewer cannot hold the words.
+                int lines = (int) Math.ceil(0.95 * metrics.stringWidth(plain(text(part))) / room);
+                if (at.x + at.width > column.getWidth()) {
+                    out.append("past the edge: ");
+                } else if (at.height - insets.top - insets.bottom
+                        < lines * (metrics.getHeight() - 1)) {
+                    out.append("too short for its words: ");
+                } else if (at.y + at.height > bar.getY() + bar.getHeight()) {
+                    out.append("below the bar: ");
+                } else {
+                    continue;
+                }
+                out.append(at).append(" preferred ").append(part.getPreferredSize())
+                        .append(" lines ").append(lines).append(" of ")
+                        .append(metrics.getHeight()).append(": ")
+                        .append(plain(text(part))).append('\n');
+            }
+            if (next.getY() < bar.getY() + bar.getHeight()) {
+                out.append("the next part over the bar\n");
+            }
+            return out.toString();
+        });
+
+        assertEquals("", cut, "every word of the bar in the column");
+    }
+
+    /**
+     * Task 44 (1.160.0): the needs bar's lines start at its left edge, under its button. The
+     * button's row was centred and the lines were not, so the box put the lines' left edge near
+     * the bar's middle.
+     */
+    @Test
+    void aNeedsBarsLinesStartAtItsLeftEdge() throws Exception {
+        OWLDataFactory factory = pizza.getOWLOntologyManager().getOWLDataFactory();
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), MiniPizza.iri("Country"),
+                factory.getOWLLiteral("place")));
+        pizza.getOWLOntologyManager().addAxiom(pizza, factory.getOWLAnnotationAssertionAxiom(
+                factory.getRDFSLabel(), MiniPizza.iri("City"), factory.getOWLLiteral("place")));
+        NameResolver resolver = new NameResolver(pizza);
+        List<NameResolver.Resolution> needs = Arrays.asList(resolver.resolve("cheese topping"),
+                resolver.resolve("calzone"), resolver.resolve("place"));
+
+        String elsewhere = onEdt(() -> {
+            NeedsBar bar = new NeedsBar(found -> { });
+            bar.setNeeds(needs);
+            javax.swing.JPanel column = new javax.swing.JPanel(new StackLayout(2));
+            column.add(bar);
+            column.setSize(277, 2000);
+            laidOut(column);
+            int left = bar.getX() + bar.getInsets().left;
+            StringBuilder out = new StringBuilder();
+            for (javax.swing.JComponent part : wordsIn(bar)) {
+                int x = SwingUtilities.convertPoint(part.getParent(), part.getLocation(), column).x;
+                if (x != left) {
+                    out.append("at ").append(x).append(", not ").append(left).append(": ")
+                            .append(plain(text(part))).append('\n');
+                }
+            }
+            return out.toString();
+        });
+
+        assertEquals("", elsewhere, "every line at the bar's left edge");
+    }
+
+    /**
+     * How many labels under {@code container} read {@code text}, visible and laid out with a
+     * width: the test's frame is never shown, so none is "showing".
+     */
+    private static int labelsShowing(Container container, String text) {
+        int count = 0;
+        for (Component child : container.getComponents()) {
+            if (child instanceof JLabel && text.equals(((JLabel) child).getText())
+                    && child.isVisible() && child.getWidth() > 0) {
+                count++;
+            }
+            if (child instanceof Container) {
+                count += labelsShowing((Container) child, text);
+            }
+        }
+        return count;
+    }
+
+    /** Lays out a container that is never shown, and everything in it. */
+    private static void laidOut(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container) {
+                laidOut((Container) child);
+            }
+        }
+    }
+
+    /** The labels and buttons under {@code container}. */
+    private static List<javax.swing.JComponent> wordsIn(Container container) {
+        List<javax.swing.JComponent> out = new ArrayList<javax.swing.JComponent>();
+        for (Component child : container.getComponents()) {
+            if (child instanceof JLabel || child instanceof AbstractButton) {
+                out.add((javax.swing.JComponent) child);
+            }
+            if (child instanceof Container) {
+                out.addAll(wordsIn((Container) child));
+            }
+        }
+        return out;
+    }
+
+    private static String text(javax.swing.JComponent part) {
+        return part instanceof JLabel ? ((JLabel) part).getText()
+                : ((AbstractButton) part).getText();
+    }
+
+    /** The words of a label's text, without HTML's tags and escapes. */
+    private static String plain(String text) {
+        return text.replaceAll("<[^>]*>", "").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&amp;", "&");
     }
 
     private static String allText(Container container) {
@@ -1801,6 +2105,31 @@ class AssistantPanelTest {
                 () -> assertTrue(seen[0].contains("MIREOT"), seen[0]),
                 () -> assertTrue(seen[1].contains("Import terms"), seen[1]),
                 () -> assertTrue(seen[1].contains("files"), seen[1]));
+    }
+
+    /**
+     * 1.160.0, M14: a reuse card says what its method brings in words - BOT the term with all it
+     * says about its ancestors, often hundreds of axioms - not the method's name alone.
+     */
+    @Test
+    void aReuseCardSaysWhatBotBrings() throws Exception {
+        String reply = "I suggest:\n```ontoboard-proposal\naction: reuse\n"
+                + "term: http://example.org/kitchen#pizza_topping\nmethod: BOT\n```";
+        String text = onEdt(() -> {
+            AssistantPanel panel = new AssistantPanel(new TestHost());
+            AssistantSession session = session(Arrays.asList(reply));
+            session.addContext(de.fizkarlsruhe.ise.ontoboard.assistant.context.ContextItem
+                    .candidates(Arrays.asList(new de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Candidate(
+                                "pizza topping", "http://example.org/kitchen#pizza_topping", "Class",
+                                "A food put on a pizza base.", "https://example.org/kitchen.owl",
+                                de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates.Where.LOADED))));
+            panel.showSession(session);
+            session.send("Which terms could be reused?");
+            return panel.cards().get(0).text();
+        });
+
+        assertTrue(text.contains("everything it says about its ancestors"), text);
+        assertTrue(text.contains("BOT"), text);
     }
 
     /** C3 (1.159.0): a pattern's term: its Accept opens the pattern library at the pattern. */
@@ -1938,5 +2267,354 @@ class AssistantPanelTest {
         });
         assertTrue(item != null, "a What next? item in More");
         assertEquals(1, whatNextAsked, "it asks what comes next");
+    }
+
+    /**
+     * Task 44 (1.160.0): a term opens at its first line. Each line is a text area, and the caret
+     * of a new one, put in place after the area was made, scrolled the lines to itself: the last
+     * line won, and a term showed its last line with the first ones out of sight - seen in
+     * Protege on pizza's Pizza, in a column with room for one line.
+     */
+    @Test
+    void aTermOpensAtItsFirstLine() throws Exception {
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("A term's first line"));
+        try {
+            AssistantPanel panel = shownIn(frame);
+            javax.swing.JViewport port = linesPort(panel);
+
+            refreshed(panel, frame);
+
+            overflowing(port);
+            assertEquals(0, (int) onEdt(() -> port.getViewPosition().y),
+                    "the first line is at the top");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** Task 44 (1.160.0): an edit refreshes the lines; they stay where they were being read. */
+    @Test
+    void theSameTermKeepsWhereItsLinesWereRead() throws Exception {
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("The same term again"));
+        try {
+            AssistantPanel panel = shownIn(frame);
+            javax.swing.JViewport port = linesPort(panel);
+            refreshed(panel, frame);
+            overflowing(port);
+            scrolledTo(port, 7);
+
+            refreshed(panel, frame);
+
+            assertEquals(7, (int) onEdt(() -> port.getViewPosition().y),
+                    "where the person had scrolled to");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** Task 44 (1.160.0): another term starts at its first line, wherever the last one was. */
+    @Test
+    void anotherTermStartsAtItsFirstLine() throws Exception {
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Another term"));
+        try {
+            AssistantPanel panel = shownIn(frame);
+            javax.swing.JViewport port = linesPort(panel);
+            refreshed(panel, frame);
+            overflowing(port);
+            scrolledTo(port, 7);
+
+            hostSelected = MiniPizza.iri("Margherita");
+            refreshed(panel, frame);
+
+            assertEquals(0, (int) onEdt(() -> port.getViewPosition().y),
+                    "the other term's first line is at the top");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /**
+     * Task 44 (1.160.0): the conversation follows the newest while the person is at its end,
+     * also when a card's check comes after the answer and makes the card taller. It stayed where
+     * it was, so the newest card's Accept and Reject went out of view below the check's words -
+     * seen in Protege with Claude's card on the inconsistent pizza.
+     */
+    @Test
+    void aCheckThatComesAfterTheAnswerKeepsTheConversationAtItsEnd() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```";
+        AssistantSession session = session(Arrays.asList(reply));
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                .newFactory(), "HermiT");
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("A check that comes later"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(300, 640);
+                frame.setVisible(true);
+                return built;
+            });
+            settle();
+            for (int turn = 1; turn <= 3; turn++) {
+                onEdt(() -> {
+                    session.send("One axiom, as a card.");
+                    return null;
+                });
+                settle();
+                if (turn < 3) {
+                    checked(queued);
+                }
+            }
+            javax.swing.JViewport port = (javax.swing.JViewport) onEdt(
+                    () -> find(panel, ConversationPanel.class).getParent());
+            overflowing(port);
+            assertEquals("at its end", onEdt(() -> end(port)), "the answer has come");
+
+            checked(queued);
+
+            assertEquals("at its end", onEdt(() -> end(port)), "its card's check has come");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /**
+     * Task 44 (1.160.0): a person reading higher up stays there when a card's check comes - the
+     * check's words no longer scroll the conversation to themselves.
+     */
+    @Test
+    void aCheckThatComesWhileThePersonReadsHigherUpLeavesThemThere() throws Exception {
+        String reply = "```ontoboard-proposal\naction: add-axiom\n"
+                + "axiom: Margherita SubClassOf 'vegetarian pizza'\n```";
+        AssistantSession session = session(Arrays.asList(reply));
+        List<Runnable> queued = new ArrayList<Runnable>();
+        session.setCheckExecutor(queued::add);
+        session.setReasoner(de.fizkarlsruhe.ise.ontoboard.robot.Reasoners.Choice.HERMIT
+                .newFactory(), "HermiT");
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Reading higher up"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(300, 640);
+                frame.setVisible(true);
+                return built;
+            });
+            settle();
+            for (int turn = 1; turn <= 3; turn++) {
+                onEdt(() -> {
+                    session.send("One axiom, as a card.");
+                    return null;
+                });
+                settle();
+                if (turn < 3) {
+                    checked(queued);
+                }
+            }
+            javax.swing.JViewport port = (javax.swing.JViewport) onEdt(
+                    () -> find(panel, ConversationPanel.class).getParent());
+            overflowing(port);
+            onEdt(() -> {
+                port.setViewPosition(new java.awt.Point(0, 40));
+                return null;
+            });
+            settle();
+            assertEquals(40, (int) onEdt(() -> port.getViewPosition().y), "reading at 40");
+
+            checked(queued);
+
+            assertEquals(40, (int) onEdt(() -> port.getViewPosition().y),
+                    "still where the person reads");
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /**
+     * Task 44 (1.160.0): the person's own drag still scrolls the conversation - selecting an
+     * answer past the edge of what shows - though its text's carets no longer scroll it on
+     * their own.
+     */
+    @Test
+    void aDragPastTheConversationsEdgeStillScrollsIt() throws Exception {
+        StringBuilder reply = new StringBuilder();
+        for (int i = 1; i <= 40; i++) {
+            reply.append("Line ").append(i).append(" of a long answer.\n");
+        }
+        AssistantSession session = session(Arrays.asList(reply.toString()));
+        javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("A drag past the edge"));
+        try {
+            AssistantPanel panel = onEdt(() -> {
+                AssistantPanel built = new AssistantPanel(new TestHost());
+                built.showSession(session);
+                frame.setContentPane(built);
+                frame.setSize(300, 640);
+                frame.setVisible(true);
+                return built;
+            });
+            settle();
+            onEdt(() -> {
+                session.send("A long answer.");
+                return null;
+            });
+            settle();
+            javax.swing.JViewport port = (javax.swing.JViewport) onEdt(
+                    () -> find(panel, ConversationPanel.class).getParent());
+            javax.swing.JTextArea answer = onEdt(() -> startingWith(port.getView(), "Line 1 "));
+            org.junit.jupiter.api.Assertions.assertNotNull(answer, "the answer's text");
+            int top = onEdt(() -> {
+                int y = SwingUtilities.convertPoint(answer, 0, 0, port.getView()).y;
+                port.setViewPosition(new java.awt.Point(0, y));
+                return y;
+            });
+            settle();
+            assertEquals(top, (int) onEdt(() -> port.getViewPosition().y), "at the answer's top");
+
+            onEdt(() -> {
+                int below = port.getViewRect().y + port.getViewRect().height + 40
+                        - SwingUtilities.convertPoint(answer, 0, 0, port.getView()).y;
+                answer.dispatchEvent(mouse(answer, java.awt.event.MouseEvent.MOUSE_PRESSED, 5));
+                answer.dispatchEvent(mouse(answer, java.awt.event.MouseEvent.MOUSE_DRAGGED,
+                        below));
+                return null;
+            });
+            settle();
+            int after = onEdt(() -> port.getViewPosition().y);
+            onEdt(() -> {
+                answer.dispatchEvent(mouse(answer, java.awt.event.MouseEvent.MOUSE_RELEASED, 5));
+                return null;
+            });
+
+            assertTrue(after > top, "the drag scrolled the conversation from " + top + " to "
+                    + after);
+        } finally {
+            disposed(frame);
+        }
+    }
+
+    /** The left button's press, drag or release at {@code y} in {@code area}. */
+    private static java.awt.event.MouseEvent mouse(Component area, int id, int y) {
+        return new java.awt.event.MouseEvent(area, id, System.currentTimeMillis(),
+                java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 10, y, 1, false,
+                id == java.awt.event.MouseEvent.MOUSE_DRAGGED
+                        ? java.awt.event.MouseEvent.NOBUTTON
+                        : java.awt.event.MouseEvent.BUTTON1);
+    }
+
+    /** The first text area under {@code root} whose words start so. */
+    private static javax.swing.JTextArea startingWith(Component root, String start) {
+        if (root instanceof javax.swing.JTextArea
+                && ((javax.swing.JTextArea) root).getText().startsWith(start)) {
+            return (javax.swing.JTextArea) root;
+        }
+        if (root instanceof Container) {
+            for (Component child : ((Container) root).getComponents()) {
+                javax.swing.JTextArea found = startingWith(child, start);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The one check that waits, run on the event thread, as the session hands its result. */
+    private static void checked(List<Runnable> queued) throws Exception {
+        assertEquals(1, queued.size(), "one check waits");
+        onEdt(() -> {
+            queued.remove(0).run();
+            return null;
+        });
+        settle();
+    }
+
+    /** "at its end", the newest card's Accept shown whole; or where the conversation is. */
+    private static String end(javax.swing.JViewport port) {
+        java.awt.Rectangle shown = port.getViewRect();
+        Container view = (Container) port.getView();
+        AbstractButton accept = null;
+        for (AbstractButton button : buttons(view)) {
+            if ("Accept".equals(button.getText())) {
+                accept = button;
+            }
+        }
+        java.awt.Rectangle at = accept == null ? null : SwingUtilities.convertRectangle(
+                accept.getParent(), accept.getBounds(), view);
+        int below = view.getHeight() - (shown.y + shown.height);
+        if (below <= 0 && at != null && shown.contains(at)) {
+            return "at its end";
+        }
+        return "showing " + shown.y + ".." + (shown.y + shown.height) + " of " + view.getHeight()
+                + " (" + below + " px below), the newest Accept at "
+                + (at == null ? "none" : at.y + ".." + (at.y + at.height));
+    }
+
+    /** The panel shown in a window too short for its term's lines. */
+    private AssistantPanel shownIn(javax.swing.JFrame frame) throws Exception {
+        AssistantSession session = session(Collections.<String>emptyList());
+        AssistantPanel panel = onEdt(() -> {
+            AssistantPanel built = new AssistantPanel(new TestHost());
+            built.showSession(session);
+            frame.setContentPane(built);
+            frame.setSize(300, 440);
+            frame.setVisible(true);
+            return built;
+        });
+        settle();
+        return panel;
+    }
+
+    /**
+     * Refreshed as a selection or an edit refreshes it, and laid out before the new lines' carets
+     * have their say - as in Protege, where the header's new words had the layout queued first.
+     */
+    private static void refreshed(AssistantPanel panel, javax.swing.JFrame frame)
+            throws Exception {
+        onEdt(() -> {
+            panel.refresh();
+            frame.validate();
+            return null;
+        });
+        settle();
+    }
+
+    /** Runs what the event thread was given: a new caret puts itself in place later. */
+    private static void settle() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            onEdt(() -> null);
+        }
+    }
+
+    /** The lines need more room than they have, or where they start says nothing. */
+    private static void overflowing(javax.swing.JViewport port) throws Exception {
+        int lacking = onEdt(() -> port.getView().getHeight() - port.getExtentSize().height);
+        assertTrue(lacking > 20, "the lines' room is short of what they need by " + lacking
+                + " px, not more than 20");
+    }
+
+    private static void scrolledTo(javax.swing.JViewport port, int y) throws Exception {
+        onEdt(() -> {
+            port.setViewPosition(new java.awt.Point(0, y));
+            return null;
+        });
+        assertEquals(y, (int) onEdt(() -> port.getViewPosition().y), "scrolled to " + y);
+    }
+
+    private static javax.swing.JViewport linesPort(AssistantPanel panel) throws Exception {
+        java.lang.reflect.Field kept = AssistantPanel.class.getDeclaredField("lines");
+        kept.setAccessible(true);
+        return (javax.swing.JViewport) ((Component) kept.get(panel)).getParent();
+    }
+
+    private static void disposed(javax.swing.JFrame frame) throws Exception {
+        onEdt(() -> {
+            frame.dispose();
+            return null;
+        });
     }
 }

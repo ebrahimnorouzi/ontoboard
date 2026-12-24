@@ -1,6 +1,7 @@
 package de.fizkarlsruhe.ise.ontoboard.menu;
 
 import static de.fizkarlsruhe.ise.ontoboard.menu.FindTermsWindowTest.onTheEventThread;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -26,7 +27,9 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -103,6 +106,87 @@ class ProjectScriptsWindowAtScaleTest {
         hasRoom();
     }
 
+    /**
+     * S9 (1.160.0): a window system may make the window smaller after its first layout and
+     * before it is drawn - macOS's did in 1.157.0's PR run - and the output then had what the
+     * first layout's divider left it. Each size is laid out in one event-thread task, so nothing
+     * is painted in between; the content is sized, not a shown frame, so that the test runs on
+     * a screen smaller than its sizes too.
+     */
+    @Test
+    void theOutputKeepsItsRoomWhenTheWindowShrinksBeforeItIsDrawn() throws Exception {
+        Dimension[][] shrinks = {{new Dimension(1280, 800), new Dimension(1280, 640)},
+            {new Dimension(1024, 900), new Dimension(1024, 728)}};
+        for (Dimension[] sizes : shrinks) {
+            onTheEventThread(() -> {
+                JComponent content = neverShown();
+                laidOutAt(content, sizes[0]);
+                laidOutAt(content, sizes[1]);
+                int tall = enclosing(window.output()).getHeight();
+                assertTrue(tall >= ROOM, "the output is " + tall + " px tall at "
+                        + sizes[1].width + "x" + sizes[1].height + ", laid out at "
+                        + sizes[0].width + "x" + sizes[0].height + " first");
+                return null;
+            });
+        }
+    }
+
+    /** S9: a divider moved before the window is drawn - by a drag, or by code - stays there. */
+    @Test
+    void aDividerMovedBeforeItIsDrawnStaysWhereItWasPut() throws Exception {
+        onTheEventThread(() -> {
+            JComponent content = neverShown();
+            laidOutAt(content, new Dimension(1280, 800));
+            JSplitPane split = outputSplit(content);
+            split.setDividerLocation(300);
+            laidOutAt(content, new Dimension(1280, 640));
+            assertEquals(300, split.getDividerLocation());
+            return null;
+        });
+    }
+
+    /**
+     * S9: once drawn, a window made smaller shares the change by the split's weight, as before
+     * 1.160.0 - the script's side takes 0.7 of it - and the divider is not placed again.
+     */
+    @Test
+    void onceDrawnASmallerWindowSharesTheChangeByTheWeight() throws Exception {
+        onTheEventThread(() -> {
+            JComponent content = neverShown();
+            laidOutAt(content, new Dimension(1280, 800));
+            JSplitPane split = outputSplit(content);
+            int before = split.getDividerLocation();
+            int height = split.getHeight();
+            painted(content, "project-scripts-drawn-once");
+            laidOutAt(content, new Dimension(1280, 640));
+            // As BasicSplitPaneUI.distributeSpace works it out, truncated alike.
+            int share = (int) (split.getResizeWeight() * (double) (split.getHeight() - height));
+            assertEquals(before + share, split.getDividerLocation(),
+                    "the divider, at " + before + " for a height of " + height);
+            return null;
+        });
+    }
+
+    /**
+     * S9: once drawn, the divider is not placed again. Seen in a layout where the split pane
+     * takes the place it was given even after it is drawn: one in which the divider's own size
+     * changes too, as with a new look and feel.
+     */
+    @Test
+    void onceDrawnTheDividerIsNotPlacedAgain() throws Exception {
+        onTheEventThread(() -> {
+            JComponent content = neverShown();
+            laidOutAt(content, new Dimension(1280, 800));
+            JSplitPane split = outputSplit(content);
+            int before = split.getDividerLocation();
+            painted(content, "project-scripts-drawn-once");
+            split.setDividerSize(split.getDividerSize() + 4);
+            laidOutAt(content, new Dimension(1280, 640));
+            assertEquals(before, split.getDividerLocation());
+            return null;
+        });
+    }
+
     /** The question before a run, as it opens: in a window of its own, painted to be read. */
     @Test
     void theConsentIsPaintedAtThisScale() throws Exception {
@@ -147,6 +231,40 @@ class ProjectScriptsWindowAtScaleTest {
             frame.validate();
             return null;
         });
+    }
+
+    /**
+     * The window's content in a frame made displayable and never shown, so that nothing paints
+     * it but the test, and its own size, not the screen's, is what the content is laid out at.
+     */
+    private JComponent neverShown() {
+        if (frame != null) {
+            frame.dispose();
+        }
+        window = new ProjectScriptsWindow(ontologyDirectory,
+                new ProjectScriptsWindowTest.Recorded());
+        JComponent content = window.content();
+        JPanel holder = new JPanel(null);
+        holder.add(content);
+        frame = new JFrame("Project scripts");
+        frame.setContentPane(holder);
+        frame.addNotify();
+        return content;
+    }
+
+    private static void laidOutAt(JComponent content, Dimension size) {
+        content.setSize(size);
+        content.validate();
+    }
+
+    /** The split between the script's side and the output. */
+    private static JSplitPane outputSplit(JComponent content) {
+        for (JSplitPane split : all(content, JSplitPane.class)) {
+            if (split.getOrientation() == JSplitPane.VERTICAL_SPLIT) {
+                return split;
+            }
+        }
+        throw new AssertionError("no split above the output");
     }
 
     private void hasRoom() throws Exception {

@@ -92,6 +92,38 @@ class CanvasExportTest {
                 .contains("class=\"" + RowsSvgCanvas.RULE + "\""), "a rule under the name");
     }
 
+    /**
+     * 1.160.0, M7: in an SVG too, a faded box over a frame is painted on the canvas's colour
+     * first, as on the board; one on the canvas is not.
+     */
+    @Test
+    void anSvgPaintsAFadedBoxInAFrameOnTheCanvasColour(@TempDir Path dir) throws Exception {
+        SchemaGraph graph = new SchemaGraph();
+        graph.useLook(BoardLook.defaults().with(BoardLook.STYLE, "cards"));
+        Object parent = graph.getDefaultParent();
+        graph.insertVertex(parent, SchemaGraph.FRAME_ID_PREFIX + "f", "", 200, 40, 180, 320,
+                SchemaStyles.FRAME);
+        graph.insertVertex(parent, "http://example.org/a", "a", 20, 100, 140, 50,
+                SchemaStyles.IMPORTED);
+        graph.insertVertex(parent, "http://example.org/b", "b", 220, 100, 140, 50,
+                SchemaStyles.IMPORTED);
+        File svg = dir.resolve("framed.svg").toFile();
+
+        CanvasExport.writeSvg(graph, svg);
+
+        org.w3c.dom.NodeList paths = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder().parse(svg).getElementsByTagName("path");
+        int under = 0;
+        for (int i = 0; i < paths.getLength(); i++) {
+            org.w3c.dom.Element path = (org.w3c.dom.Element) paths.item(i);
+            if (SchemaStyles.CANVAS_BACKGROUND.equalsIgnoreCase(path.getAttribute("fill"))
+                    && "none".equals(path.getAttribute("stroke"))) {
+                under++;
+            }
+        }
+        assertTrue(under == 1, "one box painted on the canvas's colour, the framed one: " + under);
+    }
+
     @Test
     void writesSvgContainingTheNodeLabel(@TempDir Path dir) throws Exception {
         File svg = dir.resolve("diagram.svg").toFile();

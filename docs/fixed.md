@@ -3,6 +3,56 @@
 The defects fixed in each release, newest first. Each release's notes on
 [the releases page](https://github.com/ebrahimnorouzi/ontoboard/releases) say more.
 
+## 1.160.0
+
+- Protégé's *Exit* dropped a sheet's unsaved changes without a word: it asks only about ontologies. They are now kept aside while you edit, so a crash keeps them too, and the next time the sheets are opened OntoBoard offers them back (*Restore* or *Discard*).
+- *Stop* on a project script ended the shell alone: `make`, ROBOT and Java went on in the background, still writing into the project, and the same happened when a script's time ran out. *Stop* now ends the programs the script started, on Windows also those Git's shell started, which Windows does not list under the script. Under Java 8 on Windows, which Protégé 5.5.0 runs on, only the script itself can be stopped, and the status line says so.
+- When Protégé was closed during a release, ODK's container went on writing into the project, and the next start offered to put the files back while it still wrote. OntoBoard now looks first whether the container still runs and, while it does, offers *Stop it now* before anything is put back; quitting Protégé stops it.
+- A release begun before the question about an unfinished release was answered wrote over that release's record, and the way back to the files as they were was lost. Such a release is now refused, and says which question to answer first.
+- On Windows a release could stop while copying its products into `releases/<version>`, with the system's words alone, when a virus scanner held a file it had just seen. The copy is now tried again for a few seconds.
+- Outside an ODK project, *Imported terms...* listed one import twice, once as imported whole and once as a list with nothing imported: the term list went into a folder only ODK projects have.
+- A module imported from an ontology whose IRI ends in a word such as "ontology" or "core" was named by that word: NFDIcore's was `ontology_import.owl`.
+- With a project open, *Open existing ODK project...* on a second copy of it in another folder seemed to open it: the copy's scripts were listed while the window went on showing the first. The copy is now refused before anything is read.
+- After DOSDP patterns were turned on, *Update project files...* asked for the project to be closed and opened again without saving.
+- When an annotation was kept for every import and the project's files could not be brought in line just then, the import was refreshed by the old Makefile, and the note said the other imports would keep the annotation "from their next refresh". The refresh now waits, and the note says so.
+- Keeping an annotation for every import wrote a list spread over several lines of the project's configuration onto one line, and its comments were lost; a key left empty was refused as "not a list".
+- Saving a project script that held one CRLF line made every line CRLF, so git showed the whole script as changed.
+- The first build of a new sheet into a graph without a record recorded the new sheet alone, so the sheets beside it lost their claim to what they had built.
+- *Project scripts*' output could be 69 pixels high when the window was made smaller before it was first drawn, as macOS does.
+- On Linux the question about a release that did not finish could open in the screen's corner, away from Protégé's window.
+- Claude's answers were cut at the stored *Max answer length*, because Claude's thinking counted toward it.
+- An answer cut in the middle of a name it asked for offered that cut name to add.
+- *What next?* told the model that the sheets had no findings until the Sheets tab had been shown once.
+- Asked *What next?* about a question with no test, the model declined to guess a term's name and asked for nothing, so there was nothing to add and ask again.
+- A sheet card could give a new row a label another row has already: asked for rows like one row, the model was shown that row alone. Such a card is now refused, naming where the label is, and *Ask the assistant for rows like this* sends the labels the sheet's rows have already.
+- On an inconsistent ontology, every card's check said only "the ontology is still inconsistent", whatever the change would do.
+- A test card whose second class the model wrote as "second class:" could not be applied.
+- A test card's *Undo* removed a file that had held the same test before the card.
+- A hand-written test that names an IRI which is no term of the ontology, such as the ontology's own, stayed "not answered: its test names terms the ontology does not have" for good.
+- *What next?* could stay at "Working out what comes next…" for good, after an error or a test whose query never ended. A project test now gets 30 seconds.
+- *What next?* said "Nothing waits" when it had not been able to read git or the questions.
+- The guide's *Say what it is for* could keep Protégé from answering while git listed the releases.
+- *History* showed an accepted test as "no axioms to check", did not look for an accepted sheet change in its sheet, and called the working copy "First release" when no release could be read.
+- *Stop* on *Explain the reasoner problem*, *Why is this unsatisfiable?*, *Explain*, *Transform* and *Why is this inferred?* only gave up waiting: the reasoner went on in the background, with no limit.
+- A build that emptied a class listed the axioms of the cause in no order, so the one added a moment before was one line of several. What was added since the last save is now named first.
+- *Add to assistant context* on a board went to the column placed last, which could be the Sheets tab's.
+- The Sheets tab said "Asked the assistant" as soon as a question was handed over, also when it only waited in the box.
+- After the Sheets tab's *Undo* of a card's change, the column still said the change was made.
+- A sheet card could not name a column headed `rdfs:label`: it was refused with "no column headed rdfs".
+- A sheet whose headings alone filled the *Rows of* chip sent its first row as "...".
+- An accepted step card read "Accepted ✓" also when its form was then cancelled. It reads "Ran".
+- A task's question edited before it was sent was recorded as the person's own words.
+- Every save asked every test of the project again.
+- On *Cards*, an imported term's box inside a frame was nearly white, and a rounded box had a square selection.
+- A numbered project opened without an ID range of yours said its new classes are "numbered from your ID range".
+- *Find terms*, *Imports graph* and *Project scripts* could reach under the taskbar.
+- In *Settings → Tasks*, *Discard* and *Reset* were enabled with nothing typed.
+- *Find terms* cut its labels at the column's edge and ran a definition on one line wider than its pane; *Create relation* cut its rows in the middle of a word; *Imports graph* cut every term's IRI; on Linux the pattern library's list scrolled sideways.
+- Selecting a term showed its lines in the assistant's column from the last line, the first ones scrolled out of sight, and every edit scrolled them back there. They now start at the first line, and an edit leaves them where you scrolled to.
+- When the assistant asked to see more terms, the button that adds them and asks again ran past the edge of a narrow assistant column, so not every term it would add and send could be read. Its words now wrap at the column's width, and the lines naming the terms it leaves out start under it, at the left edge.
+- When a card's check by the reasoner came after the answer, the assistant's conversation stayed where it was, and the newest card's *Accept* and *Reject* went out of sight under the check's words. While you are at its end, the conversation now stays there; a selection you drag past its edge still scrolls it.
+- Under *Remember the key on this computer*, Settings said the key was stored, and how to erase it, also while the box was unticked and nothing was kept. Unticked, it now says where a tick would keep the key.
+
 ## 1.159.0
 
 - On a Mac, a two-finger scroll on a trackpad or a Magic Mouse zoomed the board in and out: every small step of the scroll, and its momentum, zoomed. Two fingers now move the board, and a pinch, Cmd or Ctrl + scroll, or a mouse wheel zooms; *Board settings → Your pointing device* can say which you use.

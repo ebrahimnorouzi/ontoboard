@@ -369,6 +369,7 @@ public class PatternLibraryAction extends ProtegeOWLAction {
 
         JScrollPane left = new JScrollPane(patterns);
         left.setPreferredSize(new Dimension(300, 470));
+        rowsWrapIn(patterns);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
         split.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
@@ -1159,31 +1160,179 @@ public class PatternLibraryAction extends ProtegeOWLAction {
         return String.format("#%02X%02X%02X", quiet.getRed(), quiet.getGreen(), quiet.getBlue());
     }
 
+    /**
+     * The list's long rows wrap at its width (M11, 1.160.0), and wrap again when its view is
+     * resized: a list measures its rows once, so it is told to measure them again.
+     */
+    static void rowsWrapIn(final JList<?> list) {
+        java.awt.Container view = list.getParent();
+        if (!(view instanceof javax.swing.JViewport)) {
+            return;
+        }
+        view.addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int width = -1;
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent event) {
+                int now = event.getComponent().getWidth();
+                if (now != width) {
+                    width = now;
+                    int fixed = list.getFixedCellHeight();
+                    list.setFixedCellHeight(fixed == 1 ? 2 : 1);
+                    list.setFixedCellHeight(fixed);
+                }
+            }
+        });
+    }
+
+    /**
+     * {@code text} with each word wider than {@code room} cut to fit with dots: a word cannot
+     * wrap, and "Informationobjectsandrepresentationlanguages" is wider than a narrow list.
+     */
+    static String wordsWithin(String text, java.awt.FontMetrics metrics, int room) {
+        String[] words = text.split(" ", -1);
+        for (int at = 0; at < words.length; at++) {
+            String word = words[at];
+            if (metrics.stringWidth(word) > room) {
+                while (word.length() > 1 && metrics.stringWidth(word + "\u2026") > room) {
+                    word = word.substring(0, word.length() - 1);
+                }
+                words[at] = word + "\u2026";
+            }
+        }
+        return String.join(" ", words);
+    }
+
     /** A pattern's row: its name, and its grouping key and any duplicate note under it. */
     static final class Row extends javax.swing.DefaultListCellRenderer {
         private static final long serialVersionUID = 1L;
 
+        /** The width the last row's text was given; 0 when it was not to wrap. */
+        private int room;
+
+        /** The font the grey line was last read for, and the grey line's font in it. */
+        private java.awt.Font greyFor;
+        private java.awt.Font greyLine;
+
+        /**
+         * The grey line's font: what the HTML makes of size -2 in the row's font, read from the
+         * text of a small view of it, once a font. The view's, not the document's: the row's
+         * family and weight come from the body's style, which only a view applies (in Linux's
+         * font the document said SansSerif plain 10, the view drew DejaVu Sans bold 10).
+         */
+        private java.awt.Font greyFont() {
+            java.awt.Font font = getFont();
+            if (!font.equals(greyFor)) {
+                greyFor = font;
+                java.awt.Font drawn = drawnIn(javax.swing.plaf.basic.BasicHTML.createHTMLView(
+                        this, "<html><font size='-2'>x</font></html>"));
+                greyLine = drawn != null ? drawn : font;
+            }
+            return greyLine;
+        }
+
+        /** The font the view's first piece of text is drawn in; null when it has none. */
+        private static java.awt.Font drawnIn(javax.swing.text.View view) {
+            if (view instanceof javax.swing.text.GlyphView
+                    && view.getEndOffset() - view.getStartOffset() > 0) {
+                try {
+                    String text = view.getDocument().getText(view.getStartOffset(),
+                            view.getEndOffset() - view.getStartOffset());
+                    if (!text.trim().isEmpty()) {
+                        return ((javax.swing.text.GlyphView) view).getFont();
+                    }
+                } catch (javax.swing.text.BadLocationException impossible) {
+                    // Read within the view's own range: the children are asked instead.
+                }
+            }
+            for (int at = 0; at < view.getViewCount(); at++) {
+                java.awt.Font found = drawnIn(view.getView(at));
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
+        }
+
         @Override
         public java.awt.Component getListCellRendererComponent(JList<?> list, Object value,
                 int index, boolean selected, boolean focused) {
+            room = 0;
             super.getListCellRendererComponent(list, value, index, selected, focused);
             if (value instanceof DesignPattern) {
                 DesignPattern pattern = (DesignPattern) value;
                 // A contributed pattern says its collection rather than its category, because
                 // nothing assigns it one - "uncategorised" on every row of your own folder is
                 // noise, and which folder you put it in is what you actually chose.
-                String second = pattern.isContributed()
-                        ? escape(pattern.getCollection()) + " &middot; yours"
-                        : escape(pattern.getCategory());
-                setText("<html>" + escape(pattern.getName())
+                java.util.List<String> pieces = new java.util.ArrayList<String>();
+                pieces.add(pattern.getPublisher() == null ? "" : pattern.getPublisher());
+                if (pattern.isContributed()) {
+                    pieces.add(pattern.getCollection() == null ? "" : pattern.getCollection());
+                    pieces.add("yours");
+                } else {
+                    pieces.add(pattern.getCategory() == null ? "" : pattern.getCategory());
+                }
+                if (pattern.isDuplicate()) {
+                    String note = PatternLibrary.twinNote(pattern);
+                    pieces.add(note == null ? "" : note);
+                }
+                String grey = String.join(" \u00b7 ", pieces);
+                // Wrapped at the list's width (M11, 1.160.0): on one line, long names and a
+                // twin's note made the list scroll sideways, 424 px of rows in 284 on Linux. A
+                // line breaks only at spaces, so a word wider than the list - a long name, or
+                // "ecareathome-ontology.mpi.aass.oru.se" on the grey line - ends in dots.
+                room = Math.max(0, roomIn(list));
+                String name = room > 0 ? wordsWithin(pattern.getName(), getFontMetrics(getFont()),
+                        room) : pattern.getName();
+                String shownGrey = room > 0
+                        ? wordsWithin(grey, getFontMetrics(greyFont()), room) : grey;
+                setText("<html>" + escape(name)
                         + "<br><font size='-2' color='" + secondLineColour(list, selected)
-                        + "'>"
-                        + escape(pattern.getPublisher()) + " &middot; " + second
-                        + (pattern.isDuplicate()
-                                ? " &middot; " + escape(PatternLibrary.twinNote(pattern)) : "")
-                        + "</font></html>");
+                        + "'>" + escape(shownGrey) + "</font></html>");
+                setToolTipText(shownGrey.equals(grey)
+                        ? (name.equals(pattern.getName()) ? null : pattern.getName())
+                        : pattern.getName() + " - " + grey);
+                wrap();
             }
             return this;
+        }
+
+        // Java 11 builds the view again when the row joins the shown list - a new screen for the
+        // renderer, read as a new scale - and the new view is one line wide: on Linux the list
+        // kept one-line rows, 327 px in 284, and painted its first row cut on one line. So the
+        // view is laid out at the room whenever the row is measured or painted (M11, 1.160.0).
+        @Override
+        public java.awt.Dimension getPreferredSize() {
+            wrap();
+            return super.getPreferredSize();
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics graphics) {
+            wrap();
+            super.paintComponent(graphics);
+        }
+
+        /**
+         * The text's view laid out at the room: a new view is as wide as its longest line, and
+         * laid out at the room it wraps there.
+         */
+        private void wrap() {
+            javax.swing.text.View html = (javax.swing.text.View) getClientProperty(
+                    javax.swing.plaf.basic.BasicHTML.propertyKey);
+            if (html != null && room > 0
+                    && html.getPreferredSpan(javax.swing.text.View.X_AXIS) > room) {
+                html.setSize(room, 0);
+            }
+        }
+
+        /** The width a row's text has: the list's view, less the row's own margins. */
+        private int roomIn(JList<?> list) {
+            java.awt.Container view = list.getParent();
+            int width = view instanceof javax.swing.JViewport
+                    ? ((javax.swing.JViewport) view).getExtentSize().width : list.getWidth();
+            java.awt.Insets insets = getInsets();
+            return width - insets.left - insets.right;
         }
     }
 }

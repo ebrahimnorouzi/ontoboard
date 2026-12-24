@@ -83,8 +83,9 @@ What OntoBoard does not do today, and the constraints of what it does.
 - **A Build or Release kept running behind** - *Keep working* - builds from the files as they are
   on disk; changes saved meanwhile may or may not be in it. A release names what Protégé and the
   sheet editor saved while it ran before it commits; a file saved by another program is not
-  known. Anything else that writes the project waits, and quitting Protégé stops the run midway.
-  A release of an ontology outside an ODK project reads the open ontology, and keeps its window.
+  known. Anything else that writes the project waits, and quitting Protégé stops the run midway,
+  a release's container with it. A release of an ontology outside an ODK project reads the open
+  ontology, and keeps its window.
 - **A release Protégé was closed during is put back only while its copy is there.** When the
   project opens again, OntoBoard names the files its run changed and offers them back from the
   copy it kept in the system's temporary folder; once the system has cleaned that folder, it lists
@@ -109,6 +110,10 @@ What OntoBoard does not do today, and the constraints of what it does.
 - **OntoBoard itself does not write ROBOT's JSON** (it needs Java 11): use Protégé 5.6 or ODK's
   container.
 - **On Windows an import file that is not RDF/XML may stay locked for a while** after it was read.
+- **On Windows, *Stop* ends a script alone.** The Java 8 that Protégé 5.5.0 brings cannot tell
+  which programs a script started, so `make`, ROBOT or Java may run on after *Stop*, or after
+  the script's time ran out; the status says so, and the Task Manager shows them. From Java 9
+  on, and on Linux and macOS, they are ended with the script.
 
 **ID ranges**
 
@@ -157,7 +162,9 @@ What OntoBoard does not do today, and the constraints of what it does.
   (`2026-11-01T18:00:00^^xsd:dateTime`).
 - **The sheet editor looks for templates in four places**; others are opened with *Open folder...*.
 - **Protégé's *Exit* asks only about ontologies.** A sheet's unsaved changes, yours or a sheet
-  card's, are lost when Protégé closes: press **Save** in the Sheets tab first.
+  card's, are not written to the sheet when Protégé closes. They are kept aside, in
+  `~/.ontoboard/sheet-drafts`, and the next time those sheets open you are asked to restore or
+  discard them.
 
 **Other**
 

@@ -595,6 +595,96 @@ class ReleaseRunTest {
     }
 
     /**
+     * 1.157.0's minor (S1 of 1.160.0): a copy Windows refused for a moment - a virus scanner
+     * reading the new file - stopped the release, and the words named no reason. A refusal is
+     * tried again, a counted number of times, so no test waits on a clock.
+     */
+    @Test
+    void aCopyRefusedForAMomentIsTriedAgain(@TempDir File root) throws IOException {
+        File owl = write(root, "eggboil.owl", "owl");
+        final int[] tries = {0};
+        List<Long> slept = new java.util.ArrayList<Long>();
+
+        List<File> copied = ReleaseRun.copyToReleases(root, "1.0.0",
+                Collections.singletonList(owl), (from, to) -> {
+                    if (++tries[0] <= 2) {
+                        throw new java.nio.file.AccessDeniedException(from.toString(),
+                                to.toString(), null);
+                    }
+                    Files.copy(from, to);
+                }, slept::add);
+
+        assertEquals(3, tries[0]);
+        assertEquals(Arrays.asList(50L, 100L), slept);
+        assertArrayEquals("owl".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(copied.get(0).toPath()));
+    }
+
+    /** Refused every time: the folder goes, as before, and the words say why and what to do. */
+    @Test
+    void aCopyRefusedEveryTimeSaysWhy(@TempDir File root) throws IOException {
+        final File owl = write(root, "eggboil.owl", "owl");
+        final int[] tries = {0};
+        final List<Long> slept = new java.util.ArrayList<Long>();
+
+        IOException failed = assertThrows(IOException.class,
+                () -> ReleaseRun.copyToReleases(root, "1.0.0", Collections.singletonList(owl),
+                        (from, to) -> {
+                            tries[0]++;
+                            throw new java.nio.file.AccessDeniedException(from.toString());
+                        }, slept::add));
+
+        assertEquals(7, tries[0]);
+        assertEquals(Arrays.asList(50L, 100L, 200L, 400L, 800L, 1000L), slept);
+        assertFalse(new File(root, "releases/1.0.0").exists());
+        assertTrue(failed.getMessage().contains("refused")
+                && failed.getMessage().contains("again in a moment"), failed.getMessage());
+    }
+
+    /**
+     * A refused try that left part of the copy: the next try finds nothing there, and copies -
+     * not "already exists", which would hide the refusal.
+     */
+    @Test
+    void aPartLeftByARefusedTryIsTakenAway(@TempDir File root) throws IOException {
+        File owl = write(root, "eggboil.owl", "owl");
+        final int[] tries = {0};
+
+        List<File> copied = ReleaseRun.copyToReleases(root, "1.0.0",
+                Collections.singletonList(owl), (from, to) -> {
+                    if (++tries[0] == 1) {
+                        Files.write(to, "ow".getBytes(StandardCharsets.UTF_8));
+                        throw new java.nio.file.FileSystemException(from.toString(),
+                                to.toString(), "being used by another process");
+                    }
+                    Files.copy(from, to);
+                }, millis -> { });
+
+        assertEquals(2, tries[0]);
+        assertArrayEquals("owl".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(copied.get(0).toPath()));
+    }
+
+    /** A file that is not there is no passing refusal: said at once. */
+    @Test
+    void aMissingFileIsNotTriedAgain(@TempDir File root) throws IOException {
+        final File owl = write(root, "eggboil.owl", "owl");
+        final int[] tries = {0};
+        final List<Long> slept = new java.util.ArrayList<Long>();
+
+        assertThrows(java.nio.file.NoSuchFileException.class,
+                () -> ReleaseRun.copyToReleases(root, "1.0.0", Collections.singletonList(owl),
+                        (from, to) -> {
+                            tries[0]++;
+                            throw new java.nio.file.NoSuchFileException(from.toString());
+                        }, slept::add));
+
+        assertEquals(1, tries[0]);
+        assertTrue(slept.isEmpty());
+        assertFalse(new File(root, "releases/1.0.0").exists());
+    }
+
+    /**
      * "Changes nothing else in it" holds for a script in any encoding: read as UTF-8, a
      * comment in Latin-1 came back with every such letter replaced.
      */

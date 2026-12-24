@@ -96,7 +96,7 @@ Every capability asked of OntoBoard, with where it is. **Yes** is implemented an
 | A record of what was decided | Yes | A table beside each saved conversation, and a summary of them all in the column's *History* |
 | A model on your own machine | Yes | Ollama or LM Studio; **Local models only** keeps the ontology away from cloud models |
 | See exactly what is sent | Yes | **What is sent**, beside **Send**: the destination, the context and your message |
-| Your API key kept off the disk | Partly | In memory for the session, or in an environment variable; **Remember the key** stores it as plain text in Protégé's preferences |
+| Your API key kept off the disk | Yes | In memory for the session, in an environment variable, or - with **Remember the key** - in the operating system's own store: Windows' data protection, the macOS keychain, the Secret Service on Linux. Plain text in Protégé's preferences only where no store works, and Settings says so |
 
 ## 10. Installing
 

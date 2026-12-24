@@ -159,6 +159,19 @@ public final class WheelGesture {
     private Boolean touchBurst;
     /** The device Auto read last, for a burst whose start does not tell; null before any. */
     private Boolean touchLast;
+    /** Whether the hint below was given; once for this board. */
+    private boolean hinted;
+    /** The hint waiting to be said, or null. */
+    private String hint;
+
+    /**
+     * What the board's status line says once, at the first burst Auto reads as a touch surface
+     * on Windows or Linux (M28, 1.160.0): a mouse whose wheel scrolls smoothly reads so too, and
+     * moves the board where its wheel zoomed before.
+     */
+    static final String TOUCH_HINT = "Read as a touchpad: two fingers move the board. For a"
+            + " mouse whose wheel should zoom, choose Mouse in More > Board settings..., Your"
+            + " pointing device.";
 
     /** @param mac whether this is a Mac, whose touch surfaces are the common device */
     public WheelGesture(boolean mac) {
@@ -200,6 +213,10 @@ public final class WheelGesture {
         if (touchBurst != null) {
             touchLast = touchBurst;
         }
+        if (device == Device.AUTO && !mac && Boolean.TRUE.equals(touchBurst) && !hinted) {
+            hinted = true;
+            hint = TOUCH_HINT;
+        }
         boolean touch;
         if (device == Device.MOUSE) {
             touch = false;
@@ -216,6 +233,13 @@ public final class WheelGesture {
             return Move.move(moved * line, 0);
         }
         return touch ? Move.move(0, moved * line) : wheelZoom(rotation);
+    }
+
+    /** The hint waiting to be said, once; null when there is none. */
+    public String takeHint() {
+        String said = hint;
+        hint = null;
+        return said;
     }
 
     /** A wheel's zoom: a step for each whole step, in when turned away; none for a fraction. */
@@ -242,6 +266,13 @@ public final class WheelGesture {
      */
     public static MouseWheelListener listener(final WheelGesture gesture,
             final Supplier<Device> device, final Zoomer zoomer, final Mover mover) {
+        return listener(gesture, device, zoomer, mover, said -> { });
+    }
+
+    /** The board's listener, and what the gesture has to say once - see {@link #TOUCH_HINT}. */
+    public static MouseWheelListener listener(final WheelGesture gesture,
+            final Supplier<Device> device, final Zoomer zoomer, final Mover mover,
+            final java.util.function.Consumer<String> hint) {
         return new MouseWheelListener() {
             @Override
             public void mouseWheelMoved(MouseWheelEvent event) {
@@ -252,6 +283,10 @@ public final class WheelGesture {
                     zoomer.zoomBy(move.factor(), event);
                 } else if (move.kind() == Move.Kind.MOVE) {
                     mover.moveBy(move.dx(), move.dy());
+                }
+                String said = gesture.takeHint();
+                if (said != null) {
+                    hint.accept(said);
                 }
                 event.consume();
             }

@@ -33,6 +33,28 @@ public interface SettingsStore {
     /** Where a remembered key is stored, in words: shown next to the tick box. */
     String keyStorageDescription();
 
+    /** Empty, or why a remembered key is not where it should be (K1, 1.160.0). */
+    default String keyStorageProblem() {
+        return "";
+    }
+
+    /** Where this connection's remembered key is stored, in words. */
+    default String keyStorageDescription(String connectionName) {
+        return keyStorageDescription();
+    }
+
+    /** Empty, or why this connection's remembered key is not where it should be. */
+    default String keyStorageProblem(String connectionName) {
+        return keyStorageProblem();
+    }
+
+    /** Told after each answer of the operating system's store, until it stops watching. */
+    default void watchKeys(Runnable watcher) {
+    }
+
+    default void unwatchKeys(Runnable watcher) {
+    }
+
     String roleId();
 
     void setRoleId(String id);

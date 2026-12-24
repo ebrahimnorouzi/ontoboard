@@ -40,11 +40,13 @@ public final class ProposalBlock {
 
     /**
      * A test card's keys besides (1.159.0, C4): read only in a block whose action is add-test, so
-     * that a Manchester frame's "Class:" line inside another card's axiom is never cut off.
+     * that a Manchester frame's "Class:" line inside another card's axiom is never cut off. The
+     * second class also by the template's own words, "second class" (1.160.0, F7): Claude wrote
+     * it so, and it was read as a second line of the property.
      */
     private static final Pattern TEST_KEY_LINE = Pattern.compile(
             "^\\s*(?:[-*]\\s+)?(action|subject|property|value|language|lang|axiom|with|parent"
-                    + "|reason|question|template|class|second|most|sparql)\\s*:"
+                    + "|reason|question|template|class|second(?:[ _-]+class)?|most|sparql)\\s*:"
                     + "\\s?(.*)$", Pattern.CASE_INSENSITIVE);
 
     /** A block's action line, to know which keys it has. */
@@ -70,6 +72,13 @@ public final class ProposalBlock {
 
     private static final Pattern CELL_LINE = Pattern.compile(
             "^\\s*(?:[-*]\\s+)?cell\\s+([^:]+?)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A cell line whose heading ends at the first colon followed by a space (1.160.0, M22): a
+     * heading may hold a colon, as rdfs:label does. {@link #CELL_LINE} where there is none.
+     */
+    private static final Pattern SPACED_CELL_LINE = Pattern.compile(
+            "^\\s*(?:[-*]\\s+)?cell\\s+(.+?):\\s+(.*)$", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern SHEET = Pattern.compile("(?im)^\\s*(?:[-*]\\s+)?action\\s*:"
             + "\\s*[\"'`]?(?:set[- _]cell|add[- _]row)[\"'`]?\\s*$");
@@ -121,7 +130,13 @@ public final class ProposalBlock {
                 : sheet ? SHEET_KEY_LINE
                 : RUN.matcher(body).find() ? RUN_KEY_LINE : KEY_LINE;
         for (String line : body.split("\\r?\\n")) {
-            Matcher cell = sheet ? CELL_LINE.matcher(line) : null;
+            Matcher cell = null;
+            if (sheet) {
+                cell = SPACED_CELL_LINE.matcher(line);
+                if (!cell.matches()) {
+                    cell = CELL_LINE.matcher(line);
+                }
+            }
             Matcher matcher = keys.matcher(line);
             if (cell != null && cell.matches()) {
                 put(b, key, value.toString());
@@ -177,7 +192,8 @@ public final class ProposalBlock {
             b.templateText = value;
         } else if ("class".equals(key)) {
             b.className = value.isEmpty() ? null : value;
-        } else if ("second".equals(key)) {
+        } else if (key.startsWith("second")) {
+            // "second", "second class", "second_class" or "second-class" (F7).
             b.second = value.isEmpty() ? null : value;
         } else if ("most".equals(key)) {
             b.most = value;

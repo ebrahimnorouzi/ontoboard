@@ -295,6 +295,17 @@ public class ImportTermsAction extends OntoBoardAction {
      * @param typed where the source was read from, as typed
      */
     static String moduleNameFor(File projectRoot, final OWLOntology source, String typed) {
+        return moduleNameFor(projectRoot == null ? java.util.Collections.<File>emptyList()
+                : java.util.Collections.singletonList(ImportModules.importsDirectoryIn(
+                        projectRoot)), source, typed);
+    }
+
+    /**
+     * The same, looking in every folder the imports of an edit file can be in (1.160.0, F2):
+     * {@link #importsFoldersOf}.
+     */
+    static String moduleNameFor(java.util.List<File> importsFolders, final OWLOntology source,
+            String typed) {
         java.util.List<String> sources = new ArrayList<String>();
         if (typed != null) {
             sources.add(typed.trim());
@@ -319,7 +330,7 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         // What the source declares tells its lists from another's, whatever address each recorded;
         // a list named for no source of this one is taken only by the source's own terms.
-        return ImportModules.nameFor(projectRoot, TermExtract.shortNameOf(source),
+        return ImportModules.nameFor(importsFolders, TermExtract.shortNameOf(source),
                 TermExtract.recognisableNameOf(source), sources, source == null ? null
                         : iri -> source.containsEntityInSignature(iri,
                                 org.semanticweb.owlapi.model.parameters.Imports.INCLUDED),
@@ -1143,9 +1154,9 @@ public class ImportTermsAction extends OntoBoardAction {
         // import has (1.135.2 review).
         moduleName = patternBeingImported() != null
                 ? de.fizkarlsruhe.ise.ontoboard.odk.ImportModules.nameForPattern(
-                        projectRootFor(ontology), TermExtract.shortNameOf(source),
+                        importsFoldersOf(fileOf(ontology)), TermExtract.shortNameOf(source),
                         patternBeingImported(), sourceText)
-                : moduleNameFor(projectRootFor(ontology), source, sourceText);
+                : moduleNameFor(importsFoldersOf(fileOf(ontology)), source, sourceText);
         IRI moduleIri = odkModuleIri(ontology, moduleName);
         if (moduleIri == null) {
             moduleIri = TermExtract.moduleIriIn(
@@ -1247,8 +1258,11 @@ public class ImportTermsAction extends OntoBoardAction {
                 || patternBeingImported() != null) {
             return requested;
         }
-        File list = ImportModules.termsFileFor(projectRoot, moduleName(source));
-        File module = ImportModules.moduleFileFor(projectRoot, moduleName(source));
+        // Where the edit file's imports are (1.160.0, F2): for a plain file the list 1.159.0
+        // wrote under src/ontology/imports is still read.
+        File editFile = fileOf(ontology);
+        File list = ImportModules.termsFileIn(importsFoldersOf(editFile), moduleName(source));
+        File module = defaultModuleFileFor(editFile, moduleName(source));
         File written = moduleFileFor(ontology, source);
         if (written != null && module.getAbsoluteFile().equals(written.getAbsoluteFile())
                 && leftByAnImportTakenBack(ontology, list, module)) {
@@ -1576,17 +1590,23 @@ public class ImportTermsAction extends OntoBoardAction {
             anyDeclared |= each.declared;
             editFile = each.editFile;
         }
-        boolean listChanged = editFile != null && !annotationsToKeep.isEmpty()
-                && keptInTheGroupList(editFile, said);
+        Kept kept = editFile != null && !annotationsToKeep.isEmpty()
+                ? keptInTheGroupList(editFile, said) : null;
+        boolean listChanged = kept != null;
         ConfigSync.Done synced = anyDeclared || listChanged
                 ? bringInLine(ontology, editFile, said) : null;
+        boolean makefileInLine = synced != null && synced.inLine();
+        if (listChanged) {
+            // After the update: what it says depends on whether the Makefile follows (S7).
+            said.note(keptNote(kept.added, kept.configuration, makefileInLine));
+        }
         // Protege read the edit file again, if the files were brought in line: an import wired up
         // by hand after that goes into the ontology as it has it now.
-        OWLOntology now = synced != null && synced.inLine()
-                ? getOWLModelManager().getActiveOntology() : ontology;
+        OWLOntology now = makefileInLine ? getOWLModelManager().getActiveOntology() : ontology;
         for (Pending each : finishing) {
             moduleName = each.moduleName;
-            finishOdkImport(each, each.declared ? ontology : now, each.declared ? synced : null);
+            finishOdkImport(each, each.declared ? ontology : now, each.declared ? synced : null,
+                    refreshMayRun(each.declared, listChanged, makefileInLine));
         }
         if (listChanged) {
             sayTwoDefinitions(editFile, said);
@@ -1594,17 +1614,67 @@ public class ImportTermsAction extends OntoBoardAction {
     }
 
     /**
-     * Adds {@link #annotationsToKeep} to the group's {@code annotation_properties}, where ODK
-     * reads the list for every import it builds by its pattern rule (H3, N10).
+     * Whether ODK's refresh of an import may run now (S7, 1.160.0): it builds by the Makefile,
+     * so the Makefile has to know what it builds by. An import declared just now waits for a
+     * Makefile in line, and when the group's list changed - an annotation kept for every
+     * import - so does every import, the one declared before as well: refreshed first, it was
+     * built by the old Makefile. An import declared before, with the list as it was, finds its
+     * Makefile as it was.
      *
-     * @return whether the configuration changed
+     * @param makefileInLine whether ODK's update brought the project's files in line just now
      */
-    private boolean keptInTheGroupList(File editFile, OperationResult.Builder result) {
+    static boolean refreshMayRun(boolean declared, boolean listChanged, boolean makefileInLine) {
+        return !(declared || listChanged) || makefileInLine;
+    }
+
+    /**
+     * What is said of the annotations kept for every import (S7, 1.160.0): written once the
+     * files were brought in line, or could not be. It said "from their next refresh" before the
+     * update ran, while an import's refresh could still run with the old Makefile.
+     *
+     * @param added         what the group's list gained
+     * @param configuration the name of the project's configuration file
+     */
+    static String keptNote(List<String> added, String configuration, boolean makefileInLine) {
+        String kept = "Kept for every import: " + String.join(", ", added) + " - added to "
+                + configuration + "'s import_group.annotation_properties, the one list ODK "
+                + "keeps annotations by for all imports.";
+        if (makefileInLine) {
+            return kept + " The other imports keep them from their next refresh "
+                    + "(OntoBoard > Reuse > Refresh imports...).";
+        }
+        return kept + " ODK's Makefile does not have them yet, so no import was refreshed with "
+                + "them now: once the project's files are in line "
+                // One literal: MenuPathsInMessagesTest reads a menu path within one.
+                + "(OntoBoard > Project > Update project files...), "
+                + "each import keeps them from its next refresh "
+                + "(OntoBoard > Reuse > Refresh imports...).";
+    }
+
+    /** What the group's list gained, and the configuration file it is in. */
+    private static final class Kept {
+        private final List<String> added;
+        private final String configuration;
+
+        Kept(List<String> added, String configuration) {
+            this.added = added;
+            this.configuration = configuration;
+        }
+    }
+
+    /**
+     * Adds {@link #annotationsToKeep} to the group's {@code annotation_properties}, where ODK
+     * reads the list for every import it builds by its pattern rule (H3, N10). What is said of
+     * it waits for the update ({@link #keptNote}).
+     *
+     * @return what the list gained; null when the configuration did not change
+     */
+    private Kept keptInTheGroupList(File editFile, OperationResult.Builder result) {
         File yaml = OdkBuildSettings.yamlIn(editFile.getAbsoluteFile().getParentFile());
         if (yaml == null) {
             result.warn("The annotations to keep were not written: the project's configuration "
                     + "could not be found beside " + editFile.getName() + ".");
-            return false;
+            return null;
         }
         try {
             String before = new String(java.nio.file.Files.readAllBytes(yaml.toPath()),
@@ -1612,22 +1682,18 @@ public class ImportTermsAction extends OntoBoardAction {
             String after = de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.withKept(before,
                     annotationsToKeep);
             if (after.equals(before)) {
-                return false;
+                return null;
             }
             List<String> added = new ArrayList<String>(
                     de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(after));
             added.removeAll(de.fizkarlsruhe.ise.ontoboard.odk.ImportAnnotations.keptBy(before));
             OdkBuildSettings.writeIfUnchanged(yaml, before, after);
             result.wrote(yaml);
-            result.note("Kept for every import: " + String.join(", ", added) + " - added to "
-                    + yaml.getName() + "'s import_group.annotation_properties, the one list ODK "
-                    + "keeps annotations by for all imports. The other imports keep them from "
-                    + "their next refresh (OntoBoard > Reuse > Refresh imports...).");
-            return true;
+            return new Kept(added, yaml.getName());
         } catch (IOException | RuntimeException unwritten) {
             result.warn("The annotations to keep were not written to " + yaml.getName() + ": "
                     + unwritten.getMessage());
-            return false;
+            return null;
         }
     }
 
@@ -1671,10 +1737,13 @@ public class ImportTermsAction extends OntoBoardAction {
     /**
      * One import's end, after the files were brought in line or could not be.
      *
-     * @param synced what bringing the files in line did, when this import's product was declared
-     *               just now; null otherwise
+     * @param synced     what bringing the files in line did, when this import's product was
+     *                   declared just now; null otherwise
+     * @param mayRefresh whether ODK's refresh of it may run now ({@link #refreshMayRun}); held
+     *                   back, the module stays OntoBoard's extraction, and that is said
      */
-    private void finishOdkImport(Pending one, OWLOntology ontology, ConfigSync.Done synced) {
+    private void finishOdkImport(Pending one, OWLOntology ontology, ConfigSync.Done synced,
+            boolean mayRefresh) {
         OperationResult.Builder result = one.result;
         // The IRI the import is under: the module's own, or the one the edit file imports its
         // file by already (Phase 7, nfdicore).
@@ -1694,7 +1763,7 @@ public class ImportTermsAction extends OntoBoardAction {
         java.util.List<IRI> found = new ArrayList<IRI>(one.requestedTerms);
         found.removeAll(one.extracted.getMissing());
         int built = builtByOdk(result, one.editFile, one.moduleName, found, one.target,
-                synced == null || synced.inLine());
+                mayRefresh);
         int axioms = built < 0 ? one.extracted.getAxiomCount() : built;
         result.note("Imported as " + importedAs);
         result.summary(moduleSummary(axioms,
@@ -1725,7 +1794,8 @@ public class ImportTermsAction extends OntoBoardAction {
         String instead = " The module is OntoBoard's own extraction of the terms for now; "
                 + "OntoBoard > Reuse > Refresh imports... has ODK build it.";
         if (!inLine) {
-            // Said with what was said of the files: ODK's Makefile does not know the import.
+            // Said with what was said of the files: ODK's Makefile does not know the import, or
+            // not yet the list it keeps annotations by (S7).
             result.note("The module is OntoBoard's own extraction of the terms for now; once "
                     + "the project's files are in line, "
                     + "OntoBoard > Reuse > Refresh imports... has ODK build it.");
@@ -2267,10 +2337,16 @@ public class ImportTermsAction extends OntoBoardAction {
         }
         try {
             String pattern = patternBeingImported();
-            File existing = ImportModules.termsFileFor(projectRoot,
+            // Beside the module (1.160.0, F2): for a plain edit file, imports/ beside it, not
+            // the project root's src/ontology/imports, which only an ODK project has.
+            File editFile = fileOf(ontology);
+            File folder = ImportModules.importsDirectoryFor(editFile);
+            File target = ImportModules.termsFileIn(folder, moduleName(source));
+            File existing = ImportModules.termsFileIn(importsFoldersOf(editFile),
                     moduleName(source));
             if (existing.isFile() && pattern == null && !listStartsAfresh) {
-                // Spliced, not rewritten, so its comments and its order stay as they were.
+                // Spliced, not rewritten, so its comments and its order stay as they were. A list
+                // 1.159.0 wrote in the old place is spliced into the new one.
                 String before = new String(java.nio.file.Files.readAllBytes(existing.toPath()),
                         java.nio.charset.StandardCharsets.UTF_8);
                 Map<IRI, String> labels = new LinkedHashMap<IRI, String>();
@@ -2279,10 +2355,14 @@ public class ImportTermsAction extends OntoBoardAction {
                 }
                 String after = ImportModules.withRepository(
                         ImportedTerms.withTerms(before, labels), repositories.get(sourceText));
-                if (!after.equals(before)) {
-                    java.nio.file.Files.write(existing.toPath(),
+                boolean moved = !target.getAbsoluteFile().equals(existing.getAbsoluteFile());
+                if (!after.equals(before) || moved) {
+                    if (!folder.isDirectory() && !folder.mkdirs()) {
+                        throw new IOException("Could not create " + folder.getAbsolutePath());
+                    }
+                    java.nio.file.Files.write(target.toPath(),
                             after.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    result.wrote(existing);
+                    result.wrote(target);
                 }
                 return;
             }
@@ -2290,7 +2370,7 @@ public class ImportTermsAction extends OntoBoardAction {
             for (IRI term : terms) {
                 labels.put(term, labelIn(source, term));
             }
-            File written = ImportModules.writeTerms(projectRoot, moduleName(source),
+            File written = ImportModules.writeTermsIn(folder, moduleName(source),
                     terms, recordedSource(source, sourceIri, pattern), pattern, labels,
                     pattern == null ? repositories.get(sourceText) : null);
             result.wrote(written);
@@ -2463,8 +2543,25 @@ public class ImportTermsAction extends OntoBoardAction {
         if (ontologyFile == null || ontologyFile.getParentFile() == null) {
             return null;
         }
-        return new File(new File(ontologyFile.getParentFile(), "imports"),
-                moduleName(source) + "_import.owl");
+        return defaultModuleFileFor(ontologyFile, moduleName(source));
+    }
+
+    /** Where a module goes when no file is given: the edit file's imports folder (F2). */
+    static File defaultModuleFileFor(File editFile, String name) {
+        return editFile == null ? null
+                : ImportModules.moduleFileIn(ImportModules.importsDirectoryFor(editFile), name);
+    }
+
+    /**
+     * Every folder the imports of an edit file can be in, the one written to first (1.160.0,
+     * F2): see {@link ImportModules#importsDirectoriesFor}. None for an ontology never saved.
+     */
+    static java.util.List<File> importsFoldersOf(File editFile) {
+        if (editFile == null) {
+            return java.util.Collections.<File>emptyList();
+        }
+        return ImportModules.importsDirectoriesFor(editFile.getAbsoluteFile().getParentFile(),
+                ReleaseAction.projectRootOf(editFile));
     }
 
     /**

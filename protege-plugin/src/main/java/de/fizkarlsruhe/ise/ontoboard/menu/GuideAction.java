@@ -304,6 +304,18 @@ public class GuideAction extends ProtegeOWLAction {
     }
 
     /**
+     * The competency question a step's action opens Write a test from a question... on (1.160.0,
+     * M18): {@link ProjectState#TEST} and its words; null for any other action.
+     */
+    static String questionOf(String action) {
+        if (action == null || !action.startsWith(ProjectState.TEST)) {
+            return null;
+        }
+        String words = action.substring(ProjectState.TEST.length()).trim();
+        return words.isEmpty() ? null : words;
+    }
+
+    /**
      * A step's action run as its button runs it, from anywhere in the window (1.159.0, C6): the
      * assistant's step card, and the column's next step while no model is set up.
      *
@@ -330,7 +342,8 @@ public class GuideAction extends ProtegeOWLAction {
     }
 
     /**
-     * Runs a step's action: its menu item, one of the guide's own three, or a term selected.
+     * Runs a step's action: its menu item, one of the guide's own three, a term selected, or
+     * Write a test from a question... opened on a question.
      *
      * @return null when it ran; otherwise why not
      */
@@ -342,6 +355,14 @@ public class GuideAction extends ProtegeOWLAction {
             org.semanticweb.owlapi.model.IRI term = selectedTerm(what);
             if (term != null) {
                 return select(term);
+            }
+            String question = questionOf(what);
+            if (question != null) {
+                // 1.160.0, M18: the step's question, kept as the test's own words.
+                QuestionTestAction write = new QuestionTestAction();
+                write.setEditorKit(getOWLEditorKit());
+                write.openFor(question);
+                return null;
             }
             if ("requirements".equals(what)) {
                 openRequirements();
@@ -427,7 +448,8 @@ public class GuideAction extends ProtegeOWLAction {
 
     private File projectRoot() {
         File edit = editFile();
-        if (edit == null || !Guide.factsOf(edit, null).inProject) {
+        // 1.160.0, M17/M32: the name alone, on the event thread - factsOf runs git.
+        if (edit == null || !Guide.inProject(edit)) {
             javax.swing.JOptionPane.showMessageDialog(dialog, "Set up a project first - step 1 - "
                     + "so there is somewhere to keep this.", "No project yet",
                     javax.swing.JOptionPane.INFORMATION_MESSAGE);

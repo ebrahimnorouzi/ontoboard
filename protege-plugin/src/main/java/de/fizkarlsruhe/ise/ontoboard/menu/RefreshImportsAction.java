@@ -281,12 +281,18 @@ public class RefreshImportsAction extends OntoBoardAction {
             changedByOdk.add(changed.getName());
         }
 
-        List<ImportModules.Module> onDisk = ImportModules.modulesIn(root);
+        // Every folder this file's imports can be in (1.160.0, F2; the final review's finding 2):
+        // beside the edit file first, then, for a plain file, the root's src/ontology/imports
+        // where 1.159.0 wrote its term lists. In ODK's layout both are one folder, which reads
+        // as it always did.
+        List<File> folders = ImportModules.importsDirectoriesFor(editFile == null ? null
+                : editFile.getAbsoluteFile().getParentFile(), root);
+        List<ImportModules.Module> onDisk = ImportModules.modulesAcross(folders);
 
         if (declared.isEmpty() && onDisk.isEmpty()) {
             return result.summary("No imports. This project declares none in "
                     + "import_group.products, and there is nothing under "
-                    + ImportModules.IMPORTS_DIRECTORY + " in " + root.getAbsolutePath()
+                    + shown(folders, root) + " in " + root.getAbsolutePath()
                     + ".").build();
         }
 
@@ -341,7 +347,7 @@ public class RefreshImportsAction extends OntoBoardAction {
                     break;
                 case UNDECLARED:
                     undeclared++;
-                    result.warn(row.getName() + " is in " + ImportModules.IMPORTS_DIRECTORY
+                    result.warn(row.getName() + " is in " + folderOf(module, folders, root)
                             + " but the project settings do not list it (import_group.products),"
                             + " so a build made with ODK itself would never update it. To list"
                             + " it, run Reuse > Import terms from a list... once more for the same"
@@ -382,7 +388,7 @@ public class RefreshImportsAction extends OntoBoardAction {
             // entirely with this plugin has imports that ODK's own build does not know about.
             result.warn("The project settings list no imports (import_group.products is "
                     + "empty), so a build made with ODK itself would update none of the modules "
-                    + "in " + ImportModules.IMPORTS_DIRECTORY + ". Modules made by earlier "
+                    + "in " + shown(folders, root) + ". Modules made by earlier "
                     + "versions of OntoBoard were not listed; running "
                     + "Reuse > Import terms from a list... "
                     + "again for each one lists it, which is what makes the project "
@@ -511,6 +517,28 @@ public class RefreshImportsAction extends OntoBoardAction {
                     javax.swing.JOptionPane.QUESTION_MESSAGE, null, options, options[0]) == 0;
         });
         return failed == null && yes[0];
+    }
+
+    /**
+     * The folders the imports were looked for in, as a person reads them: from the project's
+     * root, so {@code src/ontology/imports} in ODK's layout and {@code imports} beside a plain
+     * file; two are joined by "or".
+     */
+    private static String shown(List<File> folders, File root) {
+        StringBuilder shown = new StringBuilder();
+        for (File folder : folders) {
+            shown.append(shown.length() == 0 ? "" : " or ")
+                    .append(ImportTermsAction.relativePath(root, folder));
+        }
+        return shown.toString();
+    }
+
+    /** The folder an import was found in: its module's, or its list's when it has no module. */
+    private static String folderOf(ImportModules.Module module, List<File> folders, File root) {
+        File found = module.getModuleFile() != null && module.hasModule()
+                ? module.getModuleFile() : module.getTermsFile();
+        return found == null ? shown(folders, root)
+                : ImportTermsAction.relativePath(root, found.getAbsoluteFile().getParentFile());
     }
 
     /**

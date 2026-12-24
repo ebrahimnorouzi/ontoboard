@@ -613,4 +613,49 @@ class ImportTermsActionTest {
         assertFalse(warning.contains(ImportTermsAction.kindLabel(
                 de.fizkarlsruhe.ise.ontoboard.odk.ImportProducts.Kind.SLME_STAR)), warning);
     }
+
+    /**
+     * S7 (1.160.0): an annotation kept for every import changes the group's list, which ODK's
+     * Makefile carries; an import refreshed before the Makefile follows is built by the old one.
+     * So when the list changed, every import's refresh waits for a Makefile in line - the import
+     * declared before as well as the one declared now.
+     */
+    @Test
+    void refreshWaitsForAMakefileInLineWhenTheListChanged() {
+        assertFalse(ImportTermsAction.refreshMayRun(false, true, false),
+                "an import declared before waits when the list changed");
+        assertFalse(ImportTermsAction.refreshMayRun(true, true, false));
+        assertTrue(ImportTermsAction.refreshMayRun(false, true, true));
+        assertTrue(ImportTermsAction.refreshMayRun(true, true, true));
+        // Today's rule where the list did not change: the import declared now waits for its
+        // Makefile, one declared before finds its own as it was.
+        assertTrue(ImportTermsAction.refreshMayRun(false, false, false));
+        assertFalse(ImportTermsAction.refreshMayRun(true, false, false));
+        assertTrue(ImportTermsAction.refreshMayRun(true, false, true));
+    }
+
+    /**
+     * S7: the note on the kept annotations is written once the files were brought in line, or
+     * could not be: it said "from their next refresh" while the refresh ran with the old
+     * Makefile.
+     */
+    @Test
+    void theKeptNoteSaysWhenTheRefreshWaits() {
+        java.util.List<String> added = java.util.Arrays.asList("IAO:0000115", "rdfs:comment");
+
+        String inLine = ImportTermsAction.keptNote(added, "p-odk.yaml", true);
+        assertEquals("Kept for every import: IAO:0000115, rdfs:comment - added to p-odk.yaml's "
+                + "import_group.annotation_properties, the one list ODK keeps annotations by for "
+                + "all imports. The other imports keep them from their next refresh "
+                + "(OntoBoard > Reuse > Refresh imports...).", inLine);
+
+        String waiting = ImportTermsAction.keptNote(added, "p-odk.yaml", false);
+        assertTrue(waiting.startsWith("Kept for every import: IAO:0000115, rdfs:comment - added "
+                + "to p-odk.yaml's import_group.annotation_properties"), waiting);
+        assertTrue(waiting.contains("ODK's Makefile does not have them yet, so no import was "
+                + "refreshed with them now"), waiting);
+        assertTrue(waiting.contains("OntoBoard > Project > Update project files..."), waiting);
+        assertFalse(waiting.contains("The other imports keep them from their next refresh"),
+                waiting);
+    }
 }

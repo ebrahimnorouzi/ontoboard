@@ -30,6 +30,21 @@ class RowsSvgCanvas extends mxSvgCanvas {
 
     @Override
     public Object drawCell(mxCellState state) {
+        // 1.160.0, M7: a faded box over a frame is painted on the canvas's colour first, as on
+        // the board.
+        Map<String, Object> look = state.getStyle();
+        if (document != null && look != null
+                && mxUtils.getFloat(look, mxConstants.STYLE_OPACITY, 100) < 100
+                && BoardCanvas.overAFilledFrame(state)) {
+            java.awt.Shape outline = new BoardCanvas().outlineOf(state, look);
+            if (outline != null) {
+                Element under = document.createElement("path");
+                under.setAttribute("d", pathOf(outline, getTranslate()));
+                under.setAttribute("fill", SchemaStyles.CANVAS_BACKGROUND);
+                under.setAttribute("stroke", "none");
+                appendSvgElement(under);
+            }
+        }
         Object drawn = super.drawCell(state);
         mxGraph graph = state.getView().getGraph();
         if (!(graph instanceof SchemaGraph) || document == null) {
@@ -78,5 +93,37 @@ class RowsSvgCanvas extends mxSvgCanvas {
         }
         appendSvgElement(group);
         return drawn;
+    }
+
+    /** An outline as an SVG path's data, moved by the canvas's translation. */
+    static String pathOf(java.awt.Shape outline, mxPoint at) {
+        StringBuilder d = new StringBuilder();
+        double[] c = new double[6];
+        double x = at.getX();
+        double y = at.getY();
+        for (java.awt.geom.PathIterator it = outline.getPathIterator(null); !it.isDone();
+                it.next()) {
+            switch (it.currentSegment(c)) {
+                case java.awt.geom.PathIterator.SEG_MOVETO:
+                    d.append("M ").append(c[0] + x).append(' ').append(c[1] + y).append(' ');
+                    break;
+                case java.awt.geom.PathIterator.SEG_LINETO:
+                    d.append("L ").append(c[0] + x).append(' ').append(c[1] + y).append(' ');
+                    break;
+                case java.awt.geom.PathIterator.SEG_QUADTO:
+                    d.append("Q ").append(c[0] + x).append(' ').append(c[1] + y).append(' ')
+                            .append(c[2] + x).append(' ').append(c[3] + y).append(' ');
+                    break;
+                case java.awt.geom.PathIterator.SEG_CUBICTO:
+                    d.append("C ").append(c[0] + x).append(' ').append(c[1] + y).append(' ')
+                            .append(c[2] + x).append(' ').append(c[3] + y).append(' ')
+                            .append(c[4] + x).append(' ').append(c[5] + y).append(' ');
+                    break;
+                default:
+                    d.append("Z ");
+                    break;
+            }
+        }
+        return d.toString().trim();
     }
 }

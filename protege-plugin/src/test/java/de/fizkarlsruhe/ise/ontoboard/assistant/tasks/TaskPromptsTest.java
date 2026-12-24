@@ -193,6 +193,21 @@ class TaskPromptsTest {
     }
 
     /**
+     * 1.160.0, F4 (M19, Claude in a probe): asked What next? with a question that had no test,
+     * Claude wrote "The price property is not in what I can see, so I won't guess its name" and
+     * asked for nothing, so no Add ... and ask again was offered. A test it would write, but
+     * whose terms it cannot see, is asked for in a need block.
+     */
+    @Test
+    void whatNextAsksForATestsMissingTermsInANeedBlock() {
+        String asked = TaskPrompts.shipped("what-next");
+
+        assertTrue(asked != null && asked.contains("need block"), asked);
+        assertTrue(asked.contains("do not guess"), asked);
+        assertTrue(asked.contains("ask again"), asked);
+    }
+
+    /**
      * N6 (Claude in a probe): asked again after the project changed, the model began "I need to
      * correct my last answer. I misread the project state". The state is worked out at each ask:
      * a different one is a changed project, not an earlier mistake.

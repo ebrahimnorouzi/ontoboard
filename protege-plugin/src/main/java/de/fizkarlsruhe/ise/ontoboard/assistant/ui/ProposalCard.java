@@ -6,6 +6,7 @@ import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposalCheck;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedSheetChange;
 import de.fizkarlsruhe.ise.ontoboard.assistant.proposals.ProposedStep;
 import de.fizkarlsruhe.ise.ontoboard.assistant.reuse.ReuseCandidates;
+import de.fizkarlsruhe.ise.ontoboard.canvas.StillCaret;
 import de.fizkarlsruhe.ise.ontoboard.canvas.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -101,6 +102,7 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 10));
         title.setFont(title.getFont().deriveFont(Font.BOLD));
+        change.setCaret(new StillCaret());
         change.setEditable(false);
         change.setOpaque(false);
         change.setBorder(BorderFactory.createEmptyBorder());
@@ -163,6 +165,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
 
     static JTextArea area() {
         JTextArea area = new JTextArea();
+        // Its caret never scrolls the conversation (Task 44, 1.160.0): a check's verdict,
+        // set after the answer, scrolled the column to the verdict's end, and the card's
+        // Accept and Reject under it went out of sight.
+        area.setCaret(new StillCaret());
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
@@ -187,7 +193,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
         // hover (N6, 1.159.0).
         title.setToolTipText(next.describe());
         Proposal.Status status = next.getStatus();
-        badge.setText(status == Proposal.Status.ACCEPTED ? "Accepted ✓"
+        // 1.160.0, M27: Accept pressed a step's button, which cannot say whether its form then
+        // ran: the card says "Ran", as the decisions' table records it.
+        badge.setText(status == Proposal.Status.ACCEPTED && next.getAction() == Proposal.Action.RUN
+                ? "Ran" : status == Proposal.Status.ACCEPTED ? "Accepted ✓"
                 : status == Proposal.Status.REJECTED ? "Rejected"
                         : status == Proposal.Status.REVISED ? "Revision asked"
                                 : status == Proposal.Status.INVALID ? "Cannot be applied" : "");
@@ -335,8 +344,10 @@ final class ProposalCard extends JPanel implements StackLayout.Measured {
                                     ? "" : found.getWhere() == ReuseCandidates.Where.LIBRARY
                                     ? "\nThe pattern library brings it: you choose there which"
                                             + " of the pattern's terms come with it"
+                                    // 1.160.0, M14: what the method brings, in words.
                                     : "\nImport terms brings it with "
-                                            + next.getReuse().getMethod().getDisplayName())
+                                            + next.getReuse().getMethod().getLabel() + ": "
+                                            + next.getReuse().getMethod().getBrings())
                             + (found.getDefinition() == null ? ""
                                     : "\n" + found.getDefinition()), old(old));
                 }

@@ -60,9 +60,48 @@ public final class ProjectQuestions {
     private ProjectQuestions() {
     }
 
+    /**
+     * How a project's test is asked (1.160.0, M20): of the ontology as RDF, stopped once it has
+     * run {@code limitMillis}.
+     */
+    public interface QueryRunner {
+        SparqlQuery.Answer run(Supplier<Dataset> data, String sparql, long limitMillis);
+    }
+
+    /**
+     * Asked by Jena, which stops a query at its limit and, told so, refuses SERVICE (the final
+     * review's finding 9).
+     */
+    public static final QueryRunner JENA = SparqlQuery::runAsATest;
+
+    /**
+     * How long What next? and the questions' chip wait for one test (1.160.0, M20); Build asks
+     * every test with no limit.
+     */
+    static final long LIMIT_MILLIS = 30000L;
+
+    /** How much longer than its limit a runner is given to stop itself before it is stopped. */
+    private static final long GRACE_MILLIS = 2000L;
+
+    /** Where tests are asked, so one that cannot finish is left behind, not waited for. */
+    private static final java.util.concurrent.ExecutorService ASKING =
+            java.util.concurrent.Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "OntoBoard project test");
+                thread.setDaemon(true);
+                return thread;
+            });
+
     /** Every question of the project in {@code root}, each with its state in {@code ontology}. */
     public static List<Question> of(File root, OWLOntology ontology) {
         return of(root, ontology, OntologyDataset::modelOf);
+    }
+
+    /**
+     * The same, each test asked by {@code runner} with What next?'s limit (1.160.0, M21): Jena,
+     * or a stand-in that counts the runs.
+     */
+    public static List<Question> of(File root, OWLOntology ontology, QueryRunner runner) {
+        return of(root, ontology, OntologyDataset::modelOf, runner, LIMIT_MILLIS);
     }
 
     /**
@@ -71,13 +110,25 @@ public final class ProjectQuestions {
      */
     public static List<Question> of(File root, final OWLOntology ontology,
             final Function<OWLOntology, Model> toModel) {
-        // Made once, when the first test is asked: every test reads the same ontology.
+        return of(root, ontology, toModel, JENA, LIMIT_MILLIS);
+    }
+
+    /**
+     * The same, each test asked by {@code runner} and given {@code limitMillis} (1.160.0, M20):
+     * one that takes longer is stopped and cannot be asked, and the next is asked.
+     */
+    static List<Question> of(File root, final OWLOntology ontology,
+            final Function<OWLOntology, Model> toModel, QueryRunner runner, long limitMillis) {
+        // Made once, when the first test is asked: every test reads the same ontology. One at a
+        // time: a test stopped while it was being made leaves it to the next.
         final Dataset[] made = new Dataset[1];
         Supplier<Dataset> data = () -> {
-            if (made[0] == null) {
-                made[0] = DatasetFactory.create(toModel.apply(ontology));
+            synchronized (made) {
+                if (made[0] == null) {
+                    made[0] = DatasetFactory.create(toModel.apply(ontology));
+                }
+                return made[0];
             }
-            return made[0];
         };
         List<String[]> rows = rows(root);
         List<File> tests = tests(root);
@@ -104,13 +155,13 @@ public final class ProjectQuestions {
             if (file != null) {
                 joined.add(file);
             }
-            questions.add(ask(root, ontology, row[0], row[1], file, data));
+            questions.add(ask(root, ontology, row[0], row[1], file, data, runner, limitMillis));
         }
         for (File test : tests) {
             if (!joined.contains(test)) {
                 String words = questionOf(test);
                 questions.add(ask(root, ontology, null, words.isEmpty() ? test.getName() : words,
-                        test, data));
+                        test, data, runner, limitMillis));
             }
         }
         return questions;
@@ -267,13 +318,13 @@ public final class ProjectQuestions {
     }
 
     private static Question ask(File root, OWLOntology ontology, String id, String words,
-            File file, Supplier<Dataset> data) {
+            File file, Supplier<Dataset> data, QueryRunner runner, long limitMillis) {
         if (file == null) {
             return new Question(id, words, null, null, Question.State.NO_TEST, null, 0, null,
                     null);
         }
         return asked(id, words, root.toPath().relativize(file.toPath()).toString()
-                .replace('\\', '/'), read(file), ontology, data);
+                .replace('\\', '/'), read(file), ontology, data, runner, limitMillis);
     }
 
     /**
@@ -285,16 +336,42 @@ public final class ProjectQuestions {
     public static Question asked(String id, String words, String path, String sparql,
             final OWLOntology ontology) {
         return asked(id, words, path, sparql, ontology,
-                () -> DatasetFactory.create(OntologyDataset.modelOf(ontology)));
+                () -> DatasetFactory.create(OntologyDataset.modelOf(ontology)), JENA,
+                LIMIT_MILLIS);
     }
 
     private static Question asked(String id, String words, String path, String sparql,
-            OWLOntology ontology, Supplier<Dataset> data) {
+            OWLOntology ontology, Supplier<Dataset> data, QueryRunner runner,
+            long limitMillis) {
         QuestionTests.Template template = QuestionTests.templateOf(sparql);
+        org.apache.jena.query.Query parsed = null;
+        try {
+            parsed = org.apache.jena.query.QueryFactory.create(sparql);
+        } catch (RuntimeException cannotParse) {
+            // Said below, where it is run.
+        }
+        if (parsed != null && SparqlQuery.asksAnotherEndpoint(parsed)) {
+            // 1.160.0, M29: never run - it would reach out to the address it names.
+            return new Question(id, words, path, template, Question.State.CANNOT_RUN, null, 0,
+                    null, "It asks a remote endpoint (SERVICE); a project test asks the"
+                            + " ontology, so OntoBoard does not run it.");
+        }
         List<String> missing = new ArrayList<String>();
+        Set<String> namespaces = null;
+        Set<String> names = null;
         for (IRI term : termsIn(sparql)) {
             if (!ontology.containsEntityInSignature(term, Imports.INCLUDED)) {
-                missing.add(term.getShortForm().isEmpty() ? term.toString() : term.getShortForm());
+                if (namespaces == null) {
+                    namespaces = namespacesOf(ontology);
+                    names = ontologyIrisOf(ontology);
+                }
+                // 1.160.0, M24: only a term of the ontology's own kind can be missing; the
+                // ontology's IRI, or any other resource, used as a value is none.
+                if (namespaces.contains(namespaceOf(term.toString()))
+                        && !names.contains(term.toString())) {
+                    missing.add(term.getShortForm().isEmpty() ? term.toString()
+                            : term.getShortForm());
+                }
             }
         }
         if (!missing.isEmpty()) {
@@ -308,7 +385,7 @@ public final class ProjectQuestions {
                         null, "Build asks a question's test as a SELECT query, and this one is"
                                 + " not one.");
             }
-            List<List<String>> rows = SparqlQuery.runOn(data, sparql).getRows();
+            List<List<String>> rows = within(runner, data, sparql, limitMillis).getRows();
             if (rows.isEmpty()) {
                 return new Question(id, words, path, template, Question.State.ANSWERED, null, 0,
                         null, null);
@@ -321,12 +398,85 @@ public final class ProjectQuestions {
             }
             return new Question(id, words, path, template, Question.State.NOT_ANSWERED, breaking,
                     rows.size(), null, null);
+        } catch (SparqlQuery.TookTooLong stopped) {
+            return new Question(id, words, path, template, Question.State.CANNOT_RUN, null, 0,
+                    null, stopped.getMessage() + " Build asks it with no limit.");
         } catch (RuntimeException cannotRun) {
             String why = cannotRun.getMessage() == null ? cannotRun.getClass().getSimpleName()
                     : cannotRun.getMessage();
             return new Question(id, words, path, template, Question.State.CANNOT_RUN, null, 0,
                     null, why);
         }
+    }
+
+    /**
+     * {@code runner}'s answer, asked apart and waited for at most its limit and a little more
+     * (1.160.0, M20): a runner that stops itself - Jena does - says so; one that does not is
+     * stopped here, and left behind.
+     */
+    static SparqlQuery.Answer within(final QueryRunner runner, final Supplier<Dataset> data,
+            final String sparql, final long limitMillis) {
+        java.util.concurrent.Future<SparqlQuery.Answer> asked =
+                ASKING.submit(() -> runner.run(data, sparql, limitMillis));
+        try {
+            return asked.get(limitMillis + GRACE_MILLIS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException tooLong) {
+            asked.cancel(true);
+            throw new SparqlQuery.TookTooLong(limitMillis, tooLong);
+        } catch (InterruptedException interrupted) {
+            asked.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new de.fizkarlsruhe.ise.ontoboard.robot.RobotException(
+                    "Asking it was interrupted.", interrupted);
+        } catch (java.util.concurrent.ExecutionException failed) {
+            Throwable cause = failed.getCause();
+            if (cause instanceof RuntimeException) {
+                throw (RuntimeException) cause;
+            }
+            if (cause instanceof Error) {
+                throw (Error) cause;
+            }
+            throw new de.fizkarlsruhe.ise.ontoboard.robot.RobotException(
+                    String.valueOf(cause), cause);
+        }
+    }
+
+    /**
+     * The namespaces of the ontology's terms, its imports' included (1.160.0, M24): where a term
+     * a test names, and the ontology lacks, is a missing one.
+     */
+    static Set<String> namespacesOf(OWLOntology ontology) {
+        Set<String> namespaces = new java.util.HashSet<String>();
+        for (OWLEntity entity : ontology.getSignature(Imports.INCLUDED)) {
+            if (!entity.isBuiltIn()) {
+                namespaces.add(namespaceOf(entity.getIRI().toString()));
+            }
+        }
+        return namespaces;
+    }
+
+    /** The IRIs and version IRIs of the ontology and its imports: names, never terms (M24). */
+    static Set<String> ontologyIrisOf(OWLOntology ontology) {
+        Set<String> iris = new java.util.HashSet<String>();
+        for (OWLOntology one : ontology.getImportsClosure()) {
+            if (one.getOntologyID().getOntologyIRI().isPresent()) {
+                iris.add(one.getOntologyID().getOntologyIRI().get().toString());
+            }
+            if (one.getOntologyID().getVersionIRI().isPresent()) {
+                iris.add(one.getOntologyID().getVersionIRI().get().toString());
+            }
+        }
+        return iris;
+    }
+
+    /** An IRI up to its last '#' or '/', or its last ':' where it has neither. */
+    static String namespaceOf(String iri) {
+        int end = Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/'));
+        if (end < 0) {
+            end = iri.lastIndexOf(':');
+        }
+        return end < 0 ? iri : iri.substring(0, end + 1);
     }
 
     /**

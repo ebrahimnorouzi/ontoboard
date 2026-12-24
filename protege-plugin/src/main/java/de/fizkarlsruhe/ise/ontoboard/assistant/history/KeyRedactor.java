@@ -233,7 +233,7 @@ public final class KeyRedactor {
         if (text == null) {
             return "";
         }
-        String safe = addresses(known(text, keys));
+        CharSequence safe = addresses(known(text, keys));
         return shapes(safe);
     }
 
@@ -249,12 +249,15 @@ public final class KeyRedactor {
      * of the keys-04 fix). What is replaced is what that pattern replaced: the leftmost start
      * that reaches a "://" is the one a left-to-right search tries first, and a scheme's letters
      * hold no ":", so each start reaches one "://" only.
+     *
+     * <p>Any CharSequence, and the text itself back when nothing is replaced: the tests count what
+     * this pass reads, on a text that counts its reads (1.160.0, T1).
      */
-    private static String addresses(String text) {
+    static CharSequence addresses(CharSequence text) {
         StringBuilder out = null;
         Matcher after = null;
         int copied = 0;
-        for (int colon = text.indexOf("://"); colon >= 0; colon = text.indexOf("://", colon + 1)) {
+        for (int colon = separator(text, 0); colon >= 0; colon = separator(text, colon + 1)) {
             if (schemeStart(text, colon, copied) < 0) {
                 continue;
             }
@@ -274,13 +277,24 @@ public final class KeyRedactor {
         return out == null ? text : out.append(text, copied, text.length()).toString();
     }
 
+    /** Where the first "://" at or after from begins, as String.indexOf; -1 when there is none. */
+    private static int separator(CharSequence text, int from) {
+        for (int at = Math.max(from, 0); at + 2 < text.length(); at++) {
+            if (text.charAt(at) == ':' && text.charAt(at + 1) == '/'
+                    && text.charAt(at + 2) == '/') {
+                return at;
+            }
+        }
+        return -1;
+    }
+
     /**
      * Where the scheme of the "://" at this index begins: the leftmost place, at or after from
      * and at most SCHEME characters before it, of an ASCII letter followed by letters, digits
      * and + . - up to the "://", and not right after an ASCII letter, a digit or "_" (START);
      * -1 when there is none.
      */
-    private static int schemeStart(String text, int colon, int from) {
+    private static int schemeStart(CharSequence text, int colon, int from) {
         int lowest = Math.max(from, colon - SCHEME);
         int run = colon;
         while (run > lowest && schemeChar(text.charAt(run - 1))) {
@@ -307,15 +321,18 @@ public final class KeyRedactor {
         return asciiLetter(c) || c >= '0' && c <= '9' || c == '+' || c == '.' || c == '-';
     }
 
-    /** The text with everything shaped like a key replaced. */
-    private static String shapes(String text) {
+    /**
+     * The text with everything shaped like a key replaced. Any CharSequence, read through its
+     * own charAt, the matches as its subSequence: see {@link #addresses}.
+     */
+    static String shapes(CharSequence text) {
         Matcher shape = SHAPES.matcher(text);
         // A StringBuffer: Java 8's appendReplacement takes no StringBuilder.
         StringBuffer safe = new StringBuffer();
         while (shape.find()) {
-            String found = shape.group();
+            CharSequence found = text.subSequence(shape.start(), shape.end());
             String replacement = SHAPED;
-            if (shape.group(1) != null && !DIGIT_OR_CAPITAL.matcher(found).find()) {
+            if (shape.start(1) >= 0 && !DIGIT_OR_CAPITAL.matcher(found).find()) {
                 // Hyphenated words in lower case, kept - with any other shape in them replaced,
                 // as the lookahead let the next prefix in the run be tried.
                 replacement = OTHER.matcher(found).replaceAll(SHAPED);

@@ -182,6 +182,53 @@ class ProjectStatesTest {
                 MiniPizza.iri(localClass), MiniPizza.iri("hasTopping"), null, 0));
     }
 
+    /**
+     * 1.160.0, M21: a save without edits re-reads git and the files' times, not every test - the
+     * questions' answers are kept until the ontology or the tests change.
+     */
+    @Test
+    void aSaveWithoutEditsAsksNoTestAgain() throws IOException {
+        String question = "Every kind of margherita has some topping";
+        write("docs/requirements.md", "# Requirements\n\n## Competency questions\n\n"
+                + "| CQ | Question | Story | Test |\n|---|---|---|---|\n"
+                + "| CQ1 | " + question + " | S1 | `src/sparql/"
+                + QuestionTests.fileNameFor(question) + "` |\n");
+        test(question, "Margherita");
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        OWLOntology pizza = MiniPizza.load();
+        ProjectStates.Answers answers = new ProjectStates.Answers();
+        final int[] runs = {0};
+        de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.QueryRunner counting =
+                (data, sparql, limit) -> {
+                    runs[0]++;
+                    return de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.JENA
+                            .run(data, sparql, limit);
+                };
+
+        ProjectStates.of(inputs(edit, pizza, 7L, answers, counting));
+        assertTrue(edit.setLastModified(edit.lastModified() + 5000L));
+        ProjectState saved = ProjectStates.of(inputs(edit, pizza, 7L, answers, counting));
+        int afterTheSave = runs[0];
+        ProjectStates.of(inputs(edit, pizza, 8L, answers, counting));
+
+        assertAll(
+                () -> assertEquals(1, afterTheSave, "one run for the ask and the save"),
+                () -> assertTrue(saved.getFailing().isEmpty() && saved.getWithoutTest().isEmpty(),
+                        "the kept answers: " + saved.getFailing() + saved.getWithoutTest()),
+                () -> assertEquals(2, runs[0], "an edit asks again"));
+    }
+
+    private ProjectStates.Inputs inputs(File edit, OWLOntology ontology, long changes,
+            ProjectStates.Answers answers,
+            de.fizkarlsruhe.ise.ontoboard.assistant.questions.ProjectQuestions.QueryRunner runner) {
+        ProjectStates.Inputs inputs = new ProjectStates.Inputs(edit, ontology);
+        inputs.git = new Git(0);
+        inputs.runner = runner;
+        inputs.answers = answers;
+        inputs.questionsKey = ProjectStateCache.questionsKeyOf(edit, ontology, changes);
+        return inputs;
+    }
+
     /** The whole state, from the inputs: an ontology in no project is the guide's first step. */
     @Test
     void anOntologyInNoProjectStartsWithTheGuidesFirstStep() {
@@ -194,6 +241,47 @@ class ProjectStatesTest {
         assertEquals("project", state.next().getId());
         assertFalse(state.withoutDefinitionLabels().isEmpty(),
                 "MiniPizza has classes with no definition");
+    }
+
+    /** A project at the end of the guide's path: every step of it done. */
+    private static Guide.Facts finished() {
+        Guide.Facts facts = new Guide.Facts();
+        facts.inProject = true;
+        facts.hasRequirements = true;
+        facts.patterns = 1;
+        facts.importModules = 2;
+        facts.ownClasses = 10;
+        facts.ownTests = 3;
+        facts.releases = 2;
+        facts.gitRepository = true;
+        return facts;
+    }
+
+    /**
+     * A git that does not answer is not "nothing waits" (1.160.0, M25): what could not be read
+     * is said, in the step and in the chip; a diff git did not answer is said too.
+     */
+    @Test
+    void aGitFailureIsNotNothingWaits() throws Exception {
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        ProjectState.Builder state = ProjectState.builder(finished());
+        ProjectStates.sinceTheNewestRelease(state, root, edit,
+                new Git(128, "fatal: unsafe repository"));
+        List<String> unread = new ArrayList<String>();
+        List<String> changed = ProjectStates.unreleased(root, edit, "v1.0.0", null,
+                new Git(128, "fatal: bad revision 'v1.0.0'"), unread);
+        ProjectState made = state.make();
+        ProjectState.Step step = made.next();
+        String chip = WhatNext.describe(made, step);
+
+        assertAll(
+                () -> assertEquals(ProjectState.Kind.NONE, step.getKind()),
+                () -> assertTrue(step.getWords().contains("could not read"), step.getWords()),
+                () -> assertTrue(step.getWords().contains("git"), step.getWords()),
+                () -> assertTrue(chip.contains("could not read"), chip),
+                () -> assertTrue(changed.isEmpty(), "no claim on a guess"),
+                () -> assertTrue(unread.toString().contains("bad revision"), "said: " + unread));
     }
 
     /** Nothing that reads the ontology is left to the event thread's next edit to break. */
@@ -209,5 +297,57 @@ class ProjectStatesTest {
 
         assertTrue(state.withoutDefinitionLabels().isEmpty());
         assertEquals("project", state.next().getId());
+    }
+
+    /** A doubled space and a placeholder: findings the check marks with or without an ontology. */
+    private static final String MENU = "ID\tLabel\tComment\nID\tLABEL\tA rdfs:comment\n"
+            + "ex:a\tAnchovy  pizza\tSalty.\nex:b\tBianca\tTODO\n";
+
+    /**
+     * 1.160.0, F3 (Claude in a probe): asked What next? before the Sheets tab had been shown, the
+     * chip said "The open sheets' findings: none" while the sheets had 180, and Claude said to
+     * release. With no editor, the findings are read from the sheet files, as the editor counts.
+     */
+    @Test
+    void sheetFindingsAreReadFromTheFilesWhenNoEditorHasThem() throws IOException {
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        File sheets = write("src/templates/menu.tsv", MENU).getParentFile();
+        OWLOntology pizza = MiniPizza.load();
+        ProjectStates.Inputs inputs = new ProjectStates.Inputs(edit, pizza);
+        inputs.git = new Git(0);
+        inputs.sheetFolder = sheets;
+
+        ProjectState state = ProjectStates.of(inputs);
+        int editors = de.fizkarlsruhe.ise.ontoboard.sheet.SheetBook.open(sheets)
+                .against(pizza, "the open ontology").audit("menu").size();
+        String chip = WhatNext.describe(state, state.next());
+
+        assertAll(
+                () -> assertTrue(editors > 0, "the sheet has findings"),
+                () -> assertEquals(Collections.singletonMap("menu", editors),
+                        state.getSheetFindings()),
+                () -> assertTrue(chip.contains("- The sheets' findings: menu " + editors), chip));
+    }
+
+    /**
+     * A sheet folder that cannot be read is said, never counted as no findings (1.160.0, F3 with
+     * M25's rule): the chip's "none" would otherwise be a claim.
+     */
+    @Test
+    void anUnreadableSheetFolderIsSaidNotCountedAsNone() throws IOException {
+        File edit = write("src/ontology/pizza-edit.owl", "x");
+        File sheets = write("src/templates/menu.tsv", MENU).getParentFile();
+        ProjectStates.Inputs inputs = new ProjectStates.Inputs(edit, MiniPizza.load());
+        inputs.git = new Git(0);
+        inputs.sheetFolder = sheets;
+        inputs.sheetReader = (folder, ontology) -> {
+            throw new java.util.ConcurrentModificationException("edited meanwhile");
+        };
+
+        ProjectState state = ProjectStates.of(inputs);
+
+        assertTrue(state.getSheetFindings().isEmpty());
+        assertTrue(state.getUnread().toString().contains("the sheets' findings (edited meanwhile)"),
+                "unread: " + state.getUnread());
     }
 }

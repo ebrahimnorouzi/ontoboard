@@ -435,4 +435,74 @@ class DecisionSummaryTest {
         assertTrue(DecisionTable.read(summary.tsv()).get(0).containsKey(DecisionSummary.IN_EFFECT));
         assertFalse(summary.text().contains("still in effect"), summary.text());
     }
+
+    /**
+     * M9 (1.160.0): an accepted test changes no axiom - its file is what it wrote. In effect while
+     * the project's src/sparql holds that file, removed since once it does not; never "no axioms
+     * to check".
+     */
+    @Test
+    void anAcceptedTestIsCheckedByItsFile() throws IOException {
+        File root = new File(dir, "project");
+        File sparql = new File(new File(root, "src"), "sparql");
+        assertTrue(sparql.mkdirs());
+        Files.write(new File(sparql, "cities.rq").toPath(),
+                "SELECT ?c WHERE { ?c a ?t }\n".getBytes(StandardCharsets.UTF_8));
+        Map<String, String> kept = row(CLAUDE, "Write a test", "accepted");
+        kept.put("term", "Which cities are in Italy?");
+        kept.put("now", "src/sparql/cities.rq");
+        Map<String, String> gone = row(CLAUDE, "Write a test", "accepted");
+        gone.put("term", "Which pizzas have no topping?");
+        gone.put("now", "src/sparql/no-topping.rq");
+        saved(ProjectFolder.ConversationSharing.PRIVATE, "a", Arrays.asList(kept, gone));
+
+        DecisionSummary summary = DecisionSummary.of(project).checkedAgainst(pizza, "x.owl", root,
+                null);
+        List<Map<String, String>> copied = DecisionTable.read(summary.tsv());
+
+        assertEquals("yes", copied.get(0).get(DecisionSummary.IN_EFFECT));
+        assertEquals("no", copied.get(1).get(DecisionSummary.IN_EFFECT));
+        assertTrue(summary.text().contains("of 2 accepted, 1 still in effect and 1 test file"
+                + " removed since."), summary.text());
+        assertFalse(summary.text().contains("no axioms to check"), summary.text());
+    }
+
+    /**
+     * M15 (1.160.0): an accepted sheet change is in the sheet, not the ontology - a cell in effect
+     * while it holds what the card wrote, a new row while a row of the sheet holds its cells.
+     */
+    @Test
+    void anAcceptedSheetChangeIsCheckedInTheSheet() throws IOException {
+        File sheets = new File(dir, "templates");
+        assertTrue(sheets.mkdirs());
+        Files.write(new File(sheets, "pizzas.tsv").toPath(), ("ID\tLabel\tToppings\n"
+                + "ID\tLABEL\tA ex:topping\n"
+                + "ex:p1\tmargherita\tmozzarella\n"
+                + "ex:p2\thawaii\tpineapple\n").getBytes(StandardCharsets.UTF_8));
+        saved(ProjectFolder.ConversationSharing.PRIVATE, "a", Arrays.asList(
+                sheetRow("row 3 of pizzas, Toppings", "mozzarella"),
+                sheetRow("row 4 of pizzas, Toppings", "mushroom"),
+                sheetRow("the new row \"hawaii\" of pizzas", "Label: hawaii | Toppings: pineapple"),
+                sheetRow("the new row \"funghi\" of pizzas", "Label: funghi | Toppings: mushroom")));
+
+        DecisionSummary summary = DecisionSummary.of(project).checkedAgainst(pizza, "x.owl", null,
+                sheets);
+        List<String> inEffect = new ArrayList<String>();
+        for (Map<String, String> copied : DecisionTable.read(summary.tsv())) {
+            inEffect.add(copied.get(DecisionSummary.IN_EFFECT));
+        }
+
+        assertEquals(Arrays.asList("yes", "no", "yes", "no"), inEffect);
+        assertTrue(summary.text().contains("of 4 accepted, 2 still in effect and 2 sheet changes"
+                + " not in the saved sheets."), summary.text());
+        assertFalse(summary.text().contains("no axioms to check"), summary.text());
+    }
+
+    /** An accepted sheet card's row as the table records it: where, and what it wrote. */
+    private static Map<String, String> sheetRow(String where, String now) {
+        Map<String, String> row = row(CLAUDE, "Change a sheet", "accepted");
+        row.put("term", where);
+        row.put("now", now);
+        return row;
+    }
 }

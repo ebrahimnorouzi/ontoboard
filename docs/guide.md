@@ -122,6 +122,8 @@ before - "+3 classes, 1 obsoleted" - term by term; **Compare with** compares any
 **Open in a new window** opens one. The releases appear as they are read, and the working copy after
 them, compared as a release would hold it. That takes the reasoner; on a large ontology, **Compare
 without reasoning** ends the wait. Version tags that hold no release are named above the list.
+When no release could be read, because git did not say which tags hold them or none of them could
+be opened, the working copy says "Nothing to compare with", not "First release".
 Where the project is on GitHub, a release's version leads to its tag there, and **Open on GitHub**
 opens the one selected.
 

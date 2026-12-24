@@ -322,4 +322,77 @@ class SparqlQueryTest {
         assertEquals(Arrays.asList("https://example.org/egg#breakfast"), column(answer, "x"));
         assertEquals(2, egg.getAxiomCount(), "the ontology itself is as it was");
     }
+
+    private static boolean elsewhere(String sparql) {
+        return SparqlQuery.asksAnotherEndpoint(org.apache.jena.query.QueryFactory.create(sparql));
+    }
+
+    /**
+     * SERVICE is found wherever a query asks it - in a sub-query, in FILTER EXISTS, SILENT or by
+     * a variable - and only there: a comment, a literal or a variable named so is none (1.160.0,
+     * M29).
+     */
+    @Test
+    void anotherEndpointIsFoundWhereverItIsAsked() {
+        String endpoint = "<http://127.0.0.1:9/sparql>";
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { SERVICE " + endpoint
+                        + " { ?t a ?k } }"), "plain"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { { SELECT ?t WHERE { SERVICE SILENT "
+                        + endpoint + " { ?t a ?k } } } }"), "in a sub-query, SILENT"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { ?t a ?k FILTER EXISTS { service "
+                        + endpoint + " { ?t ?p ?o } } }"), "in FILTER EXISTS, lower case"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { BIND(" + endpoint + " AS ?e)"
+                        + " SERVICE ?e { ?t a ?k } }"), "by a variable"),
+                () -> assertFalse(elsewhere("# SERVICE " + endpoint + "\nSELECT ?t WHERE"
+                        + " { ?t a ?k }"), "a comment"),
+                () -> assertFalse(elsewhere("SELECT ?t WHERE { ?t <http://x/note>"
+                        + " \"SERVICE <http://x/y> asked\" }"), "a literal"),
+                () -> assertFalse(elsewhere("SELECT ?SERVICE WHERE { ?SERVICE a ?k }"),
+                        "a variable named so"));
+    }
+
+    /**
+     * SERVICE is found however the query is written (the final review's finding 9): under a
+     * prefix that fits its IRI, after a prefix that is not ASCII, between two IRIs that hold an
+     * apostrophe - and in every place an EXISTS can be.
+     */
+    @Test
+    void anotherEndpointIsFoundHoweverTheQueryIsWritten() {
+        String endpoint = "<http://127.0.0.1:9/sparql>";
+        String prefix = "PREFIX : <http://127.0.0.1:9/>\n";
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(elsewhere(prefix + "SELECT ?t WHERE { SERVICE :sparql"
+                        + " { ?t a ?k } }"), "a prefixed name"),
+                () -> assertTrue(elsewhere(prefix + "SELECT ?t WHERE { SERVICE " + endpoint
+                        + " { ?t a ?k } }"), "in full, where a prefix fits"),
+                () -> assertTrue(elsewhere("PREFIX \u00e9: <http://127.0.0.1:9/>\nSELECT ?t WHERE"
+                        + " { SERVICE \u00e9:sparql { ?t a ?k } }"), "a prefix that is not ASCII"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { ?t <http://x/a'b> ?o . SERVICE "
+                        + endpoint + " { ?t a ?k } ?t <http://x/c'd> ?p }"),
+                        "between two IRIs with an apostrophe"),
+                () -> assertTrue(elsewhere("SELECT ?t ?e WHERE { ?t a ?k BIND(EXISTS { SERVICE "
+                        + endpoint + " { ?t ?p ?o } } AS ?e) }"), "in BIND"),
+                () -> assertTrue(elsewhere("SELECT ?t (NOT EXISTS { SERVICE " + endpoint
+                        + " { ?t ?p ?o } } AS ?e) WHERE { ?t a ?k }"), "in what is selected"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { ?t a ?k OPTIONAL { ?t ?p ?o"
+                        + " FILTER EXISTS { SERVICE " + endpoint + " { ?o ?q ?r } } } }"),
+                        "in OPTIONAL's filter"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { ?t a ?k } ORDER BY (EXISTS"
+                        + " { SERVICE " + endpoint + " { ?t ?p ?o } })"), "in ORDER BY"),
+                () -> assertTrue(elsewhere("SELECT ?k (COUNT(?t) AS ?n) WHERE { ?t a ?k }"
+                        + " GROUP BY ?k HAVING (EXISTS { SERVICE " + endpoint
+                        + " { ?k ?p ?o } })"), "in HAVING"),
+                () -> assertTrue(elsewhere("SELECT ?e (COUNT(?t) AS ?n) WHERE { ?t a ?k }"
+                        + " GROUP BY (EXISTS { SERVICE " + endpoint + " { ?t ?p ?o } } AS ?e)"),
+                        "in GROUP BY"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { ?t a ?k MINUS { SERVICE " + endpoint
+                        + " { ?t ?p ?o } } }"), "in MINUS"),
+                () -> assertTrue(elsewhere("SELECT ?t WHERE { { ?t a ?k } UNION { GRAPH ?g"
+                        + " { SERVICE " + endpoint + " { ?t ?p ?o } } } }"), "in UNION, in GRAPH"),
+                () -> assertFalse(elsewhere("SELECT ?t WHERE { ?t <http://x/a'b> ?o ."
+                        + " ?t <http://x/c'd> ?p }"), "two IRIs with an apostrophe, no SERVICE"),
+                () -> assertFalse(elsewhere(prefix + "SELECT ?t WHERE { ?t :service ?o }"),
+                        "a term named service"));
+    }
 }

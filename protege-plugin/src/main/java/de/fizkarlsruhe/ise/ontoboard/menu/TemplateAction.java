@@ -531,15 +531,16 @@ public class TemplateAction extends OntoBoardAction {
      * its new path. A build of one sheet leaves it, and says so.</li>
      * <li>A name in another case for the same file - typed so on Windows - is the same sheet: the
      * record keeps one entry, under the name built now.</li>
-     * <li>A graph's first record, when the person takes what the sheets produce as theirs, reads
-     * every sheet of the folder, so that no sheet's axioms are taken for another's; only the
-     * sheets asked for are built into the graph.</li>
+     * <li>A graph's first record reads every sheet of the folder, asks about what they produce
+     * that the graph has - a new sheet built first has none of it (S8, 1.160.0) - and, when the
+     * person takes that as the sheets', records it so that no sheet's axioms are taken for
+     * another's; only the sheets asked for are built into the graph.</li>
      * </ul>
      *
      * @param gone whether a recorded sheet's file is gone: {@link #goneFrom}
      * @param wholeFolder whether every sheet of the folder is built now
      * @param unbuiltBeside what the folder's other sheets produce, read and not built; asked for
-     *                      only by a graph's first record, when the person says yes
+     *                      only by a graph's first record, before its question
      */
     static Plan buildInto(OWLOntology graph, File graphFile, Map<String, OWLOntology> builtBySheet,
             Map<String, SheetRows> rowsBySheet, ProvenanceSettings settings, Questions questions,
@@ -571,21 +572,23 @@ public class TemplateAction extends OntoBoardAction {
         boolean joined = keep && sameSheetsJoined(record, built.keySet(), graphFile);
         boolean asked = false;
         if (keep && !record.exists()) {
-            int already = alreadyInTheGraph(graph, built);
+            // N57 (1.157.0): every sheet of the folder is read, so that an axiom two sheets say
+            // is recorded as both's, and one dropping it leaves it to the other. S8 (1.160.0):
+            // read before the count, which runs over them too - a new sheet built first has
+            // none of its terms in the graph, and its sheets beside were not asked about.
+            Map<String, OWLOntology> every = new LinkedHashMap<String, OWLOntology>(built);
+            for (Map.Entry<String, OWLOntology> other : unbuiltBeside.get().entrySet()) {
+                if (other.getValue() != null && !every.containsKey(other.getKey())) {
+                    every.put(other.getKey(), other.getValue());
+                }
+            }
+            int already = alreadyInTheGraph(graph, every);
             if (already > 0) {
                 asked = true;
                 if (questions.takeAsTheirs(already)) {
-                    // N57 (1.157.0): every sheet of the folder is read, so that an axiom two
-                    // sheets say is recorded as both's, and one dropping it leaves it to the other.
-                    Map<String, OWLOntology> every = new LinkedHashMap<String, OWLOntology>(built);
-                    for (Map.Entry<String, OWLOntology> other : unbuiltBeside.get().entrySet()) {
-                        if (other.getValue() != null && !every.containsKey(other.getKey())) {
-                            every.put(other.getKey(), other.getValue());
-                        }
-                    }
                     record = adopted(graph, every, record);
                     int unbuilt = every.size() - built.size();
-                    result.note(Counted.of(alreadyInTheGraph(graph, every), "axiom", "axioms")
+                    result.note(Counted.of(already, "axiom", "axioms")
                             + " the sheets produce, which the graph already had, are recorded as "
                             + "theirs: a build takes one away when its sheet stops saying it."
                             + (unbuilt == 0 ? "" : " The folder's other "

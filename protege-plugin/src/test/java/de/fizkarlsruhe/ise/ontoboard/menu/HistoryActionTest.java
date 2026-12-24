@@ -601,6 +601,39 @@ class HistoryActionTest {
         }
     }
 
+    /**
+     * M38 (1.160.0): git refused to say which tags hold releases, and no release was found
+     * otherwise. The working copy has nothing to be compared with: it is not a "first release",
+     * and the project may have many.
+     */
+    @Test
+    void noReadableReleaseIsNotAFirstRelease(@TempDir File project) throws Exception {
+        HistoryAction history = new HistoryAction();
+        history.lister = (root, id) -> new ReleaseHistory.Listing(
+                Collections.<ReleaseHistory.Entry>emptyList(), Collections.<String>emptyList(),
+                false, true);
+        JDialog dialog = opened(history, project, workingCopy("A", "B"));
+        try {
+            until(() -> history.rows() == 1, "the working copy listed");
+            onTheEventThread(() -> {
+                history.table().setRowSelectionInterval(0, 0);
+                return null;
+            });
+            until(() -> !history.detailsText().isEmpty(), "the working copy described");
+            onTheEventThread(() -> {
+                assertEquals("Nothing to compare with: no release could be read",
+                        history.table().getValueAt(0, history.table().getColumnCount() - 1));
+                assertTrue(history.detailsText().contains("Nothing to compare with: no release"
+                        + " could be read"), history.detailsText());
+                assertFalse(history.detailsText().toLowerCase(java.util.Locale.ROOT)
+                        .contains("first release"), history.detailsText());
+                return null;
+            });
+        } finally {
+            disposed(dialog);
+        }
+    }
+
     /** A working copy's reasoning that goes on until it is stopped, or for ten seconds. */
     private static HistoryAction.WorkingCopyReader untilStopped(CountDownLatch started,
             CountDownLatch stopped) {

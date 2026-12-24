@@ -475,7 +475,8 @@ public final class RobotTransform {
                     : "These classes can have no members: " + String.join(", ", names) + ".";
             String cause;
             try {
-                cause = causeOf(ontology, copy, byName, reasonerFactory);
+                cause = causeOf(ontology, copy, byName, reasonerFactory,
+                        de.fizkarlsruhe.ise.ontoboard.AddedSinceSave.of(ontology));
             } catch (RuntimeException cannotTell) {
                 // A failure while the cause is sought costs the cause, not the diagnosis (1.135.1
                 // review): it escaped from preview's own failure handling, and the build said the
@@ -508,6 +509,20 @@ public final class RobotTransform {
             java.util.Map<String, org.semanticweb.owlapi.model.OWLClass> empty,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasonerFactory) {
         return causeOf(ontology, copy, empty, reasonerFactory,
+                Collections.<OWLAxiom>emptySet());
+    }
+
+    /**
+     * {@link #causeOf}, naming first what of the cause was added since the last save (1.160.0,
+     * M3): the change made a moment before is the likeliest slip. {@code addedSinceSave} as
+     * {@link de.fizkarlsruhe.ise.ontoboard.AddedSinceSave#of} gives it, axioms matched without
+     * their annotations.
+     */
+    static String causeOf(OWLOntology ontology, OWLOntology copy,
+            java.util.Map<String, org.semanticweb.owlapi.model.OWLClass> empty,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasonerFactory,
+            Set<? extends OWLAxiom> addedSinceSave) {
+        return causeOf(ontology, copy, empty, reasonerFactory, addedSinceSave,
                 System.nanoTime() + CAUSES_MILLIS * 1_000_000L);
     }
 
@@ -515,6 +530,19 @@ public final class RobotTransform {
     static String causeOf(OWLOntology ontology, OWLOntology copy,
             java.util.Map<String, org.semanticweb.owlapi.model.OWLClass> empty,
             org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasonerFactory, long deadline) {
+        return causeOf(ontology, copy, empty, reasonerFactory, Collections.<OWLAxiom>emptySet(),
+                deadline);
+    }
+
+    /** {@link #causeOf} with what was added since the last save, looking until {@code deadline}. */
+    static String causeOf(OWLOntology ontology, OWLOntology copy,
+            java.util.Map<String, org.semanticweb.owlapi.model.OWLClass> empty,
+            org.semanticweb.owlapi.reasoner.OWLReasonerFactory reasonerFactory,
+            Set<? extends OWLAxiom> addedSinceSave, long deadline) {
+        Set<OWLAxiom> added = new HashSet<OWLAxiom>();
+        for (OWLAxiom axiom : addedSinceSave) {
+            added.add(axiom.getAxiomWithoutAnnotations());
+        }
         java.util.Set<org.semanticweb.owlapi.model.OWLClass> all =
                 new HashSet<org.semanticweb.owlapi.model.OWLClass>(empty.values());
         for (java.util.Map.Entry<String, org.semanticweb.owlapi.model.OWLClass> named
@@ -547,28 +575,38 @@ public final class RobotTransform {
                 if (words == null || words.isEmpty()) {
                     return null;
                 }
-                said.add(new String[] {String.valueOf(placeOf(axiom, named.getValue())), words});
+                said.add(new String[] {
+                    added.contains(axiom.getAxiomWithoutAnnotations()) ? "0" : "1",
+                    String.valueOf(placeOf(axiom, named.getValue())), words});
             }
             if (said.isEmpty()) {
                 // Every own cause is in every justification; none here means the answers
                 // disagree, and no cause is better than a wrong one.
                 return null;
             }
-            // The class's own parents and sameness first, then other parents and arrows, then the
-            // rest, each in the order of its words: fixed, so the same ontology reads the same.
+            // What was added since the last save first (1.160.0, M3); then the class's own parents
+            // and sameness, then other parents and arrows, then the rest, each in the order of its
+            // words: fixed, so the same ontology reads the same.
             java.util.Collections.sort(said, (a, b) -> {
-                int byPlace = a[0].compareTo(b[0]);
+                int byNew = a[0].compareTo(b[0]);
+                if (byNew != 0) {
+                    return byNew;
+                }
+                int byPlace = a[1].compareTo(b[1]);
                 if (byPlace != 0) {
                     return byPlace;
                 }
-                int byWords = String.CASE_INSENSITIVE_ORDER.compare(a[1], b[1]);
-                return byWords != 0 ? byWords : a[1].compareTo(b[1]);
+                int byWords = String.CASE_INSENSITIVE_ORDER.compare(a[2], b[2]);
+                return byWords != 0 ? byWords : a[2].compareTo(b[2]);
             });
             List<String> causes = new ArrayList<String>();
+            List<String> newOnes = new ArrayList<String>();
+            List<String> others = new ArrayList<String>();
             boolean arrows = true;
             for (String[] one : said) {
-                causes.add(one[1]);
-                arrows &= one[1].startsWith("the arrow");
+                causes.add(one[2]);
+                ("0".equals(one[0]) ? newOnes : others).add(one[2]);
+                arrows &= one[2].startsWith("the arrow");
             }
             String which = empty.size() == 1 ? "it" : named.getKey();
             if (causes.size() == 1) {
@@ -576,6 +614,14 @@ public final class RobotTransform {
                         + (arrows ? "arrow" : "line") + " on the board and choose Delete axiom from"
                         + " ontology… to take it out; Edit > Undo takes back only the last"
                         + " change.";
+            }
+            if (!newOnes.isEmpty() && !others.isEmpty()) {
+                // Only when it tells something apart: all of it new, or none, says nothing.
+                String howMany = newOnes.size() == 1 ? "" : newOnes.size() == 2 ? " both" : " all";
+                return " What makes " + which + " so: " + String.join("; ", newOnes) + ","
+                        + howMany + " added since your last save, together with "
+                        + String.join("; ", others) + ". Take out the one that is wrong:"
+                        + WHICH_ONE;
             }
             return " What makes " + which + " so, together: " + String.join("; ", causes)
                     + ". Take out the one that is wrong:" + WHICH_ONE;

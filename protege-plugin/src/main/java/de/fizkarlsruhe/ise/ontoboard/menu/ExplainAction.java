@@ -82,7 +82,8 @@ public class ExplainAction extends OntoBoardAction {
     @Override
     protected OperationResult run(OWLOntology ontology) {
         Explanations.Result explained =
-                Explanations.run(ontology, reasoner.newFactory(), perClass);
+                Explanations.run(ontology, BackgroundRun.reasoned(reasoner.newFactory()),
+                        perClass);
 
         OperationResult.Builder result = OperationResult.of(operationName())
                 .columns("Explains", "Axiom");

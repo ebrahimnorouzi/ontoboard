@@ -85,7 +85,7 @@ public final class CollabDialog {
         colour.setRenderer(new SwatchRenderer());
         JCheckBox remember = new JCheckBox(
                 "Remember the token on this computer", tokenWasRemembered);
-        remember.setToolTipText("Stored in " + CollabSettingsStore.tokenStorageDescription());
+        remember.setToolTipText(CollabSettingsStore.tokenTooltip());
 
         JPanel form = new JPanel(new GridBagLayout());
         GridBagConstraints at = new GridBagConstraints();
@@ -176,7 +176,8 @@ public final class CollabDialog {
     }
 
     /**
-     * Names where a saved token goes.
+     * Names where a saved token goes: the operating system's store, or plain text and why
+     * (1.160.0, K1).
      *
      * <p>Spelled out rather than hidden in a tooltip: a checkbox that stores a bearer credential
      * somewhere the user cannot name is not informed consent.
@@ -186,9 +187,7 @@ public final class CollabDialog {
         notice.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 3, 0, 0, new Color(0xE5, 0xA5, 0x0A)),
                 BorderFactory.createEmptyBorder(6, 8, 6, 8)));
-        notice.add(wrapped("The token is a credential. Left unticked it is kept only for this "
-                + "Protege session; ticked, it is written to "
-                + CollabSettingsStore.tokenStorageDescription() + " as plain text."));
+        notice.add(wrapped(CollabSettingsStore.tokenNotice()));
         return notice;
     }
 

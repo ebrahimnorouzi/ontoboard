@@ -4,6 +4,7 @@ import de.fizkarlsruhe.ise.ontoboard.git.GitRepo;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +26,20 @@ import javax.swing.SwingUtilities;
  */
 public final class ProjectStateCache {
 
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger(ProjectStateCache.class);
+
     private final Executor worker;
     private final Executor eventThread;
     private Object keptFor;
     private ProjectState kept;
     private Object latest;
+    /** Why the last state could not be worked out; null once one was (1.160.0, M20). */
+    private String failure;
     private final Map<Object, List<Consumer<ProjectState>>> waiting =
             new HashMap<Object, List<Consumer<ProjectState>>>();
+    /** The questions' answers, kept across states (1.160.0, M21). */
+    private final ProjectStates.Answers answers = new ProjectStates.Answers();
 
     /**
      * @param worker where a state is worked out
@@ -53,7 +61,9 @@ public final class ProjectStateCache {
 
     /**
      * Hands {@code then} the state for {@code key}: at once when it was worked out for this key,
-     * else once {@code source} has worked it out on the worker. A source that fails hands nothing.
+     * else once {@code source} has worked it out on the worker. A source that fails - an Error
+     * too - hands null, says why in {@link #failure()}, and frees the key, so the next ask works
+     * it out again (1.160.0, M20: an Error had held the key for good).
      */
     public void get(final Object key, final Supplier<ProjectState> source,
             Consumer<ProjectState> then) {
@@ -71,29 +81,60 @@ public final class ProjectStateCache {
         askers.add(then);
         waiting.put(key, askers);
         worker.execute(() -> {
-            ProjectState worked;
+            ProjectState worked = null;
+            String why = null;
             try {
                 worked = source.get();
-            } catch (RuntimeException failed) {
-                worked = null;
+            } catch (Throwable failed) {
+                why = failed.getMessage() == null ? failed.getClass().getSimpleName()
+                        : failed.getClass().getSimpleName() + ": " + failed.getMessage();
+                LOGGER.warn("The project's state could not be worked out", failed);
             }
             final ProjectState result = worked;
-            eventThread.execute(() -> {
-                List<Consumer<ProjectState>> told = waiting.remove(key);
-                if (result == null) {
-                    return;
-                }
-                if (key.equals(latest)) {
-                    kept = result;
-                    keptFor = key;
-                }
-                if (told != null) {
-                    for (Consumer<ProjectState> asker : told) {
-                        asker.accept(result);
-                    }
-                }
-            });
+            final String failed = result == null && why == null ? "no state came back" : why;
+            eventThread.execute(() -> hand(key, result, failed));
         });
+    }
+
+    /** On the event thread: the key freed, the state kept if it is the latest, every asker told. */
+    private void hand(Object key, ProjectState result, String why) {
+        List<Consumer<ProjectState>> told = waiting.remove(key);
+        failure = result == null ? why : null;
+        if (result != null && key.equals(latest)) {
+            kept = result;
+            keptFor = key;
+        }
+        if (told == null) {
+            return;
+        }
+        RuntimeException first = null;
+        for (Consumer<ProjectState> asker : told) {
+            try {
+                asker.accept(result);
+            } catch (RuntimeException askerFailed) {
+                // One asker's trouble never leaves the others waiting; it is thrown after.
+                first = first == null ? askerFailed : first;
+            }
+        }
+        if (first != null) {
+            throw first;
+        }
+    }
+
+    /**
+     * Why the last state could not be worked out, in a line the column can show; null when the
+     * last one was (1.160.0, M20).
+     */
+    public String failure() {
+        return failure;
+    }
+
+    /**
+     * Where the states this cache works out keep the questions' answers (1.160.0, M21): a save
+     * without edits is a new state, and its questions are the ones kept.
+     */
+    public ProjectStates.Answers answers() {
+        return answers;
     }
 
     /** The last state kept, whatever it was worked out for; null before the first. */
@@ -136,6 +177,26 @@ public final class ProjectStateCache {
     }
 
     /**
+     * What the questions read, as a key (1.160.0, M21): the ontology - which one, and its count
+     * of changes, which a reload's patch raises too - the tests, the requirements and the import
+     * modules. Not the edit file's time and not git: a save without edits keeps it.
+     */
+    public static Object questionsKeyOf(File editFile, Object ontology, long ontologyChanges) {
+        List<Object> key = new ArrayList<Object>();
+        key.add(editFile == null ? "" : editFile.getAbsolutePath());
+        key.add(System.identityHashCode(ontology));
+        key.add(ontologyChanges);
+        File root = editFile == null ? null : ReleaseAction.projectRootOf(editFile);
+        if (root != null) {
+            key.add(filesIn(new File(root, "src/sparql")));
+            key.add(new File(root, "docs/requirements.md").lastModified());
+            key.add(new File(root, "docs/xd/requirements.md").lastModified());
+            key.add(filesIn(new File(editFile.getParentFile(), "imports")));
+        }
+        return key;
+    }
+
+    /**
      * A folder's files as a key: how many, and the newest one's time - a file written, removed or
      * rewritten changes it. Read without opening any.
      */
@@ -152,6 +213,17 @@ public final class ProjectStateCache {
             }
         }
         return Arrays.asList(count, newest);
+    }
+
+    /**
+     * A folder and its files as a key, for a caller whose state reads them (1.160.0, F3: the
+     * sheet files What next? reads when no editor holds the sheets); the same for no folder.
+     */
+    public static Object filesKeyOf(File folder) {
+        if (folder == null) {
+            return Collections.emptyList();
+        }
+        return Arrays.asList(folder.getAbsolutePath(), filesIn(folder));
     }
 
     /**

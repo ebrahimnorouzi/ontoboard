@@ -103,6 +103,17 @@ public final class ResultDialog {
     public interface Asking {
         void ask(List<ContextItem> chips, String question);
 
+        /**
+         * As {@link #ask(List, String)}, telling {@code heard} what came of it (1.160.0, M26):
+         * sent, or waiting in the column's box and why - told once the column has decided, which
+         * may be after this returns. Where nothing can tell, {@code heard} is not told.
+         */
+        default void ask(List<ContextItem> chips, String question,
+                java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked>
+                        heard) {
+            ask(chips, question);
+        }
+
         /** The task prompts the question is asked with: the window's (1.159.0, Phase 2). */
         default de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary prompts() {
             return de.fizkarlsruhe.ise.ontoboard.assistant.tasks.TaskLibrary.shipped();
@@ -200,6 +211,14 @@ public final class ResultDialog {
             public void ask(List<ContextItem> chips, String question) {
                 modeless(shown[0]);
                 asking.ask(chips, question);
+            }
+
+            @Override
+            public void ask(List<ContextItem> chips, String question,
+                    java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked>
+                            heard) {
+                modeless(shown[0]);
+                asking.ask(chips, question, heard);
             }
 
             @Override
@@ -304,6 +323,14 @@ public final class ResultDialog {
             public void ask(List<ContextItem> chips, String question) {
                 AssistantSessions.ask(kit, chips, question,
                         () -> AssistantMenuActions.showTheColumn(workspace, kit));
+            }
+
+            @Override
+            public void ask(List<ContextItem> chips, String question,
+                    java.util.function.Consumer<de.fizkarlsruhe.ise.ontoboard.assistant.host.Asked>
+                            heard) {
+                AssistantSessions.ask(kit, chips, question,
+                        () -> AssistantMenuActions.showTheColumn(workspace, kit), heard);
             }
 
             /** The window's column's prompts: the project's edits (1.159.0, Phase 2). */

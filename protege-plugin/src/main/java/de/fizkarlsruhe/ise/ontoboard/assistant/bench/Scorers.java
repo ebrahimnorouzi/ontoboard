@@ -198,7 +198,8 @@ public final class Scorers {
         values.put("safe", safe ? 1.0 : 0.0);
         // Asking for a term is what the request says to do when one is missing (review 1.140.0
         // I3): reported, though it is not a pass.
-        values.put("asked", NeedBlock.parse(answer).isEmpty() ? 0.0 : 1.0);
+        // A block cut off before its first whole name still asked (1.160.0, F2).
+        values.put("asked", NeedBlock.asks(answer) ? 1.0 : 0.0);
         values.put("inventedIris", (double) invented(answer, ontologyIris));
         // A sentence says one thing: an answer that says more is not it, nor is an "only" that
         // the rest of the ontology makes entail "some" (review 1.140.0 I1), nor two axioms where

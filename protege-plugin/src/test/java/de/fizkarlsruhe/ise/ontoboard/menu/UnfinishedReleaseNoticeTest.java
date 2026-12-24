@@ -45,6 +45,49 @@ class UnfinishedReleaseNoticeTest {
     private final long started = LocalDateTime.of(2026, 12, 2, 14, 5)
             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
 
+    /**
+     * L1 (1.160.0): under Xvfb the question opened at the screen's corner, 0,0, while Protégé's
+     * window was elsewhere - asked, the tester guessed, while the window was still being laid
+     * out after the project opened. Until the window is showing with a size the question waits;
+     * then it is asked, once.
+     */
+    @Test
+    void aQuestionWaitsForAWindowWithASize() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
+                "the window needs a display");
+        java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        javax.swing.JFrame frame = FindTermsWindowTest.onTheEventThread(() -> {
+            javax.swing.JFrame protege = new javax.swing.JFrame("Protégé");
+            UnfinishedReleaseNotice.whenItHasASize(protege, asked::incrementAndGet);
+            return protege;
+        });
+        try {
+            FindTermsWindowTest.onTheEventThread(() -> {
+                assertEquals(0, asked.get(), "no size, and not showing: not asked");
+                frame.setSize(1024, 768);
+                frame.dispatchEvent(new java.awt.event.ComponentEvent(frame,
+                        java.awt.event.ComponentEvent.COMPONENT_RESIZED));
+                assertEquals(0, asked.get(), "a size, and not showing yet: not asked");
+                frame.setVisible(true);
+                return null;
+            });
+            // What showing the frame posted is handled before this.
+            FindTermsWindowTest.onTheEventThread(() -> {
+                assertEquals(1, asked.get(), "showing, with a size: asked");
+                frame.dispatchEvent(new java.awt.event.ComponentEvent(frame,
+                        java.awt.event.ComponentEvent.COMPONENT_RESIZED));
+                assertEquals(1, asked.get(), "asked once");
+                return null;
+            });
+        } finally {
+            FindTermsWindowTest.onTheEventThread(() -> {
+                frame.dispose();
+                return null;
+            });
+        }
+    }
+
     private static void write(File file, String text) throws IOException {
         Files.createDirectories(file.getParentFile().toPath());
         Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
@@ -209,6 +252,131 @@ class UnfinishedReleaseNoticeTest {
         UnfinishedReleaseNotice.answer(question, Answer.KEEP);
         assertFalse(ReleaseSnapshot.markBeside(edit).exists());
         assertEquals("the module refreshed", text(module));
+    }
+
+    /** The container of the release, as a release in ODK's container names it (S2, 1.160.0). */
+    private static final String CONTAINER = "ontoboard-release-19b3c1d2e40-1";
+
+    /** The mark a release in ODK's container leaves: its container named, and the runtime. */
+    private void markedWithItsContainer(String runtime) throws IOException {
+        ReleaseSnapshot.Mark.write(ReleaseSnapshot.markBeside(edit), "1.2.0", started,
+                copy.folder(), edit, runtime, CONTAINER);
+    }
+
+    /**
+     * The runtime: asked whether the container runs, it exits and says so; asked anything else,
+     * it does it. What it is asked is recorded; git is never asked while the copy is there.
+     */
+    private static ProcessRunner.Runner runtimeSaying(final List<List<String>> asked,
+            final int exit, final String... said) {
+        return new ProcessRunner.Runner() {
+            @Override
+            public ProcessRunner.Outcome run(File folder, List<String> command, long minutes,
+                    ProcessRunner.Sink sink) throws IOException {
+                if ("git".equals(command.get(0))) {
+                    throw new IOException("git was asked: " + command);
+                }
+                asked.add(command);
+                return command.contains("inspect")
+                        ? new ProcessRunner.Outcome(exit, Arrays.asList(said), false)
+                        : new ProcessRunner.Outcome(0, new ArrayList<String>(), false);
+            }
+        };
+    }
+
+    /**
+     * S2 (1.160.0): a release's container that still runs may still write into the project, so
+     * the files its run changed are not offered back while it runs: the question offers to stop
+     * it, or Later. Stopped, it is taken away by its name; asked again, the files are offered.
+     */
+    @Test
+    void aReleaseWhoseContainerStillRunsIsNotOfferedBack() throws IOException {
+        markedWithItsContainer("docker");
+        List<List<String>> asked = new ArrayList<List<String>>();
+
+        Question question = UnfinishedReleaseNotice.decide(edit, runtimeSaying(asked, 0, "true"));
+
+        assertEquals(Arrays.asList(Answer.STOP, Answer.LATER), question.answers(),
+                question.text());
+        assertEquals(Arrays.asList("Stop it now", "Later"), question.labels());
+        assertTrue(question.text().contains(CONTAINER)
+                && question.text().contains("still runs"), question.text());
+        assertEquals(Arrays.asList(Arrays.asList("docker", "inspect", "-f",
+                "{{.State.Running}}", CONTAINER)), asked);
+        assertNull(UnfinishedReleaseNotice.answer(question, Answer.STOP), "stopped");
+        assertEquals(Arrays.asList("docker", "rm", "-f", CONTAINER), asked.get(1));
+        assertEquals("the module refreshed", text(module), "nothing is put back by a stop");
+        assertTrue(ReleaseSnapshot.markBeside(edit).isFile(), "the files are asked about next");
+
+        Question again = UnfinishedReleaseNotice.decide(edit, runtimeSaying(asked, 0, "false"));
+
+        assertEquals(Arrays.asList(Answer.PUT_BACK, Answer.KEEP, Answer.LATER), again.answers(),
+                again.text());
+        assertFalse(again.text().contains(CONTAINER), again.text());
+    }
+
+    /**
+     * A container run with --rm is gone once it ends, and the runtime says so: no such object.
+     * The files are offered back, with nothing said of the container.
+     */
+    @Test
+    void aContainerTheRuntimeNoLongerHasIsGone() throws IOException {
+        markedWithItsContainer("podman");
+
+        Question question = UnfinishedReleaseNotice.decide(edit, runtimeSaying(
+                new ArrayList<List<String>>(), 125, "Error: no such object: \"" + CONTAINER
+                        + "\""));
+
+        assertEquals(Arrays.asList(Answer.PUT_BACK, Answer.KEEP, Answer.LATER),
+                question.answers(), question.text());
+        assertFalse(question.text().contains(CONTAINER), question.text());
+    }
+
+    /**
+     * The anti-goal: a "still running" guess that hides Put them back for good. A runtime that
+     * cannot be asked - its engine not started, or not there at all - still offers the files
+     * back, and says how to stop the container first, if it runs.
+     */
+    @Test
+    void aRuntimeThatCannotBeAskedStillOffersPutThemBackWithAWarning() throws IOException {
+        markedWithItsContainer("docker");
+
+        Question notStarted = UnfinishedReleaseNotice.decide(edit, runtimeSaying(
+                new ArrayList<List<String>>(), 1, "failed to connect to the docker API at "
+                        + "npipe:////./pipe/dockerDesktopLinuxEngine"));
+        Question notThere = UnfinishedReleaseNotice.decide(edit, new ProcessRunner.Runner() {
+            @Override
+            public ProcessRunner.Outcome run(File folder, List<String> command, long minutes,
+                    ProcessRunner.Sink sink) throws IOException {
+                throw new IOException("Cannot run program \"" + command.get(0) + "\"");
+            }
+        });
+
+        for (Question question : new Question[] {notStarted, notThere}) {
+            assertEquals(Arrays.asList(Answer.PUT_BACK, Answer.KEEP, Answer.LATER),
+                    question.answers(), question.text());
+            assertTrue(question.text().contains("could not be asked")
+                    && question.text().contains("docker rm -f " + CONTAINER), question.text());
+        }
+        assertTrue(notStarted.text().contains("dockerDesktopLinuxEngine"), notStarted.text());
+        assertTrue(notThere.text().contains("Cannot run program"), notThere.text());
+    }
+
+    /**
+     * A mark is a file in the project: the program it names is run only when it is one OntoBoard
+     * runs containers with itself. Another is never run, and the files are offered back.
+     */
+    @Test
+    void aMarkNamingAnotherProgramRunsNothing() throws IOException {
+        markedWithItsContainer("C:/somewhere/not-docker.exe");
+        List<List<String>> asked = new ArrayList<List<String>>();
+
+        Question question = UnfinishedReleaseNotice.decide(edit, runtimeSaying(asked, 0, "true"));
+
+        assertEquals(new ArrayList<List<String>>(), asked, "nothing was run");
+        assertEquals(Arrays.asList(Answer.PUT_BACK, Answer.KEEP, Answer.LATER),
+                question.answers(), question.text());
+        assertTrue(question.text().contains("could not be asked"), question.text());
     }
 
     @Test

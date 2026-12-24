@@ -32,14 +32,23 @@ public final class NeedBlock {
     private NeedBlock() {
     }
 
-    /** The names asked for, in order, without duplicates. */
+    /**
+     * The names asked for, in order, without duplicates. In a block the answer was cut off
+     * inside, the last line counts only when a line break follows it: the cut may have fallen in
+     * the middle of a name (1.160.0, F2: Claude's need block ended "Spici").
+     */
     public static List<String> parse(String reply) {
         Set<String> names = new LinkedHashSet<String>();
         if (reply != null) {
             Matcher matcher = BLOCK.matcher(reply);
             while (matcher.find()) {
-                for (String line : matcher.group(1).split("\\r?\\n")) {
-                    String name = tidy(line);
+                String body = matcher.group(1);
+                boolean cutInALine = !matcher.group().endsWith("```") && !body.endsWith("\n")
+                        && !body.endsWith("\r");
+                String[] lines = body.split("\\r?\\n");
+                int whole = cutInALine ? lines.length - 1 : lines.length;
+                for (int at = 0; at < whole; at++) {
+                    String name = tidy(lines[at]);
                     if (!name.isEmpty()) {
                         names.add(name);
                     }
@@ -47,6 +56,14 @@ public final class NeedBlock {
             }
         }
         return new ArrayList<String>(names);
+    }
+
+    /**
+     * Whether the answer asks for context at all: a need block, closed or cut off, even one whose
+     * names were all cut (1.160.0, F2) - the benchmark's "asked".
+     */
+    public static boolean asks(String reply) {
+        return reply != null && BLOCK.matcher(reply).find();
     }
 
     /** The answer without its need blocks, for showing: the request appears as a button instead. */
