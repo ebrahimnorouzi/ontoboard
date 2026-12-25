@@ -273,31 +273,35 @@ jobs:
       # The test JVM can die inside the JDK, not in OntoBoard: a closed window's layer is freed
       # while the render queue still points at it, and the next flush on the "Java2D Queue
       # Flusher" thread touches it (OGLSD_Flush: SIGSEGV in objc_retain; through Metal,
-      # MTLSD_Flush: "startDisplayLink]: unrecognized selector"). PR #50's hunt: 2 crashes in 80
-      # runs through OpenGL, 17 in 71 through Metal. That crash alone runs the tests once more,
-      # with the first attempt's report kept in crash-1/; any other failure fails at once.
+      # MTLSD_Flush: "startDisplayLink]: unrecognized selector"). PR #50: 2 crashes in 80 hunt
+      # runs through OpenGL (17 in 71 through Metal), and 3 in 16 full suites. That crash alone
+      # runs the tests again, at most twice, each crashed attempt's report kept in crash-<n>/;
+      # any other failure fails at once.
       - name: Test
         working-directory: protege-plugin
         timeout-minutes: 45
         run: |
           set +e
-          mvn -B clean test 2>&1 | tee test-macos-1.log
-          status=${PIPESTATUS[0]}
-          if [ "$status" -eq 0 ]; then exit 0; fi
-          known=no
-          for f in hs_err_pid*.log; do
-            if [ -f "$f" ] && grep -q '^Current thread .*"Java2D Queue Flusher"' "$f" \
-                && grep -q -E 'OGLSD_Flush|MTLSD_Flush' "$f"; then
-              known=yes
-            fi
+          attempt=1
+          while :; do
+            mvn -B clean test 2>&1 | tee "test-macos-$attempt.log"
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            known=no
+            for f in hs_err_pid*.log; do
+              if [ -f "$f" ] && grep -q '^Current thread .*"Java2D Queue Flusher"' "$f" \
+                  && grep -q -E 'OGLSD_Flush|MTLSD_Flush' "$f"; then
+                known=yes
+              fi
+            done
+            if grep -q 'startDisplayLink\]: unrecognized selector' "test-macos-$attempt.log"; then known=yes; fi
+            if [ "$known" != yes ] || [ "$attempt" -ge 3 ]; then exit "$status"; fi
+            mkdir -p "crash-$attempt"
+            mv hs_err_pid*.log "test-macos-$attempt.log" "crash-$attempt/" 2> /dev/null
+            cp -R target/surefire-reports "crash-$attempt/" 2> /dev/null
+            echo "Attempt $attempt: the test JVM died in the JDK's window drawing (the known flaw; its report is in crash-$attempt/). The tests run again." >> "$GITHUB_STEP_SUMMARY"
+            attempt=$((attempt + 1))
           done
-          if grep -q 'startDisplayLink\]: unrecognized selector' test-macos-1.log; then known=yes; fi
-          if [ "$known" != yes ]; then exit "$status"; fi
-          mkdir -p crash-1
-          mv hs_err_pid*.log test-macos-1.log crash-1/ 2> /dev/null
-          cp -R target/surefire-reports crash-1/ 2> /dev/null
-          echo "The test JVM died in the JDK's window drawing (the known flaw; its report is in crash-1/). The tests run once more." >> "$GITHUB_STEP_SUMMARY"
-          mvn -B clean test
 
       # A test JVM that crashes leaves its report, hs_err_pid<n>.log, in protege-plugin/: the
       # artifact keeps it, or only its first lines survive, in the surefire dump (1.161.0).
@@ -309,7 +313,7 @@ jobs:
             protege-plugin/target/surefire-reports/
             protege-plugin/target/surefire-reports-scaled/
             protege-plugin/hs_err_pid*.log
-            protege-plugin/crash-1/
+            protege-plugin/crash-*/
           if-no-files-found: ignore
 
   # The smoke on Protege 5.6.9's macOS download (B2, 1.156.0), as on Linux: tools/smoke.sh, the jar
