@@ -14,6 +14,8 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- The test JVM's flags; only the mac profile below sets any (1.161.0). -->
+    <argLine></argLine>
     <!-- The target host bundles a Java 8 JRE. Java 8 bytecode also runs on Protege 5.6.x.
          release (not source/target) also rejects any Java 9+ API surface at compile time,
          since it compiles against the Java 8 bootclasspath/ct.sym instead of just emitting
@@ -365,7 +367,8 @@
             1.5, the way a laptop at 150 % runs Protege. The scale is fixed when the Java process
             starts, so it takes a run of its own. The names are fixed here rather than taken from
             -Dtest, so a run of one class runs these few as well. Windows honours 1.5; Java on Linux
-            scales a process by whole numbers only, so there this run is at 1.
+            scales a process by whole numbers only, so there this run is at 1. 1.161.0: it takes the
+            mac profile's flags first, as the other run does.
           -->
           <execution>
             <id>scaled</id>
@@ -375,7 +378,7 @@
             <configuration>
               <test>*AtScaleTest</test>
               <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
-              <argLine>-Dsun.java2d.uiScale=1.5</argLine>
+              <argLine>${argLine} -Dsun.java2d.uiScale=1.5</argLine>
               <reportsDirectory>${project.build.directory}/surefire-reports-scaled</reportsDirectory>
             </configuration>
           </execution>
@@ -493,6 +496,15 @@
       zoom ("pinch to zoom installed on the canvas" in its protege.log). This opens that one
       package, as Java 11 does, and nothing else. A Java 8 test JVM (-Djvm) on a Mac would not
       start with it; there are none, and the Java 8 runs are made on Windows.
+
+      1.161.0: the tests also draw windows through OpenGL, as Protege's Java 11 does: it has no
+      Metal pipeline. JDK 25 draws through Metal, and on macOS 26.7.3 (runner image 20261215)
+      that pipeline crashed the test JVM in 5 of 13 test-macos runs of 1.159.0 and 1.160.0: a
+      window closed while Java2D's queue flusher still told its layer to start the display link,
+      and the message reached a released layer ("-[NSDisplayCycle startDisplayLink]:
+      unrecognized selector", or SIGSEGV in objc_msgSend; see JDK-8318125). On macOS 26.7.2 it
+      never did, and smoke-macos, which runs Protege's own Java 11 on the same runners, passed
+      every time. MacTestsDrawThroughOpenGlTest fails if this flag is lost.
     -->
     <profile>
       <id>mac-gestures-as-in-java-11</id>
@@ -502,7 +514,7 @@
         </os>
       </activation>
       <properties>
-        <argLine>--add-opens java.desktop/com.apple.eawt.event=ALL-UNNAMED</argLine>
+        <argLine>--add-opens java.desktop/com.apple.eawt.event=ALL-UNNAMED -Dsun.java2d.opengl=true</argLine>
       </properties>
     </profile>
   </profiles>
